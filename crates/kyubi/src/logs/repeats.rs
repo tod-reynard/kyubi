@@ -234,7 +234,8 @@ fn counted(mut record: Record, count: u64, ms: u64) -> Record {
 
 /// What makes `record` the same as another: its level, its module, its own
 /// fields, its account and its room. The spans say more, such as which message
-/// it was about, which is what differs within a burst.
+/// it was about, which is what differs within a burst; so do the numbers that
+/// [`counts`] leaves out.
 fn key_of(record: &Record) -> Key {
     let mut hasher = blake3::Hasher::new();
     let mut add = |part: &str| {
@@ -249,9 +250,47 @@ fn key_of(record: &Record) -> Key {
     let room = record.spans.iter().rev().find(|(n, _)| n == ROOM_FIELD);
     for (name, value) in record.fields.iter().chain(room) {
         add(name);
-        add(&value.to_json().to_string());
+        match counts(name) {
+            Counts::Whole => add(&value.to_json().to_string()),
+            Counts::WithoutNumbers => add(&without_numbers(&value.to_json().to_string())),
+            Counts::Nothing => {}
+        }
     }
     hasher.finalize()
+}
+
+/// How much of a field's value tells one record from another.
+enum Counts {
+    Whole,
+    /// Without the numbers in brackets.
+    WithoutNumbers,
+    Nothing,
+}
+
+/// What of the field `name` counts. Two fields of matrix-sdk 0.21.0 hold a
+/// number that is another one each time the same thing happens: the place of
+/// a message in its timeline (matrix-sdk-ui, `state_transaction.rs`), and the
+/// place of a message in an Olm session (matrix-sdk-crypto, `olm/account.rs`,
+/// `MissingMessageKey(3)`). The first record still shows it.
+fn counts(name: &str) -> Counts {
+    match name {
+        "event_index" => Counts::Nothing,
+        "errors_by_olm_session" => Counts::WithoutNumbers,
+        _ => Counts::Whole,
+    }
+}
+
+/// `text` without each number that stands alone in brackets.
+fn without_numbers(text: &str) -> String {
+    let mut kept = String::with_capacity(text.len());
+    for (at, part) in text.split('(').enumerate() {
+        if at > 0 {
+            kept.push('(');
+        }
+        let rest = part.trim_start_matches(|c: char| c.is_ascii_digit());
+        kept.push_str(if rest.starts_with(')') { rest } else { part });
+    }
+    kept
 }
 
 #[cfg(test)]
@@ -305,6 +344,34 @@ mod tests {
             numbers(&ring)[3..],
             [(Some(57), Some(5))],
             "no number for what came once"
+        );
+    }
+
+    /// B1827: a number that differs each time makes no new record, and another
+    /// session or another error does.
+    #[test]
+    fn a_number_that_differs_is_no_other_record() {
+        let of = |name: &str, value: FieldValue| {
+            let mut record = record("text", "one");
+            record.fields.push((name.to_owned(), value));
+            key_of(&record)
+        };
+        let place = |at| of("event_index", FieldValue::Uint(at));
+        assert_eq!(place(216), place(218));
+        let errors = |text: &str| of("errors_by_olm_session", FieldValue::text(text));
+        let first = errors("[(<device::a1>, MissingMessageKey(2))]");
+        assert_eq!(first, errors("[(<device::a1>, MissingMessageKey(10))]"));
+        for other in [
+            "[(<device::b2>, MissingMessageKey(2))]",
+            "[(<device::a1>, InvalidMAC(MacError))]",
+            "[(<device::a1>, MissingMessageKey(2)), (<device::b2>, MissingMessageKey(2))]",
+        ] {
+            assert_ne!(first, errors(other), "{other}");
+        }
+        assert_ne!(
+            of("rooms", FieldValue::Uint(1)),
+            of("rooms", FieldValue::Uint(2)),
+            "any other number counts"
         );
     }
 

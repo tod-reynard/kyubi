@@ -1231,38 +1231,53 @@ impl Workspace {
                 .into_any_element();
         }
         let library = library::library();
-        let targets = self.theme_targets(cx);
         let unsaved = self.theme_unsaved();
+        let moves = self.theme_moves(cx);
         let hard = verdict::hard_to_read(&self.tokens);
         let wanted = Wanted::of(self.window_profile(), cx);
-        let shown = library.named(wanted.theme_of(self.theme_from_key()));
-        let mut said = if unsaved == 0 {
-            match shown {
-                Some(theme) if theme.own => format!("{} is your own.", theme.name),
-                Some(theme) => format!("{} is a built-in theme. Changes show at once.", theme.name),
-                None => "The theme is not there.".to_owned(),
+        let shown = library.named(wanted.appearance.theme.as_str());
+        let mut said = match (shown, unsaved) {
+            (None, _) => "The theme is not there.".to_owned(),
+            (Some(theme), 0) if moves.is_empty() => {
+                if theme.own {
+                    format!("{} is your own.", theme.name)
+                } else {
+                    format!("{} is a built-in theme. Changes show at once.", theme.name)
+                }
             }
-        } else {
-            let themes: Vec<_> = targets.keys().filter_map(|id| library.named(id)).collect();
-            let list = |own: bool| {
-                let names = themes.iter().filter(|theme| theme.own == own);
-                let names: Vec<&str> = names.map(|theme| theme.name.as_str()).collect();
-                names.join(" and ")
-            };
-            let (copies, own) = (list(false), list(true));
-            let changes = if unsaved == 1 {
-                "1 change is".to_owned()
-            } else {
-                format!("{unsaved} changes are")
-            };
-            let mut said = format!("{changes} not saved.");
-            if !copies.is_empty() {
-                said = format!("{said} Saving makes your own copy of {copies}.");
+            // What the settings take from other themes is as good as unsaved:
+            // whoever gets the theme gets it without that.
+            (Some(theme), 0) => {
+                let what = match moves.as_slice() {
+                    [(taken, id)] => {
+                        let other = library.named(id).map_or(id.as_str(), |t| t.name.as_str());
+                        format!("take {} from {other}", taken.words())
+                    }
+                    several => format!("take {} parts from other themes", several.len()),
+                };
+                format!(
+                    "Your settings {what}. Saving puts that into {}.",
+                    theme.name
+                )
             }
-            if !own.is_empty() {
-                said = format!("{said} Saving changes your theme {own}.");
+            (Some(theme), unsaved) => {
+                let changes = if unsaved == 1 {
+                    "1 change is".to_owned()
+                } else {
+                    format!("{unsaved} changes are")
+                };
+                if theme.own {
+                    format!(
+                        "{changes} not saved. Saving changes your theme {}.",
+                        theme.name
+                    )
+                } else {
+                    format!(
+                        "{changes} not saved. Saving makes your own copy of {}.",
+                        theme.name
+                    )
+                }
             }
-            said
         };
         match hard {
             0 => {}
@@ -1278,6 +1293,7 @@ impl Workspace {
                 .when(!can, |d| d.opacity(t.fade(NOWHERE)))
         };
         let some = unsaved > 0;
+        let savable = some || !moves.is_empty();
         div()
             .flex_none()
             .px(scaled(12.))
@@ -1305,7 +1321,7 @@ impl Workspace {
                     .flex_wrap()
                     .gap(scaled(6.))
                     .child(
-                        button("save", "Save", Box::new(Save), some)
+                        button("save", "Save", Box::new(Save), savable)
                             .font_weight(FontWeight::SEMIBOLD)
                             .border_color(t.accent),
                     )
@@ -1313,7 +1329,7 @@ impl Workspace {
                         "save_as_new",
                         "Save as new",
                         Box::new(SaveAsNew),
-                        some,
+                        savable,
                     ))
                     .child(button("undo_all", "Undo all", Box::new(UndoAll), some))
                     .when(own, |d| {

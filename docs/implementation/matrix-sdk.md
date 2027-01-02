@@ -901,7 +901,10 @@ again when its key comes ([D690][dr]). It concerns one account alone and
 takes no permit.
 
 `read_indexed` reads an old message that the account fetched for its own
-index, or one that waited in the index for its key ([D893][dr]).
+index, or one that waited in the index for its key ([D893][dr]). The SDK
+logs a warning for each message it tries in vain, so `holds_key`, which
+is `Room::get_encryption_info`, is asked first, once for each session
+([D1432][dr]).
 
 ## Gotchas specific to kyubi
 

@@ -12,7 +12,7 @@ use kyubi_settings::shape::Shape;
 use kyubi_settings::store::{Context, Options, Settings, parse};
 use kyubi_settings::theme::{
     Change, Colour, ColourError, Given, NewTheme, PICTURE, Part, Platform, ReadTheme, SaveError,
-    Scheme, SchemeKind, Token, changed, free_theme_id, own_themes, read_icon, read_theme,
+    Scheme, SchemeKind, Taken, Token, changed, free_theme_id, own_themes, read_icon, read_theme,
     save_theme, set_aside, theme_schema, valid_theme_id,
 };
 use serde_json::{Value, json};
@@ -572,6 +572,51 @@ fn a_theme_names_its_fonts() {
     assert_eq!(settings, [interface, messages].into_iter().collect());
 }
 
+/// The themes that parts are taken from stand in a table of their own, each
+/// by its id, or empty for nobody (D1210). They are written and taken out
+/// like the other values, in each format.
+#[test]
+fn a_theme_names_the_themes_it_takes_parts_from() {
+    let read = toml(
+        "name = \"Mine\"\n[from]\nshape = \"nord\"\nlight_colours = \"\"\nicons = \"No Id\"\nsounds = \"nord\"\n",
+    );
+    assert_eq!(mistakes(&read).len(), 2, "{:?}", read.diagnostics);
+    let from = read.theme.expect("a theme").from;
+    let said = [
+        (Taken::LightColours, String::new()),
+        (Taken::Of(Part::Shape), "nord".to_owned()),
+    ];
+    assert_eq!(from, said.into_iter().collect());
+
+    for (text, format) in [
+        (
+            "name = \"Mine\"\n\n[light]\nidentity = [\"#102030\"]\n",
+            FileFormat::Toml,
+        ),
+        (
+            "{ \"name\": \"Mine\", \"light\": { \"identity\": [\"#102030\"] } }\n",
+            FileFormat::Jsonc,
+        ),
+        (
+            "name: Mine\nlight:\n  identity: ['#102030']\n",
+            FileFormat::Yaml,
+        ),
+    ] {
+        let takes = [
+            Change::NoIdentity(SchemeKind::Light),
+            Change::From(Taken::LightColours, Some("nord".to_owned())),
+            Change::From(Taken::Of(Part::Window), Some(String::new())),
+        ];
+        let new = changed(text, format, &takes, &[]).expect("changed");
+        let theme = read_theme(&new, format).theme.expect("a theme");
+        assert_eq!(theme.from.len(), 2, "{new}");
+        assert!(!new.contains("identity"), "{new}");
+        let none = Taken::ALL.map(|taken| Change::From(taken, None));
+        let without = changed(&new, format, &none, &[]).expect("changed");
+        assert!(!without.contains("from"), "{without}");
+    }
+}
+
 /// An edit in the theme editor changes the lines of its values and nothing
 /// else, in each format: comments, order and names of the palette stay
 /// (D889).
@@ -697,6 +742,10 @@ fn whatever_is_saved_passes_the_schema() {
                 // Saving copies the picture, which is another test's.
                 .filter(|change| !matches!(change, Change::Setting(PICTURE, _)))
                 .chain(colours)
+                .chain(Taken::ALL.map(|taken| {
+                    let id = if turn == 0 { "" } else { "nord" };
+                    Change::From(taken, Some(id.to_owned()))
+                }))
                 .collect();
             let config = std::env::temp_dir().join(format!(
                 "kyubi-schema-{}-{turn}-{}",

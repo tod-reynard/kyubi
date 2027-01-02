@@ -54,6 +54,7 @@ use super::previews::{Made, PreviewAnswer, decoded, len, locked, uri};
 use super::received::{Body, keep, kept, waiting};
 use super::room_settings::RoomSettingsLookups;
 use super::rows::{FileKind, Keys, RoomKey};
+use super::same_file::Said;
 use super::streams::{self, Streamed};
 use crate::fault;
 use crate::key_pool::Seat;
@@ -95,6 +96,10 @@ pub struct SentFile {
     /// Whether the event declares a picture of a type kyubi reads metadata
     /// from, or an image message that declares no type (`declares_picture`).
     pub picture: bool,
+    /// What else the event says of the file, for a message that names it
+    /// again (D1372); none for a sticker. A key stands for this too: another
+    /// message about the same address must not change what is said of it.
+    pub said: Option<Said>,
 }
 
 /// Whether a message of `kind` that declares the type `mime` declares a
@@ -137,7 +142,8 @@ impl SentFile {
             self.bytes,
             self.pending,
             self.own,
-            self.picture
+            self.picture,
+            self.said.as_ref().map(Said::named)
         ])
         .to_string()
     }
@@ -675,8 +681,12 @@ pub(super) async fn fetched(
     let fetcher = AuthenticatedMedia::with_file_timeout(timeout);
     let fetched = fetcher.fetch_media_content(client, request, None);
     match tokio::time::timeout(timeout, fetched).await {
-        Ok(Ok(bytes)) => Ok(bytes),
+        Ok(Ok(bytes)) => {
+            gate.keys().note_altered(uri(&request.source), false);
+            Ok(bytes)
+        }
         Ok(Err(error)) if altered(&error) => {
+            gate.keys().note_altered(uri(&request.source), true);
             if clicked {
                 fault::failed_by("fetch_file", "altered");
             }

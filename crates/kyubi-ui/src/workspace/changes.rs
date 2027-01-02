@@ -33,15 +33,18 @@ use super::context_menu::actions::Subject;
 use super::focused_row::Shows;
 use super::rich_rows::actions::ToggleDetails;
 use super::row_actions::{Dispatched, row_kind};
-use super::row_notes::{self, Note};
+use super::row_notes::{self, LOCK_APART, Note};
 use super::row_readers::Group;
-use super::timeline_view::{BODY_LINE, RoundEdge, SENDER_AVATAR, account_edge, divider_text};
+use super::timeline_view::{
+    AVATAR_GAP, BODY_LINE, FRAME_APART, FRAME_PAD, RoundEdge, account_edge, divider_text,
+    frame_from,
+};
 use super::{Workspace, labels, link_tips, text_select};
 use crate::a11y::Pressable as _;
 use crate::accounts::Reader;
 use crate::assets::{Icon, icon};
 use crate::features::Looks;
-use crate::theme::{RADIUS_CONTROL, TEXT, fonts, scaled, spaced};
+use crate::theme::{OUTLINE, RADIUS_CONTROL, TEXT, fonts, scaled, shape, spaced};
 
 /// How many lines of a difference are drawn before a button for the rest.
 const LINES: usize = 6;
@@ -614,7 +617,8 @@ impl Workspace {
             })
             .relative()
             .w_full()
-            .px(scaled(10.))
+            .pl(scaled(frame_from(view)))
+            .pr(scaled(FRAME_APART))
             .child(
                 div()
                     .id(SharedString::from(format!("{id}-{key}-frame")))
@@ -622,15 +626,20 @@ impl Workspace {
                     .group(group)
                     .relative()
                     .w_full()
-                    .pl(scaled(10.))
+                    // What it shows starts and ends where a message's does,
+                    // whose card has an edge (B1773).
+                    .when(shape::message_cards().is_some(), |d| {
+                        d.border(OUTLINE).border_color(gpui::transparent_black())
+                    })
+                    .pl(scaled(FRAME_PAD))
                     // Free for a shield, so that the times stand in one
                     // column with those of messages.
-                    .pr(scaled(10. + row_notes::LOCK_APART))
+                    .pr(scaled(FRAME_PAD + LOCK_APART))
                     .py(spaced(2.))
                     .flex()
                     .flex_row()
                     .items_start()
-                    .gap(scaled(10.))
+                    .gap(scaled(AVATAR_GAP))
                     .rounded(RADIUS_CONTROL)
                     .when(marked, |d| d.bg(t.selection))
                     .when(!marked, |d| d.hover(|d| d.bg(t.hover)))
@@ -642,7 +651,7 @@ impl Workspace {
                     .child(
                         div()
                             .flex_none()
-                            .w(scaled(SENDER_AVATAR))
+                            .w(scaled(self.sender_margin.width()))
                             .h(scaled(LINE))
                             .flex()
                             .items_center()
@@ -658,6 +667,7 @@ impl Workspace {
                             .text_size(scaled(SMALL))
                             .line_height(scaled(LINE))
                             .text_color(t.text_muted)
+                            .debug_selector(|| format!("row-{p}-{key}-words"))
                             .children(lines),
                     )
                     .children(readers.as_ref().map(|readers| {
@@ -680,7 +690,7 @@ impl Workspace {
                         div()
                             .absolute()
                             .top(spaced(2.))
-                            .right(scaled(10.))
+                            .right(scaled(FRAME_PAD))
                             .child(lock)
                     })),
             )

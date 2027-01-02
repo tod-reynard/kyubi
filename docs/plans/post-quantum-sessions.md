@@ -31,9 +31,10 @@ what could not be reached.
 - Matrix.org said on 2026-12-24 that the crypto team at Element now has
   PQXDH "as a priority". This design has to be cheap to throw away, and
   it is: it publishes nothing and changes no format that others read.
-- Recommended order: a formal model and the backup first, since both
-  keep their value whatever upstream does. Then the owner's own devices.
-  Then look at upstream again before offering it to other people.
+- Recommended order: a formal model first, since it is cheap and can
+  stop the rest. Then the backup, which is worth closing whatever
+  upstream does. Then the owner's own devices. Then look at upstream
+  again before offering it to other people.
 
 ## What it protects against
 
@@ -41,7 +42,7 @@ what could not be reached.
 |---|---|
 | records traffic now and breaks Curve25519 later, by a quantum computer or by mathematics | Yes, for messages whose room keys were made after the upgrade, if every device that got the key was upgraded and no [other way to the key](#rooms-and-every-other-way-to-a-room-key) is open |
 | records an upgrade and breaks ML-KEM later, but not the curve | Yes. The new session is at least as strong as the old one |
-| can break the curve during the first upgrade | No. They can sit between the two devices and upgrade with each |
+| can break the curve during the first upgrade | No, unless the two share a [secret of their own](#the-upgrade), as own devices can. Otherwise they can sit between the two and upgrade with each |
 | can break Ed25519 | No. They can sign a device of their own into the account, and it upgrades honestly |
 | gains the power to break the curve after the upgrade | They can't read or enter the upgraded session. They can pretend to be a device that lost its state, which is why [that case asks](#when-a-device-loses-its-state) |
 | copies a device's store once | Until the next repeat of the upgrade. In between, only the classical ratchet heals, which helps against a thief who can't break the curve |
@@ -108,6 +109,21 @@ The random values travelled inside the old session, so an attacker has
 to open that session *and* break ML-KEM. The old session's own keys are
 never taken out, which saves two calls into vodozemac's low-level
 interface.
+
+**One more secret between own devices.** Devices of one account that
+were set up with the recovery key share secrets that came to them by
+symmetric encryption alone. A key derived from one of them goes into the
+HKDF as a fourth input, with its own label. It would hold even if the
+curve and ML-KEM both fell, and it shuts out somebody who can break the
+curve during the upgrade. The candidate is the seed of the self-signing
+key, which the SDK can hand out already: breaking Ed25519 gives the
+number that signs, not the seed it was hashed from. Two limits. A device
+that was given the seed by another device over classical Olm gains
+nothing, since a recording of that opens later. And an attacker in the
+middle can claim that the other device lacks it, so a device that has it
+doesn't go on without it until the user has said so. The formal model
+has to cover it before it is used. The idea is from the
+[wider research](#compared-with-the-wider-research).
 
 **The new session.** vodozemac 0.12.0 has `from_root_key_material` and
 `from_root_key_material_inbound` behind its feature `low-level-api`. The
@@ -359,15 +375,18 @@ constant and a missing inverse NTT stood in the specification while the
 Rust code was right, and one proof about serialization was false
 ([the authors' follow-up](https://symbolic.software/blog/2026-02-12-ce-labs-response/)).
 The fault in the AArch64 fallback of SHA-3 was fixed in libcrux-ml-kem
-0.0.4. Whether the specification and proof faults are fixed was not
-checked. No release on this list may be called a *verified* ML-KEM
-without saying which part.
+0.0.4, and the three faults in specification and proof are fixed on its
+main branch (read 2027-01-02 by the wider research). The other findings
+were not checked. No release on this list may be called a *verified*
+ML-KEM without saying which part.
 
 **Proposed: aws-lc-rs.** It adds no crate, it is the one most widely
 used, and its keys can be written down and read back, which an offer
 that outlives a restart needs. All calls go through one module, so
-another crate can take its place. The comparison of all of Kyubi's
-cryptography that is under way may change this choice.
+another crate can take its place. The choice doesn't hang on the proofs:
+since the old session's secret is mixed in, a wrong ML-KEM can lose
+messages or leak its own secret, but it can't make a session weaker than
+today's.
 
 Key generation, encapsulation and decapsulation together took 128 µs for
 ML-KEM-1024 in an unoptimised build. Time is no argument here.
@@ -471,10 +490,11 @@ Funds such as NLnet and OSTIF pay for such reviews for free software
    protects a room's keys now. A setting leaves chosen rooms out of the
    backup, with the encrypted export beside it. *Useful even if* nothing
    after this is built.
-2. **Own devices.** The upgrade, the pin and the tests for downgrades,
-   between two Kyubis of one account. Learn what it does to sync,
-   storage and the next SDK update. *Stop if* keeping the vendored crate
-   up to date takes more than it gives.
+2. **Own devices.** The upgrade, with the secret that own devices share,
+   the pin and the tests for downgrades, between two Kyubis of one
+   account. Learn what it does to sync, storage and the next SDK update.
+   *Stop if* keeping the vendored crate up to date takes more than it
+   gives.
 3. **Look at upstream again,** then **direct chats** with somebody who
    has Kyubi too, by consent on both sides. *Skip it if* Matrix's own
    version is months away by then.
@@ -492,10 +512,27 @@ A home-made protocol with no outside review sits under the one thing
 that must not fail. Few people will have Kyubi on every device of a
 chat, and one Element turns the claim off. Element's team may finish
 first. What speaks for it: a mistake in the mixing can't make a session
-weaker than today's as long as the old secret goes in, steps 0 and 1
-stand by themselves, and recorded traffic can't be protected afterwards.
-A mistake in the pin is likelier, and its worst case is messages that
-don't arrive. That is why the steps start with one's own devices.
+weaker than today's as long as the old secret goes in, step 1 stands by
+itself, and recorded traffic can't be protected afterwards. A mistake in
+the pin is likelier, and its worst case is messages that don't arrive.
+That is why the steps start with one's own devices.
+
+## Compared with the wider research
+
+A second record of the same day,
+`docs/research/2027-01-02-verified-and-post-quantum-crypto.md`, compares
+all forms of post-quantum messages and all of Kyubi's cryptography. Its
+view was formed before this plan was read. It comes to the same form, to
+ML-KEM-1024 from aws-lc-rs, to a model before code and to the backup
+first. Two differences:
+
+- It puts the sessions sixth in its order for all of Kyubi's
+  cryptography, after the checks of trust decisions in the core, the
+  proved curve code, a second implementation in the tests, and the
+  backup.
+- It expects a vodozemac with PQXDH within 2027, which is an inference.
+  If a draft MSC with test vectors appears before step 2, build that
+  instead.
 
 ## The roadmap's entry
 
@@ -512,7 +549,9 @@ present entry are out of date or can be said more exactly:
   that takes in Curve25519, which it does not name. No agency says that
   P-256 is broken, and no attack or loss of strength has been published.
   That it was broken comes from
-  [one unnamed source of Bruce Schneier's](https://www.schneier.com/blog/archives/2026/12/nsa-urging-transition-to-post-quantum-cryptography.html).
+  [Bruce Schneier](https://www.schneier.com/blog/archives/2026/12/nsa-urging-transition-to-post-quantum-cryptography.html),
+  who has it from a source they call reliable and don't name, and who
+  adds that cryptographers mean less by "broken" than others do.
   [Anthropic and OpenAI](https://www.anthropic.com/news/joint-statement-cryptography)
   say they found weaknesses in the mathematics of some cryptography in
   use, and name none.

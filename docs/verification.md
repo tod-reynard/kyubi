@@ -117,6 +117,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [103. Message search](#103-message-search)
   - [104. The quick switcher's order](#104-the-quick-switchers-order)
   - [99. Kept sends](#99-kept-sends)
+  - [100. Recently run commands](#100-recently-run-commands)
   - [106. Identity reset](#106-identity-reset)
   - [108. Completion, the emoji grid and stored drafts](#108-completion-the-emoji-grid-and-stored-drafts)
   - [109. The status bar](#109-the-status-bar)
@@ -163,6 +164,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [154. Key badges](#154-key-badges)
   - [155. Changed identities](#155-changed-identities)
   - [156. Theme lookup](#156-theme-lookup)
+  - [199. Parts a theme takes from others](#199-parts-a-theme-takes-from-others)
   - [178. The keys when another tab is shown](#178-the-keys-when-another-tab-is-shown)
   - [157. The message index](#157-the-message-index)
   - [158. Which browser a link opens in](#158-which-browser-a-link-opens-in)
@@ -187,6 +189,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [215. The numbers of the map's controls](#215-the-numbers-of-the-maps-controls)
   - [184. A message on one line](#184-a-message-on-one-line)
   - [211. One run at a time](#211-one-run-at-a-time)
+  - [212. Member lists of the network map](#212-member-lists-of-the-network-map)
   - [185. Encrypted room state](#185-encrypted-room-state)
   - [186. Sharing history with somebody already in the room](#186-sharing-history-with-somebody-already-in-the-room)
   - [187. Fetching old messages](#187-fetching-old-messages)
@@ -208,6 +211,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [225. The wish to choose a profile](#225-the-wish-to-choose-a-profile)
   - [227. What the picture of a Tor circuit says](#227-what-the-picture-of-a-tor-circuit-says)
   - [229. An account's line](#229-an-accounts-line)
+  - [231. The same file again](#231-the-same-file-again)
   - [236. What a change names](#236-what-a-change-names)
 - [Order of work](#order-of-work)
   - [168. The playing process](#168-the-playing-process)
@@ -263,7 +267,7 @@ attempt, successful or not, is recorded in
 | 27 | Thread rules | `kyubi-core::thread_rules` | TH-1 to TH-17 | A thread that is not subscribed adds nothing but its mentions to a badge and never makes its room unread without one; a thread reply never notifies against the push rules, and without a mention only in a thread `messages.threads.notify` follows; without server subscriptions only threads the user took part in or was mentioned in count as subscribed, for the badges and the thread list alone; a thread panel's move to an unread thread that waits for the room's thread list is made at most once, only while its panel has focus, shows the thread it was asked from and holds no draft, only from a list whose first page has ended, and it waits no longer than that page (TH-14 to TH-17, specified and proved 2026-12-14) |
 | 28 | Space hierarchy paging | `kyubi-core::space` | SH-1 to SH-15 | A space's hierarchy is paged only through the space browser's own account, with a `HierarchyPermit`, so one panel never pages it through two accounts; a list is asked for a page only while it has more and none is loading; a join goes through the list that holds the room; collapsing a subspace drops exactly what is shown under it; only a row of the browser's own list is removed from its space ([D11](architecture.md#decision-records)) |
 | 29 | Registry duplicates | `kyubi-core::registry` | RG-1 to RG-16 | Of the feature modules' registrations the first of each key is kept and no two kept ones share a key; every other registration is reported with the one it lost to; a debug build refuses to start on any duplicate, and every build on two renderers for one key; a slash command is a key by its name and a default binding by its keystrokes and context ([D10](architecture.md#decision-records)); a key context or key group given twice, a declared context the core defines and a fragment's context that neither the core nor its module defines are each reported (RG-13 to RG-16, specified and proved 2026-12-15) |
-| 30 | Timeline filter | `kyubi-core::timeline` | EF-1 to EF-11 | Beside what the SDK shows, a timeline admits an event exactly when its type's first registration (an entry declaring it an item or an aggregation; an entry that only reads it registers nothing) is an item of an active module, or it is message-like and its type is neither on the protocol deny table nor first registered as an aggregation; an inactive module claims nothing; an open timeline is built again exactly when those two terms would answer differently for some event under the new gates ([D10](architecture.md#decision-records)) |
+| 30 | Timeline filter | `kyubi-core::timeline` | EF-1 to EF-12 | Beside what the SDK shows, a timeline admits an event exactly when its type's first registration (an entry declaring it an item or an aggregation; an entry that only reads it registers nothing) is an item of an active module, or it is message-like and its type is neither on the protocol deny table nor first registered as an aggregation; an inactive module claims nothing; an open timeline is built again exactly when those two terms would answer differently for some event under the new gates; a list the SDK replaced asks for its first screen again exactly when too few rows are left ([D10](architecture.md#decision-records)) |
 | 31 | Renderer choice and fallback row | `kyubi-core::renderer` | RN-1 to RN-15 | A row is looked up by the key its content's shape gives; an inactive module's renderer never draws, and a row no renderer draws goes to the generic fallback, where one row of its table applies and `messages.timeline.unsupported_events` governs only the rows the design gives it ([D10](architecture.md#decision-records)); a formatted representation shows a spoiler in the clear only by its panel's reveal, a source panel shows a source only where one is held, and a row takes the spoiler toggle exactly when the text the toggle reads of it holds a spoiler (RN-12 to RN-15, specified and proved 2026-12-15) |
 | 32 | The composer's draft | `kyubi-core::composer` | SL-1 to SL-15 | A draft is a message, an escaped message or a slash command, exactly one of them, and a command's name and arguments are found at fixed offsets ([features-and-mscs.md](features-and-mscs.md#composer-slash-commands)); no edit cuts a mention, a mention an edit does not take keeps its text, and `escape` closes the menu, cancels the edit and the reply and leaves the composer in that order, within four presses; `enter` accepts the selected completion and every other press of `enter` or `secondary-enter` sends (SL-12 and SL-13, specified and proved 2026-12-12) ([ui-and-keyboard.md](ui-and-keyboard.md#the-composer)); what is typed outside every field goes to the composer in view and to no other (SL-14 and SL-15, specified and proved 2026-12-26, [D1060](architecture.md#decision-records)) |
 | 33 | The idle settle rule | `kyubi-core::settle` | IS-1 to IS-6 | `kyubi-ctl` takes the app as settled only when nothing was busy and neither revision moved between two observations at least the quiet period apart, and with a clock that never goes back whenever that holds ([D25](architecture.md#decision-records)) |
@@ -288,7 +292,7 @@ attempt, successful or not, is recorded in
 | 58 | The log table's order | `kyubi-core::log_order` | LO-1 to LO-8 | The log viewer's table shows every row once, by the column sorted by (the order recorded, the severity from `error`, or the drawn text byte by byte, no account before any), rows the column does not tell apart as they were recorded, and descending the exact reverse; the rule allows one order; a press on a column sorts by it ascending and a second press reverses it ([D155](architecture.md#decision-records)); specified and proved 2026-12-21 |
 | 59 | The log table's selection | `kyubi-core::log_select` | LS-1 to LS-11 | A click chooses a row of the log viewer's table alone, `ctrl` adds or removes one row and changes no other, `shift` draws a range from one start, both together draw it beside the chosen rows; the keys do the same; a new listing changes nothing of what is chosen, and leaves the keys on a row while any is ([D157](architecture.md#decision-records)); specified and proved 2026-12-23 |
 | 61 | Docks and the centre's edits | `kyubi-core::layout` | DK-1 to DK-5 | An edit meant for the centre's tab groups runs on no tab group of a dock, and the answer names the dock; on a group of the centre, and on an ID that names no live tab group, the layout's own rules decide ([D160](architecture.md#decision-records)); specified and verified 2026-12-21 |
-| 70 | Room order | `kyubi-core::room_order` | RO-1 to RO-9 | Whatever order the user sorts the navigator's rooms in, the tree has the same rooms under the same spaces, plain rooms before subspaces, and only a subspace two open spaces hold may stand under the other; the recent order is the tree as before; by name, entries side by side ascend by their folded names, code point by code point; in space order the rooms and the subspaces under each space stand as that space orders them, each space on its own, and a space outside the tree orders nothing in it; the button goes round the three orders; and a button writes the account's settings file exactly when it sets the setting there, else the profile's ([D175](architecture.md#decision-records), [Q461](open-questions.md#for-the-user)); specified 2026-12-21, verified 2026-12-22. The line of a room's latest message has its sender's name before the message, in every room alike; an emote and a happening begin with the name, and an invitation names nobody ([D452](architecture.md#decision-records)); specified 2026-12-23, changed, audited and verified the same day |
+| 70 | Room order | `kyubi-core::room_order` | RO-1 to RO-10 | Whatever order the user sorts the navigator's rooms in, the tree has the same rooms under the same spaces, plain rooms before subspaces, and only a subspace two open spaces hold may stand under the other; the recent order is the tree as before; by name, entries side by side ascend by their folded names, code point by code point; in space order the rooms and the subspaces under each space stand as that space orders them, each space on its own, and a space outside the tree orders nothing in it; the button goes round the three orders; and a button writes the account's settings file exactly when it sets the setting there, else the profile's ([D175](architecture.md#decision-records), [Q461](open-questions.md#for-the-user)); specified 2026-12-21, verified 2026-12-22. The line of a room's latest message has its sender's name before the message, in every room alike; an emote and a happening begin with the name, and an invitation names nobody ([D452](architecture.md#decision-records)); specified 2026-12-23, changed, audited and verified the same day. By default a row's tooltip shows that message exactly where the row does, so it puts none on the screen that the list keeps off it ([D1404](architecture.md#decision-records)); specified and verified 2027-01-02 |
 | 74 | Interface zoom | `kyubi-core::appearance` | ZM-1 to ZM-6 | Zooming in goes to the least of thirteen levels above the zoom in force and zooming out to the greatest below it, staying at 300 and 50 at the ends; a reset goes to 100; the answer always lies in the setting's bounds ([D170](architecture.md#decision-records)); specified and verified 2026-12-21 |
 | 82 | Image previews | `kyubi-core::egress` | PI-1 to PI-11 | The preview of an image that is not encrypted is always the homeserver's thumbnail; an encrypted image's is the sender's thumbnail only when that is encrypted too, and otherwise the image itself; either waits for a click when it is declared larger than the auto limit, the thumbnail coming first on that click unless the image is known to be within it; no file declared larger than the click limit is fetched, and a file of undeclared or falsely declared size is downloaded whole and refused before it is kept or decoded when it is over its limit; a click never takes a fetch away, is never asked for twice, and is not asked for where it could only be refused; an upload still being sent is read from the account's own store, with no request. The limits are settings of the room, 8 MiB, 64 MiB and 1 MiB for an SVG where nobody set them, and higher ones refuse nothing more ([D1202](architecture.md#decision-records), [component 197](#197-the-limits-of-received-media)). Whether anything loads without a click stays with component 13's `media_loads`; specified, audited twice and frozen 2026-12-21, proved 2026-12-22; the rule for a sender's thumbnail over the auto limit changed, frozen again and proved 2026-12-22. An SVG picture is fetched itself, whole, up to its own limit, encrypted or not, and neither a thumbnail nor a click changes anything about it ([D931](architecture.md#decision-records)); specified, audited, changed and proved 2026-12-26; the limits as settings specified and proved 2027-01-01 |
 | 78 | Row readers | `kyubi-core::readers` | RD-2 to RD-7 | The readers of a row stand at exactly one drawn row, the nearest at or before it; at a row every reader but the sender is listed once, the newest first and those without a time last; up to three are avatars, and of more the first two are ([D185](architecture.md#decision-records)); specified and proved 2026-12-21 |
@@ -305,6 +309,7 @@ attempt, successful or not, is recorded in
 | 103 | Message search | `kyubi-core::message_search` | MS-1 to MS-21 | A search finds exactly the messages every word of the query finds, and none without a word: a word that starts with `from:` or `has:` by a mark that begins with it, any other word by standing in the message's text; the results kept are the newest up to the limit, those of one time in the order found; exactly the places a word covers are highlighted, in spans that rise and do not touch; the part shown of a long text is as long as fits and begins a quarter of that before the first span, as far as the text allows; the valid edit with the greatest time stands, of equal times the last listed; and older messages are asked for until a page brings a message the search did not hold, the room's start, a page that fails or the last page allowed ([D360, D361](architecture.md#decision-records)); what an index is asked for is held by every message the query finds, so none is passed over, and senders' names are read only for a query that asks for one ([D890](architecture.md#decision-records)); words about where and when to look are taken out of the query and leave in exactly the accounts, rooms and days they name; and the lists of several accounts become one that has each message once, the newest first ([D892](architecture.md#decision-records)); specified and proved 2026-12-22, later parts 2026-12-25 and 2026-12-26 (ledger) |
 | 104 | The quick switcher's order | `kyubi-core::switcher` | QS-1 to QS-8 | The switcher lists exactly the places a query finds in their name or their words, `#` among rooms and `@` among direct messages, each once; with nothing typed, the five focused last come first, the latest ahead, then those with a mention, those with something unread and the rest as given, and the place the focus is in is last; with something typed, they stand by the steps of KT-27 over their name and their words, loose matches only where nothing fits better, and ties stand as with nothing typed ([D370, D551](architecture.md#decision-records)); specified and proved 2026-12-22, QS-2, QS-5 and QS-6 amended for D551 and proved again 2026-12-23 |
 | 99 | Kept sends | `kyubi-core::send_queue` | SQ-1 to SQ-9 | What an account's send queue kept after a failure goes again after each step of the account into `Syncing`, and, after a failed send or reports that were missed, when the account's one timer ends; a report starts that timer only while none is pending, with a delay from the sync restarts' window for the timers armed since a request was last sent (1–2 s to 30–60 s, never at once), so rooms that fail together count once; the state is read when the switch is made, for a step as for the timer, and only `Syncing` and `Error` pass, so no signed-out, paused, stopped, locked or unsupported account sends anything again and none waiting for its Tor bridge; over any run, while something is kept either its report is still to come, or the timer is pending, or a switch a step asked for is, or the account is not `Syncing`, so nothing is forgotten ([D320](architecture.md#decision-records), [D11](architecture.md#decision-records), [D6](architecture.md#decision-records)); specified 2026-12-22, amended after the audit and verified the same day |
+| 100 | Recently run commands | `kyubi-core::recent` | HY-1 to HY-8 | After a command was run from the palette, the history of them holds it first and nowhere else, and behind it what it held of others, in the same order, cut to the newest that the bound allows; so a history that began empty holds the commands run last, each once, the latest first. The palette's entries whose command is in the history stand before all others, by the newest run, those of one command by the index, and the rest keep the table's order; every entry is there once ([D334](architecture.md#decision-records)); specified, amended after the audit and verified 2026-12-23 |
 | 106 | Identity reset | `kyubi-core::identity_reset` | IR-1 to IR-26 | Over any run of inputs an identity reset deletes the old key backup only after the server took the new keys in the same reset, and does nothing before a confirmation that was not refused; every end before the keys are taken leaves the account unchanged; after it nothing can be cancelled, a step that failed is tried again where it stopped, and the only end is the finished one, after all three steps in order; one request is out at a time and no answer is lost; no stage is a dead end; a backup in the way of the new one is deleted through the core before another try; the dialog leaves out a way that loses nothing only when that way is known not to exist; the keys count as taken only when the crypto store holds a new master key with its private keys, whatever the call said; nothing else touches the account's recovery while a reset runs; and a move is offered and the reset's button shown exactly where they count. IR-1 to IR-19 specified and frozen 2026-12-22, amended after the audit and proved the same day. An account whose own device reads as unverified while it holds its self-signing key asks for its own keys again after 5 s and after another 30, never more than twice until the device has read as verified or the account has come back online, and never while a reset runs ([D393](architecture.md#decision-records); IR-20 to IR-24, specified, frozen and proved the same day). Since 2026-12-23 every account also asks for them once, 5 s after each return of its connection, whatever its device reads as, and the core says with each request whether the account may sign after it ([D396](architecture.md#decision-records); IR-20 to IR-24 amended and IR-25 and IR-26 new, specified, frozen, audited and proved that day) |
 | 108 | Completion, the emoji grid and stored drafts | `kyubi-core::completion` | CM-1 to CM-14 | A menu opens only by a sign that starts its word, so an address, `:)` and `10:30` open nothing; what an entry replaces holds no white space and no mention and ends with the word the caret stands in, before a comma, a bracket or a full stop behind it; a command is completed only where the draft would be run as one; the arrows reach every cell of the emoji grid and never land on none; what was typed is never replaced by a stored draft, and an emptied draft takes the stored one away at once ([D410, D411, D412, D413](architecture.md#decision-records)); specified and proved 2026-12-22, CM-14 on 2026-12-26 |
 | 109 | The status bar | `kyubi-core::status_bar` | BA-1 to BA-11 | A message stays 60 ms for each character, at least 6 s and at most 20 s, and a failure or a message that is kept has no limit; a hidden bar is drawn while it has a message; an account that syncs is fine, one that connects, waits for Tor or is paused waits, and any other is in trouble; routes are said for all accounts once one does not go directly; at most six accounts are drawn, in the list's order, those in trouble chosen first, then those that wait ([D420](architecture.md#decision-records)); specified and proved 2026-12-22. A press on a view's button puts away the dock in which the view is on screen, by hiding it or, where it hides itself then, by moving focus to the centre, and otherwise opens the view ([D436](architecture.md#decision-records), BA-10 and BA-11); specified and proved 2026-12-23 |
@@ -368,6 +373,7 @@ attempt, successful or not, is recorded in
 | 170 | Bot buttons | `kyubi-core::bot_button` | BB-1 to BB-12 | Of the buttons under a bot's message the first 50 that have an ID of their own and something to show are drawn, in the bot's rows if those hold and else in one; a press on one does nothing for exactly the first of eleven reasons that holds, and else opens an address that is `https`, `http` or a Matrix link, asks before it copies, shows a form or sends a command; no command is sent without a value for each required parameter, or while the send queue still has the last one, a link and a copy ask nothing of the room, and a form is sent only with every field in order, or names the first that is not ([D921](architecture.md#decision-records)); specified 2026-12-26 and changed after its audit; proved the same day |
 | 171 | See-through surfaces | `kyubi-core::see_through` | TW-1 to TW-17 | A window is see-through only where that is asked for and the system can draw it, no picture is drawn behind everything in it, high contrast is off or the effect is wanted there too, and the system's transparency is not off or the effect is the user's own; each part of it is wanted as opaque as is said for it, and else as `auto` has it, which no gap between panels changes; menus, dialogs, tooltips and a panel that lies over the centre are solid, unless less is asked for and neither high contrast nor the system's setting forbids it, as they do an effect; where a colour lies over something Kyubi does not control, it covers as little as it may while every ink still has its contrast on whatever can be seen there, for every shade that can be behind, which is every colour behind a window and every one between the darkest and the lightest of a picture, and either rounding, and it is solid where nothing less will do; and a colour is made readable on such grounds by the fewest steps towards white or black, or the answer says that none will do; and a grain on such a ground is as strong as is wanted, or the strongest with which every ink still has its contrast; and the shades that are answered for a ground with a grain, for what lies on it, are exactly what can be seen there ([D883, D884, D885, D1002, D1004, D1008, D1133](architecture.md#decision-records)); specified and proved 2026-12-26, and TW-15 as D1133 changed it and TW-16 on 2026-12-27; TW-1 as D1222 changed it and TW-17, why another effect is drawn than the one asked for, on 2027-01-01 |
 | 172 | Strengthened colour schemes | `kyubi-core::strong_scheme` | HC-1 to HC-7 | A high-contrast scheme is made from an ordinary one, whatever its colours: every ground goes two thirds of the way to white in a light scheme and to black in a dark one, then texts and what is filled with a colour by the fewest steps to 7:1 on every ground, the lines of controls to 4.5:1, and the text on a filled colour to 7:1 on it; with one ground there is always an answer ([D1003](architecture.md#decision-records)); specified and proved 2026-12-26 |
+| 199 | Parts a theme takes from others | `kyubi-core::theme_parts` | TX-1 to TX-8 | A theme can say which other theme a part of the interface comes from: of a theme with what it extends the first that says anything counts, and all that gives the part to the theme named comes directly after it and before the rest; the theme taken from brings its own take along, up to a theme that is not there, one that was already asked, or eight takes; the theme of the user's setting still comes before the chosen one and Kyubi's own after both; each theme is there once and none is lost, also where themes take from each other; the answer tells every take that was followed, why its chain stopped, and the take at which they end with the reason; and where no theme says anything the order is that of component 156 ([D1210](architecture.md#decision-records)); specified, amended after its audit and proved 2027-01-01 |
 | 173 | Fonts a theme brings | `kyubi-core::theme_fonts` | FT-1 to FT-6 | A theme's folder may be one font exactly when it has 1 to 16 files, each of at most 32 MiB and all together of at most 64 MiB; no file of it goes to the cleaner, and the font is neither drawn nor handed to the system, without the user's yes to exactly these files, also where a yes was taken back after they were cleaned; the user is asked exactly when there is no answer, a no is neither asked about again nor said as a fault, and that a font can't be used is said exactly when the user said yes and the cleaner refused it; a name means a theme's folder before Kyubi's own font before one the system has ([D1006, D1005](architecture.md#decision-records)); specified, audited and proved 2026-12-26 |
 | 174 | Ticks | `kyubi-core::ticks` | TC-1 to TC-15 | Several things of a list are ticked beside the selection, which the keys and a plain click move without touching a tick; a tick turns one thing over, in every row it has; a range ticks its rows, or takes their ticks off, beside what was ticked when it was started, gives back what it no longer covers and leaves what has no row; a menu opened with the pointer is about the ticked ones or its row alone, and changes no tick; *all* leaves what a filter hides; only what is gone from the list loses its tick; an act takes what is ticked, in the order of the list and each once, else the selected row, and nobody once everything ticked has left the list; one reaction to several messages is added to those that lack it, or taken back where none does ([D1010, D1011](architecture.md#decision-records)); specified, audited and proved 2026-12-26 |
 | 175 | Several rooms at once | `kyubi-core::several_rooms` | MR-1 to MR-15 | A setting the user did not edit is in no change; rooms are said to agree only where all that have the setting were read and do, and one that could not be read is neither called the same nor changed; every room and every edited setting is exactly one of a change, left out, so already, impossible with its reason, or without such a setting, spaces get nothing that only rooms have, and the button counts the changes, their rooms and their spaces; only changes that stood in the list can be made, and only while everything left to do in their room has the value and the spaces that were shown; a room's power levels go once, together and last; and a request takes both that check and moderation's permit, for the same room, setting, value and old levels, or gives the room's changes back ([D1020, D1021](architecture.md#decision-records)); specified, revised and proved 2026-12-26 |
@@ -377,8 +383,9 @@ attempt, successful or not, is recorded in
 | 180 | Which avatars load, and which are kept | `kyubi-core::avatar_queue` | AV-1 to AV-10 | No want waits twice, at most 256 wait for an account and at most four are fetched; the newest batch of wants goes first, and in a batch the one that was ready first; what no longer fits is named, so that it can be asked for again, and nothing else is lost; a want asked for anew during its load is tried once more if it does not come; a window with more than 1,024 images drops the one drawn longest ago and never one on the screen ([D1155](architecture.md#decision-records)); specified, audited and proved 2027-01-01 |
 | 181 | The poll form | `kyubi-core::poll` (`form`) | PO-1 to PO-10 | The form of a new poll has 2 to 20 answer fields under keys that are never used again, the last one empty unless there are 20, and never two empty ones at the end beyond the first two; the field that is written in never goes, one that is taken out hands the keys to the one before it, and one that is moved stands where it was put, behind no empty field at the end; how many a person may choose is never less than one nor more than the answers there are, so that a poll it gives lacks at most its question or its answers ([D1050](architecture.md#decision-records)); specified, audited and proved 2026-12-26 |
 | 182 | The account's own name and picture in one room | `kyubi-core::own_member` | OM-1 to OM-6 | `/myroomnick` and `/myroomavatar` write the account's member event only where that says that the account is in the room, so they never join one; a blank name or address is refused, a value that is there already is not written again, and else exactly the text asked for is, or with `--clear` the account's own, and no field where it has none; every field that was read is written back but the one changed, `membership`, `join_authorised_via_users_server`, `reason` and `third_party_invite` ([D469](architecture.md#decision-records)); specified and proved 2026-12-26 |
-| 183 | The profile network map | `kyubi-core::network_map` | NM-1 to NM-13 | Only the active profile's running accounts contribute nodes, edges or `seen_by` entries, own accounts fold into `Account -> Room` edges, directed space edges follow SR-6 canonical vs. listed rules with symmetric opposing-arc flags and no self-loops or duplicates, shared rooms merge by maximum without double-counting, single-account filtering preserves endpoint integrity, two-stage people capping ranks by activity, shared emitted-room count, then lower ID and preserves every candidate cross-room edge for kept people, dual integer log scores are monotone in `0..=1000`, opening a room seen by 2+ accounts under `All accounts` asks instead of picking silently, canonical hulls keep only `Canonical` children, and keyboard stepping wraps deterministically ([D1070, D1071](architecture.md#decision-records)); specified, audited and proved 2026-12-29 |
+| 183 | The profile network map | `kyubi-core::network_map` | NM-1 to NM-13 | Only the active profile's running accounts contribute nodes, edges or `seen_by` entries, own accounts fold into `Account -> Room` edges, directed space edges follow SR-6 canonical vs. listed rules with symmetric opposing-arc flags and no self-loops or duplicates, shared rooms merge by maximum without double-counting, single-account filtering preserves endpoint integrity, two-stage people capping ranks by activity (within a room by the messages there, over the map by those in all its rooms together), shared emitted-room count, then lower ID, puts one person who is kept before all others, and preserves every candidate cross-room edge for the people shown, dual integer log scores are monotone in `0..=1000`, opening a room seen by 2+ accounts under `All accounts` asks instead of picking silently, canonical hulls keep only `Canonical` children, and keyboard stepping wraps deterministically ([D1070, D1071](architecture.md#decision-records)); specified, audited and proved 2026-12-29, NM-8 and NM-9 again on 2027-01-01 for [D1273](architecture.md#decision-records) |
 | 211 | One run at a time | `kyubi-core::reruns` | RU-1 to RU-7 | Work that reads what keeps changing never runs twice at once; whatever changes while it runs leads to one more run after a pause, and what the user waits for to one right after it, so that over any run of inputs no change is lost and none puts a run off; nothing runs again by itself, and a view that closed and opened again starts no second run beside the first ([D1274](architecture.md#decision-records)); specified and proved 2027-01-01 |
+| 212 | Member lists of the network map | `kyubi-core::member_lists` | ML-1 to ML-7 | A list that was fetched is never taken for one that was not, a room's list is fetched through one connected account and not again while one of those shown holds it whole, and what is fetched is every list that is missing, or only if none is the outdated ones, the smallest rooms first ([D1270, D1271](architecture.md#decision-records)); specified and proved 2027-01-01 |
 | 215 | The numbers of the map's controls | `kyubi-core::map_controls` | MC-1 to MC-4 | A typed number is itself or the end it is beyond; − and + go to the next mark of a scale whose steps grow with the number, always move unless at the end, and take each other back; a slider's ends are the least and the greatest number, and further along is never less |
 | 184 | A message on one line | `kyubi-core::rich_line` | OL-1 to OL-8 | Of a sanitized message the line over a reply holds the text and the images in their order, each covered exactly when a spoiler node holds it and naming the Matrix link it is in; nothing of a quotation or a table and of a `details` only its own `summary`, the first; where nothing shows, whether the message has nothing to draw or the line left it out; one space exactly where a block or a line ends between two parts; of a code block its first line; and at most 512 bytes and 128 parts, with nothing missing before a cut and every cut said ([D696](architecture.md#decision-records)); specified, audited and proved 2026-12-26 |
 | 185 | Encrypted room state | `kyubi-core::encrypted_state` | ST-1 to ST-9 | From inside an encrypted state event a value is taken only if its sender encrypted it, it is the state its key names and it is of no type a homeserver has to read; a room whose state was ever encrypted stays so; an encrypted value that can be read is shown over any plain one, and one that can't, or a plain one in such a room, is never shown without a mark; nothing leaves for such a room in the clear but the types a homeserver acts on or knows anyway; a value is sent again only as it is shown, and nothing is sent for a new member while the user does nothing, unless they turned that on ([D1090 to D1094](architecture.md#decision-records)); specified, audited and proved 2026-12-26 |
@@ -388,6 +395,7 @@ attempt, successful or not, is recorded in
 | 189 | Sharing a space's history ahead | `kyubi-core::history_ahead` | HA-1 to HA-17 | An invitation to a space lists the encrypted rooms that let in the members of this very space, that the space lists and whose history is open, at most 200; the keys of a ticked one go along only while everything holds that a share by hand asks for, by component 186's own function, to the identity that was invited, within seven days, and never after the invitation was declined, taken back, stopped or replaced by another account's, which the notes are asked once more for each device; the account notes what it sent, up to fixed limits at which it forgets and never sends more; a room's notice names only people the notes name, who came by the space and lack something, once each, and *Not now* holds; with *Ask me* a ticked room's keys can still go along or the notice asks; what goes by itself is a ticked room, on the occasion the user chose, once; a bundle is taken without a question only from who invited the account to a space it accepted, within a day of joining, on this device and without an invitation to it, a room that lets in that space, and only once the user opens the room, or within an hour of the joining while it is open ([D1104 to D1107](architecture.md#decision-records)); specified 2026-12-26, revised twice 2026-12-27 after its audits, proved the same day |
 | 191 | Letting go of old messages | `kyubi-core::history` | HL-1 to HL-10 | A message is deleted for its age only once it is older than the setting allows, and by a clock that an answer of the homeserver over a new connection vouches for; what makes room is the oldest, by whole days, and the newest day stays; the accounts of a profile share its space by one level, so that nobody gives way for somebody who has less; a cut goes back only where the settings allow more; and after any run of syncs, crashes, pages and deletions nothing is missing without a gap or a cut on record, and what the search claims about since when nothing is missing stays true ([D894](architecture.md#decision-records)); specified, audited, amended and proved 2026-12-27 |
 | 192 | Which account keeps a shared room | `kyubi-core::history` | KR-1 to KR-13 | In a room whose messages all its members may read, an account of the profile leaves what is older than it has followed the room to another one only if that one fetches it itself, wants all that it wants, keeps it as long and ignores nobody whom it doesn't; coming further doesn't change who does it; any other room each fetches for itself; and a search asks the other's index for exactly the moments that its own cannot answer for, brings back nothing that it knows to be deleted or changed, and claims exactly what one of the two covers, where they join ([D895](architecture.md#decision-records)); specified, audited twice, amended and proved 2026-12-27 |
+| 194 | When the window is frozen | `kyubi-core::freeze` | FZ-1 to FZ-5 | The window counts as frozen with the first tick at which it has been silent for five seconds, and a tick of more than two counts for nothing, so a computer's sleep adds nothing to it; a freeze is looked at after 5, 10, 20 and so on up to 640 seconds, eight times in all; over any run each freeze that began is over exactly once, unless it still lasts; a panic gets a report once for each place and five times a run at most ([D1160](architecture.md#decision-records)); specified, audited, frozen again and proved 2027-01-01 |
 | 195 | The settings outline | `kyubi-core::settings_outline` | OU-1 to OU-7 | In the settings editor's list of sections each area with a section listed has one heading, right before the first of them, folded or not; its sections are in the list, in their order, exactly where it is not folded or a search is on, and a section that is all of its area, as Labs, always and without a heading; the section in view is marked, or its area's heading where it is not in the list; one press turns one area's fold over and no other's, and the key for all folds every area listed, or unfolds them where none is open ([D1192](architecture.md#decision-records)); specified and frozen 2027-01-01, proved 2027-01-02 |
 | 197 | The limits of received media | `kyubi-core::media_limits` | BL-1 to BL-7 | The six numbers of `messages.media_limits.*` become limits in bytes and milliseconds: each is held to its range first, whatever a file of settings says; what loads by itself is never over what loads on a click, nor a text's preview over what the viewer shows; a larger number lowers no limit; no limit is over what may be handed to a decoding process; and without settings they are 8 MiB, 64 MiB, 1 MiB, two seconds, 256 KiB and 4 MiB, which is what the components had before ([D1202](architecture.md#decision-records)); specified 2027-01-01, not proved yet |
 | 201 | What the system says of looks | `kyubi-core::system_looks` | OW-1 to OW-9 | A setting that follows the system holds exactly where the system says yes, and one that is on or off decides alone; less transparency that was asked for in Kyubi is not got round by an effect of the user's own, and nor by a picture, and refused it is as if the system allowed it; the zoom times the system's text size stays from 50 to 300 percent; the first font of a list that is installed is taken; of a theme's `[platform.*]` tables exactly those for this desktop count, the narrower one first; a colour of the system's is taken as it is, only where there is one, the setting allows it and it fits high contrast, and else the theme's fallback; and a mix lies between its two colours ([D1220, D1221](architecture.md#decision-records)); specified and proved 2027-01-01 |
@@ -403,6 +411,7 @@ attempt, successful or not, is recorded in
 | 225 | The wish to choose a profile | `kyubi-core::choose_profile` | CP-1 to CP-5 | What a second start hands over is a link from outside, the one word `profiles`, or nothing that Kyubi takes, and no bytes are both; what is written for either reads back as the same; a start with the wish activates no profile, whatever else it was told, and one without it does what PF-1 says; and a Kyubi that runs opens the profile switcher where it is closed, leaves an open one as it is, and waits while the passphrase is asked for ([D1340](architecture.md#decision-records)); specified, audited and proved 2027-01-01 |
 | 227 | What the picture of a Tor circuit says | `kyubi-core::tor_circuit` | TR-1 to TR-10 | A circuit is drawn from this computer to the homeserver with each of its hops once and in order, an onion homeserver has a meeting relay and no exit, and a list of hops that no circuit has gives no picture; an account's page shows circuits only under kyubi's own Tor, while the account can be connected, and only from an answer about the very actor it has now that is at most ten seconds old, so that after "New Tor circuit" the old one is never shown as the new; the helper is asked only for a page that is watched and shows what it answers, three seconds after the last question or ten after one without an answer, so that a lost answer does not end the asking ([D1350](architecture.md#decision-records)); specified, audited, amended and proved 2027-01-01 |
 | 229 | An account's line | `kyubi-core::task_line` | TQ-1 to TQ-10 | What the user waits for on screen is under way at once and is counted against nothing; of an account's commands and of what goes on behind no more than the line's width is under way together; a command goes before what goes on behind, and of one rank the one that stood first, so two commands take turns step by step; what goes on behind begins only once nothing awaited and no command has been in the line for half a second; the homeserver's pause holds for both, and never gets shorter; where there is room somebody is always next, at once or after exactly the time that is named, and nobody who left holds anybody up ([D1361](architecture.md#decision-records)); specified, audited and proved 2027-01-01 |
+| 231 | The same file again | `kyubi-core::same_file` | SF-1 to SF-4 | A message to another room names the address and key of a received file only if the same account received it and sends it, the file is encrypted, on a server and not known to be altered, the setting is on for both rooms, the room it goes to is known to be encrypted and does not refuse what was not found clean; the permit is for one account, one room and one file, and is spent; and the review opens on the file itself only where this holds for every room it goes to ([D1372](architecture.md#decision-records)); specified and proved 2027-01-02 |
 | 236 | What a change names | `kyubi-core::event_lines` | EL-1 to EL-10 | The names in a change of the room have their colours always, never, or while the pointer or the selection is on the line; a link between a space and a room is told as added only where none is known to have stood, so one that is sent again with another `suggested` or `order` is told as recommended or moved; a server is asked about a room that is named exactly where the account is neither in it nor invited nor asking to join, and its information opens exactly where it is in it ([D1406 to D1408](architecture.md#decision-records)); specified, audited and proved 2027-01-02 |
 
 Components 8 to 39 are decisions that
@@ -515,7 +524,7 @@ what stays unverified around it.
 | matrix-sdk and ruma glue in `kyubi-matrix` | Third-party types and async APIs. The glue converts SDK state into the plain snapshots the core decides on. Timeline merging and local-echo reconciliation are candidate islands. |
 | serde, JSON Schema, JSONC, YAML and TOML parsing and lossless editing in `kyubi-settings` | `Debug` and `serde::Serialize` are listed as not supported ([features.md][features]), and the editors are third-party CSTs. Property tests and fuzzing cover them ([configuration.md](configuration.md)). The conversion of parsed documents into core layers is a candidate island. |
 | Decoding, re-encoding and metadata parsing in `kyubi-media` | Library work (`image`, `moxcms` and the metadata parsers in [privacy-and-security.md](privacy-and-security.md#metadata-in-content)), EX-3 and EX-5. What is sent is component 17's decision; converting the parsers' findings into its inventory is a candidate island. |
-| Cryptography: Megolm, Olm, store encryption, Argon2id, key export files | Owned by matrix-sdk-crypto and audited crates. kyubi decides *which* local account may decrypt for another, never *how* anything is encrypted or decrypted. |
+| Cryptography: Megolm, Olm, store encryption, Argon2id, key export files | Owned by matrix-sdk-crypto and audited crates. kyubi decides *which* local account may decrypt for another, never *how* anything is encrypted or decrypted. Parts are proved by others with other tools: [what, and on which system](research/2027-01-02-verified-and-post-quantum-crypto.md#what-kyubi-uses-and-what-is-proved-of-it) (2027-01-02). |
 | `Debug`, `Display` and log formatting | Unsupported for verification; implemented outside `verus!{}`. `kyubi-core` holds them in one module, `fmt`, outside `verus!{}`: impls only, no logic ([D30](architecture.md#decision-records), [Q26](open-questions.md#for-the-user)). |
 
 `kyubi-core` never holds secrets: the key-pool policy sees account
@@ -642,11 +651,13 @@ the choice is the core's. The cases:
 - which records of a library are harmless warnings: the module, the
   start of the text and the error of each (`kyubi`'s `logs/harmless.rs`,
   D772, 2026-12-26; [6. Log redactor](#6-log-redactor)). One of them
-  must also be about nobody among the user's own accounts. Likewise
-  which fields and texts of a library name a device (`logs/devices.rs`,
-  D775), and which of its spans names a room. Not proved: that the texts
-  are the libraries'; tests hold them as the locked versions write them,
-  each beside a real failure that must stay a warning.
+  must also be about nobody among the user's own accounts, and since
+  2027-01-02 another too, while two must be about a message sent more
+  than a week ago (D1433). Likewise which fields and texts of a library
+  name a device (`logs/devices.rs`, D775), and which of its spans names
+  a room. Not proved: that the texts are the libraries'; tests hold them
+  as the locked versions write them, each beside a real failure that
+  must stay a warning.
 - how long a connection waits for the answer to an HTTP/2 ping: one
   literal for Tor and one for the other routes (`kyubi-net`'s
   `pings.rs`, [D1170](architecture.md#decision-records), 2027-01-01).
@@ -716,7 +727,7 @@ existing one:
 | Which threads are treated as subscribed, what a thread adds to its own and its room's badge, whether a thread reply notifies, which threads the thread list's filter shows, and whether the subscription toggle is offered | [27. Thread rules](#27-thread-rules) | [features-and-mscs.md](features-and-mscs.md#threads), MSC4306 |
 | Which account pages a space's hierarchy, and the `HierarchyPermit`; whether a child's preview is read from the account's own store or asked of its homeserver; whether a list of a space browser is asked for a page, which list a join goes through, what collapsing a subspace drops, whether a row is removed or expands, whether a move of the selection asks for a page, and what `Open` and `Join` do with the selected row | [28. Space hierarchy paging](#28-space-hierarchy-paging) | [features-and-mscs.md](features-and-mscs.md#spaces), [D11](architecture.md#decision-records) |
 | Which of the feature modules' registrations are kept when two name the same thing (module IDs, event types, actions, renderer keys, slash commands and default bindings), which are reported, and whether kyubi then starts; how a module's flag is read for the check of its declaration | [29. Registry duplicates](#29-registry-duplicates) | [features-and-mscs.md](features-and-mscs.md#the-featuremodule-trait), [D10](architecture.md#decision-records) |
-| Terms 2 and 3 of the timeline filter: the claim set of a timeline, the deny list, whether an event is admitted, and whether an open timeline is built again after a gate change | [30. Timeline filter](#30-timeline-filter) | [features-and-mscs.md](features-and-mscs.md#timeline-filter-composition), [D10](architecture.md#decision-records) |
+| Terms 2 and 3 of the timeline filter: the claim set of a timeline, the deny list, whether an event is admitted, whether an open timeline is built again after a gate change, and whether a replaced list asks for its first screen again | [30. Timeline filter](#30-timeline-filter) | [features-and-mscs.md](features-and-mscs.md#timeline-filter-composition), [D10](architecture.md#decision-records) |
 | Which renderer key a row is looked up by, whether the key's holder or the generic fallback draws it, and which row of the fallback's table applies | [31. Renderer choice and fallback row](#31-renderer-choice-and-fallback-row) | [features-and-mscs.md](features-and-mscs.md#renderer-registry), [D10](architecture.md#decision-records) |
 | Whether the composer's draft is a message, an escaped message or a slash command, and where the command's name and arguments are | [32. The composer's draft](#32-the-composers-draft) | [features-and-mscs.md](features-and-mscs.md#composer-slash-commands) |
 | What an edit of the draft does to its mentions and which edit is carried out on the text; what one press of `escape` in the composer does; whether `enter` accepts a completion or sends | [32. The composer's draft](#32-the-composers-draft), SL-6 to SL-13 | [ui-and-keyboard.md](ui-and-keyboard.md#the-composer) |
@@ -747,6 +758,7 @@ existing one:
 | Whether a link in a message opens at once or asks, in which browser, what the panel offers, marks and warns of, whether the address passes one site off as another, what "Don't ask again" makes of the consent, and whether a Tor Browser that already runs gets the link | [158. Which browser a link opens in](#158-which-browser-a-link-opens-in) | [D900, D901, D902](architecture.md#decision-records) |
 | Whether a room has a topic, and which of the forms its event holds is shown | [163. Which form of a room's topic is shown](#163-which-form-of-a-rooms-topic-is-shown) | [D950](architecture.md#decision-records) |
 | Which themes give a part of the interface its values and in which order, why a theme's chain stopped early, which layer's value wins, the nearest colour that has a contrast on given backgrounds, and the colour a security mark is drawn in | [156. Theme lookup](#156-theme-lookup) | [D881, D883, D885](architecture.md#decision-records), [plans/runtime-theming.md](plans/runtime-theming.md#which-value-wins) |
+| Which themes give a part its values where a theme says itself which other theme it takes the part from, and which of those takes lead to no theme | [199. Parts a theme takes from others](#199-parts-a-theme-takes-from-others) | [D1210](architecture.md#decision-records) |
 | What colours a high-contrast scheme has that is made from an ordinary one | [172. Strengthened colour schemes](#172-strengthened-colour-schemes) | [D1003](architecture.md#decision-records) |
 | Whether the files a theme brings may be one font, what is done about it before and after the user was asked, and whether a font's name means a theme's folder, Kyubi's own font or the system's | [173. Fonts a theme brings](#173-fonts-a-theme-brings) | [D1006, D1005, D888](architecture.md#decision-records), [plans/runtime-theming.md](plans/runtime-theming.md#fonts-from-a-theme) |
 | The interface zoom after a zoom action, from the zoom in force | [74. Interface zoom](#74-interface-zoom) | [D170](architecture.md#decision-records) |
@@ -759,6 +771,7 @@ existing one:
 | What `enter` or `o` does on a message: the viewer, the sound in the message, the save dialog, its first link or nothing | [97. Received files](#97-received-files), RF-7 | [D301, D570](architecture.md#decision-records) |
 | The media viewer's zoom after a step or a click, from the scale on screen and the one that fits | [97. Received files](#97-received-files), RF-8 to RF-11 | [D301](architecture.md#decision-records) |
 | Whether the bytes of a received file may be kept in the account's store, saved, opened in another program or sent on, and the `FilePermit`; which reason is given against it | [97. Received files](#97-received-files), RF-12 to RF-17 | [D841, D637, D300](architecture.md#decision-records) |
+| Whether a forwarded file may be sent as the same file, address and key, to one room or to every one of several, and the `SameFilePermit` | [231. The same file again](#231-the-same-file-again) | [D1372](architecture.md#decision-records) |
 | Which row a reader stands at, the order of a row's readers and how many of them are avatars | [78. Row readers](#78-row-readers) | [ui-and-keyboard.md](ui-and-keyboard.md#read-receipts), [D185](architecture.md#decision-records) |
 | What the text behind a slash command's name gives it, or what is wrong with it; what the word at the caret is and which flags are offered; what a quoted value stands for; whether a draft is a command behind white space; whether two names are one slip apart; what an argument names: a user, a room, a pattern or nothing certain; whom a pattern of user IDs matches and whether it names everybody | [114. The command language](#114-the-command-language) | [D460, D461, D462](architecture.md#decision-records) |
 | Which profile launch activates; which profile is shown after another is shown or disconnected; when an account starts or stops within its profile and when each profile stops at a quit; whether two profiles share an address; a new profile's name; whether the window is hidden from capture during a switch; a renamed profile's name; whether a profile may be renamed or deleted or an account moved, one at a time, in which steps, and how it ended | [92. Profiles](#92-profiles) | [D134, D240, D241, D242, D243, D244](architecture.md#decision-records) |
@@ -770,6 +783,7 @@ existing one:
 | Which message may be edited, which one `up` in an empty composer edits, which text an edit starts from, what becomes of the draft it puts aside and what sending it does; whether a message may be deleted, and whether by a redaction or from the send queue; which request holds back a room's sends; what of a message is forwarded, and what becomes of it in the chosen room's panel | [93. Message edits and deletions](#93-message-edits-and-deletions) | [ui-and-keyboard.md](ui-and-keyboard.md#the-composer), [D250](architecture.md#decision-records), [D251](architecture.md#decision-records), [D252](architecture.md#decision-records) |
 | What the composer's completion menu completes at the caret and which bytes an entry replaces; which entry is selected after a step, and whether a space follows the one taken; which cell of the emoji grid an arrow goes to; whether a stored draft is shown, when a draft is stored or removed, and what a changed draft does to another composer of its context | [108. Completion, the emoji grid and stored drafts](#108-completion-the-emoji-grid-and-stored-drafts) | [ui-and-keyboard.md](ui-and-keyboard.md#the-composer), [D410, D411, D412](architecture.md#decision-records) |
 | Which places the quick switcher and a new-tab panel list for a query, and in which order | [104. The quick switcher's order](#104-the-quick-switchers-order) | [D370](architecture.md#decision-records) |
+| Whether the tooltip of a row of the navigator shows the room's latest message | [70. Room order](#70-room-order), RO-10 | [D1404](architecture.md#decision-records) |
 | Whom the line of a room's latest message names in the navigator, and whether the name stands before the message or begins it | [70. Room order](#70-room-order), RO-9 | [D452](architecture.md#decision-records) |
 | Whether a room is drawn with a person's outline or a room's, and with which picture | [14. Room list](#14-room-list), RL-25 and RL-26 | [D1380](architecture.md#decision-records) |
 | Where a change of the navigator's order goes, when `navigator::UseUsualOrder` is offered, and which order a space shows before and after the account's answers and reports | [113. A space's own room order](#113-a-spaces-own-room-order) | [D450](architecture.md#decision-records) |
@@ -781,6 +795,7 @@ existing one:
 | Which nodes, directed canonical/listed space edges, dual scores, people caps, canonical hulls, keyboard steps and multi-account room-open decisions the active profile's network map shows | [183. The profile network map](#183-the-profile-network-map) | [D1070](architecture.md#decision-records), [plans/network-map.md](plans/network-map.md) |
 | What a typed number, a press of − or + and a place on a slider make of a number in the map's controls | [215. The numbers of the map's controls](#215-the-numbers-of-the-maps-controls) | [D1293](architecture.md#decision-records) |
 | When the network map reads an account again, and when it builds its graph again | [211. One run at a time](#211-one-run-at-a-time) | [D1274](architecture.md#decision-records) |
+| Which member lists the network map lacks, and through which account each is fetched | [212. Member lists of the network map](#212-member-lists-of-the-network-map) | [D1270, D1271](architecture.md#decision-records) |
 | Whether an edit of a room's settings or permissions may be sent, and what it asks first | [115. Moderation](#115-moderation), MO-11 to MO-15 and MO-22 | [D471](architecture.md#decision-records) |
 | Which servers an access list lets in, what an edit makes of it, and whether it may be sent | [115. Moderation](#115-moderation), MO-16 to MO-20 and MO-23 | [D472](architecture.md#decision-records) |
 | What a page for several rooms says of rooms that differ, which changes the user agrees to there, which are of rooms and which of spaces, what may still be sent to a room just before each request, and in which order | [175. Several rooms at once](#175-several-rooms-at-once) | [D1020, D1021](architecture.md#decision-records) |
@@ -817,6 +832,7 @@ existing one:
 | How many unread messages the taskbar's icon counts, what it shows of them, and when it starts and stops asking for attention | [152. The taskbar's icon](#152-the-taskbars-icon) | [D830, D831](architecture.md#decision-records) |
 | Which avatar an account loads next, which are put off, and which image a window drops | [180. Which avatars load, and which are kept](#180-which-avatars-load-and-which-are-kept) | [D1155](architecture.md#decision-records) |
 | How far a notch of the wheel and a jump to a message scroll in each frame, and when that ends | [179. Smooth scrolling](#179-smooth-scrolling) | [D1040, D1041](architecture.md#decision-records) |
+| What the history of the commands run from the palette holds after one more, and in which order the palette's entries stand before anything is typed | [100. Recently run commands](#100-recently-run-commands) | [D334](architecture.md#decision-records) |
 | How many lines and pixels a turn of the wheel is, also of a wheel that scrolls one screen at a time | [219. How far the wheel scrolls](#219-how-far-the-wheel-scrolls) | [D1310](architecture.md#decision-records) |
 | Which commands the command palette lists for what is typed, and in which order | [122. The palette's order](#122-the-palettes-order) | [D550](architecture.md#decision-records) |
 | Which request a preview of a room not joined may send, which of the events that came it draws and with which text, and what it says when it draws none | [143. Previews of rooms not joined](#143-previews-of-rooms-not-joined) | [D730, D731](architecture.md#decision-records) |
@@ -21742,6 +21758,10 @@ pub enum DiffKind { Append, Clear, PushFront, PushBack, PopFront, PopBack,
                     Insert, Set, Remove, Truncate, Reset }   // eyeball_im::VectorDiff's variants
 pub fn refills_first_screen(batch: &[DiffKind]) -> (refill: bool)
     ensures refill == exists|i| 0 <= i < batch@.len() && (batch@[i] is Clear || batch@[i] is Reset);
+pub fn asks_for_first_screen(batch: &[DiffKind], rows: usize, screen: usize, fetched: bool)
+    -> (ask: bool)
+    ensures ask <==> fetched && rows < screen
+        && exists|i| 0 <= i < batch@.len() && (batch@[i] is Clear || batch@[i] is Reset);
 
 pub fn rebuild_due(table: &[EventTypeEntry], before: &[bool], after: &[bool]) -> (due: bool)
     ensures due == exists|kind, name| spec_admits(table@, before@, kind, name)
@@ -21808,9 +21828,8 @@ and `org.matrix.call.sdp_stream_metadata_changed`; `m.call.notify` and
 - EF-8. A claim set answers as its table does. For the claim set of a
   table and a list of resolved gates, `admits` answers what EF-4 says of
   that table and those gates.
-- EF-9. Determinism and totality. The five functions have no
-  precondition, never panic, and their answers depend only on their
-  arguments.
+- EF-9. Determinism and totality. No function here has a precondition or
+  panics, and their answers depend only on their arguments.
 - EF-10. A refill follows a replaced list (added 2026-12-04).
   `refills_first_screen(batch)` answers `true` exactly when the batch of
   diffs, given by their kinds, holds a `Clear` or a `Reset`: the SDK
@@ -21829,6 +21848,14 @@ and `org.matrix.call.sdp_stream_metadata_changed`; `m.call.notify` and
   is never due between equal claim sets or equal gates. A message-like
   type the protocol table does not deny never makes one due: the
   fallback admits it while no module claims it.
+- EF-12. A list given again is not a list cut short (added 2026-12-25
+  for bug B687 of the [bug ledger](bug-ledger.md), proved 2027-01-02).
+  `asks_for_first_screen(batch, rows, screen, fetched)` answers `true`
+  exactly when the account's turn to ask for the timeline's first screen
+  has come (`fetched`, D333), the batch replaces the list (EF-10) and
+  fewer than `screen` rows are left once the whole batch is applied.
+  EF-10 keeps saying whether the list was replaced, which the panels ask
+  too (TL-13); whether the account then asks for a page is EF-12's.
 
 Where this section and features-and-mscs.md say different things, they
 were reconciled on 2026-12-03 as follows. The design lists the event's
@@ -21881,6 +21908,55 @@ changed this for an old one. Readings, where the design is silent:
   whether a module may read a message-like type at all is finding G-7,
   not settled here.
 
+EF-12 is there because a clear or a reset has more than one cause, and
+not each leaves rows missing (matrix-sdk and matrix-sdk-ui 0.20.1,
+eyeball-im 0.9.1 and eyeball-im-util 0.11.0, read 2026-12-25). After a
+limited sync with a gap the event cache keeps its last chunk, and the
+timeline gives a clear and that chunk's rows. To a reader that fell more
+than 32 updates behind, eyeball-im gives one reset with the list as it
+stands then. That reset takes the place of every diff the reader missed,
+a cut among them, so a reset cannot simply be let off, and the count
+decides. Before EF-12 every replaced list asked for a page. Readings,
+where the design is silent:
+
+- `rows` is the length of the list the account keeps of its timeline,
+  after the last diff of the batch. It counts every row the SDK gives:
+  messages, state changes, date dividers, the read marker, the
+  timeline's start and messages still being sent. It does not count what
+  the filter keeps out, nor rows the SDK holds back at the front of a
+  live timeline (it shows twenty at most of a list just built, until
+  something pages). `screen` is a number of events, `FIRST_SCREEN`, as a
+  page is asked for. So 30 rows can stand for a few messages less than
+  30, and a list cut to so many is not filled. The panel's own watch
+  pages when the user nears the start
+  ([component 36](#36-timeline-list)), so nothing is out of reach. The
+  same holds of rows a panel draws nothing of, or folds into one line,
+  such as changes of membership: they count, so a list cut to thirty of
+  them is not filled by EF-12.
+- A list cut short that still holds a first screen asks for nothing,
+  though rows it had are gone from it. They come back by paging.
+- A short list asks again each time it is replaced, also where nothing
+  is missing: a room with little history, or one of whose events the
+  filter admits few. Where the SDK knows that the room's start is
+  reached it answers itself; elsewhere this costs one page, as before.
+- A list that grows short with no clear and no reset asks for nothing.
+- `fetched` is said from the moment the account begins to ask for the
+  timeline's first screen, not from when the answer is there, so a cut
+  that comes meanwhile is filled again. A timeline built again waits for
+  a turn of its own.
+- A list cut before that turn therefore stays short until the turn, a
+  few seconds with several accounts (D11): asking at once would tell two
+  homeservers of one action, which is what D333 is for.
+- On a busy machine the account takes the diffs in late, and a list
+  given again can be the one of before the first page. So where the
+  answer is yes, the account asks once more with the rows that the SDK's
+  list has at that moment, and pages only if it is yes again. Without
+  that a test asked for a page too many 44 times of 48 (2027-01-02).
+- Between `fetched` and the SDK's own answer to the first page there is
+  a moment in which a list given again still holds only the twenty rows
+  the SDK shows of a list just built. A reader that falls behind in that
+  moment asks for one page more than is needed.
+
 Second statements (D77): `lemma_ef1_a_read_entry_decides_nothing` states
 G-1's two tables, each in both orders, as literal cases for EF-1, EF-2,
 EF-3 and EF-11 (an aggregation never admitted; an item claimed exactly
@@ -21894,7 +21970,16 @@ changes neither its claim nor its denial.
 literal terms; `lemma_ef2_active_claims`, `lemma_ef3_deny_list` and
 `lemma_ef7_fallback_and_aggregations` state their rules over entries
 that are not `Hidden`, and EF-3's lemma states that an aggregation
-preceded only by `Hidden` entries of its type is denied.
+preceded only by `Hidden` entries of its type is denied. For EF-12, the
+second clause of `asks_for_first_screen` names the clear, the reset and
+the count themselves; `lemma_ef12_first_screens_in_values` gives cases
+with a first screen of 30 (a reset with 50 rows or 30 asks for nothing,
+one with 29 asks, a clear with two rows after it asks, a new message in
+a list of two does not, and neither does a cut before the turn); and
+`lemma_ef12_the_count_decides_for_a_replaced_list` says that a batch
+that asks replaced the list, that it asks with fewer rows too, that
+nothing asks before the turn, and that two batches that replaced the
+list get one answer for one count.
 
 **Not proved.** That the closure calls `default_event_filter` and ors it
 with `admits`; that `EventFacts` gives the event's kind and type as ruma
@@ -21905,18 +21990,23 @@ ruma's message-like types, which a test in `kyubi-matrix` is to pin;
 that the SDK applies an aggregation whatever the filter answers, and
 builds an item for every event the filter admits. For EF-10: that the
 account actor gives each diff the `DiffKind` of its variant's name, and
-paginates back when `refills_first_screen` says so and only then (the
-mock-server test
-`a_limited_sync_resets_the_list_and_a_refill_restores_it` exercises it).
-For EF-11: that `kyubi-ui` asks `rebuild_due` with the gates the open
-timeline's filter was built with, and with the same table `claim_set`
-read, and sends `OpenTimeline` with the new claim set exactly when it
-says so; that nothing but the filter reads a timeline's claim set, on
-which "no answer changed, so nothing to rebuild" rests; and term 1,
-which the core cannot see: `default_event_filter` keeps every state
-event, so a state type's claim changes no item, and `rebuild_due` still
-says a rebuild is due for it. That errs towards one rebuild too many,
-never one too few.
+that `kyubi-ui` takes a batch for a replaced list when
+`refills_first_screen` says so and only then. For EF-12, by which the
+actor pages back since 2027-01-02: that the actor passes its list's
+length after the batch's last diff, not before it, and then the length
+of the SDK's list, and `FIRST_SCREEN`, and pages back when both answers
+are yes and only then; that the SDK's list has not changed again when
+the page is asked for; and that `fetched` is said when `FetchTimelines`
+([D333](architecture.md#decision-records)) reaches the timeline and not
+before. For EF-11: that `kyubi-ui` asks `rebuild_due` with the gates the
+open timeline's filter was built with, and with the same table
+`claim_set` read, and sends `OpenTimeline` with the new claim set
+exactly when it says so; that nothing but the filter reads a timeline's
+claim set, on which "no answer changed, so nothing to rebuild" rests;
+and term 1, which the core cannot see: `default_event_filter` keeps
+every state event, so a state type's claim changes no item, and
+`rebuild_due` still says a rebuild is due for it. That errs towards one
+rebuild too many, never one too few.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
@@ -29262,7 +29352,13 @@ room)"). The changed one was audited the same day, before its body was
 written, and then proved (ledger entry "Room order (a latest message's
 sender named in every room), the proof").
 
-*Sketch (as proved; the last function as frozen again and proved on
+Whether the tooltip of a row shows that message too
+([D1404](architecture.md#decision-records)) depends on a setting and on
+whether the row shows it: `tip_shows`, RO-10, specified and proved on
+2027-01-02 (ledger entry "Room order (a room's latest message in its
+tooltip)").
+
+*Sketch (as proved; `latest_names` as frozen again and proved on
 2026-12-23):*
 
 ```rust
@@ -29271,6 +29367,7 @@ pub struct NamedRoom { pub room: u64, pub space: bool, pub name: Vec<u32> }
 pub enum WriteScope { Account, Profile }
 pub enum LatestSays { Message, Emote, Happening, Invitation }
 pub enum LatestNames { Nobody, Before, Begins }
+pub enum LatestTips { Always, AsRows, Never }
 
 pub fn ordered_rows(order: RoomOrder, root: Option<u64>, top: &[NamedRoom], rooms: &[NamedRoom],
                     spaces: &[SpaceChildren], closed: &[u64]) -> (rows: Vec<TreeRow>)
@@ -29281,6 +29378,8 @@ pub fn write_scope(set_in_account: bool, set_in_profile: bool) -> (scope: WriteS
     ensures scope == spec_write_scope(set_in_account, set_in_profile), /* RO-8 again */;
 pub fn latest_names(says: LatestSays) -> (names: LatestNames)
     ensures names == spec_latest_names(says), /* RO-9 again */;
+pub fn tip_shows(tips: LatestTips, row_shows: bool) -> (shows: bool)
+    ensures shows == spec_tip_shows(tips, row_shows), /* RO-10 again */;
 ```
 
 `root`, `top`, `rooms`, `spaces` and `closed` are `tree_rows`'
@@ -29308,6 +29407,9 @@ precondition can say these:
   writes, from the files of the browsed account and of its profile, and
   not from the resolved value.
 - `says` for the message the line shows.
+- `row_shows` for the row the tooltip is of, as it is drawn: a space's
+  row shows its message only while that is unread (D454), and no row
+  does while `interface.navigator.rows` is `compact`.
 
 **Properties.**
 
@@ -29384,6 +29486,14 @@ precondition can say these:
   statements: three literal clauses of `latest_names`, which say exactly
   when each answer is given, and `lemma_ro9_names_in_values`, all four
   cases.
+- RO-10. What a tooltip shows
+  ([D1404](architecture.md#decision-records)). With `as-rows` the
+  tooltip of a row shows the room's latest message exactly where the row
+  does, so it puts no message on the screen that the list keeps off it.
+  With `always` it shows it on every row, with `never` on none. Second
+  statements: two literal clauses of `tip_shows`, which say for a row
+  with the message and for one without when the answer is another than
+  the row's, and `lemma_ro10_tips_in_values`, all six cases.
 
 **Readings chosen**, where D175 is silent:
 
@@ -29440,9 +29550,13 @@ decides the setting after the write (D175), which the shell reads from
 the settings' own answer. That the rows are drawn as given; that the
 selected room stays selected when the order changes (D175), which is the
 shell's; that the filter ranks as before under every order; and the cost
-of RO-6. And of RO-9, which kind an event is, that the name shown is the
-sender's or, for a happening, that of the person it is told of, and that
-the line is drawn as answered.
+of RO-6. Of RO-10, that the shell passes what the row shows, and that it
+draws a tooltip where the answer is yes and the room has a message: a
+room without one has no tooltip, nor has a space whose latest event is a
+join or another change and no message (D454), whatever the answer. And
+of RO-9, which kind an event is, that the name shown is the sender's or,
+for a happening, that of the person it is told of, and that the line is
+drawn as answered.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
@@ -33829,6 +33943,122 @@ Failures of the SDK's own store are outside SQ-6 too:
 **Effort.** Small: three decisions over two enums and one count, a run
 by induction, and the window by component 45's lemmas. The ledger entry
 gives what was measured.
+
+### 100. Recently run commands
+
+**Purpose.** The command palette lists what was run lately first
+([D334](architecture.md#decision-records), proposed). What a history
+holds after one more run, and where that puts the palette's entries, are
+choices over plain data (D15): `kyubi-core::recent`. Which entries a
+query finds, and in which order, stays component 122's.
+
+**Status.** Verified on 2026-12-23, HY-1 to HY-8 (ledger entry "Recently
+run commands, verified"). Specified and frozen, audited (D89) and
+amended the same day (ledger entries "Recently run commands, not
+verified" and "Recently run commands, amended after the audit, not
+verified"). The palette calls it since 2027-01-02. Its second check is
+`recent_props` in `kyubi-ui`'s tests.
+
+*Sketch (as frozen):*
+
+```rust
+pub const KEPT: usize = 10;
+pub fn after_run(history: &[u32], command: u32) -> (r: Vec<u32>)
+    ensures r@ == spec_after_run(history@, command, KEPT as nat), /* and the clauses below */;
+pub fn recent_first(commands: &[u32], history: &[u32]) -> (r: Vec<usize>)
+    ensures spec_order(commands@, history@, r@), /* and the clauses below */;
+```
+
+**The caller** is `kyubi-ui`'s palette (`palette.rs`, and
+`palette/recent.rs`, which gives each command its number) and the
+workspace that opens it. A command is a number the shell gives to an
+action with its arguments, and equal numbers mean the same command. When
+a command is run from the palette the shell asks `after_run` for the
+next history. When the palette opens on its actions it asks
+`recent_first` once, with the number of each entry in the table's order,
+puts its entries in the order of the answer and hands them to
+`command_order` (component 122) in that order until it closes.
+`command_order` is not changed: it lists every entry as given while
+nothing is typed, and breaks its ties by the index.
+
+**Properties.**
+
+- HY-1. The command that was run. After `after_run` it is first and
+  stands nowhere else. Second statements: the first two clauses of
+  `after_run` after its equation.
+
+- HY-2. The others. Behind it stands what the history held of other
+  commands, in the order it had there, and nothing else. At most ten are
+  kept in all, the command among them, and what is cut is the oldest.
+  Second statements: the clauses of `after_run` on its length, on a
+  command the history does not hold, and on one it holds at one place,
+  which say of every place of the answer from which place of the history
+  it comes; and `lemma_hy2_histories_in_values`.
+
+- HY-3. A history as it comes. It may be any numbers. A command other
+  than the one run that it holds twice stays at both places and counts
+  twice for the bound; the one run goes from every place it had. A
+  longer history is cut to ten. Second statements: the clause on a
+  command the history does not hold, which allows duplicates and any
+  length; and the cases marked HY-3 of `lemma_hy2_histories_in_values`.
+
+- HY-4. What a history means. One that began empty and was changed by
+  `after_run` alone holds the commands run last, each once, by their
+  last run, the latest first; a command that was run is missing only
+  while the history is full, and then every command in it was run since.
+  It relates HY-1 and HY-2 to the runs themselves, and so is a second
+  statement itself: `lemma_hy4_the_commands_run_last`.
+
+- HY-5. The order holds every entry. `recent_first` answers with the
+  index of every entry, each once. Second statements: its clauses on the
+  length, on each index and on two of them.
+
+- HY-6. What was run stands first. The entries whose number is in the
+  history stand before all others, by the first place of their number in
+  it, and entries of one number by the index. Second statements: the
+  clause by which, however many of the newest runs are looked at, an
+  entry whose command is among them has none before it whose command is
+  not; the clause on two entries of one command;
+  `lemma_hy6_orders_in_values`; and, over both functions,
+  `lemma_hy6_what_was_run_stands_first`: once a command was run, its
+  first entry is the first of all.
+
+- HY-7. The rest keep the table's order. That is every entry while
+  nothing was run. Second statements: the clause on two entries whose
+  commands were not run, the clause for an empty history, and the fourth
+  case of `lemma_hy6_orders_in_values`.
+
+- HY-8. One answer, always given. The arguments leave no choice: the
+  first function's contract names its answer, and for the second
+  `lemma_hy8_the_order_is_the_only_one`. Neither has a precondition or
+  panics.
+
+**Readings chosen**, where D334 is silent:
+
+- **A history is not mended.** `after_run` leaves what an odd history
+  holds of other commands as it is, duplicates included, and only cuts
+  it. Its own answers never hold one twice (HY-4), so this matters only
+  for data from elsewhere, and each command is put right when it is run.
+- **`recent_first` has no bound.** It uses the whole history it is
+  given, however long. Of a command held twice the newer place counts,
+  and a number that no entry has changes nothing for the others.
+- **Entries of one number stand together**, all of them in front, by the
+  index.
+- **The bound counts the command itself**: the history holds it and nine
+  others. The specification functions take any bound, so that the cases
+  in values stay short; the function has the one of D334.
+
+**Not proved.** That the shell gives equal numbers to equal commands and
+different ones to different commands, and that a number means the same
+for as long as the history lives: an action that names an account or a
+tab by its place names another one once the places change. That it keeps
+one history for each profile's workspace, in memory only, logs none of
+it, and adds to it what is run from the palette alone. That it carries
+the order to the entries, what finds them and their accessibility IDs
+alike. And that a recent command then stands first among those that fit
+equally well: component 122 says so of the lower index (PA-5, PA-6).
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
 
 ### 106. Identity reset
 
@@ -49033,6 +49263,219 @@ one colour.
 **Effort.** 150 to 250 exec lines and 350 to 700 proof lines; the walk
 and its statement link by link are the larger part.
 
+### 199. Parts a theme takes from others
+
+**Purpose.** A theme's file can say in its `[from]` table which other
+theme a part of the interface comes from
+([D1210](architecture.md#decision-records)), beside the user's setting
+for that part, which [component 156](#156-theme-lookup) has had from the
+start. This component answers which themes then give the part its
+values, in which order, and which of these takes were followed and where
+they lead. It is `kyubi-core::theme_parts`, and takes the place of
+`part_order` in the shell. The chain of a theme, what an ID names,
+Kyubi's own theme and "only where it comes first" stay component 156's
+(TV-1 to TV-4), whose contracts and code did not change.
+
+**Status.** Specified and frozen 2027-01-01, audited
+([D89](architecture.md#decision-records)) and amended the same day with
+D1210: the answer says where and why the takes end, and a take from a
+theme that was already asked is not followed. Verified the same day,
+TX-1 to TX-8, with the frozen contracts and lemma statements as they
+were. The independent property test and the mutation pass are open
+([TODO.md](../TODO.md)).
+
+*Sketch:*
+
+```rust
+pub const MAX_TAKES: usize = 8;
+pub struct Take { pub by: usize, pub chain: ThemeChain }
+pub enum TakeFault { Missing, Circle, TooMany }
+pub struct TakeStop<'a> { pub fault: TakeFault, pub by: usize, pub id: &'a str }
+pub struct Givers<'a> { pub chain: ThemeChain, pub takes: Vec<Take>, pub stop: Option<TakeStop<'a>> }
+pub struct PartGivers<'a> { pub places: Vec<usize>, pub from: Option<Givers<'a>>, pub chosen: Givers<'a> }
+
+pub fn part_givers<'a>(themes: &[ThemeEntry], says: &[Option<&'a str>], from: Option<&str>, chosen: &str, kyubi: &str)
+    -> (r: PartGivers<'a>);
+```
+
+**The caller** is `kyubi-ui`'s theme loader, in `Library::colours`,
+`settings`, `icons` and `font`, in the same feature. What it is to do:
+
+- `themes`, `from`, `chosen` and `kyubi` are what it gives `part_order`
+  today (section 156).
+- `says` has, at the place of each theme in `themes`, what its `[from]`
+  says for the part asked about: `None` where the key is missing, the
+  text as it is written where it is there, an empty one too. The light
+  and the dark colours are two parts, each with its high-contrast
+  scheme. For a draft of the theme editor it puts the changed text at
+  the place of the chosen theme.
+- It makes one row for each of `PartGivers::places` and keeps their
+  order, for every part. `Library::colours` does not do so today: it
+  moves the row of Kyubi's own theme to the end, to lay a scheme made by
+  [D1003](architecture.md#decision-records) under all others and over
+  Kyubi's. That changes nothing where Kyubi's theme is the last in the
+  order anyway. Where it stands earlier, since the setting names it or a
+  theme in front extends it or takes from it, its values count from
+  there by [D885](architecture.md#decision-records) and TV-4, and the
+  move lets the themes after it win. So the made scheme has to find its
+  place without moving a row. The caller may leave out the rows after
+  Kyubi's own, and does: that theme has every value, if only as the
+  setting's default, which its file doesn't name, so none after it
+  counts ([D1210](architecture.md#decision-records)).
+- A text that can't be an ID, which the reader of the file has refused
+  and told, comes as `None`, as every refused value of a file counts as
+  missing.
+- What the theme editor takes and hasn't saved comes as `from` too, so
+  that values hidden by the chosen theme show as they will once the
+  editor has saved and dropped those. In a ring of takes the order may
+  differ from the saved one; both tell the circle. It is drawn as it
+  will be in the chosen theme's own file; a new theme may differ where
+  the theme taken from leads back to the chosen one.
+- It tells the user of each fault of a chain: that of `from` and of
+  `chosen`, and for each of their takes that of its chain. As in section
+  156 the theme at fault is the last one of the chain, and where the
+  chain of `from` or `chosen` has no places, the ID asked for names no
+  theme. The chain of a take always has one. Two chains can end in the
+  same theme, so it says each fault once.
+- It tells the user of the take at which each of the two ends, where
+  `stop` has one. `stop.fault` says why: the theme is not there, the
+  part was asked of it already, or it would be the ninth take. The theme
+  that says the take is `themes[stop.by]`, and `stop.id` is the ID it
+  says. `None` is no fault: the chain reached takes the part from
+  nobody.
+
+**Properties.**
+
+- TX-1. What a theme says. For one part a theme says nothing, that it
+  takes the part from nobody (an empty text), or the ID of a theme. A
+  list that is too short says nothing for the rest. Of a theme with what
+  it extends, the first that says anything counts, and what those after
+  it say does not. Where that is "nobody", or none says anything, the
+  chain takes the part from nobody and stands as it is. Second
+  statements: `spec_decides` over `spec_says` and `spec_silent`, take by
+  take in the clause `spec_is_givers`; and the second and third order of
+  `lemma_tx2_a_take_stands_after_the_theme_that_says_it`.
+- TX-2. Where a take stands. All that gives the part to the theme named
+  comes directly after the theme that names it, and before the rest of
+  the chain. So the values of the theme that says it, and of those that
+  extend it, win over what is taken, and what is taken wins over what it
+  extends. Second statements: the clause of `part_givers` with
+  `spec_laid_out`, which builds the order from the chains and takes of
+  the answer, in through every take and out again, and knows nothing of
+  what a theme says; and the first order of the same lemma.
+- TX-3. The theme taken from brings along what it takes itself, by the
+  same rule. A take is not followed, and the chain that says it counts
+  as it is, when no theme has the ID it says (*missing*), when the part
+  was already asked of that ID (*circle*), or when eight takes were
+  followed before it (*too many*). Asked are the ID that the givers
+  start with, the setting's or the chosen one, and the IDs of the takes
+  followed since. They are compared as IDs, and a theme that only came
+  up as what another one extends was not asked. All this is counted for
+  the theme of the user's setting and for the chosen one each by itself.
+  Second statements: `spec_is_givers`, by which each take followed says
+  an ID that is not the first one and that no take before it says
+  (`spec_asked`), there are at most 8, and the end is a circle, missing
+  or too many exactly where `spec_is_stop` says so of the answer and the
+  themes; `lemma_tx3_a_theme_brings_its_own_take_along`;
+  `lemma_tx3_eight_takes_and_no_more`;
+  `lemma_tx3_a_parent_was_not_asked`; and the lemmas on rings of TX-7.
+- TX-4. The whole order. First all that gives the part to the theme that
+  the user's setting names, if it names one, then all that gives it to
+  the chosen theme, then Kyubi's own bundled theme, each theme only
+  where it comes first. Kyubi's own is there whenever a bundled theme
+  has its ID. Second statements: the clause with `spec_laid_out`; the
+  clause that the first theme is the one that the setting names, or
+  where there is none the chosen one, whatever they take; the clause on
+  Kyubi's own; and the second order of
+  `lemma_tx3_a_theme_brings_its_own_take_along`.
+- TX-5. What is told. The answer has the chain of the setting's theme
+  and that of the chosen one, as `theme_chain` has them, and for each
+  the takes that were followed: the place of the theme that says it, and
+  the chain of the theme taken from with its fault. It also has the take
+  that was not followed in the end, with the reason, the place of the
+  theme that says it and the ID it says, and none exactly where the
+  chain reached takes the part from nobody. Second statements:
+  `spec_is_take`, `spec_is_stop` and `spec_is_givers`, which say of the
+  answer itself what each take is and where and why they end; and
+  `lemma_tx5_a_take_from_a_theme_that_is_not_there`.
+- TX-6. Where no theme says an ID, the order is that of `part_order`, no
+  take is told, and nobody is the end. Second statement: the property is
+  the clause of `part_order` (TV-4) over the chains of the answer, apart
+  from every specification function of this component.
+- TX-7. No harm, and no loss. Every place is one of the list and comes
+  once, and the themes in the order are just those of the chains told
+  and Kyubi's own: a take leaves out no theme of the chain that says it.
+  A theme that takes from itself, or that extends one which takes from
+  it, changes nothing, and is told as a circle. In a ring of up to nine
+  themes each is asked once, in the order of the ring, whatever its
+  length: the one asked for first, the next one directly after it, and
+  what they extend in the opposite order, that of the one asked for
+  last. Second statements: the two clauses on places; the clause on
+  `contains`; `lemma_tx7_a_theme_that_takes_from_itself`;
+  `lemma_tx7_two_that_take_from_each_other`, also entered from outside
+  the ring; and `lemma_tx7_a_ring_of_any_length`, for one to nine.
+- TX-8. Totality. The function has no precondition, changes nothing and
+  never panics, whatever the lists hold. The signature states it.
+
+**Readings chosen**, where D1210 is silent:
+
+1. An ID in `[from]` names what the same ID in the user's settings
+   names: the user's own theme before the bundled one, also inside the
+   user's own theme with that ID. D1210 has them "as the settings
+   `appearance.from.*` have them"; the exception of D881 is for
+   `extends` alone. So the user's own `nord` with
+   `[from] shape = "nord"` takes from itself, which changes nothing but
+   is told as a circle.
+2. Eight is eight takes beside the chain that says the first one, so at
+   most nine chains for the setting's theme and nine for the chosen one.
+3. Missing and a circle are said before the number is: a ninth take from
+   a theme that is not there is *missing*, and the one that closes a
+   ring of nine is a *circle*. It is the order of TV-3.
+4. `takes` holds only what was followed. A take from a theme that is not
+   there is the end and not among them.
+5. A take that leads to no theme adds nothing to the order. The chain
+   goes on, and it is told as the end. What a theme further down says
+   does not take its place: the first theme that says anything counts,
+   whether or not it can be followed.
+6. A chain that stopped early says what its themes say, as it gives
+   their values.
+7. The user's setting for a part does not switch off what the chosen
+   theme says for it: that still counts after the setting's theme with
+   all it takes.
+8. Only an empty text means nobody. A text of spaces is an ID that no
+   theme has. An empty text as `from` is an ID too, as it is for
+   `part_order`; the shell gives `None` for a setting that is empty.
+9. Nothing is taken for Kyubi's own theme at the end, whatever its
+   `[from]` says. Where it is in one of the chains it is a theme like
+   the others.
+10. Where the setting's theme or the chosen one is not there itself, no
+    take ends anywhere: the fault of its chain says it, and `stop` is
+    none.
+11. A circle is told for both where the setting's theme and the chosen
+    one lead into the same ring, as each is counted by itself.
+12. A theme that came up as what another extends was not asked, even
+    where its own `[from]` was the one followed. Say `t` extends `p`,
+    `p` takes from `q`, and `q` from `p`. From `t` the take back into
+    `p` is followed once, and then told as a circle at `p`; from `p` it
+    is told at `q`. So what `p` and `q` extend may stand in another
+    order for `t` than for `p`. That happens in rings alone, which are
+    told to the user as a mistake.
+
+**Not proved.**
+
+- What section 156 lists of the list of themes, the rows and the faults.
+- That `says` has what the files say, for the right part and at the
+  right places, and that an empty text in a file comes as one and not as
+  nothing.
+- That the editor, when it saves a take, drops the values that would
+  hide it (D1210).
+
+**Effort.** 60 to 110 exec lines and 250 to 500 proof lines. The facts
+on `spec_first_times`, `spec_kyubi` and the links of a chain are private
+to `theme_lookup`; the proof will want some of its lemmas and helpers,
+such as `add_new` and `first_of`, as `pub(crate)`, or new lemmas beside
+them, with no contract changed.
+
 ### 169. Tabs that don't fit, and pinned tabs
 
 **Purpose.** Which tabs of a group are out of view, so that a button can
@@ -55003,7 +55446,9 @@ pub fn step(s: Reruns, told: Told) -> (Reruns, Act);
 
 - The shell does what each answer says, and keeps the state it gets
   back. `Pause` starts one timer, whose end it tells. `Run` starts one
-  run and ends the timer, if there is one.
+  run and ends the timer, if there is one, and so does a view that
+  closes. A timer that was ended tells nothing: the state can't know its
+  end from that of the next one.
 - Every run's end is told once, also where it could not start, failed or
   gave no result. A run whose end is never told is the last one.
 - A change is told after it can be read: a run that starts after it was
@@ -55053,6 +55498,94 @@ run that ended without a result is not started again for that.
 for one sync's changes to fall into it; and that a run reads everything
 that was told before it.
 
+### 212. Member lists of the network map
+
+**Purpose.** An account holds a part of most rooms' members until it
+asks for the list. How much it holds, whose copy counts where several
+accounts are in a room, which lists are fetched when the user asks, in
+which order and through whom are decisions over plain data
+([D1270, D1271](architecture.md#decision-records)), so under D15 the
+core makes them: `kyubi-core::member_lists`.
+
+**Status.** Specified and proved on 2027-01-01, with its first bodies
+and no assumption (ledger entry "Member lists of the network map,
+verified"). Audited the same day (D89).
+
+*Sketch (each function also has the clauses below):*
+
+```rust
+pub enum Coverage { Partial, Outdated, Full }
+pub struct List { pub marked: bool, pub fetched: bool, pub known: u64, pub joined: u64 }
+pub enum Reach { Never, Later, Now }
+pub struct Holder { pub coverage: Coverage, pub reach: Reach }
+pub struct Held { pub coverage: Coverage, pub through: Option<usize> }
+pub struct Room { pub coverage: Coverage, pub can: bool, pub members: u64 }
+pub fn coverage(list: List) -> Coverage;
+pub fn of_room(views: &[Holder]) -> Held;
+pub fn to_fetch(rooms: &[Room]) -> Vec<usize>;
+```
+
+**What the shell supplies.** The core assumes, and does not prove:
+
+- `marked` is the SDK's own mark (`Room::are_members_synced`), `fetched`
+  is true once it was seen or a fetch succeeded, until the account is
+  seen out of the room, and both numbers are of one moment.
+- The holders of a room are the accounts that are shown and in it, in
+  the order of the account list, each with what `coverage` said of its
+  list. `reach` is `Now` for one that syncs, `Never` for one that the
+  user paused, that is signed out or that was removed, and `Later` for
+  any other. An account whose rooms were not read yet is no holder, so
+  nothing is fetched through it.
+- The rooms are those on the map, each once, with what `of_room` said of
+  it: `can` is whether it named an account, so never for a full list.
+  `members` is the largest number of members that one of the accounts
+  knows of.
+- Each list is fetched through the account `of_room` named, and an
+  account fetches its own in the order given. Which account's turn is
+  first is random (D11).
+
+**Properties.**
+
+- ML-1. Whole. A list is full exactly where the SDK says so, or where
+  the store holds as many joined members as the homeserver counted, and
+  it counted some.
+- ML-2. Not forgotten. A list that was fetched once is never partial.
+  One that was not, and is not full, is.
+- ML-3. Together. A room's list is as good as the best that one of its
+  holders has, and partial where there is none. Second statements: that
+  no holder has more, and that one has as much.
+- ML-4. Through one. A list that is not full is fetched through the
+  first holder that is connected, and where none is, through the first
+  that will be again by itself. None is named exactly where it is full
+  or none can. Second statements: the literal clauses beside
+  `spec_first_with`, one of them that nobody before the one named can as
+  well.
+- ML-5. Which. Every list that is partial and can be fetched. Only where
+  there is none, every outdated one that can be. Never a full one, and
+  none twice. Second statements: the clauses on the places alone, and
+  `lemma_fetched_is_done`, from the accounts' stores to what is fetched:
+  a list that the SDK marks for one of the accounts shown is not
+  fetched, whatever the others hold, and one that was fetched before is
+  not while another never was.
+- ML-6. In which order. Fewer members first, and of two alike the lower
+  place. Second statement: the clause on the places alone.
+- ML-7. When nothing. No place is given exactly where each list that can
+  be fetched is full.
+
+No function has a precondition, and none panics.
+
+**Readings chosen**, where D1270 and D1271 are silent: a count of none
+says nothing, since an account that is in a room is a member itself;
+equal numbers count as the same members; a full list of an account that
+can't be reached counts; a partial list that nobody can fetch does not
+keep the outdated ones from being offered.
+
+**Not proved.** What the shell supplies. That what is fetched again from
+Tasks is still missing: it is asked for through the same account, unless
+that one holds it. That equal numbers mean the same people: one who left
+and one who came while a sync left both out would go unseen until the
+next sync that tells of either.
+
 ### 183. The profile network map
 
 **Purpose.** `ViewKind::NetworkMap` visualizes the active profile's
@@ -55073,14 +55606,19 @@ unfocused with `--no-cheating`, zero trusted assumptions, and zero
 rlimit overrides (`11676 verified, 0 errors`, CI run `52493517344`;
 focused `network_map`: `261 verified, 0 errors`, CI run `52492380785`;
 ledger entry "The profile network map (D1071 NM-8 amendment,
-verified)"). Shell property tests (D77, in
+verified)"). NM-8 and NM-9 were specified again, audited and proved on
+2027-01-01 for [D1273](architecture.md#decision-records):
+`285 verified, 0 errors` for the module, with `--no-cheating`, since the
+independent mutation pass (D84) of 2027-01-02, whose sixteen survivors
+each got a statement (the ledger, "Mutation pass of the network map").
+Shell property tests (D77, in
 `crates/kyubi-matrix/tests/network_map_properties.rs`) check cross-room
-edge preservation, peak activity consistency, and shared-room-count
-tie-breaking. The independent mutation pass (D84) and owner reading of
-the high-stakes properties remain pending. Because NM-1 enforces profile
-isolation (D37, D134) and NM-10 prevents silently acting as the wrong
-account when opening a shared room (D11), those two properties are on
-the
+edge preservation, that a person's activity is the sum over their rooms,
+that a kept person is shown, the scores of each kind of node, and
+shared-room-count tie-breaking. The owner reading of the high-stakes
+properties remain pending. Because NM-1 enforces profile isolation (D37,
+D134) and NM-10 prevents silently acting as the wrong account when
+opening a shared room (D11), those two properties are on the
 [high-stakes list](implementation/verus.md#specifications-that-catch-a-wrong-rule).
 
 *Sketch (each function carries the full contracts in `network_map.rs`):*
@@ -55100,7 +55638,7 @@ pub struct ParentClaim { pub space: u64, pub canonical: bool, pub sender_level: 
 pub struct RoomObs { pub account: u64, pub room: u64, pub is_space: bool, pub members: u64, pub msgs_in_window: u64, pub observed_span_days: u64, pub child_level: i64, pub children: Vec<u64>, pub parents: Vec<ParentClaim> }
 pub struct PersonObs { pub account: u64, pub person: u64, pub room: u64, pub msgs_in_window: u64 }
 pub struct AccountObs { pub account: u64, pub user_id: u64 }
-pub struct Filter { pub account: Option<u64>, pub window: ActivityWindow, pub show_hierarchy: bool, pub show_people: bool, pub max_people_per_room: usize, pub max_people_total: usize }
+pub struct Filter { pub account: Option<u64>, pub window: ActivityWindow, pub show_hierarchy: bool, pub show_people: bool, pub max_people_per_room: usize, pub max_people_total: usize, pub kept: Option<u64> }
 pub struct GraphNode { pub id: u64, pub kind: NodeKind, pub seen_by: Vec<u64>, pub members: u64, pub msgs_in_window: u64, pub msgs_per_day_tenths: u64, pub member_score: u16, pub activity_score: u16 }
 pub struct SpaceEdge { pub parent: u64, pub child: u64, pub kind: SpaceEdgeKind, pub has_opposite: bool }
 pub struct MemberEdge { pub member: u64, pub member_kind: NodeKind, pub room: u64, pub msgs_in_window: u64 }
@@ -55118,13 +55656,13 @@ pub fn next_size_mode(mode: SizeMode) -> SizeMode;
 pub fn cycle_label_mode(mode: LabelMode) -> LabelMode;
 ```
 
-**What the shell supplies.** Callers are planned in `kyubi-matrix`
-(Phase 2 local collector and profile coordinator) and `kyubi-ui` (Phase
-4 `ViewKind::NetworkMap` panel); neither exists yet at spec freeze.
-Inspected on 2026-12-28 against pinned `matrix-sdk 0.20.1` and Kyubi's
-existing local readers (`account/room_settings.rs`, `account/notify.rs`,
-`account/members.rs`, `account/message_index/table.rs`). The core
-assumes, and does not prove:
+**What the shell supplies.** The callers are the collector in
+`kyubi-matrix` (`account/network_map.rs`) and the panel in `kyubi-ui`
+(`workspace/network_map.rs`); neither existed when the first spec was
+frozen. Inspected on 2026-12-28 against pinned `matrix-sdk 0.20.1` and
+Kyubi's existing local readers (`account/room_settings.rs`,
+`account/notify.rs`, `account/members.rs`,
+`account/message_index/table.rs`). The core assumes, and does not prove:
 
 - All numeric room, space and user IDs are interned within the active
   profile's `ProfileIds` (`kyubi-matrix/src/account/notify.rs`), so two
@@ -55148,6 +55686,9 @@ assumes, and does not prove:
   `Room::members_no_sync(RoomMemberships::JOIN)` — never
   `Room::members()`, which would send HTTP requests under sliding sync
   (D13).
+- `kept` is the `ProfileIds` handle of a *person*, the one the user
+  selected or searched for. Handles of rooms and people are counted
+  apart, so the shell checks the kind of the selected node first.
 - Opening a room uses `open_room_decision` and never silently picks an
   account when `ChooseAccount` is returned; zero HTTP requests leave
   while building, filtering or keeping the map open (checked by a
@@ -55168,7 +55709,9 @@ assumes, and does not prove:
   room and both pass the filter. Second statements: the three direct
   NM-1 `ensures` clauses on `build_graph`,
   `lemma_nm1_profile_boundary_and_own_folding_in_values`, and
-  `lemma_nm1_stale_person_obs_unobserved_room_in_values`.
+  `lemma_nm1_stale_person_obs_unobserved_room_in_values`,
+  `lemma_nm1_inactive_hierarchy_in_values` and
+  `lemma_nm1_own_messages_from_any_account_in_values`.
 - NM-2. Canonical vs. listed space edges. When `!filter.show_hierarchy`,
   `space_edges` is empty. Otherwise, for emitted `Space` `p` and emitted
   `Space`/`Room` `c` (`p != c`), `(p -> c)` exists iff an active space
@@ -55178,7 +55721,9 @@ assumes, and does not prove:
   SR-6). Its kind is `Canonical` iff `c` has an active valid
   `ParentClaim` naming `p` with `canonical == true`; otherwise `Listed`.
   Second statements: the direct `!filter.show_hierarchy` clause on
-  `build_graph`, and `lemma_nm2_canonical_vs_listed_in_values`.
+  `build_graph`, and `lemma_nm2_canonical_vs_listed_in_values`,
+  `lemma_nm2_who_sees_no_space_lists_nothing_in_values` and
+  `lemma_nm2_the_canonical_claim_is_valid_itself_in_values`.
 - NM-3. Opposing-arc detection. For every `e` in `space_edges`,
   `e.has_opposite` holds iff `space_edges` also contains
   `(e.child -> e.parent)`. Second statements: the direct `<==>` clause
@@ -55191,7 +55736,8 @@ assumes, and does not prove:
   `(parent, child)`; `member_edges` is strictly sorted by
   `(member_kind_rank, member, room)`. Second statements: the direct
   clauses on `build_graph`, `lemma_nm4_self_loop_and_dedup_in_values`,
-  and the relational uniqueness proof `lemma_nm4_uniqueness`.
+  and the relational uniqueness proof `lemma_nm4_uniqueness`, and
+  `lemma_nm4_order_of_kinds`.
 - NM-5. Shared-room merging without double-counting. For every emitted
   room or space, `members`, `msgs_in_window`, and `observed_span_days`
   are the maximum across active observations (never summed), `is_space`
@@ -55206,7 +55752,8 @@ assumes, and does not prove:
   emitted node has `a` in `seen_by`, every emitted `Account` node has
   `id == a`, and every emitted edge connects emitted nodes. Second
   statements: the direct NM-6 clauses on `build_graph`, and
-  `lemma_nm6_nm7_filter_and_endpoints_in_values`.
+  `lemma_nm6_nm7_filter_and_endpoints_in_values` and
+  `lemma_nm6_a_filter_keeps_what_others_saw_in_values`.
 - NM-7. Endpoint integrity. Every `SpaceEdge.parent` is an emitted
   `Space`, every `SpaceEdge.child` is an emitted `Space` or `Room`,
   every `MemberEdge` has `member_kind` in `{Account, Person}` matching
@@ -55215,7 +55762,7 @@ assumes, and does not prove:
   clauses on `build_graph`, and
   `lemma_nm6_nm7_filter_and_endpoints_in_values`.
 - NM-8. People cap, bridge ranking, and cross-room edge preservation
-  (amended by D1071). When `!filter.show_people`,
+  (amended by D1071 and D1273). When `!filter.show_people`,
   `filter.max_people_per_room == 0`, or `filter.max_people_total == 0`,
   zero `Person` nodes and zero `Person` `MemberEdge`s are emitted (while
   `Account` edges stay). Otherwise, Stage 1 seeds up to
@@ -55223,20 +55770,32 @@ assumes, and does not prove:
   ranked by `(room_msgs_in_window, candidate_room_count, lower id)`, and
   Stage 2 emits up to `filter.max_people_total` distinct `Person` nodes
   from those Stage-1 candidates ranked by
-  `(peak_msgs_in_window, candidate_room_count, lower id)`, so people who
-  bridge multiple rooms rank ahead of single-room lurkers at equal
-  activity. Once a `Person` node is emitted, every locally observed
+  `(total_msgs_in_window, candidate_room_count, lower id)`, where the
+  total is the sum over the distinct emitted rooms, each at the merged
+  maximum of NM-5, saturated at `u64::MAX`. People who bridge rooms rank
+  ahead of single-room lurkers at equal activity. In both stages
+  `filter.kept` ranks before everybody else, so that a kept person whom
+  an active account sees in an emitted room is emitted exactly where the
+  limits leave a place for anybody, and keeping somebody who is in no
+  emitted room gives the same graph as keeping nobody. A `Person` node's
+  `msgs_in_window` is that total, which is also the sum over its emitted
+  edges. Once a `Person` node is emitted, every locally observed
   candidate `(person, room)` edge to an emitted room or space is emitted
   (so a kept person is never severed from another visible room by that
   room's Stage-1 cap), every emitted `Person` has at least one emitted
   `Person` edge, and no room has more than `filter.max_people_total`
   `Person` edges. Second statements: the direct cap, toggle, zero-cap,
-  non-orphan, cross-room completeness, and candidate-peak consistency
-  clauses on `build_graph`, `lemma_nm8_people_cap_in_values`,
+  non-orphan, cross-room completeness, total and kept-person clauses on
+  `build_graph`, `lemma_nm8_people_cap_in_values`,
+  `lemma_nm8_totals_and_kept_in_values`,
+  `lemma_nm8_kept_elsewhere_changes_nothing`,
   `lemma_nm8_stage2_multiroom_and_zero_caps_in_values`,
   `lemma_nm8_cross_room_edges_preserved_in_values`,
   `lemma_nm8_cand_room_count_distinct_and_filtered_in_values`, and
-  `lemma_nm8_shared_rooms_tiebreak_in_values`.
+  `lemma_nm8_shared_rooms_tiebreak_in_values`,
+  `lemma_nm8_in_a_room_its_messages_count_in_values`,
+  `lemma_nm8_messages_before_rooms_in_values` and
+  `lemma_nm8_people_of_spaces_in_values`.
 - NM-9. Normalized activity rates and monotone integer dual scores.
   `rate_tenths_per_day(msgs, window, observed_span_days)` computes
   `floor(msgs * 10 / max(1, min(window_days(window), max(1, observed_span_days))))`
@@ -55249,9 +55808,10 @@ assumes, and does not prove:
   maximum `observed_span_days`), `member_score` against
   `MEMBER_SCORE_CEILING` (`500`), and `activity_score` against
   `ACTIVITY_SCORE_CEILING` (`1200` tenths/day = `120.0 msgs/day`);
-  non-`Room` nodes carry `0` for all three. Second statements: the
-  direct clauses on `rate_tenths_per_day`, `score_log` and
-  `build_graph`, `lemma_nm9_rate_monotone`,
+  `Space` nodes carry a `member_score` by the same rule (D1273) and `0`
+  for the other two; `Account` and `Person` nodes carry `0` for all
+  three. Second statements: the direct clauses on `rate_tenths_per_day`,
+  `score_log` and `build_graph`, `lemma_nm9_rate_monotone`,
   `lemma_nm9_rate_anti_monotone_span`, `lemma_nm9_rate_in_values`,
   `lemma_nm9_score_bounds`, `lemma_nm9_score_monotone`,
   `lemma_nm9_score_anti_monotone_ceiling`, and
@@ -55272,14 +55832,16 @@ assumes, and does not prove:
   `Room` node in `graph.nodes` with a `Canonical` space edge
   `(space_id -> child)` (never `Listed` edges). Second statements: the
   direct clauses on `canonical_hull_members`,
-  `lemma_nm11_canonical_hull_sound`, and `lemma_nm11_hull_in_values`.
+  `lemma_nm11_canonical_hull_sound`, and `lemma_nm11_hull_in_values`,
+  and `lemma_nm11_a_hull_holds_direct_children`.
 - NM-12. Deterministic keyboard selection step. `step_selection` steps
   with wrap-around over `nodes` (`Next`/`Prev`, `None` iff empty) or
   over the order-preserving `Space` subsequence
   (`SpaceNext`/`SpacePrev`, `None` iff no `Space` node), always
   returning an element of `nodes` when `Some`. Second statements: the
   direct clauses on `step_selection`, `lemma_nm12_next_prev_roundtrip`,
-  and `lemma_nm12_step_selection_in_values`.
+  and `lemma_nm12_step_selection_in_values` and
+  `lemma_nm12_first_of_duplicates_in_values`.
 - NM-13. Totality and toolbar mode helpers. No public exec function has
   a precondition, and none panics or diverges. `window_days` returns
   `1`, `7`, `30`, `365`; `next_size_mode` cycles
@@ -55320,20 +55882,25 @@ assumes, and does not prove:
    that account's `Account -> Room` `MemberEdge` only when that account
    also has an active `RoomObs` for the room.
 4. **Two-stage people cap, bridge ranking, and cross-room edge
-   preservation (NM-8, D1071).** Stage 1 seeds up to
+   preservation (NM-8, D1071, D1273).** Stage 1 seeds up to
    `max_people_per_room` eligible non-own persons per emitted
    room/space, ranked by
    `(merged max msgs_in_window in that room DESC, distinct candidate emitted room count DESC, person id ASC)`.
    Stage 2 ranks Stage-1 surviving persons by
-   `(peak max msgs_in_window across all candidate emitted rooms DESC, distinct candidate emitted room count DESC, person id ASC)`
-   (avoiding `u64` sum overflow and double-counting) and emits the top
-   `max_people_total` persons. For every emitted person, every candidate
-   `(person, room)` edge to an emitted room or space is emitted (never
-   pruned by another room's Stage-1 cap), and the person node's
-   `msgs_in_window` equals the maximum `msgs_in_window` across their
-   emitted edges. A person's `seen_by` lists all active accounts that
-   both observe the person and actively observe the room of that
-   observation.
+   `(sum of the merged max msgs_in_window over the distinct candidate emitted rooms DESC, distinct candidate emitted room count DESC, person id ASC)`
+   and emits the top `max_people_total` persons. The sum is saturated,
+   so that two who wrote `u64::MAX` or more are alike; a room that
+   several accounts see counts once. A person who wrote in many rooms
+   can still lose Stage 1 in each of them and not be shown: the limit
+   per room is the user's. Keeping somebody can take the place of
+   another in a room while a place on the map is free, as the limit per
+   room holds for the kept person too. For every emitted person, every
+   candidate `(person, room)` edge to an emitted room or space is
+   emitted (never pruned by another room's Stage-1 cap), and the person
+   node's `msgs_in_window` equals the saturated sum of `msgs_in_window`
+   across their emitted edges. A person's `seen_by` lists all active
+   accounts that both observe the person and actively observe the room
+   of that observation.
 5. **Normalized `msgs/day` rate and piecewise-linear Q4 binary logarithm
    (NM-9).** `observed_span_days` merges across active observations by
    `max` (the account with longer local history knows the true observed
@@ -55345,10 +55912,10 @@ assumes, and does not prove:
    `score = floor(log_units(value) * 1000 / log_units(ceiling))`. `0`
    maps to `0`; positive values with `ceiling == 0 || value >= ceiling`
    map to `1000`. `Room` nodes score `members` against `500` and
-   `msgs_per_day_tenths` against `1200` (`120.0 msgs/day`). Non-`Room`
-   nodes carry `0` for `msgs_per_day_tenths`, `member_score` and
-   `activity_score`, while `Space` nodes retain merged `members` and
-   `msgs_in_window` for the inspector.
+   `msgs_per_day_tenths` against `1200` (`120.0 msgs/day`). `Space`
+   nodes score `members` as rooms do (D1273) and carry `0` for the other
+   two; they keep merged `members` and `msgs_in_window` for the
+   inspector. `Account` and `Person` nodes carry `0` for all three.
 6. **Deterministic output order (NM-4, NM-10, NM-11).** Nodes and
    `NodeRef`s sort by `(kind_rank, id)` with
    `Account < Space < Room < Person`; `seen_by` and `ChooseAccount` sort
@@ -58035,6 +58602,83 @@ pub fn together(own: Cover, keeper: Cover, until_ms: u64, cut_ms: u64) -> Cover;
 
 **Effort.** The ledger entry gives it.
 
+### 194. When the window is frozen
+
+**Purpose.** Kyubi keeps a report when its window freezes
+([D1160](architecture.md#decision-records)). When a silence is a freeze,
+when the window is looked at meanwhile, when it is over, and which
+panics get a report are choices over times and counts, so under D15 the
+core makes them: `kyubi-core::freeze`, specified on 2027-01-01, frozen
+again after its audit and proved the same day.
+
+*Sketch:*
+
+```rust
+pub const TICK: u64 = 1_000;
+pub const MOST_TICK: u64 = 2_000;
+pub const FREEZE: u64 = 5_000;
+pub const MOST_LOOKS: u32 = 8;
+pub const MOST_PANICS: u32 = 5;
+pub struct Waiting { pub silent: u64, pub looks: u32 }
+pub enum Tick { Quiet, Look { first: bool }, Over(u64) }
+pub fn asked() -> (waiting: Waiting);
+pub fn tick(waiting: Waiting, passed: u64, answered: bool, watched: bool)
+    -> (after: (Waiting, Tick));
+pub fn panic_is_written(wanted: bool, key: bool, written: u32, known: bool) -> (write: bool);
+```
+
+**The caller** is `kyubi`'s `reports.rs`. Its thread sleeps for `TICK`,
+measures how much time has passed, looks whether the window's thread has
+answered the last question, and gives both to `tick`, with whether
+reports are wanted and kyubi is not ending. On `Look` it reads the stack
+and adds to the report, on `Over` it closes it, and after an answer it
+asks anew. The panic hook asks `panic_is_written`.
+
+**What the specification assumes**, and does not check:
+
+- `passed` is the time since the last tick, by a clock that does not go
+  back (`Instant`). On Windows that clock goes on while the computer
+  sleeps, on Linux it does not; FZ-1 holds either way.
+- An answer is one to the last question. One question is out at a time,
+  so there is no other.
+- What `tick` answers is given to the next call.
+- The shell counts the panics it wrote a report of and remembers their
+  places, under one lock.
+- The thread starts once the keys are open.
+
+**Properties.**
+
+- FZ-1. A freeze begins with the first tick at which the window has been
+  silent for five seconds, and with no other. A tick adds what passed,
+  and nothing if that is more than two seconds: then the recorder itself
+  did not run. So a window that answers within five seconds is never
+  said to be frozen, and a computer that sleeps adds nothing. The cost:
+  a computer so busy that the recorder is more than a second late at
+  every tick has no freezes. Second statements: the literal clauses of
+  `tick`, `lemma_fz1_a_night_in_values`, and over runs
+  `lemma_fz1_prompt_windows_are_never_frozen`.
+- FZ-2. A freeze is looked at when it begins and then each time after
+  twice as long, eight times in all. Second statements:
+  `lemma_fz4_each_freeze_ends_once`, which says over any run how often
+  the window was looked at after which silence, in seconds, and
+  `lemma_fz2_looks_in_values`.
+- FZ-3. A freeze is over with the first tick at which there is an answer
+  or the window is no longer watched: reports were turned off, or kyubi
+  is ending. Its length is the silence counted until the tick before, so
+  it lasted at least that long. After an answer everything starts anew.
+  Second statement: the literal clauses of `tick`.
+- FZ-4. Over any run each freeze that began is over exactly once, unless
+  it still lasts. `lemma_fz4_each_freeze_ends_once`, a relation over
+  runs.
+- FZ-5. A panic gets a report if they are wanted and there is a key,
+  unless its place in the code has one in this run or five were written,
+  which is fewer than the files that are kept. The contract of
+  `panic_is_written` is in literal terms.
+
+**Not proved.** That the thread runs, that the question reaches the
+window, and that the stack is the right one. The tests of `reports.rs`
+and of `kyubi-platform`'s `stack.rs` block a thread and look.
+
 ### 195. The settings outline
 
 **Purpose.** At the left of the settings stands a list of their
@@ -60050,6 +60694,92 @@ reads and its writes was not in the task as it was given, and is why
 request which `begin` refused is not sent; and that two accounts have
 two lines.
 
+### 231. The same file again
+
+**Purpose.** A forwarded file is fetched, looked through and uploaded
+anew ([D252](architecture.md#decision-records)). Where the user turned
+it on, the new message may instead name the address and the key that the
+received one names ([D1372](architecture.md#decision-records)). That
+ties two rooms to each other and hands on a key, so whether it may be
+done is a decision over plain data (D15): `kyubi-core::same_file`.
+
+**Status.** Specified and proved on 2027-01-02, SF-1 to SF-4, by one
+session: the roles of D71 were not split (ledger entry "The same file
+again").
+
+*Sketch:*
+
+```rust
+pub struct SameFileFacts {
+    pub from: AcctId, pub to: AcctId, pub room: u64, pub item: u64,
+    pub encrypted: bool, pub uploaded: bool, pub altered: bool,
+    pub allowed_from: bool, pub allowed_to: bool,
+    pub room_encrypted: bool, pub must_be_clean: bool,
+}
+pub struct SameFilePermit { /* private fields, no Clone */ }
+
+pub fn same_file_permit(facts: SameFileFacts) -> Option<SameFilePermit>;
+pub fn same_file_for_all(rooms: &[SameFileFacts]) -> bool;
+impl SameFilePermit {
+    pub fn permits(self, acct: AcctId, room: u64, item: u64) -> bool;
+}
+```
+
+**The caller** is `kyubi-matrix`'s `account/same_file.rs` and the
+account's actor. They are to:
+
+- give `encrypted` as true only when the message has the file's key and
+  SHA-256 hash in the one form Kyubi reads, and `uploaded` only when its
+  address is valid and a server's: not the send queue's own for an
+  upload on its way, nor one of Kyubi's places in the store;
+- give `altered` as true from a fetch whose bytes do not have that hash
+  until one whose bytes do;
+- give a setting that cannot be read as off, and `must_be_clean` as true
+  when it cannot be read;
+- give `room_encrypted` as true only when the store knows the room as
+  encrypted;
+- ask `same_file_for_all` before the review opens, and
+  `same_file_permit` with fresh facts for each room right before its
+  message is sent;
+- make and send such a message in one function alone, which takes the
+  permit by value and sends nothing when `permits` says no.
+
+**Properties.**
+
+- SF-1. When the same file may go. There is a permit exactly when one
+  account received the file and sends it, the file is encrypted, on a
+  server and not known to be altered, the setting is on for the room it
+  was received in and for the room it goes to, that room is known to be
+  encrypted, and it does not refuse a file that was not found clean.
+  Second statement: a literal clause for each of the eight, which says
+  that it alone is enough against a permit.
+- SF-2. What the permit is for. Its fields are private, it cannot be
+  copied, and its type invariant says that the facts it was issued under
+  satisfy SF-1. `permits` takes it by value and is true exactly for the
+  account, the room and the file it was issued for. Second statement:
+  the literal clauses that the room is encrypted, that both rooms allow
+  it and that the account which received the file is the one that sends.
+- SF-3. Several rooms. The review opens on the file itself exactly when
+  there is a room to send to and SF-1 holds for every one. Second
+  statements: the literal clauses for no room, for one, and for a list
+  in which one room is not encrypted.
+- SF-4. Totality. No function has a precondition or panics. The
+  signatures carry it.
+
+**Not proved.**
+
+- That the shell reads the facts as said above, and that what it read
+  still holds when the homeserver takes the message: the room's
+  encryption can't be turned off again, and the settings are read right
+  before.
+- That the message holds nothing else of the received one. The tests
+  `the_message_names_the_same_file_and_little_else` and
+  `no_words_of_the_sender_go_along` look at what is sent.
+- That the file is what its sender declares. Nobody looked at it, which
+  is why SF-1 has the last condition and the review says so.
+
+**Effort.** Small; the ledger entry gives it.
+
 ### 236. What a change names
 
 **Purpose.** A line of a change of the room names people, messages,
@@ -60344,7 +61074,7 @@ island lands.
 | Thread rules | `kyubi-feature-threads` | Tables of subscription state, participation, mention, counts and `messages.threads.notify` written from features-and-mscs.md's prose; random thread sets against a naive sum; a module test that no thread reply notifies when the push rules say none. For TH-14 to TH-16 (the move that waits for the thread list; in `kyubi-ui`'s `tests/core/unread_wait.rs`, 2026-12-15, by neither Verus role, [D77](architecture.md#decision-records)), on what rests on no reading of [Q320](open-questions.md#for-the-user): every press and every look over every way the list stands, every list of up to three marks and every place of the panel's thread, with the thread shown worked out by a walk of the list, and 2,000 seeded runs of presses and changes with a look after each, counting the threads shown: a move is made at most once for each press, only in the focused panel showing the thread it was asked from with no draft, only from a held list whose first page has ended, and no move waits past that page; where everything allows it the move is made. They fail on the frozen spec's stubs and pass on the proved bodies (a scratch crate on `kyubi-core` alone, at each commit). Not built (Q320 was answered on 2026-12-22): a press while a move waits, a press between the first page's threads and its end, a list whose last page failed, the order of the drops and a draft before the page ends, a look with no list, and a move whose panel loses focus and gets it back ([TODO.md](../TODO.md), "Threads: the rest of the module", under `threads::NextUnread`) |
 | Space hierarchy paging | `kyubi-feature-spaces` | A module test that no page of a hierarchy is requested without a permit, and that a space two accounts have joined is paged through the panel's account alone, before and after "browse as". For SH-9 to SH-13 (2026-12-06, in `kyubi-matrix`'s `tests/room_list.rs`): every state of a list's paging; every sequence of up to four rows of three rooms in three lists against a search written apart; every way to nest five expansions made one after another, for every target, against a fixed point and against the chain of each expansion's parents; the three cases of a collapse, of a removal and of an expansion. For SH-14 and SH-15 (2026-12-07, the same file): every selection over every number of rows up to eight against a count of the rows after it, and the largest numbers; `Open` and `Join` for every membership and both kinds of row against a table written from the rule's sentence |
 | Registry duplicates | `kyubi-feature-api` | Random lists of keys against a naive first-seen map; the registry test of features-and-mscs.md's "Adding a module" over the linked modules; a renderer key held twice refused under both values of `debug_build`; a slash command and a default binding registered twice, refused in a debug build and dropped in a release build, and one keystroke in two contexts kept |
-| Timeline filter | `kyubi-matrix` (the deny table), `kyubi-feature-api` | The pin test: every message-like type of ruma's enum is classified, and every name of `protocol_deny_list` is one ruma knows; tables of events (claimed, declared by an inactive module, an aggregation, denied, unknown) against the classification in features-and-mscs.md; a timeline test that an unknown message-like event reaches the fallback and a denied one makes no item; for the rebuild rule, a module whose item the fallback admits anyway against one whose state type only its claim admits, under each change of the gates; and since 2026-12-23, by neither Verus role (D77), every table of up to three entries over two names, both kinds, every role and two modules, under every gate and every change of the gates, so also a type one module only reads and another registers (`a_type_a_module_only_reads_changes_nothing`) |
+| Timeline filter | `kyubi-matrix` (the deny table), `kyubi-feature-api` | The pin test: every message-like type of ruma's enum is classified, and every name of `protocol_deny_list` is one ruma knows; tables of events (claimed, declared by an inactive module, an aggregation, denied, unknown) against the classification in features-and-mscs.md; a timeline test that an unknown message-like event reaches the fallback and a denied one makes no item; for the rebuild rule, a module whose item the fallback admits anyway against one whose state type only its claim admits, under each change of the gates; and since 2026-12-23, by neither Verus role (D77), every table of up to three entries over two names, both kinds, every role and two modules, under every gate and every change of the gates, so also a type one module only reads and another registers (`a_type_a_module_only_reads_changes_nothing`); for EF-12, since 2027-01-02 and by neither role, every batch of up to three diffs with 0 to 31 rows, under four sizes of a screen and before and after the turn (`first_screen_rule.rs`), and the mock-server tests `a_limited_sync_resets_the_list_and_a_refill_restores_it` and `opening_and_closing_ask_nothing_until_told_to_fetch`, which counts pages |
 | Renderer choice and fallback row | `kyubi-feature-api`, `kyubi-ui` | Every shape and holder against the matching order in features-and-mscs.md; every row of the fallback's table under each value of `messages.timeline.unsupported_events`, with mixed lists of representations |
 | Status words of a module's services (GT-15) | `kyubi-ui` | Built 2026-12-15 (M6 task 23A), by neither Verus role ([D77](architecture.md#decision-records)), the expected values written from features-and-mscs.md's Background services and ui-and-keyboard.md's Labs view: `features::tests`' `a_status_word_is_kept_while_its_services_run`, every account-level answer (none, each check that can fail and active, at each of the four tiers) for a module with a service and one without, as a `match` with no wildcard arm, the other module and the other account holding the opposite answer, and a module this build does not hold; `a_status_word_after_its_services_stopped_is_dropped`, a run in which words arrive before the account's facts, while the services run, after the flag stopped them, after they started again and after the server withdrew the feature; and `view_tests::features`' `the_features_view_drops_the_words_of_stopped_services`, the same read from the view's snapshot. Not tested, since `ServiceStatus` names no run: a word of an earlier run that arrives once the services run again, which counts. Independence is partial: the tests' author also wired the call and had read the function's contract, body and specification function first |
 | The actions a space browser installs (GT-16) | `kyubi-ui` | Not built: `browser_installs` is specified and frozen (2026-12-15) and proved the same day, and the space browser does not call it. Its test that does not come from the specification is an open part of [TODO.md](../TODO.md)'s "Three choices M6 task 12A left in the shell", by neither Verus role ([D77](architecture.md#decision-records)): the four kinds of action under no resolution, an inactive one and an active one, as a `match` with no wildcard arm, against the two sentences of features-and-mscs.md and the two readings listed in [8. Gate evaluation](#8-gate-evaluation) |
@@ -60365,7 +61095,7 @@ island lands.
 | Member order and filter | `kyubi-ui` | In `member_order_tests`, against a rule written apart with the standard library, a stable sort by a key and a search over the name's windows: every list of up to two members of forty-eight kinds (both creator flags, four power levels, six names, one empty) and a sample of the lists of three, under six filters; that a filter keeps each member it matches once and no other, and that the list without a filter is a permutation; the rule's cases, the smallest and largest power level included; and that the list under a filter is the list without one with the dropped places taken out. For MB-8 (`mb8_`, 2026-12-13, by neither Verus role, [D77](architecture.md#decision-records)): every list of up to four keys out of three against no selection, each key and a key never listed, by the standard library's search, and the design's cases with the answer to Q250 |
 | Custom-event edits and reaction rows | `kyubi-feature-api` | In `tests/it/custom_event.rs`, against rules written apart with the standard library (for the edit, a filter and the greatest by a key of arrival, timestamp and ID bytes; for the row, a sort, a map of each user's first reaction under a key, and a grouping): every list of up to two edits of forty-eight kinds (six stamps, valid and with each condition failing alone) and a sample of the lists of three, under six kinds of event and both as its sender and as another user; each condition alone; a clear edit of an encrypted event; the timestamp and then the ID, an ID that another starts with included; a redacted edit giving way; an edit still on its way; every arrangement of a list and the list given twice, for CE-6; every list of up to two reactions of a hundred and twenty kinds and 4,000 longer ones from a fixed generator, under four kinds of event; one count for a user and key; the earliest group first; a later reaction added to every such list, for CE-9; the account's own place; and arrangements, a reversal and a doubling of the lists CE-12 speaks of (2026-12-07; nothing calls the module yet) |
 | Pinned events | `kyubi-matrix` | In `tests/pins.rs`, `pins::a_pin_sends_what_the_rule_and_the_sdk_send` (2026-12-14, by neither Verus role, [D77](architecture.md#decision-records)): every list of up to four entries over three events, repeats included, served by `MatrixMockServer`, and a pin of each event through the actor, against a rule written with the standard library and against the body matrix-sdk's own `Room::pin_event` sends for the same list. For an unpin, `pins::an_unpin_sends_what_the_rule_and_the_sdk_send_in_the_end` (2026-12-22, by the shell's author): the same lists, against [D380](architecture.md#decision-records) written with the standard library (every entry of the event removed) and against what the SDK's `Room::unpin_event` has sent once it is asked until the event is gone |
-| Room order | `kyubi-ui` | Built 2026-12-22 by the shell's author, not by a Verus role ([D77](architecture.md#decision-records)), in `tests/core/room_tree.rs`: the random space graphs of the room tree's test, with random names, drawn in each of the three orders by a reference written from D175's sentences (RO-1 to RO-6), the round of the orders (RO-7) and the four cases of the file an order is written to (RO-8). Passes on the proved bodies (2026-12-22). For RO-9, built 2026-12-23 by neither Verus role, in the same file: `latest_names` over every kind of message against a table written from D452's sentences; passes on the proved body |
+| Room order | `kyubi-ui` | Built 2026-12-22 by the shell's author, not by a Verus role ([D77](architecture.md#decision-records)), in `tests/core/room_tree.rs`: the random space graphs of the room tree's test, with random names, drawn in each of the three orders by a reference written from D175's sentences (RO-1 to RO-6), the round of the orders (RO-7) and the four cases of the file an order is written to (RO-8). Passes on the proved bodies (2026-12-22). For RO-9, built 2026-12-23 by neither Verus role, in the same file: `latest_names` over every kind of message against a table written from D452's sentences; passes on the proved body. For RO-10, built 2027-01-02 in the same file by the author of the function: `tip_shows` over all six cases |
 | Room tree | `kyubi-ui` | Built 2026-12-17 by neither Verus role ([D77](architecture.md#decision-records)), in `tests/core/room_tree.rs`: random space graphs, loops and spaces that hold themselves included, drawn by a recursive reference written from ui-and-keyboard.md and D38, row for row; the tab and the folds of a shown room against a closure over pairs, and that the room then has a row; the mark against the most visible panel. RT-8 and RT-13 with a direct room and the tab of direct messages since 2026-12-22 |
 | User colours | `kyubi-ui` | Built 2026-12-17 by neither Verus role ([D77](architecture.md#decision-records)), in `tests/core/user_colours.rs`: every seed of two turns over every list of three colours made from six known hues, the nearest round the wheel and the first of two as near; no colour for an empty list; a grey as red. For UC-10 to UC-13, built 2026-12-20 in `tests/core/identity_colours.rs`: `focus_frame` and `element_paint` over every input, and an unexpanded palette as `user_colour`; the rest is an open item of [TODO.md](../TODO.md) ("Property tests of identity colours"), for neither Verus role (D77). For UC-12 as amended and UC-14 (D493): partial. `the_frame_of_every_case` covers all five settings over every input, also as amended for D414, but its author had seen the specification; one by neither Verus role is an open item ("The tests of D493, D494 and D495") |
 | The navigator's sidebar | `kyubi-ui` | Built 2026-12-17 by neither Verus role ([D77](architecture.md#decision-records)), in `workspace/sidebar_tests.rs`: from each built-in layout, random runs of the shell's layout edits, each `SidebarEdit` asked about and carried out as answered, after each of which the left dock holds the one navigator alone; the two moves, opens, threads, target links, undo, redo, reopening, jumps and a removed account among them. And every answer against a table written from D94, for a left dock that is the sidebar (shown, hidden, zoomed), empty, a split, of two tabs or of another view, with stale IDs |
@@ -60450,11 +61180,13 @@ island lands.
 | Encrypted room state | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of encrypted room state"), by neither Verus role ([D77](architecture.md#decision-records)), from D1090 to D1094 and MSC4362 without reading the specification functions: random types and state keys, among them MSC4362's eight and near misses; every combination of forms, permissions, histories and moments; and random times around the minute |
 | Which browser a link opens in | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of which browser a link opens in"), by neither Verus role ([D77](architecture.md#decision-records)), from D900, D901, D902 and the prose of LB-1 to LB-14 and not from the specification functions: `leaves_behind` and `may_set_for_profile` over all nine policies; `decide` and `may_open` over every kind of link, every policy, every rule, every consent, `doubtful`, `ask` and `pooled`, with every list of up to three browsers over three keys, repeated keys among them, and every last and system browser, the lists built through a `match` with no wildcard, against the sentences of D900 and D902 written as code; `offered` over the same lists; `start` over all eight cases; `consent_after` over all 18; and `names_another_site` on random host names with and without `www.`, dots and capitals, against the same comparison written with the standard library's string functions |
 | Which form of a room's topic is shown | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of a room's topic"), by neither Verus role ([D77](architecture.md#decision-records)), from D950 and Matrix 1.20's `m.room.topic` and not from the specification functions: every list of up to four forms, each of every kind, built through a `match` with no wildcard, with text and without, under a `topic` that is blank and one that is not, against a walk with the standard library's iterators; and in the shell, through the function that reads the event: the specification's example, `topic` missing, null, empty and white space, `m.topic` missing and malformed, an entry that is malformed before one that is not, a `mimetype` that is missing, and HTML that draws nothing |
+| The same file again | `kyubi-matrix` | Built 2027-01-02, but by the author of the specification, so not independent ([D77](architecture.md#decision-records)): `tests/same_file.rs`, `a_permit_exists_exactly_where_nothing_speaks_against_it`, every combination of the eight conditions for one room, in pairs and behind a room that has nothing against it, no room at all, and a permit asked about another account, room and file |
 | The badge of the log's button | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of the log button's badge"), by neither Verus role ([D77](architecture.md#decision-records)), from D814 without reading the specification functions: random runs of records of every level and of looks at the log against a list the test keeps of what came since the last look, and the largest numbers |
 | Which avatars load, and which are kept | `kyubi-matrix`, `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The test of the avatars' queue"), owed by neither Verus role ([D77](architecture.md#decision-records)), from D1155's text: random runs of batches, ends and late answers against a model that keeps every want with the time it was last drawn |
 | The keys when another tab is shown | `kyubi-ui` | Built 2026-12-26, but by the author of the specification, so not independent ([D77](architecture.md#decision-records)): `workspace/tab_focus_tests.rs`, `the_rule_over_every_case`, every input of `keys_given` (80) and of `keys_left` (200) against D964's sentences written out as code of another form |
 | Theme lookup | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of the theme lookup"), by neither Verus role and by somebody who has not read `theme_lookup`'s specification functions ([D77](architecture.md#decision-records)), from D881, D883, D885, the plan and the prose of TV-1 to TV-10: `theme_chain` and `part_order` over random lists of up to twelve themes with few ids, own and bundled, Kyubi's id among them as both, as either and as neither, against a reference that keeps two maps from id to theme; `merge_layers` over random rows of unequal lengths against a map filled from the last layer to the first; and `readable` over random colours, one to four backgrounds and the three ratios, against WCAG's formula in floating point, with a pair within a hundredth of a ratio left open, and with colours for which white and black take as many steps; and `mark_colour` over random colours and surfaces, over every grey as a surface with marks of its own colour, and in both contrasts: 4.5:1 always by the same formula, 7:1 in high contrast wherever white or black has it, and the colour itself where it has the contrast. That no theme and no `appearance.custom` changes a mark's colour, and that a user's own theme `kyubi` does not, is a test of the loader |
 | See-through surfaces | `kyubi-ui` | Not built. By neither Verus role and by somebody who has not read `see_through`'s specification functions ([D77](architecture.md#decision-records)), from D883, D884, D1002, D1004, D1008, D1133, the plan's table, D1222's and the prose of TW-1 to TW-17: `window_effect` and `why_drawn` over all 3,072 inputs, built through a `match` with no wildcard, against the plan's table and, with a picture, for `Clear`, in high contrast and with the system's setting off, D1004 and D1008; `parts` over every combination of its two switches and of nothing, 0, 60, 100, 101 and 255 in each opacity, against D1008, the gap with it, and `panel_opacity` over what it answers in all four places, with 0, 60, 100, 101 and 255 for what opens over the window, against D1133; `overlays` over every combination of its three switches, the three answers of the system and nothing, 0, 60, 100, 101 and 255 as the opacity, against D1133; `grain` over random grounds, covers, shades and up to three inks, against WCAG's formula in floating point over specks of black, white and random colours at random strengths: at the answer every ink can be read, one percent above it, up to the one wanted, some ink cannot, and an ink that is hidden without a grain gives 0; `seen` over the same grounds and any grain: every colour mixed twice at random lies between its two ends in each channel, both ends come up in a walk over each channel by itself, and `cover` for a card over them against the same formula over three mixes; `cover` with `ANYTHING` behind over random grounds, up to four inks, the three ratios and any `wanted`, against WCAG's formula in floating point over colours behind drawn at random, black, white and the inks themselves among them, mixed and rounded down and up, with a pair within a hundredth of a ratio left open: at the answer every ink can be read, one percent below it some ink cannot, and an ink that the ground hides gives 100; and `readable_through` over the same grounds, one to three, against a walk over all 511 mixes, and against `readable` where all covers are 100. Both also over shades drawn at random, crossed ones among them, with the colours behind drawn from between the two ends, the ends themselves, and the inks where they lie between: at the answer every ink can be read, at each lower percentage from the one wanted some ink cannot, a set of shades inside another never gives more, and `ANYTHING` gives the most |
+| Parts a theme takes from others | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of the parts a theme takes from others"), by neither Verus role and by somebody who has not read `theme_parts`'s specification functions ([D77](architecture.md#decision-records)), from D1210, D881, D885 and the prose of TX-1 to TX-8: `part_givers` over random lists of up to twelve themes with few ids, own and bundled, with lists of what they say that are shorter, as long and longer, against a reference that keeps a stack of chains that are not finished and walks the values one theme at a time, asking for each where it was first met; rings of one to ten themes with and without `extends`; lines of seven to eleven takes; themes that take from what they extend; the takes, their faults and where and why they end against the same walk; and `part_order` itself wherever no theme says an id. That the loader hands over what each theme's `[from]` says for the right part, an empty text among it, and tells the user of a take that was not followed, is a test of the loader |
 | Strengthened colour schemes | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of strengthened colour schemes"). By neither Verus role and by somebody who has not read `strong_scheme`'s specification functions ([D77](architecture.md#decision-records)), from D1003, D883 and the prose of HC-1 to HC-7: `strengthen` over random schemes, light and dark, of one to twelve grounds, up to eight texts and lines and up to three fills of one to three colours, with black, white, middle greys and equal colours frequent among them. Held against WCAG's formula in floating point, with a pair within a hundredth of a ratio left open: 7:1 of each text and fill on each ground and of each ink on each colour of its fill, and 4.5:1 of each line; each ground against two thirds of the way in floating point; each moved colour against a walk over all 511 mixes; lengths and places; and no ground at all. That a whole look of every bundled theme, made by the loader in high contrast, holds 7:1 and 4.5:1 is a test of the loader |
 | Fonts a theme brings | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of the fonts a theme brings"), by neither Verus role and by somebody who has not read `theme_fonts`'s specification functions ([D77](architecture.md#decision-records)), from D1006, D1005 and the prose of FT-1 to FT-6: `font_step` over its twelve inputs and `which_font` over its eight, the lists built through a `match` with no wildcard arm, against tables written from D1006's sentences; `one_font` over random lists of up to twenty sizes at and around 0, 4 MiB, 32 MiB, 64 MiB and the greatest number, in several orders, against counts and sums in 128-bit numbers; and random runs of a user who says yes, says no and takes either back while a font is read, cleaned and refused, in which no file goes to the cleaner and nothing is drawn at a moment without a yes |
 | How a sum is spelled | `kyubi-ui` | Built 2026-12-26 in `tests/core/sums.rs`, by the session that built the two commands and neither Verus role ([D77](architecture.md#decision-records)), from D464, D465 and the prose of section 164: a reader over a list of tokens, not of bytes, against `spelled` and `asked` for every text of three pieces out of 41 (numbers, units, brackets, operators, `%`, quotation marks, spaces, letters outside ASCII, `in`, `to`, `as`, `per`, `fl` and `oz`), with and without spaces between, and for random texts of up to thirteen; every prefix of each text for `asked`; numbers of three groups by the length of each; every offset at the start of a character; and any bytes at all. Sums of section 164 go through `fend-core` itself, with the edits written in, in the tests of `workspace/sums.rs` |
@@ -60487,9 +61219,11 @@ island lands.
 | The profile network map | `kyubi-matrix`, `kyubi-ui` | Built 2026-12-29 (`crates/kyubi-matrix/tests/network_map_properties.rs` for NM-1 to NM-13, `crates/kyubi-matrix/tests/network_map.rs` for zero-HTTP local collection against `MatrixMockServer`, `crates/kyubi-ui/src/workspace/view_tests/network_map.rs` for view actions and D11 multi-account chooser, and `#[cfg(kani)]` harnesses in `crates/kyubi-ui/src/workspace/network_map/sim.rs` for finite Bezier evaluation and camera clamping). Written by the shell's implementer from D1070, `plans/network-map.md` and the prose of NM-1 to NM-13 (not independent of the session that drove the feature; an independent D77/D84 mutation pass remains open): random multi-account profiles with inactive-account noise, own-account `PersonObs`, SR-6 space-parent/child graphs with 2-cycles, 3-cycles and self-loops, shared rooms, single-account filters, two-stage people caps, monotone integer scores across edge ceilings, multi-account open decisions, canonical hulls, keyboard wrap-around steps, and exhaustive toolbar mode cycles |
 | The settings outline | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of the settings outline"), by neither Verus role ([D77](architecture.md#decision-records)), from D1192, D661 and the prose of OU-1 to OU-6 without reading the specification functions: every list of up to four sections over three areas, alone and not, under every set of folds, searching and not, with every section in view and none, against a list put together with the standard library; each fold turned over on its own and all at once, against a `BTreeSet` |
 | The numbers of the map's controls | `kyubi-ui` | Partial, built 2027-01-01 (`crates/kyubi-ui/src/workspace/view_tests/network_map_controls.rs`), by the author of the specification: each of typing, dragging, pressing and holding, with the mouse and with the keys, against numbers written out from D1293. Not built: one by neither Verus role ([D77](architecture.md#decision-records)), an open item of [TODO.md](../TODO.md) |
-| One run at a time | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of one run at a time"), by neither Verus role ([D77](architecture.md#decision-records)), from D1274 and the prose of RU-1 to RU-6 without reading the specification functions: random runs of changes, wishes, pauses and ends against a model that keeps the time of each change and of each start |
+| One run at a time | `kyubi-matrix`, `tests/reruns_properties.rs` | By neither Verus role ([D77](architecture.md#decision-records)), from D1274 and the prose of RU-1 to RU-6 without reading the specification functions: random runs of changes, wishes, pauses and ends against a model that keeps the time of each change and of each start; and two wrong steps that the same check catches |
+| Member lists of the network map | `kyubi-matrix`, `tests/member_lists_properties.rs` | By neither Verus role ([D77](architecture.md#decision-records)), from D1270, D1271 and the prose of ML-1 to ML-7 without reading the specification functions: random accounts and rooms, whose lists are fetched in the order given until nothing is left; any rooms and numbers; and two wrong bodies that the same check catches |
 | Several rooms at once | `kyubi-ui` for the page and the list, `kyubi-matrix` for the requests | Not built: an open item of [TODO.md](../TODO.md) ("The property test of several rooms at once"), by neither Verus role ([D77](architecture.md#decision-records)), from D1020, D1021, the plan and the prose of MR-1 to MR-15 and not from the specification functions: random pages of up to six rooms, spaces among them, and every kind of setting, with few values, some not read, some unknown and some fields missing, against a model with the standard library's maps, for the agreement, the groups, the list, its order and both counts; the design's picture, with "Make 7 changes in 4 rooms", and "7 changes in 3 rooms and 1 space" where one is a space; spaces whose facts hold a value for what only rooms have; the changes of a room run to their end against a room the test keeps itself, whose values and spaces somebody else changes at random between the requests: after every reading what is done, what goes and what stops the room, each room left alone whole, no line lost or told twice, power levels in one request after everything else, and requests that are tried again; both rules for the members of its spaces in rooms in one, in none, and in others by the time of the request, with the old rule still and with the new one already; each pair of a change and a permit that differ in the room, the setting or the value alone, and permits for power levels with one entry too few, too many or out of place, and with another old level, the default level without an entry among them, after each of which the room's changes are all there still; two permissions of one room that open something to everyone only together, with the warning gone once either is left out and back once it is ticked again; and the actor against the mock homeserver: a value changed between the list and the first request sends nothing to that room, one changed between two requests stops the later ones and keeps the first, a power lost meanwhile, a room left meanwhile and a line left out each send nothing, an encryption state that is not known is not "off", the rooms a new join rule names are those that were shown, and the rest is sent |
 | A message on one line (OL-1 to OL-8) | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of a message on one line"), by neither Verus role and by somebody who has not read `rich_line`'s specification functions ([D77](architecture.md#decision-records)), from D696 and the prose of OL-1 to OL-8: random trees of every kind of element, spoilers in and around everything, through the real parser and `sanitize`, against a reference that walks the tree and not the tokens, hands each child what is around it and knows no stack; every text inside a spoiler element covered; `details` with no, one and several `summary`s, as children and further in; mentions side by side and with elements in them; messages with nothing to draw and with nothing left, told apart; code blocks with line feeds and `br`s in every place; and texts of characters of one to four bytes around 512 bytes, and parts around 128 |
+| Recently run commands | `kyubi-ui` | `tests/core/recent_props.rs` (2026-12-23), by neither Verus role ([D77](architecture.md#decision-records)), from D334 and without reading `recent`'s specification functions: random runs of a few commands from an empty history, against a model that keeps every run and reads off the last ones; histories no run makes, with a command twice, longer than ten or with numbers no entry has; random entries with a number at several of them against the standard library's stable sort; and both functions with `command_order`: with something typed a recent command stands first among those that fit equally well and never before one that fits better. It caught each of nineteen wrong variants of the two functions. The palette itself is in `workspace/palette_tests.rs`: the commands just run stand first, the latest ahead, each with its own arguments; a command run by its key or naming a place changes nothing; and the entries that count places say so. Not tested: that two profiles' workspaces have a history each, which follows from the history being a field of the workspace |
 | Cleaning up after a wave of spam (CU-1 to CU-13) | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of cleaning up after a wave of spam"), by neither Verus role and by somebody who has not read `cleanup`'s specification functions ([D77](architecture.md#decision-records)), from D1261, D1262 and the prose of section 209: random batches over a few rooms and people, with every reason of `moderation::Refusal`, pairs listed twice and every act, with and without the choice, against a plain filter; random histories of one room made by a small model of it, in which people come, are invited, change their names, leave, are banned and come back while it knows who is in, with times dated back and forth, told by homeservers of three kinds (one that promises `replaces_state`, one that gives it without a promise, one that never does) which hide `prev_content` at random, with moderators, creators, the account itself and people whom the command does not name among them, against what the model knows: nobody is taken who was there before, and who came in is taken or unclear; `offers_to_delete` over every act, both values of its flag and every list of up to four rooms, the acts through a `match` with no wildcard; runs of 199, 200 and 201 older events, broken by one in the span, over pages of every size; and beside the callers, that each `Answer` of a batch is handed over as what it was, and what an event's `unsigned`, the room's power levels and `/versions` are handed over as |
 | What a paste puts in | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property tests of pasted and copied formatting"), by neither Verus role ([D77](architecture.md#decision-records)), from D1331 and the prose of section 223 and not from the specification functions. Exhaustive: all 32 places with every outcome of the clipboard, each list built through a `match` with no wildcard; `line_gaps` with zero to three line ends and `usize::MAX` on each side, text or none, against a reference that puts the strings together and looks for an empty line |
 | The shape of a formatted copy | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property tests of pasted and copied formatting"), by neither Verus role ([D77](architecture.md#decision-records)), from D1330 and the prose of section 224 and not from the specification functions. Random trees of containers with parts at their leaves, and any stretch of the parts: the steps written as HTML and parsed again give the tree back. Random paths over few numbers, some twice in a path, against a stack. `copy_shape` over every list of up to three parts, plain and not. `link_shown` against a reference that paints each character of a short text, for every link and up to three masks, empty and reversed ones too |

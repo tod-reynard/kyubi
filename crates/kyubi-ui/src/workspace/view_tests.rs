@@ -1898,6 +1898,7 @@ pub(super) mod navigator;
 /// The navigator that shows the open room by itself, and the selection that
 /// stays on its room (`navigator.rs`).
 mod follow;
+mod latest_tips;
 mod space_rows;
 
 /// Identity colours: each element's switch, the focused panel's border,
@@ -2040,6 +2041,7 @@ mod tasks;
 /// The 2D profile network map (`view_tests/network_map.rs`, D1070).
 mod network_map;
 mod network_map_controls;
+mod network_members;
 /// The privacy dashboard (`view_tests/privacy.rs`, D590 to D593).
 mod privacy;
 

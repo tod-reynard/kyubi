@@ -23,13 +23,14 @@ use kyubi_matrix::account::file_facts::{
 use kyubi_matrix::account::pictures::Pictures;
 use kyubi_matrix::account::room_settings::RoomSettingsLookups;
 use kyubi_matrix::account::rows::Keys;
+use kyubi_matrix::account::same_file::Said;
 use kyubi_matrix::storage::AcctId;
 use matrix_sdk::Client;
 use matrix_sdk::media::{MediaFormat, MediaRequestParameters};
 use matrix_sdk::ruma::api::MatrixVersion;
-use matrix_sdk::ruma::events::room::MediaSource;
+use matrix_sdk::ruma::events::room::{ImageInfo, MediaSource};
 use matrix_sdk::ruma::serde::Raw;
-use matrix_sdk::ruma::{OwnedMxcUri, RoomId, event_id, room_id};
+use matrix_sdk::ruma::{OwnedMxcUri, RoomId, event_id, room_id, uint};
 use matrix_sdk::test_utils::wiremock::{Mock, ResponseTemplate, matchers};
 use matrix_sdk_base::crypto::AttachmentEncryptor;
 use matrix_sdk_base::media::store::IgnoreMediaRetentionPolicy;
@@ -357,7 +358,12 @@ fn plain(id: &str) -> MediaSource {
     MediaSource::Plain(OwnedMxcUri::from(format!("mxc://example.org/{id}")))
 }
 
+/// The file of a message of [`Account::posted_in`], with what that says of it:
+/// a key stands for both.
 fn photo(id: &str, own: bool) -> SentFile {
+    let mut info = ImageInfo::new();
+    info.size = Some(uint!(100_000));
+    info.mimetype = Some("image/jpeg".to_owned());
     SentFile {
         source: plain(id),
         name: "photo.jpg".to_owned(),
@@ -365,6 +371,7 @@ fn photo(id: &str, own: bool) -> SentFile {
         pending: false,
         own,
         picture: true,
+        said: Some(Said::Image(info)),
     }
 }
 

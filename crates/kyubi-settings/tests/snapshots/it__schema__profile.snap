@@ -2551,6 +2551,18 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
+    "controls.keyboard.which_key_delay": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 900,
+      "title": "Delay of the key list",
+      "description": "How long Kyubi waits after the first keys of a sequence, in\nmilliseconds, before it lists the keys that can follow. At 0 the list\nshows at once.",
+      "markdownDescription": "How long Kyubi waits after the first keys of a sequence, in\nmilliseconds, before it lists the keys that can follow. At 0 the list\nshows at once.",
+      "default": 300,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "controls.mouse.fast_scroll": {
       "type": "integer",
       "minimum": 1,
@@ -2868,6 +2880,31 @@ expression: s
       "markdownDescription": "Whether the space has a tab in the space rail. Pinning a space and\ntaking it off the rail write it for that space; set anywhere else it\ndoes nothing.",
       "default": "automatic",
       "x-kyubi-max-scope": "space",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "interface.navigator.tooltips": {
+      "description": "Where the pointer rests on a room in the list, show more of its\nlatest message than the list has room for. The message is read from\nthis computer; no server is asked for anything.",
+      "type": "string",
+      "enum": [
+        "always",
+        "as-rows",
+        "never"
+      ],
+      "enumDescriptions": [
+        "Every room, also while the list shows names alone.",
+        "The rooms that show the message in the list too, where it is cut to\nfit. While the list shows names alone, no tooltip shows a message.",
+        "None."
+      ],
+      "markdownEnumDescriptions": [
+        "Every room, also while the list shows names alone.",
+        "The rooms that show the message in the list too, where it is cut to\nfit. While the list shows names alone, no tooltip shows a message.",
+        "None."
+      ],
+      "title": "Latest message in tooltips",
+      "markdownDescription": "Where the pointer rests on a room in the list, show more of its\nlatest message than the list has room for. The message is read from\nthis computer; no server is asked for anything.",
+      "default": "as-rows",
+      "x-kyubi-max-scope": "account",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
@@ -4177,6 +4214,22 @@ expression: s
           "hash",
           "original"
         ]
+      }
+    },
+    "privacy.attachments.forward_without_copying": {
+      "type": "boolean",
+      "title": "Forward encrypted files without copying",
+      "description": "Off, an encrypted file you forward is downloaded, checked for metadata\nand uploaded again with a new key, so nothing ties the two copies\ntogether. On, forwarding it into an encrypted room of the same account\nsends the same file and key, at once. Whoever is in both rooms can then\ntell that it is the same file, everyone there can tell which server it\ncame from, and the servers can see both rooms fetch it. Kyubi does not\nlook at its metadata, and it is gone from both rooms if it is deleted\nfrom that server. Both rooms need this on. Another account, and a room\nthat is not encrypted, always get a new copy.",
+      "markdownDescription": "Off, an encrypted file you forward is downloaded, checked for metadata\nand uploaded again with a new key, so nothing ties the two copies\ntogether. On, forwarding it into an encrypted room of the same account\nsends the same file and key, at once. Whoever is in both rooms can then\ntell that it is the same file, everyone there can tell which server it\ncame from, and the servers can see both rooms fetch it. Kyubi does not\nlook at its metadata, and it is gone from both rooms if it is deleted\nfrom that server. Both rooms need this on. Another account, and a room\nthat is not encrypted, always get a new copy.",
+      "default": false,
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy"
+      ],
+      "x-kyubi-safe-order": {
+        "safe": false
       }
     },
     "privacy.attachments.original_quality": {
@@ -10208,6 +10261,18 @@ expression: s
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
+        "keyboard.which_key_delay": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 900,
+          "title": "Delay of the key list",
+          "description": "How long Kyubi waits after the first keys of a sequence, in\nmilliseconds, before it lists the keys that can follow. At 0 the list\nshows at once.",
+          "markdownDescription": "How long Kyubi waits after the first keys of a sequence, in\nmilliseconds, before it lists the keys that can follow. At 0 the list\nshows at once.",
+          "default": 300,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "mouse.fast_scroll": {
           "type": "integer",
           "minimum": 1,
@@ -10283,6 +10348,18 @@ expression: s
               "description": "How many milliseconds the modifier is held before its keys show,\nfrom 0, which shows them at once, to 5000.",
               "markdownDescription": "How many milliseconds the modifier is held before its keys show,\nfrom 0, which shows them at once, to 5000.",
               "default": 500,
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "which_key_delay": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 900,
+              "title": "Delay of the key list",
+              "description": "How long Kyubi waits after the first keys of a sequence, in\nmilliseconds, before it lists the keys that can follow. At 0 the list\nshows at once.",
+              "markdownDescription": "How long Kyubi waits after the first keys of a sequence, in\nmilliseconds, before it lists the keys that can follow. At 0 the list\nshows at once.",
+              "default": 300,
               "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
@@ -10783,6 +10860,31 @@ expression: s
           "markdownDescription": "Whether the space has a tab in the space rail. Pinning a space and\ntaking it off the rail write it for that space; set anywhere else it\ndoes nothing.",
           "default": "automatic",
           "x-kyubi-max-scope": "space",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "navigator.tooltips": {
+          "description": "Where the pointer rests on a room in the list, show more of its\nlatest message than the list has room for. The message is read from\nthis computer; no server is asked for anything.",
+          "type": "string",
+          "enum": [
+            "always",
+            "as-rows",
+            "never"
+          ],
+          "enumDescriptions": [
+            "Every room, also while the list shows names alone.",
+            "The rooms that show the message in the list too, where it is cut to\nfit. While the list shows names alone, no tooltip shows a message.",
+            "None."
+          ],
+          "markdownEnumDescriptions": [
+            "Every room, also while the list shows names alone.",
+            "The rooms that show the message in the list too, where it is cut to\nfit. While the list shows names alone, no tooltip shows a message.",
+            "None."
+          ],
+          "title": "Latest message in tooltips",
+          "markdownDescription": "Where the pointer rests on a room in the list, show more of its\nlatest message than the list has room for. The message is read from\nthis computer; no server is asked for anything.",
+          "default": "as-rows",
+          "x-kyubi-max-scope": "account",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
@@ -11295,6 +11397,31 @@ expression: s
               "markdownDescription": "Whether the space has a tab in the space rail. Pinning a space and\ntaking it off the rail write it for that space; set anywhere else it\ndoes nothing.",
               "default": "automatic",
               "x-kyubi-max-scope": "space",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "tooltips": {
+              "description": "Where the pointer rests on a room in the list, show more of its\nlatest message than the list has room for. The message is read from\nthis computer; no server is asked for anything.",
+              "type": "string",
+              "enum": [
+                "always",
+                "as-rows",
+                "never"
+              ],
+              "enumDescriptions": [
+                "Every room, also while the list shows names alone.",
+                "The rooms that show the message in the list too, where it is cut to\nfit. While the list shows names alone, no tooltip shows a message.",
+                "None."
+              ],
+              "markdownEnumDescriptions": [
+                "Every room, also while the list shows names alone.",
+                "The rooms that show the message in the list too, where it is cut to\nfit. While the list shows names alone, no tooltip shows a message.",
+                "None."
+              ],
+              "title": "Latest message in tooltips",
+              "markdownDescription": "Where the pointer rests on a room in the list, show more of its\nlatest message than the list has room for. The message is read from\nthis computer; no server is asked for anything.",
+              "default": "as-rows",
+              "x-kyubi-max-scope": "account",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             }
@@ -13556,6 +13683,22 @@ expression: s
             ]
           }
         },
+        "attachments.forward_without_copying": {
+          "type": "boolean",
+          "title": "Forward encrypted files without copying",
+          "description": "Off, an encrypted file you forward is downloaded, checked for metadata\nand uploaded again with a new key, so nothing ties the two copies\ntogether. On, forwarding it into an encrypted room of the same account\nsends the same file and key, at once. Whoever is in both rooms can then\ntell that it is the same file, everyone there can tell which server it\ncame from, and the servers can see both rooms fetch it. Kyubi does not\nlook at its metadata, and it is gone from both rooms if it is deleted\nfrom that server. Both rooms need this on. Another account, and a room\nthat is not encrypted, always get a new copy.",
+          "markdownDescription": "Off, an encrypted file you forward is downloaded, checked for metadata\nand uploaded again with a new key, so nothing ties the two copies\ntogether. On, forwarding it into an encrypted room of the same account\nsends the same file and key, at once. Whoever is in both rooms can then\ntell that it is the same file, everyone there can tell which server it\ncame from, and the servers can see both rooms fetch it. Kyubi does not\nlook at its metadata, and it is gone from both rooms if it is deleted\nfrom that server. Both rooms need this on. Another account, and a room\nthat is not encrypted, always get a new copy.",
+          "default": false,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safe": false
+          }
+        },
         "attachments.original_quality": {
           "type": "boolean",
           "title": "Keep original quality",
@@ -14076,6 +14219,22 @@ expression: s
                   "hash",
                   "original"
                 ]
+              }
+            },
+            "forward_without_copying": {
+              "type": "boolean",
+              "title": "Forward encrypted files without copying",
+              "description": "Off, an encrypted file you forward is downloaded, checked for metadata\nand uploaded again with a new key, so nothing ties the two copies\ntogether. On, forwarding it into an encrypted room of the same account\nsends the same file and key, at once. Whoever is in both rooms can then\ntell that it is the same file, everyone there can tell which server it\ncame from, and the servers can see both rooms fetch it. Kyubi does not\nlook at its metadata, and it is gone from both rooms if it is deleted\nfrom that server. Both rooms need this on. Another account, and a room\nthat is not encrypted, always get a new copy.",
+              "markdownDescription": "Off, an encrypted file you forward is downloaded, checked for metadata\nand uploaded again with a new key, so nothing ties the two copies\ntogether. On, forwarding it into an encrypted room of the same account\nsends the same file and key, at once. Whoever is in both rooms can then\ntell that it is the same file, everyone there can tell which server it\ncame from, and the servers can see both rooms fetch it. Kyubi does not\nlook at its metadata, and it is gone from both rooms if it is deleted\nfrom that server. Both rooms need this on. Another account, and a room\nthat is not encrypted, always get a new copy.",
+              "default": false,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safe": false
               }
             },
             "original_quality": {
@@ -16367,6 +16526,22 @@ expression: s
             ]
           }
         },
+        "privacy.attachments.forward_without_copying": {
+          "type": "boolean",
+          "title": "Forward encrypted files without copying",
+          "description": "Off, an encrypted file you forward is downloaded, checked for metadata\nand uploaded again with a new key, so nothing ties the two copies\ntogether. On, forwarding it into an encrypted room of the same account\nsends the same file and key, at once. Whoever is in both rooms can then\ntell that it is the same file, everyone there can tell which server it\ncame from, and the servers can see both rooms fetch it. Kyubi does not\nlook at its metadata, and it is gone from both rooms if it is deleted\nfrom that server. Both rooms need this on. Another account, and a room\nthat is not encrypted, always get a new copy.",
+          "markdownDescription": "Off, an encrypted file you forward is downloaded, checked for metadata\nand uploaded again with a new key, so nothing ties the two copies\ntogether. On, forwarding it into an encrypted room of the same account\nsends the same file and key, at once. Whoever is in both rooms can then\ntell that it is the same file, everyone there can tell which server it\ncame from, and the servers can see both rooms fetch it. Kyubi does not\nlook at its metadata, and it is gone from both rooms if it is deleted\nfrom that server. Both rooms need this on. Another account, and a room\nthat is not encrypted, always get a new copy.",
+          "default": false,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safe": false
+          }
+        },
         "privacy.attachments.original_quality": {
           "type": "boolean",
           "title": "Keep original quality",
@@ -18457,6 +18632,22 @@ expression: s
                 ]
               }
             },
+            "attachments.forward_without_copying": {
+              "type": "boolean",
+              "title": "Forward encrypted files without copying",
+              "description": "Off, an encrypted file you forward is downloaded, checked for metadata\nand uploaded again with a new key, so nothing ties the two copies\ntogether. On, forwarding it into an encrypted room of the same account\nsends the same file and key, at once. Whoever is in both rooms can then\ntell that it is the same file, everyone there can tell which server it\ncame from, and the servers can see both rooms fetch it. Kyubi does not\nlook at its metadata, and it is gone from both rooms if it is deleted\nfrom that server. Both rooms need this on. Another account, and a room\nthat is not encrypted, always get a new copy.",
+              "markdownDescription": "Off, an encrypted file you forward is downloaded, checked for metadata\nand uploaded again with a new key, so nothing ties the two copies\ntogether. On, forwarding it into an encrypted room of the same account\nsends the same file and key, at once. Whoever is in both rooms can then\ntell that it is the same file, everyone there can tell which server it\ncame from, and the servers can see both rooms fetch it. Kyubi does not\nlook at its metadata, and it is gone from both rooms if it is deleted\nfrom that server. Both rooms need this on. Another account, and a room\nthat is not encrypted, always get a new copy.",
+              "default": false,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safe": false
+              }
+            },
             "attachments.original_quality": {
               "type": "boolean",
               "title": "Keep original quality",
@@ -18858,6 +19049,22 @@ expression: s
                       "hash",
                       "original"
                     ]
+                  }
+                },
+                "forward_without_copying": {
+                  "type": "boolean",
+                  "title": "Forward encrypted files without copying",
+                  "description": "Off, an encrypted file you forward is downloaded, checked for metadata\nand uploaded again with a new key, so nothing ties the two copies\ntogether. On, forwarding it into an encrypted room of the same account\nsends the same file and key, at once. Whoever is in both rooms can then\ntell that it is the same file, everyone there can tell which server it\ncame from, and the servers can see both rooms fetch it. Kyubi does not\nlook at its metadata, and it is gone from both rooms if it is deleted\nfrom that server. Both rooms need this on. Another account, and a room\nthat is not encrypted, always get a new copy.",
+                  "markdownDescription": "Off, an encrypted file you forward is downloaded, checked for metadata\nand uploaded again with a new key, so nothing ties the two copies\ntogether. On, forwarding it into an encrypted room of the same account\nsends the same file and key, at once. Whoever is in both rooms can then\ntell that it is the same file, everyone there can tell which server it\ncame from, and the servers can see both rooms fetch it. Kyubi does not\nlook at its metadata, and it is gone from both rooms if it is deleted\nfrom that server. Both rooms need this on. Another account, and a room\nthat is not encrypted, always get a new copy.",
+                  "default": false,
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never",
+                  "x-kyubi-tags": [
+                    "privacy"
+                  ],
+                  "x-kyubi-safe-order": {
+                    "safe": false
                   }
                 },
                 "original_quality": {

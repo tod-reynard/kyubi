@@ -33,6 +33,7 @@ fn inventory_collects_every_first_setting() {
         "appearance.size.zoom",
         "controls.keyboard.preset",
         "controls.keyboard.hint_alphabet",
+        "controls.keyboard.which_key_delay",
         "accounts.names.tag",
         "accounts.connection.start_mode",
         "accounts.connection.idle_pause_minutes",
@@ -75,6 +76,7 @@ fn inventory_collects_every_first_setting() {
         "privacy.attachments.filename_mode",
         "privacy.attachments.unstrippable",
         "privacy.attachments.review",
+        "privacy.attachments.forward_without_copying",
         "privacy.screen_capture.exclude",
         "privacy.clipboard.secret_clear_secs",
         "privacy.clipboard.mark_messages",
@@ -159,6 +161,7 @@ fn defaults_are_the_documented_ones() {
         ("appearance.identity_colours.change_names", json!("at-hand")),
         ("appearance.identity_colours.account_marker", json!(true)),
         ("controls.keyboard.preset", json!("kyubi")),
+        ("controls.keyboard.which_key_delay", json!(300)),
         (
             "controls.keyboard.hint_alphabet",
             json!("asdfghjklqwertyuiop"),
@@ -208,6 +211,7 @@ fn defaults_are_the_documented_ones() {
         ("privacy.attachments.filename_mode", json!("neutral")),
         ("privacy.attachments.unstrippable", json!("ask")),
         ("privacy.attachments.review", json!("always")),
+        ("privacy.attachments.forward_without_copying", json!(false)),
         ("writing.images.max_dimension", json!(2048)),
         ("writing.images.jpeg_quality", json!(85)),
         ("privacy.screen_capture.exclude", json!(cfg!(windows))),
@@ -307,6 +311,7 @@ fn documented_scopes_and_merge_kinds() {
         "security.lock.lock_on_screen_lock",
         "security.lock.lock_on_sleep",
         "advanced.logs.to_file",
+        "advanced.logs.reports",
         "general.outside_links.kyubi",
         "general.outside_links.matrix",
     ];
@@ -525,8 +530,8 @@ fn documented_scopes_and_merge_kinds() {
 }
 
 /// configuration.md's attachment rows and privacy-and-security.md's
-/// Defaults: the three switches a recipient's view depends on are room
-/// scope, `replace` and security-ordered (`strip` safe on, the other two
+/// Defaults: the switches a recipient's view depends on are room
+/// scope, `replace` and security-ordered (`strip` safe on, the others
 /// safe off), and so is `review`, `always` before `when-unclean`, so that a
 /// space someone else controls cannot switch the review off (D145);
 /// `max_dimension` and `jpeg_quality` are room scope and bounded (D85).
@@ -537,6 +542,7 @@ fn attachment_settings_have_their_documented_scopes_and_orders() {
     for (key, safe) in [
         ("privacy.attachments.strip", true),
         ("privacy.attachments.original_quality", false),
+        ("privacy.attachments.forward_without_copying", false),
     ] {
         assert_eq!(meta(key).max_scope, Scope::Room, "{key}");
         assert_eq!(meta(key).merge, MergeKind::Replace, "{key}");
