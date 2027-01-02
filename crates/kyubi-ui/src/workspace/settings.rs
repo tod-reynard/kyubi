@@ -518,6 +518,7 @@ impl Workspace {
                 input,
                 search,
                 [searching, finding],
+                Rc::clone(&self.settings_folds),
             ),
         );
         self.report_room(panel, of, cx);
@@ -785,6 +786,7 @@ impl Workspace {
                     total: 0,
                     message: Some((text, true)),
                     text_edit: None,
+                    folded: Vec::new(),
                     rows: Vec::new(),
                 });
             }
@@ -851,6 +853,7 @@ impl Workspace {
                 text: said.text.clone(),
                 notes: said.notes.len(),
             }),
+            folded: state.folded(),
             rows,
             targets,
         })

@@ -2196,6 +2196,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         all("pagedown", settings_editor::NextSection, SET_ROWS),
         bare("{", settings_editor::PrevSection, SET_ROWS),
         all("pageup", settings_editor::PrevSection, SET_ROWS),
+        bare("z", settings_editor::FoldArea, SET_ROWS),
+        bare("shift-z", settings_editor::FoldAreas, SET_ROWS),
         bare("]", settings_editor::NextTarget, SET_ROWS),
         all("right", settings_editor::NextTarget, SET_ROWS),
         bare("[", settings_editor::PrevTarget, SET_ROWS),

@@ -49,6 +49,7 @@ use gpui_base::input::InputState;
 use kyubi_core::app_link::{LinkGuard, LinkInput, guarded};
 use kyubi_core::members::selection_after;
 use kyubi_core::navigator::Step;
+use kyubi_core::settings_outline::{ListedSection, Outline, all_toggled, fold_toggled, outline};
 use kyubi_core::settings_search::{SettingEntry, nearest_scope, settings_listed};
 use kyubi_feature_api::registry::Modules;
 use kyubi_matrix::account::room_settings::RoomChange;
@@ -99,6 +100,12 @@ gpui::actions!(
         NextSection,
         /// Select the first setting of the previous section.
         PrevSection,
+        /// Fold the area of the marked section in the list of sections, or
+        /// unfold it.
+        FoldArea,
+        /// Fold every area in the list of sections, or unfold them all where
+        /// none is open.
+        FoldAreas,
         /// Edit in the next, narrower scope file of the editor's context.
         NextTarget,
         /// Edit in the previous, broader scope file of the editor's context.
@@ -148,8 +155,17 @@ pub struct Select {
 #[action(namespace = settings_editor)]
 pub struct SelectSection {
     /// The section's name: its settings' common prefix, such as
-    /// `composer`, or `labs`.
+    /// `writing.composer`, or `labs`.
     pub section: String,
+}
+
+/// Fold an area in the list of sections, or unfold it.
+#[derive(Clone, PartialEq, Debug, Deserialize, JsonSchema, Action)]
+#[action(namespace = settings_editor)]
+pub struct ToggleArea {
+    /// The area's name: the first word of its settings' keys, such as
+    /// `privacy`.
+    pub area: String,
 }
 
 /// Give a setting a value, in the edited scope or the nearest one that may
@@ -825,6 +841,47 @@ pub struct Section {
     pub first: usize,
     /// How many rows it has.
     pub count: usize,
+    /// Its area's place in [`areas::AREAS`]; past the end for one the list
+    /// does not have.
+    pub area: usize,
+    /// Whether its area has no sections, as Labs: the section is then drawn
+    /// as the area.
+    pub alone: bool,
+}
+
+impl Section {
+    /// Its area, if it has a heading of its own.
+    pub fn area(&self) -> Option<&'static areas::Area> {
+        areas::AREAS.get(self.area).filter(|_| !self.alone)
+    }
+}
+
+/// The areas that are folded in the lists of sections of a window's editors,
+/// by their places in [`areas::AREAS`] (D1192).
+pub type Folds = Rc<RefCell<Vec<usize>>>;
+
+/// What the list of sections shows, and which entry it marks where `here` is
+/// the section in view. The core decides it (OU-1 to OU-4).
+fn outline_of(
+    sections: &[Section],
+    folds: &Folds,
+    searching: bool,
+    here: Option<usize>,
+) -> Outline {
+    outline(&listed(sections), &folds.borrow(), searching, here)
+}
+
+/// Whether the query hides settings.
+fn searches(query: &str) -> bool {
+    !query.trim().is_empty()
+}
+
+fn listed(sections: &[Section]) -> Vec<ListedSection> {
+    let listed = |s: &Section| ListedSection {
+        area: s.area,
+        alone: s.alone,
+    };
+    sections.iter().map(listed).collect()
 }
 
 impl EditorView {
@@ -844,12 +901,17 @@ impl EditorView {
         for (i, row) in self.rows.iter().enumerate() {
             match sections.last_mut() {
                 Some(last) if last.name == row.section => last.count += 1,
-                _ => sections.push(Section {
-                    name: row.section,
-                    title: row.section_title,
-                    first: i,
-                    count: 1,
-                }),
+                _ => {
+                    let spot = areas::spot(row.section);
+                    sections.push(Section {
+                        name: row.section,
+                        title: row.section_title,
+                        first: i,
+                        count: 1,
+                        area: spot.map_or(usize::MAX, |s| s.area_at),
+                        alone: spot.is_none_or(|s| s.area.sections.is_empty()),
+                    });
+                }
             }
         }
         sections
@@ -1443,6 +1505,8 @@ pub struct EditorState {
     measure: Cell<bool>,
     /// The scroll of the list of sections.
     sections: ScrollHandle,
+    /// What is folded in it, the same for every editor of the window.
+    folds: Folds,
     /// Whether the user scrolled the list since it last went to the
     /// selected row: the list of sections then marks the one in view
     /// (D661).
@@ -1493,6 +1557,7 @@ impl EditorState {
         input: Entity<InputState>,
         search: Entity<InputState>,
         typing: [Subscription; 2],
+        folds: Folds,
     ) -> Self {
         let list = ListState::new(0, ListAlignment::Top, px(OVERDRAW));
         let scrolled = Rc::new(Cell::new(false));
@@ -1514,6 +1579,7 @@ impl EditorState {
             made,
             measure: Cell::default(),
             sections: ScrollHandle::new(),
+            folds,
             scrolled,
             marked: Cell::default(),
             saving: None,
@@ -1556,6 +1622,17 @@ impl EditorState {
             }
             Err(why) => self.fail(saved.key, why),
         }
+    }
+
+    /// The names of the areas that are folded in the list of sections, in
+    /// its order.
+    pub fn folded(&self) -> Vec<&'static str> {
+        let folds = self.folds.borrow();
+        let areas = areas::AREAS.iter().enumerate();
+        areas
+            .filter(|(at, _)| folds.contains(at))
+            .map(|(_, area)| area.name)
+            .collect()
     }
 
     /// The section the list of sections last marked.
@@ -1649,6 +1726,51 @@ impl EditorState {
         });
     }
 
+    /// The section the list of sections marks: the one in view after a scroll
+    /// (D661), and else that of the row at `place`.
+    fn section_marked(&self, sections: &[Section], place: Option<usize>) -> Option<usize> {
+        let marked = self.marked.get().filter(|_| self.scrolled.get());
+        marked
+            .and_then(|name| sections.iter().position(|s| s.name == name))
+            .or_else(|| place.and_then(|p| sections.iter().rposition(|s| s.first <= p)))
+    }
+
+    /// Folds the area `section` is in, or unfolds it. Without one the editor
+    /// says `why`.
+    fn fold_area(
+        &mut self,
+        section: Option<&Section>,
+        why: &str,
+        query: &str,
+        cx: &App,
+    ) -> Outcome {
+        let Some(section) = section else {
+            self.fail(None, why);
+            return self.keys_stay(cx);
+        };
+        let searching = searches(query);
+        let now = fold_toggled(&self.folds.borrow(), section.area, searching);
+        self.fold(now, searching, cx)
+    }
+
+    /// Takes `folds` for what is folded in the list of sections, and says why
+    /// nothing changed where a search shows every section it finds.
+    fn fold(&mut self, folds: Vec<usize>, searching: bool, cx: &App) -> Outcome {
+        *self.folds.borrow_mut() = folds;
+        if searching {
+            self.fail(None, "Nothing folds while you search");
+        }
+        self.keys_stay(cx)
+    }
+
+    /// Nothing was written, and the keys stay where they are.
+    fn keys_stay(&self, cx: &App) -> Outcome {
+        Outcome {
+            in_field: self.field_handle(cx).is_some(),
+            ..Outcome::default()
+        }
+    }
+
     /// Selects `key`'s row and closes what was open on another, so that the
     /// text typed for one setting is never applied to another.
     fn select(&mut self, key: Option<&'static str>) {
@@ -1715,6 +1837,12 @@ pub enum EditorAction {
     Section(Step),
     /// Select the first row of this section.
     SelectSection(String),
+    /// Fold the marked section's area in the list of sections, or unfold it.
+    FoldArea,
+    /// Fold every area there, or unfold them all.
+    FoldAreas,
+    /// Fold the area of this name there, or unfold it.
+    ToggleArea(String),
     /// Change the selected row with its widget.
     Edit,
     /// Write the value field's text or the selected choice.
@@ -1746,13 +1874,17 @@ impl EditorAction {
             Self::Show(_) => None,
             Self::Step(_)
             | Self::Section(_)
+            | Self::FoldArea
+            | Self::FoldAreas
             | Self::Cancel
             | Self::FocusSearch
             | Self::LeaveSearch
             | Self::ClearSearch => Some(LinkInput::Choose),
             // A press names what it is on: a setting, a section, or a
             // setting's control and value.
-            Self::Select(_) | Self::SelectSection(_) | Self::Set { .. } => Some(LinkInput::Click),
+            Self::Select(_) | Self::SelectSection(_) | Self::ToggleArea(_) | Self::Set { .. } => {
+                Some(LinkInput::Click)
+            }
             Self::Edit | Self::Apply | Self::Reset => Some(LinkInput::Key),
         }
     }
@@ -1831,7 +1963,7 @@ pub fn act(
         // The second click of a double click on a row says nothing.
         if !matches!(
             action,
-            EditorAction::Select(_) | EditorAction::SelectSection(_)
+            EditorAction::Select(_) | EditorAction::SelectSection(_) | EditorAction::ToggleArea(_)
         ) {
             state.say_held_back();
         }
@@ -1890,15 +2022,27 @@ pub fn act(
         },
         EditorAction::Section(step) => {
             let sections = view.sections();
-            // From the section that is marked, so from the one in view after
-            // a scroll (D661).
-            let marked = state.marked.get().filter(|_| state.scrolled.get());
-            let now = marked
-                .and_then(|name| sections.iter().position(|s| s.name == name))
-                .or_else(|| place.and_then(|p| sections.iter().rposition(|s| s.first <= p)));
+            let now = state.section_marked(&sections, place);
             let to = move_in(now, sections.len(), step).and_then(|i| sections.get(i));
             state.select(key_at(to.map(|s| s.first)));
             state.reveal.set(Reveal::Section);
+        }
+        EditorAction::FoldArea => {
+            let sections = view.sections();
+            let here = state.section_marked(&sections, place);
+            let area = here.and_then(|s| sections.get(s)).filter(|s| !s.alone);
+            return state.fold_area(area, "Nothing folds here", &query, cx);
+        }
+        EditorAction::ToggleArea(name) => {
+            let sections = view.sections();
+            let named = |s: &&Section| s.area().is_some_and(|area| area.name == name);
+            let area = sections.iter().find(named);
+            return state.fold_area(area, "No area listed has this name", &query, cx);
+        }
+        EditorAction::FoldAreas => {
+            let searching = searches(&query);
+            let now = all_toggled(&listed(&view.sections()), &state.folds.borrow(), searching);
+            return state.fold(now, searching, cx);
         }
         EditorAction::SelectSection(name) => {
             match view.sections().iter().find(|s| s.name == name) {
@@ -2593,6 +2737,8 @@ mod tests {
         names.sort_unstable();
         names.dedup();
         assert_eq!(names.len(), sections.len(), "no section comes twice");
+        // What the core's outline is given in order (D1192).
+        assert!(sections.is_sorted_by_key(|s| s.area));
         let _removed = std::fs::remove_dir_all(&dir);
     }
 

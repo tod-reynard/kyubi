@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 90;
+pub const PROTOCOL_VERSION: u32 = 91;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -1122,6 +1122,9 @@ pub enum PanelModel {
         /// editor (protocol 63).
         #[serde(default)]
         text_edit: Option<TextEditSnapshot>,
+        /// The areas folded in the list of sections, by name (protocol 91).
+        #[serde(default)]
+        folded: Vec<String>,
         /// The settings the search lists, in the editor's order.
         rows: Vec<SettingRowSnapshot>,
     },

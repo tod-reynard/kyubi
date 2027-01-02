@@ -3186,6 +3186,41 @@ expression: s
         "privacy"
       ]
     },
+    "privacy.links.own_server": {
+      "description": "A link to a message names servers that others can join the room\nthrough, and a homeserver of yours among them can tell who you are.\nKyubi takes the servers of the room's address and of its other\nmembers. Choose what it does with yours.",
+      "type": "string",
+      "enum": [
+        "never",
+        "ask",
+        "allow"
+      ],
+      "enumDescriptions": [
+        "Never. Where nobody else's server is in the room, the link names none\nand opens only for those who are in the room already.",
+        "Only where the room's own address is on it, or where no other server is\nin the room and you agree.",
+        "Like any other server."
+      ],
+      "markdownEnumDescriptions": [
+        "Never. Where nobody else's server is in the room, the link names none\nand opens only for those who are in the room already.",
+        "Only where the room's own address is on it, or where no other server is\nin the room and you agree.",
+        "Like any other server."
+      ],
+      "title": "Your homeserver in links",
+      "markdownDescription": "A link to a message names servers that others can join the room\nthrough, and a homeserver of yours among them can tell who you are.\nKyubi takes the servers of the room's address and of its other\nmembers. Choose what it does with yours.",
+      "default": "ask",
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy"
+      ],
+      "x-kyubi-safe-order": {
+        "safest-first": [
+          "never",
+          "ask",
+          "allow"
+        ]
+      }
+    },
     "privacy.media.autoload": {
       "description": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
       "type": "string",
@@ -10227,6 +10262,41 @@ expression: s
             "privacy"
           ]
         },
+        "links.own_server": {
+          "description": "A link to a message names servers that others can join the room\nthrough, and a homeserver of yours among them can tell who you are.\nKyubi takes the servers of the room's address and of its other\nmembers. Choose what it does with yours.",
+          "type": "string",
+          "enum": [
+            "never",
+            "ask",
+            "allow"
+          ],
+          "enumDescriptions": [
+            "Never. Where nobody else's server is in the room, the link names none\nand opens only for those who are in the room already.",
+            "Only where the room's own address is on it, or where no other server is\nin the room and you agree.",
+            "Like any other server."
+          ],
+          "markdownEnumDescriptions": [
+            "Never. Where nobody else's server is in the room, the link names none\nand opens only for those who are in the room already.",
+            "Only where the room's own address is on it, or where no other server is\nin the room and you agree.",
+            "Like any other server."
+          ],
+          "title": "Your homeserver in links",
+          "markdownDescription": "A link to a message names servers that others can join the room\nthrough, and a homeserver of yours among them can tell who you are.\nKyubi takes the servers of the room's address and of its other\nmembers. Choose what it does with yours.",
+          "default": "ask",
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safest-first": [
+              "never",
+              "ask",
+              "allow"
+            ]
+          }
+        },
         "media.autoload": {
           "description": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
           "type": "string",
@@ -10666,6 +10736,47 @@ expression: s
               "x-kyubi-tags": [
                 "privacy"
               ]
+            }
+          },
+          "additionalProperties": false
+        },
+        "links": {
+          "type": "object",
+          "properties": {
+            "own_server": {
+              "description": "A link to a message names servers that others can join the room\nthrough, and a homeserver of yours among them can tell who you are.\nKyubi takes the servers of the room's address and of its other\nmembers. Choose what it does with yours.",
+              "type": "string",
+              "enum": [
+                "never",
+                "ask",
+                "allow"
+              ],
+              "enumDescriptions": [
+                "Never. Where nobody else's server is in the room, the link names none\nand opens only for those who are in the room already.",
+                "Only where the room's own address is on it, or where no other server is\nin the room and you agree.",
+                "Like any other server."
+              ],
+              "markdownEnumDescriptions": [
+                "Never. Where nobody else's server is in the room, the link names none\nand opens only for those who are in the room already.",
+                "Only where the room's own address is on it, or where no other server is\nin the room and you agree.",
+                "Like any other server."
+              ],
+              "title": "Your homeserver in links",
+              "markdownDescription": "A link to a message names servers that others can join the room\nthrough, and a homeserver of yours among them can tell who you are.\nKyubi takes the servers of the room's address and of its other\nmembers. Choose what it does with yours.",
+              "default": "ask",
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safest-first": [
+                  "never",
+                  "ask",
+                  "allow"
+                ]
+              }
             }
           },
           "additionalProperties": false
@@ -12751,6 +12862,41 @@ expression: s
             "safe": true
           }
         },
+        "privacy.links.own_server": {
+          "description": "A link to a message names servers that others can join the room\nthrough, and a homeserver of yours among them can tell who you are.\nKyubi takes the servers of the room's address and of its other\nmembers. Choose what it does with yours.",
+          "type": "string",
+          "enum": [
+            "never",
+            "ask",
+            "allow"
+          ],
+          "enumDescriptions": [
+            "Never. Where nobody else's server is in the room, the link names none\nand opens only for those who are in the room already.",
+            "Only where the room's own address is on it, or where no other server is\nin the room and you agree.",
+            "Like any other server."
+          ],
+          "markdownEnumDescriptions": [
+            "Never. Where nobody else's server is in the room, the link names none\nand opens only for those who are in the room already.",
+            "Only where the room's own address is on it, or where no other server is\nin the room and you agree.",
+            "Like any other server."
+          ],
+          "title": "Your homeserver in links",
+          "markdownDescription": "A link to a message names servers that others can join the room\nthrough, and a homeserver of yours among them can tell who you are.\nKyubi takes the servers of the room's address and of its other\nmembers. Choose what it does with yours.",
+          "default": "ask",
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safest-first": [
+              "never",
+              "ask",
+              "allow"
+            ]
+          }
+        },
         "privacy.media.autoload": {
           "description": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
           "type": "string",
@@ -14632,6 +14778,41 @@ expression: s
                 "safe": true
               }
             },
+            "links.own_server": {
+              "description": "A link to a message names servers that others can join the room\nthrough, and a homeserver of yours among them can tell who you are.\nKyubi takes the servers of the room's address and of its other\nmembers. Choose what it does with yours.",
+              "type": "string",
+              "enum": [
+                "never",
+                "ask",
+                "allow"
+              ],
+              "enumDescriptions": [
+                "Never. Where nobody else's server is in the room, the link names none\nand opens only for those who are in the room already.",
+                "Only where the room's own address is on it, or where no other server is\nin the room and you agree.",
+                "Like any other server."
+              ],
+              "markdownEnumDescriptions": [
+                "Never. Where nobody else's server is in the room, the link names none\nand opens only for those who are in the room already.",
+                "Only where the room's own address is on it, or where no other server is\nin the room and you agree.",
+                "Like any other server."
+              ],
+              "title": "Your homeserver in links",
+              "markdownDescription": "A link to a message names servers that others can join the room\nthrough, and a homeserver of yours among them can tell who you are.\nKyubi takes the servers of the room's address and of its other\nmembers. Choose what it does with yours.",
+              "default": "ask",
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safest-first": [
+                  "never",
+                  "ask",
+                  "allow"
+                ]
+              }
+            },
             "media.autoload": {
               "description": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
               "type": "string",
@@ -15004,6 +15185,47 @@ expression: s
                   ],
                   "x-kyubi-safe-order": {
                     "safe": true
+                  }
+                }
+              },
+              "additionalProperties": false
+            },
+            "links": {
+              "type": "object",
+              "properties": {
+                "own_server": {
+                  "description": "A link to a message names servers that others can join the room\nthrough, and a homeserver of yours among them can tell who you are.\nKyubi takes the servers of the room's address and of its other\nmembers. Choose what it does with yours.",
+                  "type": "string",
+                  "enum": [
+                    "never",
+                    "ask",
+                    "allow"
+                  ],
+                  "enumDescriptions": [
+                    "Never. Where nobody else's server is in the room, the link names none\nand opens only for those who are in the room already.",
+                    "Only where the room's own address is on it, or where no other server is\nin the room and you agree.",
+                    "Like any other server."
+                  ],
+                  "markdownEnumDescriptions": [
+                    "Never. Where nobody else's server is in the room, the link names none\nand opens only for those who are in the room already.",
+                    "Only where the room's own address is on it, or where no other server is\nin the room and you agree.",
+                    "Like any other server."
+                  ],
+                  "title": "Your homeserver in links",
+                  "markdownDescription": "A link to a message names servers that others can join the room\nthrough, and a homeserver of yours among them can tell who you are.\nKyubi takes the servers of the room's address and of its other\nmembers. Choose what it does with yours.",
+                  "default": "ask",
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never",
+                  "x-kyubi-tags": [
+                    "privacy"
+                  ],
+                  "x-kyubi-safe-order": {
+                    "safest-first": [
+                      "never",
+                      "ask",
+                      "allow"
+                    ]
                   }
                 }
               },

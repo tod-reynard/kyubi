@@ -69,6 +69,7 @@ struct Shown {
     message: Option<(String, bool)>,
     rows: Vec<SettingRowSnap>,
     total: usize,
+    folded: Vec<&'static str>,
 }
 
 impl Shown {
@@ -91,6 +92,7 @@ fn shown(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Shown {
                 message,
                 rows,
                 total,
+                folded,
                 ..
             }) => Shown {
                 editing,
@@ -98,6 +100,7 @@ fn shown(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Shown {
                 message,
                 rows,
                 total,
+                folded,
             },
             _ => panic!("the focused panel is no settings editor"),
         }
@@ -348,6 +351,73 @@ fn a_section_gone_to_is_marked_until_a_scroll(cx: &mut TestAppContext) {
     let _removed = std::fs::remove_dir_all(&dir);
 }
 
+/// The areas folded in the list of sections.
+fn folded(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Vec<&'static str> {
+    shown(workspace, cx).folded
+}
+
+/// D1192: a press on an area's heading folds it in the list of sections, and
+/// hides none of its settings. The mark goes to the heading, and back to the
+/// section when the area opens again.
+#[gpui::test]
+fn an_area_folds_by_a_press_on_its_heading(cx: &mut TestAppContext) {
+    let (workspace, dir, cx) = editor(cx, KeymapPreset::Standard);
+    let all = shown(&workspace, cx).rows.len();
+    assert!(drawn(cx, ".section.general.links").is_some());
+    click(cx, ".area.general");
+    assert_eq!(folded(&workspace, cx), ["general"]);
+    assert!(drawn(cx, ".section.general.links").is_none());
+    assert!(drawn(cx, ".area.general").is_some());
+    assert!(drawn(cx, ".section.accounts.names").is_some());
+    assert!(in_view(cx, "general.start.profile"));
+    assert_eq!(shown(&workspace, cx).rows.len(), all);
+    click(cx, ".area.general");
+    assert_eq!(folded(&workspace, cx), [""; 0]);
+    assert!(drawn(cx, ".section.general.links").is_some());
+    let _removed = std::fs::remove_dir_all(&dir);
+}
+
+/// D1192 by key: `z` folds the area of the marked section, `shift-z` all of
+/// them or none. A step to a section in a folded area goes there all the
+/// same, a search shows what it finds, and the folds outlast it.
+#[gpui::test]
+fn areas_fold_by_key_and_a_search_shows_their_sections(cx: &mut TestAppContext) {
+    let (workspace, dir, cx) = editor(cx, KeymapPreset::Vim);
+    keys(cx, "z");
+    assert_eq!(folded(&workspace, cx), ["general"]);
+    keys(cx, "}");
+    assert_eq!(marked(&workspace, cx), "general.start");
+    assert!(drawn(cx, ".section.general.start").is_none());
+    keys(cx, "z");
+    assert_eq!(folded(&workspace, cx), [""; 0]);
+
+    keys(cx, "shift-z");
+    let every: Vec<&str> = kyubi_settings::areas::AREAS
+        .iter()
+        .filter(|a| !a.sections.is_empty())
+        .map(|a| a.name)
+        .collect();
+    assert_eq!(folded(&workspace, cx), every);
+    assert!(drawn(cx, ".section.privacy.activity").is_none());
+
+    keys(cx, "/");
+    cx.simulate_input("typing");
+    cx.run_until_parked();
+    assert!(drawn(cx, ".section.privacy.activity").is_some());
+    keys(cx, "enter z");
+    assert_eq!(folded(&workspace, cx), every, "nothing folds in a search");
+    assert!(
+        shown(&workspace, cx)
+            .message
+            .is_some_and(|(_, error)| error)
+    );
+    keys(cx, "escape");
+    assert!(drawn(cx, ".section.privacy.activity").is_none());
+    keys(cx, "shift-z");
+    assert_eq!(folded(&workspace, cx), [""; 0]);
+    let _removed = std::fs::remove_dir_all(&dir);
+}
+
 /// D661: the scroll bar takes the mark along too, although it goes further
 /// in one move than the rows that were drawn. Where all settings found fit,
 /// the selected one's section stays marked under the wheel.
@@ -361,7 +431,8 @@ fn the_list_of_sections_follows_the_scroll_bar(cx: &mut TestAppContext) {
     let bottom = cx.update(|window, _| window.viewport_size().height);
     let edge = row.right() - px(6.);
     let (top, end) = (
-        point(edge, row.top() - px(20.)),
+        // The bar's handle starts beside the headings above the row.
+        point(edge, row.top() - px(70.)),
         point(edge, bottom - px(40.)),
     );
     let drag = |cx: &mut VisualTestContext, from: Point<Pixels>, to: Point<Pixels>| {
@@ -835,7 +906,7 @@ fn the_window_bars_button_opens_the_settings(cx: &mut TestAppContext) {
     click(cx, "kyubi.bar.settings");
     let _open = shown(&workspace, cx);
     assert!(drawn(cx, ".section.general.links").is_some());
-    cx.simulate_resize(size(px(560.), px(500.)));
+    cx.simulate_resize(size(px(560.), px(640.)));
     cx.run_until_parked();
     assert!(drawn(cx, ".section.general.links").is_none());
     let key = shown(&workspace, cx).selected();

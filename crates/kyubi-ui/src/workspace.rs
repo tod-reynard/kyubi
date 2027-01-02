@@ -762,6 +762,8 @@ pub struct Workspace {
     motions: std::rc::Rc<motions::Motions>,
     /// Each settings editor panel's state, by `PanelId`.
     editors: HashMap<u64, EditorState>,
+    /// The areas folded in their lists of sections (D1192).
+    settings_folds: settings_editor::Folds,
     /// What the navigator browses.
     nav: NavState,
     /// Its folds, its filter field and its scroll (`navigator.rs`).
@@ -1216,6 +1218,7 @@ impl Workspace {
             settings_contexts: HashMap::new(),
             next_context: FIRST_INTERNED_CONTEXT,
             editors: HashMap::new(),
+            settings_folds: settings_editor::Folds::default(),
             nav: NavState {
                 account: 0,
                 tab: Tab::Outside,
@@ -5281,6 +5284,15 @@ impl Render for Workspace {
                     this.editor_action(action, w, cx);
                 }),
             )
+            .on_action(cx.listener(|this, _: &settings_editor::FoldArea, w, cx| {
+                this.editor_action(EditorAction::FoldArea, w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &settings_editor::FoldAreas, w, cx| {
+                this.editor_action(EditorAction::FoldAreas, w, cx);
+            }))
+            .on_action(cx.listener(|this, a: &settings_editor::ToggleArea, w, cx| {
+                this.editor_action(EditorAction::ToggleArea(a.area.clone()), w, cx);
+            }))
             .on_action(cx.listener(|this, a: &settings_editor::Set, w, cx| {
                 let action = EditorAction::Set {
                     key: a.key.clone(),

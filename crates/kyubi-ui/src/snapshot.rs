@@ -396,6 +396,8 @@ pub enum ModelSnap {
         /// What is said of the settings shown while they are open in a text
         /// editor.
         text_edit: Option<TextEditSnap>,
+        /// The areas folded in the list of sections, by name.
+        folded: Vec<&'static str>,
         /// The settings the search lists, in the editor's order.
         rows: Vec<SettingRowSnap>,
     },

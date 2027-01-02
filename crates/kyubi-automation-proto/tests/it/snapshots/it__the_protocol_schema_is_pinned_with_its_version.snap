@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 90,
+  "protocol_version": 91,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -1359,6 +1359,14 @@ expression: schema
                   }
                 ],
                 "default": null
+              },
+              "folded": {
+                "description": "The areas folded in the list of sections, by name (protocol 91).",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "default": []
               },
               "rows": {
                 "description": "The settings the search lists, in the editor's order.",
