@@ -506,10 +506,19 @@ pub struct AppearanceFrom {
 pub struct FontName(String);
 
 impl FontName {
+    /// What `appearance.fonts.messages` says for the font of the interface.
+    pub const INTERFACE: &str = "interface";
+
     /// The name.
     #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0
+    }
+
+    /// Whether it means the font of the interface.
+    #[must_use]
+    pub fn is_interface(&self) -> bool {
+        self.0.eq_ignore_ascii_case(Self::INTERFACE)
     }
 }
 
@@ -563,6 +572,12 @@ pub struct AppearanceFonts {
     #[setting(max_scope = "profile", keywords = ["theme", "font", "typeface", "text", "dyslexia"])]
     pub interface: FontName,
 
+    /// # Messages font
+    /// The font of messages and of the field you write them in. `interface`
+    /// is the interface font, whichever that is.
+    #[setting(max_scope = "profile", keywords = ["theme", "font", "typeface", "text", "timeline", "chat", "reading", "dyslexia"])]
+    pub messages: FontName,
+
     /// # Code font
     /// The font of code, text files, Matrix IDs, addresses and keys. One
     /// whose characters all have the same width lines up best, and one that
@@ -583,6 +598,7 @@ impl Default for AppearanceFonts {
     fn default() -> Self {
         Self {
             interface: FontName("Source Sans 3".to_owned()),
+            messages: FontName(FontName::INTERFACE.to_owned()),
             code: FontName("Source Code Pro".to_owned()),
             files: BTreeMap::new(),
         }
@@ -2589,6 +2605,24 @@ pub struct Links {
     pub browsers: Vec<LinkBrowser>,
 }
 
+/// What the account manager draws of the relays in an account's Tor circuit
+/// before you press anything. Variants are listed from the one that draws
+/// least.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema, SafeOrder,
+)]
+#[serde(rename_all = "kebab-case")]
+#[schemars(transform = crate::schema::off_last)]
+pub enum TorCircuit {
+    /// Only which relay is which.
+    Hidden,
+    /// The country of each relay as well.
+    #[default]
+    Countries,
+    /// The country, the IP address and the network of each relay.
+    Addresses,
+}
+
 /// # Privacy
 /// What Kyubi tells servers and other users about you and this computer.
 #[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
@@ -2611,6 +2645,15 @@ pub struct Privacy {
     /// nothing connects.
     #[setting(max_scope = "account", tags = ["privacy", "network"], keywords = ["vpn", "home", "address", "ip", "leak", "provider"])]
     pub expect_vpn: bool,
+
+    /// # Tor circuit
+    /// What an account's page shows of the relays in its Tor circuit without
+    /// a press. A press on a hidden IP address shows the addresses until the
+    /// window loses the focus. The relay an account enters Tor through stays
+    /// the same for months, so its address on two screenshots can tie them
+    /// together. Nothing is asked over the network for it.
+    #[setting(max_scope = "account", safe = "variants", tags = ["privacy"], keywords = ["tor", "circuit", "relay", "guard", "exit", "country", "address", "ip", "screenshot"])]
+    pub tor_circuit: TorCircuit,
 }
 
 /// Where Kyubi keeps the keys of what it stores on this computer.

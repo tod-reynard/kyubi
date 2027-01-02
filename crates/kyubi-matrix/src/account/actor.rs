@@ -173,7 +173,7 @@ use super::threads::ThreadKeys;
 use super::threads::{
     Roots, ThreadCommand, ThreadError, ThreadEvent, ThreadKey, ThreadMessage, Threads, next_generic,
 };
-use super::tor_service::AccountTor;
+use super::tor_service::{AccountTor, CircuitAsker, Hop};
 use super::typing::Typists;
 use super::unread::{self, UnreadCommand};
 use super::{BackupDownload, ReceiveFrom, Threading};
@@ -1019,6 +1019,13 @@ pub enum Command {
     /// Read or ask what the account gives away, for the privacy dashboard
     /// (`super::exposure`, D590, D591).
     Exposure(ExposureCommand),
+    /// Which Tor circuits the account's open connections use, from the
+    /// memory of kyubi's own Tor (`bridge`, D1350). Sends nothing.
+    TorCircuits {
+        /// Answered with each circuit's hops in order, that of the newest
+        /// connection first; dropped where nobody can tell.
+        done: oneshot::Sender<Vec<Vec<Hop>>>,
+    },
     /// The account's devices, and the server's own page for them
     /// (`super::devices`).
     Devices(DevicesCommand),
@@ -1879,6 +1886,10 @@ impl std::fmt::Debug for RoomNumbers {
     }
 }
 
+/// What asks kyubi's own Tor for the account's circuits, once the actor of a
+/// `tor` account runs.
+type Circuits = Arc<std::sync::OnceLock<CircuitAsker>>;
+
 /// A counter of operations in flight, raised by a [`BusyGuard`].
 #[derive(Clone, Default, Debug)]
 pub struct Busy(Arc<AtomicUsize>);
@@ -1915,6 +1926,7 @@ pub struct ActorHandle {
     halt: Halt,
     table: KeyTable,
     numbers: RoomNumbers,
+    circuits: Circuits,
 }
 
 impl AccountHandle for ActorHandle {
@@ -1932,6 +1944,14 @@ impl AccountHandle for ActorHandle {
                     Some(command) => Command::Quotes(command),
                 }
             }
+            // The homeserver has no part in the answer.
+            Command::TorCircuits { done } => match self.circuits.get() {
+                Some(asker) => {
+                    asker.ask(done);
+                    return Ok(());
+                }
+                None => Command::TorCircuits { done },
+            },
             command => command,
         };
         let stops = matches!(command, Command::Stop { .. });
@@ -2065,6 +2085,7 @@ pub struct Pending {
     halt: Halt,
     table: KeyTable,
     numbers: RoomNumbers,
+    circuits: Circuits,
 }
 
 /// An account's commands: its end of their channel, those taken out of it
@@ -2243,6 +2264,7 @@ pub(super) fn prepare_with(
     let busy = Busy::default();
     let halt = Halt::default();
     let numbers = RoomNumbers::default();
+    let circuits = Circuits::default();
     let handle = ActorHandle {
         acct,
         commands,
@@ -2250,6 +2272,7 @@ pub(super) fn prepare_with(
         halt: halt.clone(),
         table: table.clone(),
         numbers: numbers.clone(),
+        circuits: Arc::clone(&circuits),
     };
     let pending = Pending {
         acct,
@@ -2259,6 +2282,7 @@ pub(super) fn prepare_with(
         halt,
         table,
         numbers,
+        circuits,
     };
     (handle, pending, events_rx)
 }
@@ -2285,7 +2309,11 @@ pub async fn start_prepared(
         halt,
         table,
         numbers,
+        circuits,
     } = pending;
+    if let Some(tor) = &options.tor {
+        let _first = circuits.set(tor.lease().circuit_asker());
+    }
     let halts = Halts {
         own: halt,
         shared: options.halt.clone(),
@@ -4454,6 +4482,7 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 let _asked = actor.look_further.send(room);
             }
             Command::Exposure(command) => actor.exposure(command),
+            Command::TorCircuits { done } => actor.bridge.tell_circuits(done),
             Command::RenameDevice(command) => {
                 let (client, keys) = (actor.client.clone(), actor.keys.clone());
                 let (acct, turn) = (actor.acct, actor.naming.give());

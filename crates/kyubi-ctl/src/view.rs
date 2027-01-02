@@ -1315,11 +1315,24 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             deed,
             reconnecting,
             left_stopped,
+            circuit,
         } => {
             let panel = panel
                 .attr_opt("selected", selected.clone())
                 .flag("reconnecting", *reconnecting)
                 .flag("left_stopped", *left_stopped);
+            let panel = match circuit {
+                None => panel,
+                Some(circuit) => {
+                    let mut list = Node::new("list", "tor circuits")
+                        .attr("says", circuit.says.clone())
+                        .flag("addresses", circuit.addresses);
+                    for stops in &circuit.circuits {
+                        list = list.child(Node::new("listitem", stops.join(" ")));
+                    }
+                    panel.child(list)
+                }
+            };
             let panel = match connection {
                 None => panel,
                 Some(form) => panel.child(
