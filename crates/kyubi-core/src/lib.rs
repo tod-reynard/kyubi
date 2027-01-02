@@ -51,7 +51,8 @@
 //! every identifier the window draws: the pieces it is drawn as, runs of
 //! printable ASCII and escapes of every other character ([`id_escape`]).
 //! For a view that reads what keeps changing: when it is read again
-//! ([`reruns`]).
+//! ([`reruns`]). For the network map: how much of each room's member list is
+//! held, and which lists are fetched through whom ([`member_lists`]).
 //! For every text the window draws through its own text elements: which
 //! clusters are drawn as emoji, and in which face ([`emoji`]), and which of
 //! them a short code finds, also a mistyped one ([`emoji_search`]). For the
@@ -188,13 +189,13 @@
 //! panel: whether its room's members or threads are drawn, beside the messages
 //! or over them, and what the lists' buttons and keys leave of it
 //! ([`room_sidebar`]). For going to another tab: which part of it gets the keys
-//! ([`tab_keys`]). For avatars: which an account loads next, how many wait,
-//! and which images a window drops ([`avatar_queue`]). For image packs: which
-//! are listed and in which order,
-//! what an image of one is for, what a custom emoji is called, and when a
-//! room's packs are asked for again ([`image_packs`]). For the command palette:
-//! which commands it lists for what is typed, and in which order
-//! ([`command_search`]). For asking to join a room: whether a window offers to
+//! ([`tab_keys`]). For avatars: which an account loads next, how many wait, and
+//! which images a window drops ([`avatar_queue`]). For image packs: which are
+//! listed and in which order, what an image of one is for, what a custom emoji
+//! is called, and when a room's packs are asked for again ([`image_packs`]).
+//! For the command palette: which commands it lists for what is typed, and in
+//! which order ([`command_search`]), and which were run lately and so stand
+//! first ([`recent`]). For asking to join a room: whether a window offers to
 //! join, to ask or neither, what a request sends, what became of it, which
 //! requests of others are listed, how often they are read and when the desktop
 //! is told of them, and what is drawn of the reason somebody gives
@@ -263,6 +264,9 @@
 //! ([`playing`]). An SVG picture has limits of its own there
 //! ([`decoding::drawing`]).
 //!
+//! For a theme that takes a part of the interface from another one: which
+//! themes give the part its values, and in which order ([`theme_parts`]).
+//!
 //! For the fonts a theme brings: which files may be one font, when the user is
 //! asked about it, when it is cleaned and drawn in, and which font a name means
 //! ([`theme_fonts`]).
@@ -311,7 +315,9 @@
 //!
 //! For the settings of several rooms together: whether the rooms agree and
 //! which has what, the list of changes the user agrees to, and what may still
-//! be sent just before each request ([`several_rooms`]).
+//! be sent just before each request ([`several_rooms`]). For a forwarded
+//! file: whether the message may name the file it came in, without a new
+//! copy ([`same_file`]).
 //!
 //! Also here: attachment names, generated text and the attachment permit
 //! ([`attachment`]), the account state after a rejected token
@@ -422,6 +428,8 @@ pub mod exposure;
 
 pub mod formatted_copy;
 
+pub mod freeze;
+
 pub mod gate;
 
 pub mod history_ahead;
@@ -487,6 +495,8 @@ pub mod log_select;
 pub mod logs;
 
 pub mod long_message;
+
+pub mod member_lists;
 
 pub mod map_controls;
 
@@ -556,6 +566,8 @@ pub mod reading;
 
 pub mod received;
 
+pub mod recent;
+
 pub mod redact;
 
 pub mod registry;
@@ -581,6 +593,8 @@ pub mod room_preview;
 pub mod room_sidebar;
 
 pub mod room_tree;
+
+pub mod same_file;
 
 pub mod saved_layouts;
 
@@ -643,6 +657,8 @@ pub mod theme;
 pub mod theme_fonts;
 
 pub mod theme_lookup;
+
+pub mod theme_parts;
 
 pub mod thread_rules;
 

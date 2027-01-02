@@ -6403,15 +6403,16 @@ document in brackets at the end of an entry is the one that raised it.
   [plans/notifications-and-inbox.md](plans/notifications-and-inbox.md#4-notifications-for-invitations-and-requests)
 
 - **Q1390. Should decoding videos on the graphics card become an
-  option?** Off by default, and saying that a hostile video then reaches
-  the graphics driver, part of which runs in the system's kernel. It
-  would save battery with large videos: 4K at 60 pictures a second takes
-  about two processor cores ([D1206](architecture.md#decision-records)).
-  The confined process would need a second, weaker kind of confinement
-  on each system, and FFmpeg its hardware decoding (D851).
-  *Recommendation:* not before somebody finds 4K too slow or too hungry,
-  and then measured first on a laptop with a graphics card, which
-  neither CI nor a cloud machine has. [architecture.md,
+  option?** *Answered by the owner, 2027-01-02:* not now. It waits until
+  4K proves too slow. The question was: off by default, and saying that
+  a hostile video then reaches the graphics driver, part of which runs
+  in the system's kernel. It would save battery with large videos: 4K at
+  60 pictures a second takes about two processor cores
+  ([D1206](architecture.md#decision-records)). The confined process
+  would need a second, weaker kind of confinement on each system, and
+  FFmpeg its hardware decoding (D851). When somebody finds 4K too slow
+  or too hungry, it is measured first on a laptop with a graphics card,
+  which neither CI nor a cloud machine has. [architecture.md,
   plans/compromises.md]
 
 - **Q1434. What reading a message in one account does in the profile's
@@ -6461,9 +6462,9 @@ document in brackets at the end of an entry is the one that raised it.
 - **Q1610. Whether Kyubi builds post-quantum sessions of its own before
   Matrix has PQXDH.** (a) In steps: a formal model and the key backup
   first, then the account's own devices, and a look at upstream before
-  anybody else is involved. (b) The model and the backup alone, and
-  PQXDH when it is out. (c) Nothing until then. Recommended: (a), since
-  its first two steps are (b). Nothing is built until this is answered.
+  anybody else is involved. (b) The key backup alone, and PQXDH when it
+  is out. (c) Nothing until then. Recommended: (a), which can stop after
+  the backup and then is (b). Nothing is built until this is answered.
   Raised 2027-01-02.
   [plans/post-quantum-sessions.md](plans/post-quantum-sessions.md#steps-each-with-a-place-to-stop)
 
@@ -7966,6 +7967,17 @@ document in brackets at the end of an entry is the one that raised it.
   event of `/messages` and in `/versions`. If a common homeserver says
   neither, `--joined` is of little use there, and the question should
   say why. [verification.md §209]
+
+- **Q1350. A report of an end without a panic.** (Raised 2027-01-01 with
+  [D1160](architecture.md#decision-records).) An access violation, a
+  full stack and an abort end the process without the panic hook, and
+  leave no report. Can a handler (`SetUnhandledExceptionFilter` and a
+  stack of its own on Windows, a signal handler on Unix) write the
+  addresses of the calls into a file that was opened and encrypted
+  beforehand, without allocating and without weakening D632? Or is it
+  enough that the next start sees that the last run did not end in
+  order, and says so? Recommended: the second first, since it also finds
+  an end that no handler sees.
 
 - **Q1370. Pings when the computer wakes.** An HTTP/2 ping whose time
   passed during sleep goes out at once on waking

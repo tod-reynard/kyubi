@@ -1051,6 +1051,7 @@ impl Follower {
                     pending: false,
                     own: false,
                     picture: false,
+                    said: None,
                 })
             }),
             banner: fields

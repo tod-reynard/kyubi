@@ -160,6 +160,16 @@ mod checks {
             }
         }
 
+        /// The smallest rectangle that holds both.
+        fn join(self, o: Self) -> Self {
+            Self {
+                x0: self.x0.min(o.x0),
+                y0: self.y0.min(o.y0),
+                x1: self.x1.max(o.x1),
+                y1: self.y1.max(o.y1),
+            }
+        }
+
         fn within(self, o: Self) -> bool {
             self.x0 >= o.x0 - SLACK
                 && self.y0 >= o.y0 - SLACK
@@ -233,12 +243,12 @@ mod checks {
         .collect()
     }
 
-    /// Whether fill `f` lies under band `band` across the band's whole
-    /// width and for at least [`RUN`] pixels (at `scale`) along it, and
-    /// reaches past the band.
-    fn covers(band: Rect, across: bool, f: Rect, scale: f32) -> bool {
+    /// Whether fill `f`, a strip of `whole` or all of it, lies under band
+    /// `band` across the band's whole width and for at least [`RUN`] pixels
+    /// (at `scale`) along it, and `whole` does not hold all of the band.
+    fn covers(band: Rect, across: bool, f: Rect, whole: Rect, scale: f32) -> bool {
         let m = band.meet(f);
-        if m.is_thin() || band.within(f) {
+        if m.is_thin() || band.within(whole) {
             return false;
         }
         let (width, cover, run) = if across {
@@ -292,6 +302,15 @@ mod checks {
             .enumerate()
             .filter_map(|(i, q)| fill(q).map(|f| (i, f)))
             .collect();
+        // GPUI draws the fill of an element with a border or round corners
+        // in strips, each clipped on its own: what they cover together.
+        let whole = |i: usize| {
+            let bounds = Rect::of(&quads[i].bounds);
+            let strips = fills
+                .iter()
+                .filter(|(k, _)| Rect::of(&quads[*k].bounds) == bounds);
+            strips.map(|(_, f)| *f).reduce(Rect::join)
+        };
         // Fills nothing shows through, which hide what was painted before
         // them.
         let opaque: Vec<(usize, Rect)> = fills
@@ -338,7 +357,10 @@ mod checks {
                         let at = band.meet(f);
                         opaque.iter().any(|&(k, o)| i < k && k < j && at.within(o))
                     };
-                    if covers(band, across, f, scale) && !hidden() {
+                    // Looked for only where the strip alone is crossed.
+                    let crossed = covers(band, across, f, f, scale)
+                        && whole(i).is_none_or(|all| covers(band, across, f, all, scale));
+                    if crossed && !hidden() {
                         found.push(Crossing {
                             under: (i, f),
                             over: (j, own, band),
@@ -598,6 +620,34 @@ mod checks {
             let mut bottom = quad(field, false, 2.);
             bottom.content_mask.bounds = rect(100., 106., 600., 2.);
             assert!(crossings(&[face, bottom], &[], 2.).is_empty());
+        }
+
+        /// The outline of the chosen one of a row of choices, inside the
+        /// row's round track, which is drawn in strips: it crosses none of
+        /// them. One that reaches past the track crosses it all the same.
+        #[test]
+        fn an_outline_inside_a_fill_drawn_in_strips_is_no_crossing() {
+            let track = rect(100., 100., 500., 65.);
+            let strip = |mask| {
+                let mut strip = quad(track, true, 0.);
+                strip.content_mask.bounds = mask;
+                strip
+            };
+            let strips = [
+                strip(rect(110., 101., 480., 63.)),
+                strip(rect(100., 100., 500., 1.)),
+                strip(rect(100., 101., 10., 63.)),
+                strip(rect(590., 101., 10., 63.)),
+                strip(rect(100., 164., 500., 1.)),
+            ];
+            let with = |outline| {
+                let mut quads = strips.to_vec();
+                quads.push(quad(outline, false, 2.));
+                crossings(&quads, &[], 2.)
+            };
+            let inside = with(rect(106., 106., 163., 53.));
+            assert!(inside.is_empty(), "{inside:?}");
+            assert!(!with(rect(60., 106., 163., 53.)).is_empty());
         }
 
         /// A bordered button inside a filled panel, and a frame's border

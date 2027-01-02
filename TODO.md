@@ -1052,18 +1052,6 @@ What M6 built is under Done. What is left of the rules in
       Done when they fail on the frozen specs' stub bodies and pass on
       the proved ones.
 
-- [ ] A list given again is not a list cut short (B687, EF-10;
-      [verification.md §30](docs/verification.md#30-timeline-filter)).
-      `refills_first_screen` answers yes for every reset, also for the
-      one eyeball-im gives a reader that fell behind, which holds every
-      row, and the account asks its homeserver for a page nobody needs.
-      The rule needs how many rows are left: a list replaced by one that
-      still fills the first screen asks for nothing, and one cut below
-      it is filled again, whichever diff said so. Done when EF-10 says
-      so, audited and proved, `Forward` passes the number, and
-      `opening_and_closing_ask_nothing_until_told_to_fetch` counts pages
-      with no allowance.
-
 - [ ] The property test of the settings outline (OU-1 to OU-6, component
       195;
       [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
@@ -1275,6 +1263,13 @@ What M6 built is under Done. What is left of the rules in
       forty commands have come or changed since, so it has to be fitted
       to those of today. Done when `read_only_requests` is in
       `kyubi-matrix`'s tests.
+
+- [ ] The mutation pass of EF-12 (component 30,
+      [D84](docs/architecture.md#decision-records)), by an agent that is
+      neither its specifier nor its prover. The ledger entry of
+      2026-12-25 plans eight mutants. Its specifier ran 1, 2, 3 and 5,
+      and its prover 5 to 8, and Verus refused each; nobody has run 4.
+      Done when all eight are refused or explained.
 
 - [ ] The mutation pass of component 96 (verification.md section 96,
       [D84](docs/architecture.md#decision-records)): mutants 14 to 22
@@ -2364,70 +2359,61 @@ What M6 built is under Done. What is left of the rules in
       SDK's stop always returns and the first two are taken out.
 
 - [ ] Smaller findings of Fable's second look
-  ([2026-12-19](docs/audits/2026-12-19-fable-second-look.md)):
-  - HS7-2: `kyubi-tor`'s `target_host` refuses a domain the core granted
-    and pinned (bytes that are no host name), a decision over plain data
-    in the shell with no exception class named; the slot stays pinned to
-    a host nothing reaches. Name its class at the code, or move the
-    check into `kyubi-socks`.
-  - HS7-4: the frozen `kyubi-socks` sources (`creds.rs`, `handshake.rs`)
-    still call SX-9 to SX-11 "proposed" and "not yet in
-    verification.md", a comment change for the verus-specifier (D71);
-    and privacy-and-security.md marks "The SOCKS5 subset" **Proposed**,
-    though the helper is built on it, which takes the owner's word to
-    become decided. HS7-5: `Debug` of `Slot`, `Authorized` and
-    `Step::Connect` prints a slot's ID and a token's port; no log line
-    formats one today, and the helper's messages "name no host,
-    credential or slot".
-  - HS9-6: every send-as caller builds the relation's context from the
-    command's own account and room, and `confirmed_for` from the
-    command's own account, so SA-5's `CrossContext` and SA-6's "names
-    the account" never refuse; the actor's row lookup in the permit's
-    own room holds the rule. Pass the target row's context, or document
-    `SendFacts.relation` as what it is given.
-  - HS17-4: `kyubi-matrix`'s `account/attachments.rs` says Q141 "asks
-    the owner", which was answered on 2026-12-12. HS17-5:
-    `kyubi-media`'s `sniff::stem_of`, which decides what an item is sent
-    as, is a decision over plain data in the shell (D15), the one Q335
-    (f) turns on.
+  ([2026-12-19](docs/audits/2026-12-19-fable-second-look.md)). Left,
+  both for the owner's word:
+  - HS7-4: privacy-and-security.md marks "The SOCKS5 subset"
+    **Proposed**, though the helper is built on it.
   - HS19-6: D26's record in architecture.md lacks the subject of "They"
     ("... is a `kyubi-core` decision. the file-backed fixture credential
     store ..."), as written on 2026-11-29. An accepted record is
     corrected only with the owner's word or by a record that supersedes
     it; testing-and-automation.md's Gating has the rule whole.
-  - HS20-6: `kyubi`'s `main.rs` cites `choose_secret_store` as "ST-1 to
-    ST-3"; it is ST-3 to ST-5.
-  - HS23-4: the capture setting is read for the profile `default` only,
-    and a window restored with another profile (D110) does not apply it
-    again. Unreachable until windows choose profiles
-    ([Q347](docs/open-questions.md#for-the-user)), when the shell's
-    "each window's profile" should name capture.
+
+  And HS17-5: `kyubi-media`'s `sniff::stem_of`, which decides what an
+  item is sent as, is a decision over plain data in the shell (D15); it
+  moves to the core with the answer to
+  [Q335](docs/open-questions.md#for-the-user) (f), which it turns on.
+
+  Settled on 2026-12-23: HS7-2 (the class is named at `target_host`:
+  whether bytes are text is the standard library's), HS7-4's comments,
+  HS7-5 (`Debug` leaves out a slot's ID and a destination's port), HS9-6
+  (`SendFacts.relation` says what it is given), HS17-4 (both comments),
+  HS20-6 (right since the citation was corrected with the secret store),
+  and HS23-4 (the capture setting is read for the window's profile since
+  the profile switcher, PF-16).
 
   Done when each is fixed or dropped with a reason.
 
 - [ ] Smaller findings of the one-time audit
-      ([core specs, 2026-12-16](docs/audits/2026-12-16-core-specs.md)):
-  - S-4, fixed 2026-12-16: `appearance.colours.mode` had no effect. S-8:
-    `pick_profile` cannot be told which window a new one was opened
-    from.
+      ([core specs, 2026-12-16](docs/audits/2026-12-16-core-specs.md)).
+      Left:
   - R-4: nothing warns of a non-compliant user ID; `compliant()` has no
     caller (R-9, in Q334, first).
-  - C-4, fixed 2026-12-23 (B479): an event panel did not move its
-    selection when the selected row went, nor did a thread panel. C-5,
-    gone by 2026-12-23: no list reads the scroll event's range any more,
-    and the layout that follows a scroll steps the watch.
-  - KT-4: the palette does not rank recently run actions first. KT-10:
-    which-key ignores `keyboard.which_key_delay`.
-  - P-5, fixed 2026-12-22 (B340): on Windows, two equal announcements in
-    a row were spoken once. P-8, fixed 2026-12-23 (B680): a polite
-    announcement could replace a failure before it was read.
-  - G-3: `on_ready` can run before the first sync response. G-4 and
-    G-10: the declaration check accepts a default, a merge kind or a
-    switch that the design rules out.
-  - RT-8, fixed 2026-12-23 (B276): the text of a `style` or `script`
-    inside an SVG was shown.
-  - M-6: a merged notification takes the room's encryption from the last
-    event alone.
+  - G-4, its third case: a module that publishes data about the user
+    through the homeserver alone (a location) may be declared with
+    `replace`, and a space's settings could then turn it on. The
+    declaration has no field that says so. No module does yet; the field
+    and its rule come with the first one, before it lands.
+
+  Settled: S-4, C-4, C-5, P-5, P-8 and RT-8 are fixed or gone (B340,
+  B479, B680, B276). KT-4, built (D334, component 100), and KT-10, built
+  too (`controls.keyboard.which_key_delay`, B686). Dropped on
+  2026-12-23, with the reason:
+  - S-8: nothing calls `pick_profile` since the core decides the launch
+    and each switch (component 92).
+  - G-3: `on_ready` runs once the sync runs, maybe before its first
+    answer. matrix-sdk-ui does not report that answer, and no module
+    waits for it; features-and-mscs.md now says what holds.
+  - G-4, its other cases: a default that is off, or a stricter merge
+    kind, than the design's table costs a user a feature and discloses
+    nothing.
+  - G-10: a switch that is some other module's setting. No module has an
+    egress entry with a switch, and the entry needs the owner's egress
+    review (D16), which reads the key.
+  - M-6: with one account that does not know the room's encryption yet
+    and one that knows it is off, the merged notification shows the
+    text. The second account alone would show the same text on the same
+    screen, so nothing more is disclosed.
 
   Done when each is fixed or dropped with a reason.
 
@@ -4233,6 +4219,25 @@ What M6 built is under Done. What is left of the rules in
       `36ed1b37` and passes on the proved bodies, and each surviving
       mutant is fixed or explained.
 
+- [ ] The property test of the parts a theme takes from others,
+      component 199 (TX-1 to TX-8;
+      [verification.md §199](docs/verification.md#199-parts-a-theme-takes-from-others),
+      [D1210](docs/architecture.md#decision-records)), and its
+      independent mutation pass
+      ([D84](docs/architecture.md#decision-records)). The component is
+      specified, audited, amended and verified since 2027-01-01, and
+      `kyubi-ui`'s theme library calls it since 2027-01-02. What was
+      amended is audited too (2027-01-02, D89). Left: the test that the
+      row "Parts a theme takes from others" of
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)
+      describes, in `kyubi-ui`, by neither Verus role and by somebody
+      who has not read the specification functions (D77); and the
+      mutants that the ledger entries "Parts a theme takes from others,
+      not verified" and "Parts a theme takes from others, amended after
+      its audit, not verified" plan. Done when the test fails on the
+      stub of `fae64eca` and passes on the proved code, and each
+      surviving mutant is fixed or explained.
+
 - [ ] The property test of see-through surfaces, component 171 (TW-1 to
       TW-16;
       [verification.md §171](docs/verification.md#171-see-through-surfaces),
@@ -4301,6 +4306,16 @@ What M6 built is under Done. What is left of the rules in
       times and the real text, not verified" plan. Done when the test
       fails on the stubs of the frozen specs and passes on the proved
       bodies, and each surviving mutant is fixed or explained.
+
+- [ ] The independent check of the same file again, component 231 (SF-1
+      to SF-4;
+      [verification.md §231](docs/verification.md#231-the-same-file-again),
+      [D1372](docs/architecture.md#decision-records)). *Problem:* the
+      test over every combination and the ten mutants are by the author
+      of the specification. *Intended outcome:* a test from D1372's
+      words alone, by neither Verus role (D77), and a mutation pass by
+      somebody else (D84). *Done when:* that test passes and fails on
+      each of the eight conditions left out.
 
 - [ ] The property test of strengthened colour schemes, component 172
       (HC-1 to HC-7;
@@ -4392,25 +4407,6 @@ What M6 built is under Done. What is left of the rules in
       use it; the theme editor draws its own. *Done when* there is one
       slider in `kyubi-ui`.
 
-- [ ] The property test of one run at a time, component 211
-      ([verification.md §211](docs/verification.md#211-one-run-at-a-time)),
-      by neither Verus role
-      ([D77](docs/architecture.md#decision-records)), from D1274 and the
-      prose of RU-1 to RU-6. Done when it fails on a state that starts a
-      second run or loses a change, and passes on the core's.
-
-- [ ] The independent mutation pass of the profile network map,
-      component 183 (NM-1 to NM-13;
-      [verification.md §183](docs/verification.md#183-the-profile-network-map),
-      [D1070](docs/architecture.md#decision-records);
-      [D84](docs/architecture.md#decision-records)). The specification
-      is frozen and proved (`96616dd9a`), and the independent property
-      suite (`crates/kyubi-matrix/tests/network_map_properties.rs`, D77)
-      passes on CI. Left: run the mutants planned in the ledger entry
-      "The profile network map, not verified" and fix or explain any
-      surviving mutant. Done when each planned mutant is killed by Verus
-      or explained.
-
 - [ ] **The test of which servers a link names** (component 221, VS-1 to
       VS-8), by neither Verus role (D77), since 2027-01-01. Outcome: a
       property test in `kyubi-matrix` over random rooms, written from
@@ -4484,6 +4480,30 @@ What M6 built is under Done. What is left of the rules in
       *Done when* each is rejected by Verus or explained.
 
 ## Testing and automation
+
+- [ ] Names of functions in a report from a package. A report of a
+      freeze or a panic (D1160) takes the functions' names from the
+      build's symbols. The packages have none, so a report from one
+      gives each program file and the offset in it. Outcome: whoever
+      holds the release's symbols can turn such a report into names.
+      *Done when:* each release keeps its symbols as a file beside the
+      packages, and a command in `scripts/` prints a report's offsets as
+      names, tried on a report from an installed package.
+
+- [ ] A freeze in which the window waits for another thread. A report
+      (D1160) shows the functions of the window's thread alone. If that
+      thread waits for a lock or an answer, the report says where it
+      waits and not for whom. Outcome: a report names the functions of
+      every thread of kyubi's own. *Done when:* a test in which the
+      window's thread waits for a lock finds the function that holds it
+      in the report, on Windows and Linux.
+
+- [ ] A quit that hangs leaves no report. The recorder stops with the
+      window (`Recording::end`, D1160), so a process that stays after
+      its window closed says nothing. Outcome: an end that takes more
+      than five seconds gets a report as a freeze does. *Done when:*
+      `kyubi-ctl` can block the end of a session and a report names the
+      function.
 
 - [ ] Two account tests that fail on a busy machine. *Problem:* seen on
       2026-12-25 ([docs/check-ledger.md](docs/check-ledger.md)).
@@ -6179,6 +6199,37 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       readers of keys and messages. Not proposed: a comparison with
       libolm. Done when both run in CI.
 
+- [ ] A second check on encryption trust
+      ([plan](docs/plans/trust-check.md), D1414 to D1416; Q1605 and
+      Q1606). *Problem:* who is verified and who gets a room key is
+      matrix-sdk-crypto's word alone, and four flaws in that were fixed
+      on 2026-12-17. *Intended outcome:* the core decides it again from
+      keys and signatures, and where the two differ nothing is trusted
+      or sent. Steps 1 to 3 are approved (Q1604) and none is built. Done
+      when steps 1 to 3 of the plan are built, components 238 and 239
+      are proved, and the old behaviour of each flaw that the plan says
+      is caught fails a test.
+
+- [ ] Encryption under random input
+      ([plan](docs/plans/trust-check.md#fuzzing-and-libolm)). *Problem:*
+      no fuzz target or property test of Kyubi's reaches the encryption.
+      *Proposal:* (a) a property test that plays a hostile homeserver
+      against an `OlmMachine`, with the rules of components 238 and 239
+      as its judge, so after them; (b) a fuzz target for vodozemac's
+      readers of keys and messages. Not proposed: a comparison with
+      libolm. Done when both run in CI.
+
+- [ ] Build with the curve code that is proved
+      ([research](docs/research/2027-01-02-verified-and-post-quantum-crypto.md#the-curve-most-of-the-proved-code-already-runs)).
+      *Proposal.* *Problem:* curve25519-dalek 5.1.0 has Lean proofs of
+      its `serial` code. On x86-64 key agreement and signing run it
+      already, but checking a signature runs AVX2 code without proofs.
+      *Intended outcome:* `--cfg curve25519_dalek_backend="serial"` in
+      every build of both workspaces, beside the flags that
+      `scripts/release_build.py` and `ci-macos.yml` pass. Measured on
+      2027-01-02: a check takes 33.2 µs instead of 31.1. *Done* when a
+      test fails in a build without the flag.
+
 - [ ] Other protocols as apps inside the window, IRC first
       ([plan](docs/plans/protocol-apps.md),
       [research](docs/research/2026-12-26-other-protocols.md), D1140 and
@@ -7665,6 +7716,40 @@ to a verified rule begins with the verus-specifier.
 
 ## Done
 
+- [x] The property tests of one run at a time and of the network map's
+      member lists, components 211 and 212
+      ([verification.md §211](docs/verification.md#211-one-run-at-a-time),
+      [§212](docs/verification.md#212-member-lists-of-the-network-map)),
+      by neither Verus role
+      ([D77](docs/architecture.md#decision-records)), 2027-01-02.
+      `reruns_properties.rs` and `member_lists_properties.rs` in
+      `kyubi-matrix/tests` pass on the core's functions, and the same
+      checks fail on two wrong ones each.
+
+- [x] The independent mutation pass of the profile network map,
+      component 183 (NM-1 to NM-13;
+      [verification.md §183](docs/verification.md#183-the-profile-network-map),
+      [D84](docs/architecture.md#decision-records)), and of components
+      211 and 212, 2027-01-02. All planned mutants of 183 and 211 were
+      rejected; nineteen misreadings passed, sixteen of 183 and three of
+      212, and each has a statement now that rejects it. Evidence:
+      [the ledger](docs/verification-ledger.md), "Mutation pass of the
+      network map".
+
+- [x] An encrypted file can be forwarded as it is
+      ([D1372](docs/architecture.md#decision-records)), done 2027-01-02,
+      asked for by the owner. With
+      `privacy.attachments.forward_without_copying` on for both rooms, a
+      file the same account forwards into an encrypted room is sent with
+      the address and key it has, to one room or several; off, the
+      default, and everywhere else each room gets a new copy. Evidence:
+      component 231 is verified; `kyubi-matrix`'s `tests/same_file.rs`
+      looks at the message sent and at the settings and rooms that
+      refuse; `kyubi-ui`'s `view_tests/forward.rs` and
+      `forward_several.rs` have the review that opens without a
+      download, and *Make a new copy*. Not tried against a real
+      homeserver.
+
 - [x] 2027-01-02: The composer's send key setting
       ([D1193](docs/architecture.md#decision-records)). With
       `writing.composer.send_key` at `ctrl-enter`, `enter` starts a new
@@ -7695,6 +7780,18 @@ to a verified rule begins with the verus-specifier.
       `a_timeline_around_an_event_says_what_changed` has the event
       panel, and `a_change_under_another_name_than_its_keys_has_no_line`
       what somebody else's key wrote.
+
+- [x] A list given again is not a list cut short (B687, EF-12;
+      [verification.md §30](docs/verification.md#30-timeline-filter)),
+      done 2027-01-02. A list the SDK replaced asks for a page when
+      fewer rows than a first screen are left in it and the account's
+      turn has come (`asks_for_first_screen`), and not for every reset.
+      Specified, audited and proved; `Forward` in `kyubi-matrix`'s
+      `account/actor.rs` asks it after each batch. Tested by every batch
+      of up to three diffs with 0 to 31 rows (`first_screen_rule.rs`, by
+      neither Verus role, D77), and by
+      `opening_and_closing_ask_nothing_until_told_to_fetch`, which
+      counts pages with no allowance.
 
 - [x] A shared history opens a room's encrypted name too
       ([B1490](docs/bug-ledger.md#b1490-2027-01-01-a-rooms-encrypted-name-stays-locked-after-its-keys-came-with-a-shared-history),
@@ -8312,6 +8409,17 @@ to a verified rule begins with the verus-specifier.
       divider. Evidence: `kyubi-ui`'s `workspace/mouse_alone_tests.rs`,
       `the_search_is_emptied_by_mouse`, `the_filter_is_emptied_by_mouse`
       and `do_not_disturb_is_switched_by_mouse`.
+
+- [x] The palette lists what was run lately first (KT-4, D334, component
+      100), and the key list waits as long as
+      `controls.keyboard.which_key_delay` says (KT-10, B686). Done
+      2027-01-02: the specification (HY-1 to HY-8) is audited and
+      proved, `palette/recent.rs` numbers the commands, and
+      `workspace/palette_tests.rs` tests the palette. The property test
+      of component 100 is `kyubi-ui/tests/core/recent_props.rs`, by
+      neither Verus role (D77); it was written against the proved bodies
+      and not run on the frozen spec's stubs, but refuses nineteen wrong
+      variants.
 
 - [x] The privacy dashboard's second part: when an account is connected
       ([plan](docs/plans/privacy-dashboard.md),

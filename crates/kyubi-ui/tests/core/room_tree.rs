@@ -15,8 +15,8 @@ use std::collections::BTreeSet;
 
 use kyubi_core::room_list::Tab;
 use kyubi_core::room_order::{
-    LatestNames, LatestSays, NamedRoom, RoomOrder, WriteScope, latest_names, next_order,
-    ordered_rows, write_scope,
+    LatestNames, LatestSays, LatestTips, NamedRoom, RoomOrder, WriteScope, latest_names,
+    next_order, ordered_rows, tip_shows, write_scope,
 };
 use kyubi_core::room_tree::{
     Presence, SpaceChildren, TreeRoom, opened_for, presence, reveal_tab, tree_rows,
@@ -348,5 +348,19 @@ fn a_latest_message_names_whom_d452_says() {
             Invitation => LatestNames::Nobody,
         };
         assert!(latest_names(says) == expected, "kind {}", says as u8);
+    }
+}
+
+/// RO-10: a tooltip says what D1404 says, for every setting and row.
+#[test]
+fn a_tooltip_shows_a_message_where_d1404_says() {
+    for (tips, beside_a_line, beside_a_name) in [
+        (LatestTips::Always, true, true),
+        // No message that the list keeps off the screen.
+        (LatestTips::AsRows, true, false),
+        (LatestTips::Never, false, false),
+    ] {
+        assert_eq!(tip_shows(tips, true), beside_a_line, "{tips:?}");
+        assert_eq!(tip_shows(tips, false), beside_a_name, "{tips:?}");
     }
 }
