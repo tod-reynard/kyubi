@@ -32,7 +32,13 @@ const ME: &str = "@alice:hs.test";
 const HANA: &str = "@hana:hs.test";
 
 /// `user`'s member event in `room`, the `n`th of the test.
-fn member(room: &str, user: &str, name: Option<&str>, membership: &str, n: u64) -> Value {
+pub(crate) fn member(
+    room: &str,
+    user: &str,
+    name: Option<&str>,
+    membership: &str,
+    n: u64,
+) -> Value {
     let mut content = json!({ "membership": membership });
     if let Some(name) = name {
         content["displayname"] = json!(name);
@@ -56,7 +62,7 @@ fn sent(sender: &str, kind: &str, content: Value, n: u64) -> Value {
     event
 }
 
-fn text(sender: &str, n: u64) -> Value {
+pub(crate) fn text(sender: &str, n: u64) -> Value {
     sent(
         sender,
         "m.room.message",
@@ -66,7 +72,7 @@ fn text(sender: &str, n: u64) -> Value {
 }
 
 /// A sliding-sync answer about one room of `members` people.
-fn sync(room: &str, members: u64, state: &[Value], timeline: &[Value], n: u64) -> Value {
+pub(crate) fn sync(room: &str, members: u64, state: &[Value], timeline: &[Value], n: u64) -> Value {
     json!({
         "pos": format!("p{n}"),
         "lists": { "all_rooms": { "count": 1 } },
@@ -81,12 +87,12 @@ fn sync(room: &str, members: u64, state: &[Value], timeline: &[Value], n: u64) -
 }
 
 /// A started actor whose room list the test answers.
-struct Running {
+pub(crate) struct Running {
     server: MatrixMockServer,
     answers: Arc<Mutex<VecDeque<Value>>>,
     handle: actor::ActorHandle,
     events: actor::Events,
-    rooms: Vector<RoomEntry>,
+    pub(crate) rooms: Vector<RoomEntry>,
     dir: std::path::PathBuf,
 }
 
@@ -103,7 +109,7 @@ fn line(latest: &Latest) -> Line {
 }
 
 impl Running {
-    async fn start(name: &str) -> Self {
+    pub(crate) async fn start(name: &str) -> Self {
         let server = MatrixMockServer::new().await;
         server
             .mock_versions()
@@ -134,8 +140,20 @@ impl Running {
     /// Answers the next room-list request with `answer` and waits until the
     /// one room's latest message reads as `expected`.
     async fn step(&mut self, answer: Value, expected: Line) {
+        let latest = |room: &RoomEntry| room.latest.as_ref().map(line);
+        self.until(answer, latest, &Some(expected)).await;
+    }
+
+    /// Answers the next room-list request with `answer` and waits until
+    /// `read` of the one room is `expected`.
+    pub(crate) async fn until<T: Default + PartialEq + std::fmt::Debug>(
+        &mut self,
+        answer: Value,
+        read: impl Fn(&RoomEntry) -> T,
+        expected: &T,
+    ) {
         self.answers.lock().expect("the answers").push_back(answer);
-        let mut last = None;
+        let mut last = T::default();
         let settled = tokio::time::timeout(STEP, async {
             loop {
                 if let AccountEvent::Rooms(diffs) =
@@ -144,11 +162,8 @@ impl Running {
                     for diff in diffs {
                         diff.apply(&mut self.rooms);
                     }
-                    last = self
-                        .rooms
-                        .iter()
-                        .find_map(|room| room.latest.as_ref().map(line));
-                    if last.as_ref() == Some(&expected) {
+                    last = self.rooms.get(0).map(&read).unwrap_or_default();
+                    if last == *expected {
                         return;
                     }
                 }
@@ -161,7 +176,7 @@ impl Running {
     /// Stops the actor. No request of the test asked for a member list, a
     /// name, or anyone's profile but the account's own avatar, which it
     /// reads when it starts.
-    async fn stop(self) {
+    pub(crate) async fn stop(self) {
         let asked: Vec<String> = self
             .server
             .server()

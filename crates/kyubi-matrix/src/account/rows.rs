@@ -48,7 +48,7 @@ use matrix_sdk::ruma::{
     DeviceId, EventId, MxcUri, OwnedDeviceId, OwnedEventId, OwnedMxcUri, OwnedRoomId, OwnedUserId,
     RoomId, UInt, UserId,
 };
-use matrix_sdk::{QueueWedgeError, Room, RoomHero};
+use matrix_sdk::{QueueWedgeError, Room};
 use matrix_sdk_ui::room_list_service::RoomListItem;
 use matrix_sdk_ui::spaces::SpaceRoom;
 use matrix_sdk_ui::timeline::{
@@ -64,8 +64,9 @@ use super::devices::DeviceKey;
 use super::downloads::{FileKey, SentFile};
 use super::drawings::DrawnFor;
 use super::edits::{Replaces, Unsent};
-use super::encrypted_state::{SealedState, counts, room_avatar, room_name, room_topic};
+use super::encrypted_state::{SealedState, counts, room_name, room_topic};
 use super::everyone::{self, NotOwn};
+use super::faces;
 use super::latest::{Latest, latest};
 use super::link_servers::LinkServers;
 pub use super::mentions::SentAs;
@@ -1437,24 +1438,31 @@ impl Keys {
         self.inner.lock().unwrap().own.as_deref() == Some(user)
     }
 
-    /// What stands for `room`: its avatar, and its ID's colour seed.
+    /// What stands for `room`, drawn as a room: `avatar`, and its ID's colour
+    /// seed. A room the account is in may be a direct chat, which
+    /// `faces::room_face` tells.
     pub fn room_face(&self, room: &RoomId, avatar: Option<&MxcUri>) -> Face {
-        self.face(room.as_str(), avatar)
+        self.face(room.as_str(), avatar, false)
     }
 
     /// What stands for `user`: their avatar, and their ID's colour seed.
     pub fn user_face(&self, user: &UserId, avatar: Option<&MxcUri>) -> Face {
-        self.face(user.as_str(), avatar)
+        self.face(user.as_str(), avatar, true)
     }
 
-    fn face(&self, id: &str, avatar: Option<&MxcUri>) -> Face {
+    fn face(&self, id: &str, avatar: Option<&MxcUri>, person: bool) -> Face {
         Face {
-            // An empty URI is how some servers say "none".
-            avatar: avatar
-                .filter(|uri| !uri.as_str().is_empty())
-                .map(|uri| self.avatar(uri)),
+            avatar: self.picture(avatar),
+            person,
             seed: seed(id),
         }
+    }
+
+    /// The key of `uri`, which may be empty: that is how some servers say
+    /// that there is no picture.
+    pub(super) fn picture(&self, uri: Option<&MxcUri>) -> Option<AvatarKey> {
+        uri.filter(|uri| !uri.as_str().is_empty())
+            .map(|uri| self.avatar(uri))
     }
 
     /// The key of `item` in the timeline of `room` that `generation` names,
@@ -1550,23 +1558,14 @@ impl Keys {
     }
 }
 
-/// The avatar of the one other person in a direct room, by how many people
-/// the account has the room as direct with and the members its summary
-/// names.
-pub(super) fn others_avatar(direct_targets: usize, heroes: &[RoomHero]) -> Option<OwnedMxcUri> {
-    match heroes {
-        [other] if direct_targets == 1 => other.avatar_url.clone(),
-        _ => None,
-    }
-}
-
 /// How many rooms' latest messages are named at once: each reads the store
 /// a few times.
 const NAMED_AT_ONCE: usize = 16;
 
 /// Converts changes of a room list, in order. The names of those who sent
 /// the rooms' latest messages are read from the account's store first
-/// (D452), and nothing is asked of the homeserver.
+/// (D452), as is what stands for each room (D1380), and nothing is asked of
+/// the homeserver.
 pub(super) async fn entries(
     keys: &Keys,
     threaded: bool,
@@ -1576,7 +1575,7 @@ pub(super) async fn entries(
     for diff in &diffs {
         diff.clone().map(|item| items.push(item));
     }
-    let mut read: VecDeque<(Option<Latest>, UnreadCounts, NotOwn)> = stream::iter(items)
+    let mut read: VecDeque<(Face, Option<Latest>, UnreadCounts, NotOwn)> = stream::iter(items)
         .map(|item| {
             let keys = keys.clone();
             async move {
@@ -1584,7 +1583,8 @@ pub(super) async fn entries(
                 let part = everyone::Part::Room { threaded };
                 let not_own = everyone::count(&item, part, &receipts).await;
                 let unread = room_counts(&item).await;
-                (latest(&keys, &item).await, unread, not_own)
+                let face = faces::room_face(&keys, &item).await;
+                (face, latest(&keys, &item).await, unread, not_own)
             }
         })
         .buffered(NAMED_AT_ONCE)
@@ -1595,27 +1595,25 @@ pub(super) async fn entries(
         .into_iter()
         .map(|diff| {
             diff.map(|item| {
-                let (latest, unread, not_own) = read
-                    .pop_front()
-                    .unwrap_or_else(|| (None, sdk_counts(&item), NotOwn::default()));
-                entry(keys, &item, latest, (unread, not_own))
+                let (face, latest, unread, not_own) = read.pop_front().unwrap_or_else(|| {
+                    let face = keys.room_face(item.room_id(), None);
+                    (face, None, sdk_counts(&item), NotOwn::default())
+                });
+                entry(keys, &item, face, latest, (unread, not_own))
             })
         })
         .collect()
 }
 
-/// Converts a room-list item, with its `latest` message, its unread counts and
-/// how many of its mentions are not the user's own. A direct room with
-/// one other person and no avatar of its own has theirs, as its name is
-/// theirs.
+/// Converts a room-list item, with what stands for it, its `latest` message,
+/// its unread counts and how many of its mentions are not the user's own.
 fn entry(
     keys: &Keys,
     item: &RoomListItem,
+    face: Face,
     latest: Option<Latest>,
     (unread, not_own): (UnreadCounts, NotOwn),
 ) -> RoomEntry {
-    let avatar = room_avatar(keys, item)
-        .or_else(|| others_avatar(item.direct_targets_length(), item.clone_info().heroes()));
     let room = keys.room(item.room_id());
     let direct = item.direct_targets_length() != 0;
     let membership = super::actor::membership(item.state());
@@ -1632,7 +1630,7 @@ fn entry(
         space: facts.is_space,
         encrypted: item.encryption_state().is_encrypted(),
         topic: room_topic(keys, item).filter(|topic| !topic.trim().is_empty()),
-        face: keys.room_face(item.room_id(), avatar.as_deref()),
+        face,
         address: item
             .canonical_alias()
             .map_or_else(|| item.room_id().to_string(), |alias| alias.to_string()),
@@ -1643,10 +1641,11 @@ fn entry(
 
 /// The entry of a room the account is out of, which the room list has no
 /// more, as the client's store has the room (D438).
-pub(super) fn out_entry(keys: &Keys, room: Room) -> RoomEntry {
+pub(super) async fn out_entry(keys: &Keys, room: Room) -> RoomEntry {
     let item = RoomListItem::from(room);
     let unread = sdk_counts(&item);
-    entry(keys, &item, None, (unread, NotOwn::default()))
+    let face = faces::room_face(keys, &item).await;
+    entry(keys, &item, face, None, (unread, NotOwn::default()))
 }
 
 /// A room-list item's [`RoomActivity`], with the room's key.
@@ -1660,16 +1659,10 @@ pub fn activity(keys: &Keys, item: &RoomListItem) -> (RoomKey, RoomActivity) {
     (keys.room(item.room_id()), activity)
 }
 
-/// The user IDs a direct room is with, sorted. A third-party identifier
-/// (an invited email address) in the account data is no user ID, and is
-/// left out.
+/// The user IDs a direct room is with, sorted.
 fn direct_with(item: &RoomListItem) -> Vec<String> {
-    let mut ids: Vec<String> = item
-        .direct_targets()
-        .iter()
-        .filter_map(|target| target.as_user_id())
-        .map(ToString::to_string)
-        .collect();
+    let users = faces::direct_users(item);
+    let mut ids: Vec<String> = users.iter().map(ToString::to_string).collect();
     ids.sort();
     ids
 }
@@ -2576,15 +2569,14 @@ fn reactions(keys: &Keys, event: &EventTimelineItem) -> Vec<Reaction> {
 
 #[cfg(test)]
 mod tests {
-    use matrix_sdk::RoomHero;
-    use matrix_sdk::ruma::{owned_event_id, owned_mxc_uri, owned_user_id};
+    use matrix_sdk::ruma::owned_event_id;
 
     use matrix_sdk::ruma::events::room::message::{MessageType, TextMessageEventContent};
 
     use super::{
         KEY_SHARED, Keys, RoomKey, RowContent, SPOILER_TEXT, SharedWords, Shield,
-        TimelineEventShieldState, TimelineEventShieldStateCode, message_content, others_avatar,
-        quoted_text, shield_of, shown_text,
+        TimelineEventShieldState, TimelineEventShieldStateCode, message_content, quoted_text,
+        shield_of, shown_text,
     };
 
     /// A row whose key somebody shared has a shield and says so, keeps a red
@@ -2644,24 +2636,6 @@ mod tests {
             SPOILER_TEXT
         );
         assert_eq!(quoted("the <b>end</b>: secret"), "the end: secret");
-    }
-
-    /// Only a room that is direct with one person, and has one other
-    /// member, is shown with that member's avatar: never a group with one
-    /// of its members'.
-    #[test]
-    fn only_a_direct_room_of_two_has_the_others_avatar() {
-        let hero = RoomHero {
-            user_id: owned_user_id!("@other:example.org"),
-            display_name: None,
-            avatar_url: Some(owned_mxc_uri!("mxc://example.org/other")),
-        };
-        let one = [hero.clone()];
-        assert_eq!(others_avatar(1, &one), hero.avatar_url);
-        assert_eq!(others_avatar(0, &one), None, "not a direct room");
-        assert_eq!(others_avatar(2, &one), None, "direct with two");
-        assert_eq!(others_avatar(1, &[hero.clone(), hero]), None, "a group");
-        assert_eq!(others_avatar(1, &[]), None, "nobody named");
     }
 
     /// A rebuilt timeline's row of an event gets a new key, and `carry`

@@ -3694,9 +3694,9 @@ one person, and the picture is theirs.
 - **The person is the one member there (proposed)**, whose name the chat
   has, also where `m.direct` names somebody who left. Where the
   homeserver doesn't say who that is, which it leaves out of a room with
-  a name of its own, it is whom `m.direct` names, if they are in the
-  room. Else the chat is drawn as a room, never as somebody it is not
-  with.
+  a name of its own, it is whom `m.direct` names. Where that person is
+  known to have left and somebody else is there, the chat is drawn as a
+  room, never as somebody it is not with.
 - **Only user IDs count.** `m.direct` can also name an email address or
   a phone number, which is nobody yet.
 - **The colour stays the room's** (D106): initials, tabs and borders of

@@ -140,6 +140,7 @@ fn seed(workspace: &gpui::Entity<Workspace>, cx: &mut VisualTestContext) {
                 face: Face {
                     avatar: None,
                     seed: id_seed(USER),
+                    ..Face::default()
                 },
             });
             let mut row = message_row(1, false);
@@ -626,6 +627,69 @@ fn a_round_avatar_has_no_ring(cx: &mut TestAppContext) {
     );
 }
 
+/// How round what is painted exactly over the element `selector` names is:
+/// 1 for a circle and 0 for a square.
+fn roundness(cx: &mut VisualTestContext, selector: &'static str) -> f32 {
+    let bounds = cx.debug_bounds(selector);
+    assert!(bounds.is_some(), "{selector} is drawn");
+    let (quads, _, scale) = crate::paint::redraw(cx);
+    let want = bounds.unwrap_or_default().scale(scale);
+    let over = quads.iter().filter(|q| q.bounds == want);
+    let radius = over.map(|q| q.corner_radii.top_left.0).fold(0., f32::max);
+    radius / (want.size.width.0 / 2.)
+}
+
+/// A direct chat with one person is as round as people are, in the room
+/// list, on its tab and in its header, and any other room has the corners of
+/// a room (D1380). Where people are not round, both have those.
+#[gpui::test]
+fn a_direct_chat_has_the_outline_of_a_person(cx: &mut TestAppContext) {
+    let (workspace, cx) = opened(cx);
+    let nav = navigator(&workspace, cx);
+    let (one, two) = (timeline(&workspace, cx, 1), timeline(&workspace, cx, 2));
+    let places = workspace.update(cx, |ws, cx| {
+        if let Some(model) = ws.accounts.get_mut(0) {
+            let direct = |mut e: RoomEntry| {
+                e.face.person = e.room == RoomKey(1);
+                e
+            };
+            model.rooms = model.rooms.iter().cloned().map(direct).collect();
+            model.tab_rooms = model.tab_rooms.iter().cloned().map(direct).collect();
+        }
+        cx.notify();
+        let mut row = |room| {
+            let of = ws.timeline_context(0, RoomKey(room)).raw();
+            format!("navigator-{nav}-avatar-{of}")
+        };
+        [
+            (true, row(1)),
+            (true, format!("tab-{one}-room")),
+            (true, format!("timeline-header-{one}-avatar")),
+            (true, format!("row-{one}-1-avatar")),
+            (false, row(11)),
+            (false, format!("tab-{two}-room")),
+            (false, format!("navigator-{nav}-head-avatar")),
+        ]
+        .map(|(person, place)| -> (bool, &'static str) { (person, place.leak()) })
+    });
+    draw(cx);
+    for (person, place) in places {
+        let round = roundness(cx, place);
+        assert_eq!(round > 0.99, person, "{place}: {round}");
+        assert!(round > 0.1, "{place} has corners of some kind: {round}");
+    }
+    crate::theme::shape::set(&kyubi_settings::groups::AppearanceShape {
+        round_people: false,
+        ..Default::default()
+    });
+    draw(cx);
+    for (_, place) in places {
+        let round = roundness(cx, place);
+        assert!((0.1..0.9).contains(&round), "{place}: {round}");
+    }
+    crate::theme::shape::set(&kyubi_settings::groups::AppearanceShape::default());
+}
+
 /// The account rail's chosen account and the space rail's chosen space
 /// have no ring, and are marked by their selection indicators in their
 /// colours (D127). An account that is not syncing keeps its dashed edge in
@@ -764,6 +828,7 @@ fn account_colours_follow_the_user_id_in_any_order(cx: &mut TestAppContext) {
                                 face: Face {
                                     avatar: None,
                                     seed: id_seed(USER),
+                                    ..Face::default()
                                 },
                             });
                         }

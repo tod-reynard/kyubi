@@ -43,10 +43,11 @@ use matrix_sdk_base::RoomInfoNotableUpdateReasons;
 use tokio::sync::oneshot;
 
 use super::avatars::Face;
-use super::encrypted_state::{room_avatar, room_name};
+use super::encrypted_state::room_name;
+use super::faces;
 use super::moderation::{Failure, Sent, Stop, Tries, once};
 use super::person::{self, CutText, Verified};
-use super::rows::{self, Keys, Person, RoomKey};
+use super::rows::{Keys, Person, RoomKey};
 use crate::fault;
 use crate::log_events;
 use crate::reason::Reason;
@@ -422,23 +423,17 @@ async fn common_of(keys: &Keys, user: &UserId, rooms: &[(String, Room)]) -> InCo
         });
     }
     let common = core::common(&met);
+    let mut listed = Vec::with_capacity(common.shown.len());
+    for (name, room) in common.shown.into_iter().filter_map(|at| rooms.get(at)) {
+        listed.push(CommonRoom {
+            room: keys.room(room.room_id()),
+            name: shown_name(name).unwrap_or_default(),
+            face: faces::room_face(keys, room).await,
+            public: matches!(room.join_rule(), Some(JoinRule::Public)),
+        });
+    }
     InCommon {
-        listed: common
-            .shown
-            .into_iter()
-            .filter_map(|at| rooms.get(at))
-            .map(|(name, room)| {
-                let avatar = room_avatar(keys, room).or_else(|| {
-                    rows::others_avatar(room.direct_targets_length(), room.clone_info().heroes())
-                });
-                CommonRoom {
-                    room: keys.room(room.room_id()),
-                    name: shown_name(name).unwrap_or_default(),
-                    face: keys.room_face(room.room_id(), avatar.as_deref()),
-                    public: matches!(room.join_rule(), Some(JoinRule::Public)),
-                }
-            })
-            .collect(),
+        listed,
         all: common.all,
     }
 }

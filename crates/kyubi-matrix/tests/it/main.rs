@@ -51,6 +51,8 @@ mod device_block;
 mod device_name;
 #[path = "../device_rename.rs"]
 mod device_rename;
+#[path = "../direct_faces.rs"]
+mod direct_faces;
 #[path = "../downloads.rs"]
 mod downloads;
 #[path = "../drawing_rules.rs"]

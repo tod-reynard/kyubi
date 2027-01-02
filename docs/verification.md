@@ -13675,9 +13675,9 @@ goes on naming people who left, as its documentation says, and its type
 also holds email addresses and phone numbers, which are no user IDs and
 are not counted. `theirs` is the picture of the one other member,
 whoever `m.direct` names. Where that member is not known and the person
-named is not in the room though somebody is, both count as `others`, so
-the room is drawn as one. An empty URI is no picture. `others` without
-the account and without the declared service members:
+named is known to have left though somebody is there, both count as
+`others`, so the room is drawn as one. An empty URI is no picture.
+`others` without the account and without the declared service members:
 `active_members_count` counts both. matrix-sdk tells how many of the
 service members are in the room only once it has counted them
 (`active_service_members_count` is none until then, and again when the
