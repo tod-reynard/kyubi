@@ -23,13 +23,15 @@ use kyubi_matrix::account::room_settings::{RoomRequest, RoomSettingsLookups, Roo
 use kyubi_matrix::account::rows::Keys;
 use kyubi_matrix::storage::{AcctId, StoreKey};
 use matrix_sdk::ruma::api::client::sync::sync_events::msc4186 as sliding;
+use matrix_sdk::ruma::events::direct::OwnedDirectUserIdentifier;
 use matrix_sdk::ruma::events::{AnySyncStateEvent, AnySyncTimelineEvent};
 use matrix_sdk::ruma::serde::Raw;
-use matrix_sdk::ruma::{OwnedRoomId, RoomId, room_id};
+use matrix_sdk::ruma::{OwnedRoomId, RoomId, UserId, room_id};
 use matrix_sdk::test_utils::wiremock::matchers::{method, path, path_regex, query_param};
 use matrix_sdk::test_utils::wiremock::{Mock, ResponseTemplate};
 use matrix_sdk::{Client, RoomState};
 use matrix_sdk_base::RequestedRequiredStates;
+use matrix_sdk_test::event_factory::EventFactory;
 use matrix_sdk_test::{JoinedRoomBuilder, LeftRoomBuilder};
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
@@ -303,6 +305,36 @@ async fn a_removal_is_told_with_its_reason() {
     let list = session.list().await;
     assert!(list[0].removal.seen, "{list:?}");
     session.silent().await;
+}
+
+/// A chat with a name that `m.direct` still names for one person is drawn as
+/// a room once the account is put out of it: nobody says who else was there
+/// (D1380).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_chat_it_was_put_out_of_is_drawn_as_a_room() {
+    let server = Server::new().await;
+    let client = server.client_builder().build().await;
+    let warden = UserId::parse(WARDEN).expect("a user ID");
+    let direct = EventFactory::new()
+        .direct()
+        .add_user(OwnedDirectUserIdentifier::from(warden), garden());
+    server
+        .mock_sync()
+        .ok_and_run(&client, |sync| {
+            sync.add_joined_room(joined(garden()));
+            sync.add_global_account_data(direct);
+        })
+        .await;
+    names(&server, &[garden()]).await;
+    let mut session = Session::start(&client, &key()).await;
+    session.running();
+    session.silent().await;
+
+    let kick = member("kick", WARDEN, "leave", None, now());
+    leave(&server, &client, garden(), kick).await;
+    let list = session.list().await;
+    assert!(list[0].room.direct, "{list:?}");
+    assert!(!list[0].room.face.person && list[0].room.face.avatar.is_none());
 }
 
 /// The account's own leaving is told nobody, and takes an entry of the room

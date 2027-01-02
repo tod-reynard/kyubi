@@ -13674,16 +13674,20 @@ read 2027-01-01): `direct_with` from `Room::direct_targets`, which is
 goes on naming people who left, as its documentation says, and its type
 also holds email addresses and phone numbers, which are no user IDs and
 are not counted. `theirs` is the picture of the one other member,
-whoever `m.direct` names. Where that member is not known and the person
-named is known to have left though somebody is there, both count as
-`others`, so the room is drawn as one. An empty URI is no picture.
-`others` without the account and without the declared service members:
+whoever `m.direct` names. Where that member is not known and the one
+named cannot be them, because they are known to have left, or are a
+service member or the account itself, `others` is more than one, so the
+room is drawn as one. So it is where the account is out of a room with a
+name, whose counts may be old. An empty URI is no picture. `others`
+without the account and without the declared service members:
 `active_members_count` counts both. matrix-sdk tells how many of the
 service members are in the room only once it has counted them
 (`active_service_members_count` is none until then, and again when the
-counts change). `own` and `theirs` by one interning table, so that two
-keys are equal exactly when the URIs are. And all of it asked again when
-`m.direct`, the members or a picture changes.
+counts change), so the caller looks each one up, and takes one whose
+membership the account does not know to be in the room. `own` and
+`theirs` by one interning table, so that two keys are equal exactly when
+the URIs are. And all of it asked again when `m.direct`, the members or
+a picture changes.
 
 **What a caller must give** for RL-24: the account's own membership of
 the room, `Room::state()`. `kyubi-ui`'s `navigator.rs` (`listed_facts`)

@@ -9312,8 +9312,10 @@ count as a person. Initials, tabs and borders keep the room's colour,
 and the account's badge and the unread marks stand where they stand on a
 room.
 
-An invitation looks like a room until it is accepted, because only then
-does the account's own list say with whom the chat is.
+An invitation to a new chat looks like a room until it is accepted,
+because only then does the account's own list say with whom the chat is.
+A chat with a name that the account was removed from looks like a room
+in the inbox.
 
 ### Hashed colours
 

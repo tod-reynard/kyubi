@@ -171,6 +171,56 @@ async fn a_chat_is_never_drawn_as_somebody_who_was_replaced() {
     running.stop().await;
 }
 
+/// A bridge's bot that wrote nothing lately has no member event in the store,
+/// and is nobody all the same. Once it is known to have left, whoever is there
+/// counts.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_bridges_bot_is_nobody_before_it_is_heard_of() {
+    let mut running = Running::start("direct-bot").await;
+    let start = vec![
+        state(ROOM, "m.room.name", "", json!({ "name": "Hana (bridged)" })),
+        state(
+            ROOM,
+            "io.element.functional_members",
+            "",
+            json!({ "service_members": [BOT] }),
+        ),
+        pictured(HANA, FACE, 2),
+    ];
+    running
+        .until(first(3, start, &[HANA]), drawn, &(true, true))
+        .await;
+    let gone = member(ROOM, BOT, None, "leave", 3);
+    let answer = sync(ROOM, 3, &[gone], &[], 2);
+    running.until(answer, drawn, &(false, false)).await;
+    running.stop().await;
+}
+
+/// A chat that `m.direct` names for the bridge's bot, or for the account
+/// itself, is not drawn as either while somebody else is there.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_chat_is_never_drawn_as_a_bot_or_the_account_beside_a_person() {
+    for named in [BOT, ME] {
+        let mut running = Running::start("direct-other").await;
+        let start = || {
+            vec![
+                state(ROOM, "m.room.name", "", json!({ "name": "Tea" })),
+                state(
+                    ROOM,
+                    "io.element.functional_members",
+                    "",
+                    json!({ "service_members": [BOT] }),
+                ),
+                pictured(BOT, PHOTO, 2),
+            ]
+        };
+        let said = |room: &RoomEntry| (drawn(room), room.direct);
+        let answer = first(3, start(), &[named]);
+        running.until(answer, said, &((false, false), true)).await;
+        running.stop().await;
+    }
+}
+
 /// A chat that `m.direct` names for two people, or for an email address, and
 /// a room of two that it does not name, are rooms. The same room becomes a
 /// person once the account data names it for them, with no other news.

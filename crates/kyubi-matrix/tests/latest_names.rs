@@ -162,7 +162,7 @@ impl Running {
                     for diff in diffs {
                         diff.apply(&mut self.rooms);
                     }
-                    last = self.rooms.get(0).map(&read).unwrap_or_default();
+                    last = self.rooms.get(0).map_or_default(&read);
                     if last == *expected {
                         return;
                     }

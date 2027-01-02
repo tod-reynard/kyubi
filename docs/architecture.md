@@ -3687,7 +3687,9 @@ one person, and the picture is theirs.
   the person's picture, a picture of the room's own counts as another.
 - **Helpers don't count (proposed).** Members that the room declares as
   service members (`io.element.functional_members`), as a bridge does
-  with its bot, are not people, as in the room's computed name.
+  with its bot, are not people, as in the room's computed name. One
+  whose membership the account does not know is taken to be there,
+  because a homeserver names few members until the room is opened.
 - **Somebody who left still counts (proposed).** With nobody else there
   the chat keeps the outline and the picture of the person it is with,
   as it keeps their name.
@@ -3695,8 +3697,10 @@ one person, and the picture is theirs.
   has, also where `m.direct` names somebody who left. Where the
   homeserver doesn't say who that is, which it leaves out of a room with
   a name of its own, it is whom `m.direct` names. Where that person is
-  known to have left and somebody else is there, the chat is drawn as a
-  room, never as somebody it is not with.
+  known to have left, or is a helper or the account itself, and somebody
+  else is there, the chat is drawn as a room, never as somebody it is
+  not with. A chat with a name that the account was put out of is drawn
+  as a room too, because nobody says who was in it.
 - **Only user IDs count.** `m.direct` can also name an email address or
   a phone number, which is nobody yet.
 - **The colour stays the room's** (D106): initials, tabs and borders of
