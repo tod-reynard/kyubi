@@ -7,9 +7,12 @@
 //! with nothing ticked forwards to one room as ever, and what is sent goes
 //! by the rules of a broadcast.
 
+use std::sync::atomic::Ordering;
+
 use eyeball_im::VectorDiff;
 use gpui::{Modifiers, TestAppContext};
 use kyubi_core::account_state::AccountState;
+use kyubi_matrix::account::attachments::Item;
 use kyubi_matrix::account::mentions::ReadAs;
 use kyubi_matrix::account::rows::{RoomKey, RowKey, TimelineRow};
 
@@ -339,6 +342,50 @@ fn a_file_is_reviewed_once_for_all_rooms(cx: &mut TestAppContext) {
         assert!(sends[0].file.is_some());
     }
     assert!(!home.dialog().0, "the review closed when it began");
+}
+
+/// The account is asked about all the ticked rooms at once. A file that may go
+/// to each as it is is sent so to each.
+#[gpui::test]
+fn a_file_goes_to_several_rooms_as_it_is(cx: &mut TestAppContext) {
+    let mut home = home(cx, vec![file(5, "notes.txt", Some("the list"), None)]);
+    home.one.shares.store(true, Ordering::SeqCst);
+    home.keys("g f");
+    tick(&mut home, "garden");
+    tick(&mut home, "lobby");
+    home.keys("secondary-enter");
+    settle(&mut home);
+    home.panel = home
+        .workspace
+        .read_with(home.cx, |ws, _| ws.layout.focused_panel());
+    let (stage, at) = home.workspace.read_with(home.cx, |ws, cx| {
+        let panel = ws.layout.focused_panel();
+        let review = ws.review_snap(panel.raw(), cx).expect("a review");
+        (review.stage, ws.message_panel(panel).expect("a room").room)
+    });
+    assert_eq!(stage, "same");
+    let asked = home.one.same_for.lock().expect("the rooms").clone();
+    assert_eq!(asked[0].1, at, "the room it is reviewed in comes first");
+    let mut asked: Vec<_> = asked.into_iter().map(|(_, room)| room).collect();
+    asked.sort_by_key(|room| room.0);
+    let mut rooms = vec![home.one.room("garden"), home.one.room("lobby")];
+    rooms.sort_by_key(|room| room.0);
+    assert_eq!(asked, rooms);
+
+    home.keys("enter");
+    for _ in 0..2 {
+        settle(&mut home);
+        if home.one.sends.lock().expect("the sends").is_empty() {
+            home.keys("ctrl-enter");
+        }
+    }
+    let sends = home.one.sends.lock().expect("the sends");
+    assert!(!sends.is_empty());
+    for send in sends.iter() {
+        let file = send.file.as_ref().expect("a file");
+        assert!(matches!(file.item, Item::Same(_)));
+        assert_eq!(send.body.text, "the list");
+    }
 }
 
 /// With one room ticked a file goes the way of one room: its review is that

@@ -431,18 +431,8 @@ fn an_event_waits_for_its_key() {
         (waiting(&connection, "one"), waiting(&connection, "two")),
         (2, 1)
     );
-    // The newest first, some at a time until none is left.
     let (one, two) = ((room(), "one".to_owned()), (room(), "two".to_owned()));
-    let all = sessions(&connection, i64::MAX, 9).expect("read");
-    assert_eq!(all.some, [two.clone(), one.clone()]);
-    let mut from = Some(i64::MAX);
-    let mut each = Vec::new();
-    while let Some(place) = from {
-        let sessions = sessions(&connection, place, 1).expect("read");
-        each.push(sessions.some);
-        from = sessions.next;
-    }
-    assert_eq!(each, [vec![two], vec![one], vec![]]);
+    assert_eq!(super::waiting(&connection).expect("read"), [one, two]);
 
     let mut read = part(1..2).entries;
     read[0].event = "$1".try_into().expect("an event ID");

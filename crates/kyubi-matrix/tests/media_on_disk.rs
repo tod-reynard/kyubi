@@ -275,6 +275,7 @@ async fn show(client: &Client, source: &MediaSource) -> Vec<Vec<u8>> {
         pending: false,
         own: true,
         picture: true,
+        said: None,
     });
     let (done, answer) = oneshot::channel();
     downloads.view(file, room, Palette::PAPER, done);
@@ -441,6 +442,7 @@ async fn no_file_that_plays_is_on_disk_in_the_clear() {
             pending: false,
             own: false,
             picture: false,
+            said: None,
         });
         let (done, answer) = oneshot::channel();
         downloads.play(file, room, done);

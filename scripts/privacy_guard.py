@@ -13,7 +13,9 @@ runs it if it may. `install` only has git ask. All refuse:
 
 - the user name and the computer's name of the machine they run on, and every
   line of `.git/privacy/words`, a list that never leaves the machine, in any
-  case and as UTF-8 or UTF-16, in files, their names, messages and branches;
+  case and as UTF-8 or UTF-16, in files, their names, messages and branches.
+  A line `allow PATH: LINE` of that list lets the file PATH hold LINE, word
+  for word, and nothing else anywhere;
 - a home folder of anybody but the made-up people of the tests;
 - links to an agent's session, project or page, and the ids of those and of
   the account;
@@ -48,7 +50,7 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 
 # A branch with an older copy does not put it in the place of a newer one.
-VERSION = 2
+VERSION = 3
 
 HOOKS = ("pre-commit", "commit-msg", "pre-push")
 # User and computer names that say nothing about anybody.
@@ -86,6 +88,8 @@ BINARY = re.compile(
     r"\.(?:png|jpe?g|webp|avif|heic|gif|tiff|ico|bmp|mp4|m4a|mov|mkv|webm|mp3|ogg|wav|flac|ttf|otf|woff2|pdf|zip|br)$"
     r"|^fuzz/seeds/", re.IGNORECASE)
 MOST = 64 * 1024 * 1024
+# What the list lets one file hold, as a whole line.
+ALLOWED = re.compile(r"allow ([^:]+): (.*\S)\s*")
 
 
 class Refused(Exception):
@@ -125,10 +129,16 @@ class Private:
             # The same id goes by several words, such as session_ and cse_.
             "an id of the agent's account or session": {(env(key) or "").rsplit("_", 1)[-1] for key in AGENT_IDS},
         }
+        self.allowed: dict[str, set[bytes]] = {}
         words = home_of_git() / "privacy" / "words"
         if words.is_file():
-            lines = words.read_text(encoding="utf-8").splitlines()
-            names["a word of .git/privacy/words"] = {w.strip() for w in lines if not w.startswith("#")}
+            listed = set()
+            for line in words.read_text(encoding="utf-8").splitlines():
+                if allowed := ALLOWED.fullmatch(line):
+                    self.allowed.setdefault(allowed[1], set()).add(allowed[2].encode("utf-8"))
+                elif not line.startswith("#"):
+                    listed.add(line.strip())
+            names["a word of .git/privacy/words"] = listed
         self.needles: list[tuple[str, bytes]] = []
         for what, found in names.items():
             for name in found:
@@ -137,6 +147,13 @@ class Private:
                 low = name.lower()
                 self.needles += [(what, low.encode("utf-8")), (what, low.encode("utf-16-le"))]
         self.ascii = all(needle.isascii() for _, needle in self.needles)
+
+    def but_allowed(self, path: str, data: bytes) -> bytes:
+        """`data` of the file at `path`, without the lines it may hold."""
+        allowed = self.allowed.get(path)
+        if not allowed:
+            return data
+        return b"\n".join(line for line in data.split(b"\n") if line.strip() not in allowed)
 
     def in_bytes(self, data: bytes) -> Iterator[str]:
         low = data.lower()
@@ -193,7 +210,7 @@ def look(private: Private, path: str, data: bytes) -> list[str]:
         wrong.append("a binary file of a kind the repository does not hold (BINARY in scripts/privacy_guard.py)")
     wrong += [f"{what}, in its name" for what in private.in_bytes(path.encode())]
     for part in unpacked(path, data):
-        wrong += private.in_bytes(part)
+        wrong += private.in_bytes(private.but_allowed(path, part))
     return list(dict.fromkeys(wrong))
 
 

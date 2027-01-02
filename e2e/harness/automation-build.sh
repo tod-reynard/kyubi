@@ -46,6 +46,10 @@ cp "$TARGET/$dir/kyubi$exe" "$TARGET/kyubi-ctl/bin/$profile/kyubi$exe"
 for program in kyubi-decoder kyubi-player; do
     cp "$TARGET/$dir/$program$exe" "$TARGET/kyubi-ctl/bin/$profile/$program$exe"
 done
+# The names of its functions, for the report of a freeze (D1160).
+if [ -f "$TARGET/$dir/kyubi.pdb" ]; then
+    cp "$TARGET/$dir/kyubi.pdb" "$TARGET/kyubi-ctl/bin/$profile/kyubi.pdb"
+fi
 # The build-ID sidecar: the copy's SHA-256. `launch` notes it in the instance
 # root, and every later kyubi-ctl call adds "stale_build": true while the
 # sidecar names another build than the one running.
