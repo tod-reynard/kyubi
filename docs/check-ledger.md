@@ -12430,8 +12430,8 @@ Backfilled on 2026-12-19 (issue 2).
   before the landing was asked for: `kyubi-automation` depends on
   `kyubi-ui`, and only the crates the change touches had been tested.
 - **Bug**: none.
-- **Follow-up**: the test's longer action has a handler. Every crate of
-  the workspace was tested before the next request.
+- **Follow-up**: the test's longer action has a handler. Every other
+  crate of the workspace has been tested since.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
 ### 2027-01-02, clippy on the permit for the same file, slip
