@@ -10,10 +10,10 @@ on **2026-12-28** from the research in
 
 **Being built since 2027-01-01**, in the phases of section 5, with the
 recommended answers of section 6 as defaults that can be changed. Phase
-1 is D1220 and phase 2 is D1221 and D1222 in
-[architecture.md](../architecture.md#decision-records); where they
-differ from this document, they win. The rest is **proposed**, and no
-code depends on it yet. It builds on
+1 is D1220, phase 2 is D1221 and D1222, phase 3 is D1223 and phase 4 is
+D1224 in [architecture.md](../architecture.md#decision-records); where
+they differ from this document, they win. Phase 5 is **proposed**, and
+no code depends on it yet. It builds on
 [runtime-theming.md](runtime-theming.md), D880–D889, D1000–D1008, D25,
 D137, D170, D200, D400–D401, and D885.
 

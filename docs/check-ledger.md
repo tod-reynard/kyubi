@@ -12233,3 +12233,15 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: both jobs check out the commit that the packages were
   made of, as the job that makes them does.
 - **Model**: Claude Opus 5.6.
+
+### 2027-01-02, a press at a fixed place met another theme, test defect
+
+- **Check**: `walk_tests::a_theme_with_gaps_is_arranged_too`, in the
+  thread's own test run.
+- **Change under test**: four more bundled themes (D1224).
+- **What failed**: the press chose a theme without gaps.
+- **Cause**: the test, taken from a walk, pressed at a place of the
+  window, and the list of themes had moved on under it.
+- **Bug**: none.
+- **Follow-up**: the test presses the theme by its name.
+- **Model**: Claude Opus 5.6.

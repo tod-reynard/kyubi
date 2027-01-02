@@ -74,6 +74,7 @@ use kyubi_settings::store::{Options, Settings};
 use proptest::prelude::*;
 use proptest_state_machine::{ReferenceStateMachine, StateMachineTest, prop_state_machine};
 
+use super::context_menu_tests::drawn;
 use super::drag_tests::entry;
 use super::session_file::WindowsFile;
 use super::session_plan::Saving;
