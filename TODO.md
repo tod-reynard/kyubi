@@ -6404,22 +6404,14 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       thumbnails (later auto-detection phases tracked separately once
       their spikes and candidate decisions close).
 
-- [ ] The background tasks view: what is left
-      ([D680 to D682, D1360 to D1368](docs/architecture.md#decision-records),
-      [ui-and-keyboard.md](docs/ui-and-keyboard.md#tasks); the
-      [plan](docs/plans/tasks-system.md)). *Problem:* some slow work is
-      not in Tasks, so nobody sees how far it is or can stop it.
-      *Intended outcome:* whatever may take long runs through the
-      system. Built: the list, a line for each account with ranks, one
-      way to run a job, the settings of what is listed, and two checks
-      for what goes past it. *Left:*
-
-      - a file that is fetched for a new copy of it, which only its
-        review shows (`copy_instead`);
-      - `Command::pace` (D1364), which is written and lands by itself.
-
-      *Done when:* no command says `Pace::NotYet`, and each kind of work
-      above is listed or has a reason not to be.
+- [ ] A saved file, a room's images and a message to several rooms begin
+      their background tasks by hand
+      ([plan](docs/plans/tasks-system.md), step 5). *Problem:* each says
+      by itself that its task is over, so a way out that forgets it
+      leaves the task on the list for ever. *Intended outcome:* they run
+      through `Workspace::run_job`, whose task ends with its code.
+      *Done when:* `begin_task` is called for work that Tasks only
+      watches or follows, and nowhere else.
 
 - [ ] A save of the layout waits for every account
       (`Workspace::save_layout`,
@@ -7754,6 +7746,17 @@ to a verified rule begins with the verus-specifier.
   or is noted here as turned down.
 
 ## Done
+
+- [x] Whatever may take long is in Tasks
+      ([plan](docs/plans/tasks-system.md),
+      [D1360 to D1369](docs/architecture.md#decision-records)), done
+      2027-01-02. Each account has one line with ranks (component 229,
+      verified); `run_job` is the one way to run a job; uploads, what
+      the user waits for, recovery and its keys, removals, Tor and
+      fetched files are listed; what is listed is a setting. Evidence:
+      no command compiles without `Command::pace`,
+      `only_tasks_steers_a_job`, and the view tests `tasks.rs`,
+      `uploads.rs`, `watched.rs` and `forward.rs`.
 
 - [x] The notifications and the inbox agree, and one message is read
       once ([plan](docs/plans/notifications-and-inbox.md), D1240 to
