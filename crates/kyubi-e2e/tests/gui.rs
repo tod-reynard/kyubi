@@ -2946,43 +2946,44 @@ fn a_frozen_window_leaves_a_report_that_says_where_it_was() {
         ctl.root = Some(root.clone());
         ctl.run(&["wait", "idle"]);
         ctl.run(&["stall", "8s"]);
-        let printed = reports_of(&ctl, &root, reports);
         if !reports {
+            let printed = report_of(&ctl, &root);
             assert_eq!(printed, None, "nothing is written unless it is wanted");
             continue;
+        }
+        // The file is there before the functions have their names, and is
+        // renamed once the user was told of it, so a look may come too early
+        // or find nothing under the name it saw.
+        let started = Instant::now();
+        let mut printed = None;
+        while started.elapsed() < Duration::from_secs(20) {
+            printed = report_of(&ctl, &root);
+            if printed.iter().any(|p| p.contains("stall_on_purpose")) {
+                break;
+            }
+            pause(Duration::from_millis(200));
         }
         let printed = printed.expect("a report");
         assert!(printed.contains("stall_on_purpose"), "{printed}");
     }
 }
 
-/// The newest report in `root`, as `kyubi reports` prints it. With `waits`
-/// it is given ten seconds to come, and its end.
-fn reports_of(ctl: &Ctl, root: &Path, waits: bool) -> Option<String> {
-    let started = Instant::now();
-    loop {
-        let names: Vec<String> = std::fs::read_dir(root.join("cache").join("reports"))
-            .map_or_default(|all| {
-                all.flatten()
-                    .map(|f| f.file_name().to_string_lossy().into_owned())
-                    .collect()
-            });
-        if !waits || !names.is_empty() {
-            let name = names.into_iter().max()?;
-            // kyubi-ctl is in <target>/debug, and what it starts in
-            // <target>/kyubi-ctl/bin/dev.
-            let built = ctl.exe.with_file_name("../kyubi-ctl/bin/dev");
-            let exe = built.join(format!("kyubi{}", std::env::consts::EXE_SUFFIX));
-            let out = Command::new(exe)
-                .args(["reports", &name, "--data-root"])
-                .arg(root)
-                .output()
-                .expect("kyubi prints the report");
-            return Some(String::from_utf8_lossy(&out.stdout).into_owned());
-        }
-        assert!(started.elapsed() < Duration::from_secs(10), "no report");
-        pause(Duration::from_millis(200));
-    }
+/// The newest report in `root`, as `kyubi reports` prints it just now.
+fn report_of(ctl: &Ctl, root: &Path) -> Option<String> {
+    let folder = std::fs::read_dir(root.join("cache").join("reports")).ok()?;
+    let names = folder
+        .flatten()
+        .map(|f| f.file_name().to_string_lossy().into_owned());
+    let name = names.max()?;
+    // kyubi-ctl is in <target>/debug, and what it starts in
+    // <target>/kyubi-ctl/bin/dev.
+    let built = ctl.exe.with_file_name("../kyubi-ctl/bin/dev");
+    let out = Command::new(built.join(format!("kyubi{}", std::env::consts::EXE_SUFFIX)))
+        .args(["reports", &name, "--data-root"])
+        .arg(root)
+        .output()
+        .expect("kyubi prints the report");
+    Some(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
 /// A seeded user's devices as `GET /devices` lists them, read by a session

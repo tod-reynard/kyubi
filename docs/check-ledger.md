@@ -12346,3 +12346,18 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none; no code of the app.
 - **Follow-up**: the type is named.
 - **Model**: not known for the test.
+
+### 2027-01-02, `a_frozen_window_leaves_a_report_that_says_where_it_was`, wrong check again
+
+- **Check**: the same desktop test, on the merge with the new structure
+  of the settings.
+- **Change under test**: the recorder of freezes (D1160).
+- **What failed**: what `kyubi reports` printed was empty, twice after
+  three passes.
+- **Cause**: the test took the first file it saw. kyubi renames a report
+  once the user was told of it, and adds the functions' names a while
+  after the file is there, so the one look came too early. The test
+  looks again now, for up to 20 seconds.
+- **Bug**: none.
+- **Follow-up**: this entry's commit.
+- **Model**: Claude Opus 5.6 in Claude Code.
