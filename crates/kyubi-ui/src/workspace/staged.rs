@@ -311,10 +311,10 @@ impl Workspace {
             .into_any_element()
     }
 
-    /// The unread mentions of its accounts, as the window's title counts
-    /// them.
+    /// The unread messages of its accounts that notify, as the window's title
+    /// counts them: one that several accounts are in once (D1240).
     pub(crate) fn mentions(&self) -> u64 {
-        self.badge()
+        self.unread_total()
     }
 
     /// What the stage has to say, in the status line: that something

@@ -34,7 +34,7 @@ use gpui::{App, AppContext as _, Context, Entity, Task, Window};
 use kyubi_core::account_state::sync_phase;
 use kyubi_core::gate::SyncPhase;
 use kyubi_core::levels::everyone::RoomMentions;
-use kyubi_core::notify::{AccountCounts, NotifySettings, SharedEvent};
+use kyubi_core::notify::{AccountCounts, NotifySettings, SharedEvent, badge_total};
 use kyubi_core::quiet::{
     Length, LocalTime, MessageFacts, Mute, Outcome, QuietFacts, QuietHours, RoomCount, Weekday,
     counted_highlights, keep_outcome, mute_for, mute_holds, next_end, room_outlook, why_message,
@@ -438,11 +438,34 @@ impl Workspace {
         })
     }
 
+    /// Whether a timed mute holds for a room, its own or its account's: then
+    /// no sum counts it, and its own row and tab keep their marks (D1240).
+    pub(super) fn is_hushed(&self, account: usize, room: RoomKey) -> bool {
+        self.account_mute_holds(account) || self.room_is_muted(account, room)
+    }
+
+    /// Whether anything in a room of account `account` is unread that no sum
+    /// leaves out: for the dot on its avatar where there is no number
+    /// (D1241).
+    pub(super) fn has_unread(&self, account: usize) -> bool {
+        self.accounts.get(account).is_some_and(|model| {
+            model.rooms.iter().any(|entry| {
+                labels::entry_marks(model, entry).unread && !self.is_hushed(account, entry.room)
+            })
+        })
+    }
+
     /// Account `account`'s part of the profile's total: the numbers its
     /// rooms show (D1145) without the muted ones (QT-7), and whether the account
     /// is muted for a while.
     pub(super) fn quiet_counts(&self, account: usize) -> AccountCounts {
         self.quiet_counts_of(account, |badge| badge.count)
+    }
+
+    /// The number on an account's avatar: [`Self::quiet_counts`], and none
+    /// while the account is muted for a while.
+    pub(super) fn account_count(&self, account: usize) -> u64 {
+        badge_total(&[self.quiet_counts(account)])
     }
 
     /// [`Self::quiet_counts`] of the mentions among them alone.
@@ -478,7 +501,14 @@ impl Workspace {
     /// stopped counts nothing: what is read elsewhere would never take its
     /// messages off.
     pub(crate) fn unread_total(&self) -> u64 {
+        self.unread_in_all().0
+    }
+
+    /// [`Self::unread_total`], and whether any other message is unread in those
+    /// rooms (D1243).
+    pub(crate) fn unread_in_all(&self) -> (u64, bool) {
         let mut rooms = Vec::new();
+        let mut other = false;
         // A room without such a number counts by itself, under one that the
         // profile, which numbers upwards, does not reach.
         let mut alone = u64::MAX;
@@ -487,26 +517,28 @@ impl Workspace {
             if matches!(phase, SyncPhase::TokenRejected | SyncPhase::Stopped) {
                 continue;
             }
-            let muted = self.account_mute_holds(account);
             for entry in &model.rooms {
-                let unread = entry.messages > 0 || entry.highlights > 0;
-                if !unread || entry.space || entry.membership != Membership::Joined {
+                if entry.space || entry.membership != Membership::Joined {
                     continue;
                 }
+                let marks = labels::entry_badge(model, entry);
+                if !marks.unread {
+                    continue;
+                }
+                let muted = self.is_hushed(account, entry.room);
+                other |= !muted && marks.count == 0;
                 let room = model.handle.shared_room(entry.room).unwrap_or_else(|| {
                     alone -= 1;
                     alone
                 });
                 rooms.push(RoomUnread {
                     room,
-                    level: labels::level_of(model, entry.room),
-                    messages: entry.messages,
-                    mentions: model.mentions_in(entry),
-                    muted: muted || self.room_is_muted(account, entry.room),
+                    count: marks.count,
+                    muted,
                 });
             }
         }
-        profile_total(&rooms)
+        (profile_total(&rooms), other)
     }
 
     /// What may be quiet about room `room` of account `account` now, under

@@ -272,8 +272,12 @@ impl Opener for ArtiOpener {
 /// The host as arti takes it: text, never a resolved address. A domain name
 /// stays a name, which the exit or the onion service resolves; an IP
 /// literal becomes its text, which arti parses as an IP (arti-client 0.48.0
-/// `address.rs`, `impl FromStr for Host`). A name that is not UTF-8 cannot
-/// be a host name, so the request fails.
+/// `address.rs`, `impl FromStr for Host`). arti takes a name as text alone,
+/// and whether bytes are text is the standard library's to say (EX-3 of
+/// [verification.md](../../../docs/verification.md#exception-classes)), so a
+/// request for any other name fails. The core has granted it by then: a slot
+/// for one destination stays pinned to that name, which nothing could have
+/// reached.
 pub(crate) fn target_host(host: &Host) -> Result<String, ConnectOutcome> {
     match host {
         Host::Domain(name) => {

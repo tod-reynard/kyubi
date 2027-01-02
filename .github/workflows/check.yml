@@ -9,6 +9,9 @@
 # do not hold back this run's result. Each job chooses its own stages with
 # scripts/check-plan.py, as `just check` does, so none waits for another, and
 # a change to documentation installs and compiles nothing.
+# A push whose last commit a Claude cloud thread made starts no job: it has run
+# `just check` on its own machine, and the landings need the runners (D1176).
+# GitHub skips a job for its `if` before it asks for a runner.
 # Actions are pinned by commit SHA; each comment names the tag the SHA was
 # read from.
 name: check
@@ -38,6 +41,7 @@ jobs:
   # `just lint`: Markdown, the skill mirror, REUSE, the format of the Rust
   # files that changed, the Verus API scan.
   lint:
+    if: github.event.head_commit.author.email != 'noreply@anthropic.com'
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -84,6 +88,7 @@ jobs:
 
   # Type checking and lints: clippy on each workspace the changes touch.
   clippy:
+    if: github.event.head_commit.author.email != 'noreply@anthropic.com'
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

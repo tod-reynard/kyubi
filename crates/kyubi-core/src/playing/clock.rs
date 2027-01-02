@@ -5,7 +5,7 @@
 //!
 //! Part of component 168 of
 //! [verification.md](../../../../docs/verification.md), "The playing process",
-//! properties VP-14 to VP-19, VP-24, VP-25 and VP-28, for
+//! properties VP-14 to VP-19, VP-24, VP-25, VP-28 and VP-29, for
 //! [video-playback.md](../../../../docs/plans/video-playback.md#picture-sound-and-time).
 //! Moments of the file and of the system's clock are in microseconds, each
 //! from a start of its own. The shell holds the pictures and the sound that the
@@ -18,7 +18,8 @@
 //!   dropped.
 //! - [`asks`] whether to ask the process for more, [`goes_silent`] whether to go
 //!   on without sound, and [`is_done`] whether the file is over.
-//! - [`plays`] what the sound card gets each time it has room.
+//! - [`plays`] what the sound card gets each time it has room, and
+//!   [`silent_until`] how far it gets silence once the sound is over.
 //! - [`jump`] and [`tenth`] where a key leads, [`picture_before`] where a step
 //!   back does, and [`way_back`] where to go after a jump that failed.
 //! - [`is_short`] whether to say that the file loads.
@@ -467,7 +468,7 @@ pub enum Played {
 /// Decides what the sound card gets that was given everything up to the moment
 /// `at` and has room for `room`. `next` is the first piece of sound that waits,
 /// `silent` is what [`goes_silent`] says, and
-/// `until` the moment of the last picture that waits.
+/// `until` what [`silent_until`] says of the last picture that waits.
 ///
 /// - VP-19: each piece is heard at its moment. Where the next one is later,
 ///   there is silence up to it, in which pictures go on; where it is earlier,
@@ -580,6 +581,85 @@ pub fn time_of(sound: u64) -> (r: u64)
     } else {
         whole * 125 + rest * 125 / 6
     }
+}
+
+/// VP-29. The fewest moments of sound that last as long as `us`.
+pub open spec fn spec_sound_for(us: int) -> int {
+    (us * 6 + 124) / 125
+}
+
+/// The fewest moments of sound that last as long as `us`.
+#[expect(clippy::manual_div_ceil, reason = "Verus has no specification of div_ceil")]
+fn sound_for(us: u64) -> (r: u64)
+    ensures
+        r == spec_sound_for(us as int),
+        r <= us / 125 * 6 + 6,
+{
+    us / 125 * 6 + (us % 125 * 6 + 124) / 125
+}
+
+/// Decides up to which moment of sound a file whose sound is over goes on in
+/// silence. `last` is the moment of the last picture that waits, `over` is what
+/// the process said, and `behind` how long after now the card is heard.
+///
+/// - VP-29: while more may come, up to that picture, rounded down, so that no
+///   sound comes too late for it. A file that is over goes on for as long as the
+///   card is behind, rounded up, and so gets to its last picture and ends: what
+///   is heard now is never past what the card was given less what it is behind.
+/// - VP-14: no precondition, never panics, never overflows.
+pub fn silent_until(last: u64, over: bool, behind: u64) -> (r: u64)
+    ensures
+        !over ==> r == spec_sound_at(last as int),
+        over ==> r == spec_sound_for(last as int) + spec_sound_for(behind as int),
+        // In literal terms: what is heard once the card was given all of it is
+        // the last picture's moment or later, and less than two moments of sound
+        // later.
+        over ==> last <= r as int * 125 / 6 - behind < last + 42,
+{
+    if over {
+        sound_for(last) + sound_for(behind)
+    } else {
+        last / 125 * 6 + last % 125 * 6 / 125
+    }
+}
+
+/// VP-29. A file that is over ends: once the card was given its silence, the
+/// clock that is told so stands at the last picture's moment or later, whatever
+/// time it is, and that picture is due. The card may be less far behind by then
+/// than when its silence was measured.
+pub proof fn lemma_vp29_the_last_picture_is_seen(
+    clock: Clock,
+    last: i64,
+    measured: u64,
+    behind: u64,
+    now: u64,
+)
+    requires
+        last >= 0,
+        behind <= measured,
+        ({
+            let given = spec_sound_for(last as int) + spec_sound_for(measured as int);
+            &&& clock.at() == given * 125 / 6 - behind
+            &&& clock.until() >= clock.at()
+        }),
+    ensures
+        0 <= clock.spec_position(now) <= u64::MAX,
+        spec_is_due(last, clock.spec_position(now) as u64),
+{
+}
+
+/// VP-29. In values: a film's picture at 1958333 and a card that is 30
+/// milliseconds behind need 95440 moments of sound, which the card plays up to
+/// 1958333. Rounded down and without what it is behind they were 93999, of which
+/// 1928312 is heard at most, and the picture never came.
+pub proof fn lemma_vp29_a_film_in_values()
+    ensures
+        spec_sound_for(1_958_333) + spec_sound_for(30_000) == 95_440,
+        95_440int * 125 / 6 - 30_000 == 1_958_333,
+        spec_sound_at(1_958_333) == 93_999,
+        93_999int * 125 / 6 - 30_000 == 1_928_312,
+        !spec_is_due(1_958_333, 1_928_312),
+{
 }
 
 /// VP-19. Moments of sound in values: 48000 for a second, and one for each 20.83

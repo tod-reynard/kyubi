@@ -1555,7 +1555,15 @@ impl Workspace {
             deferred(
                 div()
                     .id(SharedString::from(format!("completing-{p}")))
-                    .occlude()
+                    // The hint alone has nothing that scrolls, and lies over the
+                    // messages.
+                    .map(|d| {
+                        if menu.is_some() {
+                            d.occlude()
+                        } else {
+                            d.block_mouse_except_scroll()
+                        }
+                    })
                     // The composer keeps the focus, and with it the menu.
                     .on_mouse_down(MouseButton::Left, |_, window, cx| {
                         window.prevent_default();
