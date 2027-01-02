@@ -91841,3 +91841,173 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Upgrade breakage**: none yet.
 - **Left unverified**: what section 225 lists under "Not proved".
 - **Notes**: none.
+
+### 2027-01-01, The limits of received media as settings, packed drawings and who asks about a person, not verified
+
+- **Component and properties**:
+  [197. The limits of received media](verification.md#197-the-limits-of-received-media),
+  a new component, BL-1 to BL-7, in a new module,
+  `kyubi-core::media_limits`, for D1202. Changed by it:
+  [82](verification.md#82-image-previews) (PI-11 new),
+  [97](verification.md#97-received-files) (RF-18 new),
+  [124](verification.md#124-text-files) (TF-22 new),
+  [145](verification.md#145-animated-pictures) (AM-12 new) and
+  [161](verification.md#161-received-drawings) (DS-1, DS-3 and DS-8 by
+  the limits), whose fixed limits became arguments. For D1203, component
+  161: DS-6 amended, DS-14 and DS-15 new. For D1201,
+  [153](verification.md#153-the-decoding-process): DC-19, new. For
+  D1204, [111](verification.md#111-person-panel): PV-39 by a setting.
+  The records are in
+  [architecture.md](architecture.md#decision-records). Frozen in the
+  commit "Freeze the specs of media limits, packed drawings, places and
+  who asks". Proved already: everything but five functions, which are
+  BL-1 to BL-4 in `MediaLimits::of` and `MediaLimits::defaults`, DS-14
+  in `is_packed`, DC-19 in `of_one_account`, and PV-39 in
+  `others_asked`.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent in the Claude Code harness on a cloud
+  machine, at a reasoning-effort setting of 8. No switch of model. The
+  bodies that only compare with a limit in place of a constant, and the
+  proofs of their relations, are the specifier's too; the stubs are the
+  prover's to replace.
+
+- **Size**: `media_limits.rs` 517 lines, 360 without blank and comment
+  lines: 13 specification functions, 6 of them what a limit is read by,
+  4 lemmas and 8 exec functions, 2 of them stubs. In the other files of
+  the core 1,144 lines were added and 469 taken away, comments included,
+  with 11 new lemmas. Three more stubs, in `decoding`,
+  `decoding::drawing` and `person`.
+
+- **Effort**: one session. Verus ran on the cloud machine, by focus on
+  the nine modules, some four and a half minutes a run. The whole crate
+  with `--no-cheating`: 14,768 verified and 5 errors, which are the five
+  functions above. The first focused run of all nine had two failures
+  that were no stub's: `preview_over` named the case of two equal limits
+  by `==`, where the clause needed the order that only the type
+  invariant knows, and `text_fetch` needed that the preview's limit is
+  never over the viewer's. The first clause says `>=` now, and the
+  functions that read the larger limit of a pair say in their contracts
+  that it is no less than the smaller.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: BL-1, BL-2: the clauses of `of` by cases, in
+  bytes, `spec_in_bounds`, the type invariant and
+  `lemma_bl2_limits_in_values`. BL-3: the clauses of `of` on the two
+  smaller limits by the settings' own numbers, and the same lemma. BL-4:
+  the clauses of `defaults`, `lemma_bl4_the_defaults_in_values`, and
+  each component's own values, unchanged but for the argument. BL-5:
+  `lemma_bl5_a_larger_number_lowers_nothing`, a relation. BL-6:
+  `lemma_bl6_what_is_accepted_may_be_handed_over`. BL-7: the signatures.
+  PI-11: `lemma_pi11_a_higher_limit_refuses_nothing_more` and
+  `lemma_pi11_limits_of_ones_own_in_values`; RF-18, TF-22 and AM-12: the
+  two lemmas of the same kinds. DS-1, DS-3: the clauses of
+  `request_drawing`, `DrawingRequest::bytes` and `limit_ms`,
+  `lemma_ds1_what_may_be_asked_in_values` and
+  `lemma_ds1_a_higher_limit_refuses_nothing_more`. DS-6: the clause of
+  `is_drawing` by places and bytes, `lemma_ds14_as_it_is_or_packed` and
+  `lemma_ds6_files_in_values`. DS-14: the literal clause of `is_packed`,
+  and that lemma. DS-15: the number in
+  `lemma_ds1_what_may_be_asked_in_values`. DC-19: the clauses of
+  `of_one_account` that bound it from both sides, and
+  `lemma_dc19_places_in_values`. PV-39: the three clauses by what the
+  user did, beside the one by the setting.
+
+- **Mutants**: planned for the independent mutation pass (D84); none
+  run. Misreadings, applied to the specification function and the body
+  together: (1) BL-2, a megabyte is 1,000,000 bytes: the clauses of `of`
+  and `defaults`; (2) BL-1, 0 means no limit, or nothing at all: the
+  clauses on 0; (3) BL-1, a number over its ceiling falls back to the
+  default: the clauses on what is over; (4) BL-3, where the two cross,
+  the larger number counts for both: the clause of `of` on `auto_mb`
+  over `largest_mb`, that on `largest_mb` alone, and the values; (5)
+  BL-3, the two are compared before they are held to their ranges: the
+  values at 600 and 0; (6) BL-3, the preview of a text is compared in
+  its own unit with the viewer's: the clauses in bytes, and the values
+  at 1,023 and 1,025; (7) BL-4, the default of the two picture limits is
+  one: the clauses of `defaults`; (8) PI-11, the click limit holds for
+  the homeserver's thumbnail on a click: the clause of `preview_limit`;
+  (9) PI-11, a drawing goes by the auto limit: the clauses on `Drawing`,
+  and `lemma_pi11_limits_of_ones_own_in_values`; (10) PI-9, where both
+  limits are one, a body over them waits for a click: the literal
+  clauses of `preview_over`; (11) RF-18, the viewer goes by the auto
+  limit: the clauses of `image_fetch` and `image_kept`; (12) TF-22, the
+  preview of an unknown size is fetched under a raised limit: the
+  clauses of `text_fetch`; (13) AM-12, a pointer brings what is within
+  the largest limit: the clause of `file_step` on `Fetch`, and
+  `lemma_am10_a_pointer_alone_brings_little`; (14) DS-3, the seconds are
+  handed on as milliseconds: the clause of `limit_ms`, and the values;
+  (15) DS-14, two bytes are enough: the literal clause of `is_packed`;
+  (16) DS-14, white space or a mark may stand before them, as before a
+  `<`: the same, and `lemma_ds6_files_in_values`; (17) DS-6, a packed
+  thumbnail of the homeserver is drawn: the clause that names the
+  sources; (18) DS-8, a code block may be packed: the clause of
+  `draws_block` with the place of the `<`; (19) DC-19, one account may
+  have half of the places: the clause from below; (20) DC-19, with one
+  place no account has any: the clause that it is at least one; (21)
+  PV-39, the default asks as well when the devices are asked for: the
+  clause on `KeysAsked`; (22) PV-39, the default asks only about a
+  person who was met: the clause on `Refreshed`; (23) PV-39, "Refresh"
+  counts also with `Never`: the same. Slips, the body alone: (24) BL-1,
+  the ceiling of a drawing and that of a text swapped; (25) BL-4, two
+  defaults swapped; (26) PI-6, `<` for `<=` at a limit; (27) RF-4, the
+  same; (28) TF-9, `opened` the wrong way round; (29) AM-10, auto and
+  largest swapped; (30) DS-1, the number of bytes compared with the auto
+  limit; (31) DS-14, the third byte not looked at where the file has
+  just two; (32) DC-19, `at_once - 1` without the case of 0; (33) PV-39,
+  `Opened` and `Restored` swapped.
+
+- **Second check**: missing for all that is new. The tests owed stand in
+  the components' rows in verification.md's
+  *Property tests in the shell*, for neither Verus role (D77), and are
+  two items of `TODO.md` ("The tests of the limits of received media"
+  and "The tests of packed drawings, of one account's places and of who
+  asks about a person"). The existing tests of components 82, 97, 124
+  and 161 need the new argument, and with the defaults their expected
+  values stay as they are, which checks BL-4 apart from the specifier;
+  but `drawing_rules.rs` says that only `<` begins a drawing, which
+  D1203 changed.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against the four records,
+  D442, D714, D750, D751, D930 and D931, and the code that calls these
+  functions today: `previews.rs`, `downloads.rs`, `texts.rs`,
+  `pictures.rs` and `drawings.rs` of `kyubi-matrix`'s account actor,
+  `kyubi_decoder::client`, and `shared_rooms.rs` of `kyubi-ui`. They
+  don't compile against the new signatures until the shell is changed.
+  That the contracts can be met was tried: with bodies written for the
+  trial and then thrown away, in place of the five stubs, all nine
+  modules verified (516 verified, 0 errors). Each of the five stubs
+  fails its contract. On the high-stakes list, since a wrong answer
+  downloads what nobody asked for, hands a file to a decoder, or tells a
+  server whom the user looks at: the owner has not read the top-level
+  statements. Not audited yet (D89).
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the five bodies, the verus-prover's; and what the
+  components' sections list under *Not proved*.
+
+- **Notes**: for the prover. `of` needs no hint once the numbers are
+  held to their ranges by a function of its own with the range in its
+  contract; `defaults` can be `of` with the six constants; `is_packed`
+  needs `lemma_ds14_as_it_is_or_packed`, or nothing. `others_asked` has
+  the old rule as its body, which is that of `Always`. Outside the core
+  only `kyubi-decoder` named constants that are gone: `client.rs` the
+  bytes of a drawing, in the path that tests use, and `wire.rs` its two
+  seconds, in `Wanted::limit`, which no drawing is asked for. Kyubi
+  itself ends the process, by the request's `limit_ms`, so the messages
+  and `PROTOCOL` stay as they are. The process may use 30 seconds of the
+  processor (`ALLOWANCE`), which is meant to be more than any picture
+  has, and is just what `svg_seconds` may be now.

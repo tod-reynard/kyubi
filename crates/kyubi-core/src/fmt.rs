@@ -7577,7 +7577,7 @@ impl fmt::Debug for crate::command::Name {
     }
 }
 
-// The person panel's decisions (PV-1 to PV-38): flags, names, places in the
+// The person panel's decisions (PV-1 to PV-39): flags, names, places in the
 // profile's list and the numbers the shell gives rooms, which say nothing of who
 // the person is or which rooms they are.
 impl fmt::Debug for crate::person::Cause {
@@ -7590,6 +7590,12 @@ impl fmt::Debug for crate::person::Cause {
         })
     }
 }
+
+debug_variants!(crate::person::OthersAsk {
+    Never,
+    OnRefresh,
+    Always
+});
 
 impl fmt::Debug for crate::person::PersonFacts {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -13549,6 +13555,34 @@ impl fmt::Debug for crate::decoding::drawing::DrawingRequest {
         f.debug_struct("DrawingRequest")
             .field("side", &self.side())
             .field("bytes", &self.bytes())
+            .field("limit_ms", &self.limit_ms())
+            .finish()
+    }
+}
+
+// The limits of received media (BL-1 to BL-7): numbers of settings.
+impl fmt::Debug for crate::media_limits::MediaNumbers {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("MediaNumbers")
+            .field("auto_mb", &self.auto_mb)
+            .field("largest_mb", &self.largest_mb)
+            .field("svg_mb", &self.svg_mb)
+            .field("svg_seconds", &self.svg_seconds)
+            .field("text_preview_kb", &self.text_preview_kb)
+            .field("text_mb", &self.text_mb)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::media_limits::MediaLimits {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("MediaLimits")
+            .field("auto_bytes", &self.auto_bytes())
+            .field("largest_bytes", &self.largest_bytes())
+            .field("svg_bytes", &self.svg_bytes())
+            .field("svg_ms", &self.svg_ms())
+            .field("text_preview_bytes", &self.text_preview_bytes())
+            .field("text_bytes", &self.text_bytes())
             .finish()
     }
 }
