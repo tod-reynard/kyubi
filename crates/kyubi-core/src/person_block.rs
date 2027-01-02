@@ -10,8 +10,7 @@
 //! [`offers_block`] for whom the warning about a changed identity offers the
 //! block, and [`settled_by_block`] whether that answer still fits and what
 //! settles the change once the block is stored. The block of one device is
-//! [`block_button`](crate::person::block_button)'s, and the other answers to
-//! the warning are [`settle`](crate::identity_change::settle)'s.
+//! [`block_button`]'s, and the other answers to the warning are [`settle`]'s.
 use crate::identity_change::{Answer, Seen, Settlement, Standing, settle};
 #[cfg(verus_only)]
 use crate::identity_change::{

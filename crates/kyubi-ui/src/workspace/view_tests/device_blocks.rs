@@ -13,13 +13,14 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use gpui::{Entity, TestAppContext, VisualTestContext};
+use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext};
 use kyubi_core::account_state::AccountState;
 use kyubi_core::person::{BlockFailure, PersonDevice, Trust};
 use kyubi_matrix::account::device_blocks::{BlockOf, BlockSaid, DeviceRef};
 use kyubi_matrix::account::person::{DeviceNotes, PersonDetails, PersonEvent, PersonRef, Seen};
 
 use super::super::Workspace;
+use super::super::context_menu_tests::drawn;
 use super::super::link_opener::LINK_WAITS;
 use super::super::person::{Followed, actions as person};
 use super::person::{Heard, focused, model, said, seen, settle, status, tell};
@@ -268,17 +269,21 @@ fn a_person_is_blocked_by_mouse(cx: &mut TestAppContext) {
     let panel = focused(&workspace, cx).0.raw();
     let (devices, ..) = shown(&workspace, cx);
     let phone = devices[1].device;
-    let all = format!("kyubi.panel.person.{panel}.block_person");
+    let press_all = |cx: &mut VisualTestContext| {
+        let at = drawn(cx, "kyubi.panel.person.", ".block_person");
+        cx.simulate_click(at, Modifiers::default());
+        settle(cx);
+    };
     click(cx, format!("person-{panel}-block-{phone}"));
-    click(cx, all.clone());
+    press_all(cx);
     assert_eq!(asked(&workspace, cx).device, None);
     click(cx, format!("person-{panel}-block-{phone}"));
     assert_eq!(asked(&workspace, cx).device, Some(phone));
-    click(cx, all.clone());
+    press_all(cx);
     click(cx, format!("kyubi.panel.person.{panel}.block.cancel"));
     assert!(shown(&workspace, cx).2.is_none());
     assert_eq!(said(&heard[0]), Vec::<String>::new());
-    click(cx, all);
+    press_all(cx);
     click(cx, format!("kyubi.panel.person.{panel}.block.here"));
     assert_eq!(said(&heard[0]), ["block all of 5"]);
 }

@@ -223,6 +223,8 @@ const CHAT_ASK: &str = "This account has no direct chat with this person. Start 
 const CHAT_STARTING: &str = "Refused: a direct chat is being started from this panel";
 /// What it says where the focused panel is no person view.
 const NOT_HERE: &str = "Refused: go to a person's profile first";
+/// Why an answer that the question does not have is none.
+const NO_SUCH_ANSWER: &str = "Refused: the question has no such answer";
 /// What it says before the account answered.
 const NOT_READ: &str = "Refused: the person is not read yet";
 
@@ -1148,12 +1150,17 @@ impl Workspace {
         let key = self.focused_person();
         let all = key.and_then(|key| {
             let view = self.person.views.get_mut(&key)?;
-            let act = view.block_all.filter(|_| answer == BlockAnswer::Here)?;
-            view.block_all = None;
+            let act = view.block_all?;
+            if answer == BlockAnswer::Here {
+                view.block_all = None;
+            }
             Some((key.1, act))
         });
         if let Some((whom, act)) = all {
-            return self.answer_block_all(whom, act, cx);
+            return match answer {
+                BlockAnswer::Here => self.answer_block_all(whom, act, cx),
+                _ => self.say(NO_SUCH_ANSWER, cx),
+            };
         }
         let ask = key.and_then(|key| {
             let ask = self.person.views.get_mut(&key)?.block.take()?;
@@ -1173,7 +1180,7 @@ impl Workspace {
         if let Some(view) = self.person.views.get_mut(&key) {
             view.block = Some(ask);
         }
-        self.say("Refused: the question has no such answer", cx);
+        self.say(NO_SUCH_ANSWER, cx);
     }
 
     /// `person::CancelBlock`: drops the focused view's question about a

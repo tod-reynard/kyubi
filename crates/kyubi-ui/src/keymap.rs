@@ -851,15 +851,6 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare("g shift-b", identity::BlockIdentity, row),
         ]);
     }
-    {
-        const ASKING: &str = "identity_blocking && !Input";
-        rows.extend([
-            all("enter", identity::ConfirmBlock, ASKING),
-            bare("y", identity::ConfirmBlock, ASKING),
-            all("escape", identity::CancelBlock, ASKING),
-            bare("n", identity::CancelBlock, ASKING),
-        ]);
-    }
     for asking in [
         "Timeline && deleting && !Input",
         "ThreadPanel && deleting && !Input",
@@ -1110,6 +1101,16 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         all("escape", message_text::Close, "MessageText > Input"),
     ]);
     rows.push(bare("y", accounts::CopyText, THREAD_ROW));
+    {
+        // Below the keys of a row: of two bindings the later one wins.
+        const ASKING: &str = "identity_blocking && !Input";
+        rows.extend([
+            all("enter", identity::ConfirmBlock, ASKING),
+            bare("y", identity::ConfirmBlock, ASKING),
+            all("escape", identity::CancelBlock, ASKING),
+            bare("n", identity::CancelBlock, ASKING),
+        ]);
+    }
     for row in [ROW, THREAD_ROW] {
         rows.extend(
             DIGITS

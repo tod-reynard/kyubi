@@ -822,7 +822,7 @@ async fn an_unreadable_list_of_blocked_people_lets_nobody_in() {
     w.hear_of(&w.alice, bob_id()).await;
     assert_eq!(w.bobs().await, [None; 2]);
     let blocks = w.blocks().await;
-    assert!(blocks.contains(bob_id()).await.is_err());
+    let _unread = blocks.contains(bob_id()).await.unwrap_err();
     assert!(blocks.set(bob_id(), true).await.is_err());
     assert!(blocks.set(bob_id(), false).await.is_err());
     let kept = store.store().get_custom_value(key).await;

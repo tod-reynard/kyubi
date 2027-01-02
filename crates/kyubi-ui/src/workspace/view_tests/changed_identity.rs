@@ -300,7 +300,7 @@ fn who_changed_an_identity_is_blocked_once_asked(cx: &mut TestAppContext) {
     let start = "Block all devices of Person 1 and Person 2? From your next message on";
     assert!(text.starts_with(start), "{text}");
     assert_eq!(buttons(cx), ["confirm", "cancel"]);
-    cx.simulate_keystrokes("g y");
+    cx.simulate_keystrokes("g shift-v");
     cx.run_until_parked();
     assert_eq!(log(&asked), [], "the question has the keys");
     cx.simulate_keystrokes("g shift-b escape");

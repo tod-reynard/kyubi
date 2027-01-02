@@ -461,30 +461,31 @@ impl Workspace {
                 Box::new(actions::VerifyIdentity),
             )
         });
-        let accept = {
-            let keyed = self.layout.focused_panel().raw() == p;
-            let action: Box<dyn Action> = Box::new(actions::AcceptIdentity);
+        // These two leave the keys to whoever is writing.
+        let keyed = self.layout.focused_panel().raw() == p;
+        let beside = |part: &str, label: &'static str, strong, action: Box<dyn Action>| {
             self.text_button_pressed(
                 self.focus_handles.get(&p).cloned().into_iter().collect(),
-                format!("{base}.accept"),
-                accept_label(notice.change),
-                notice.change == IdentityChange::Reset,
+                format!("{base}.{part}"),
+                label,
+                strong,
                 Some(action.boxed_clone()),
                 questions::press(p, keyed, action),
             )
         };
+        let accept = beside(
+            "accept",
+            accept_label(notice.change),
+            notice.change == IdentityChange::Reset,
+            Box::new(actions::AcceptIdentity),
+        );
         let block = (!self.blockable(notice).is_empty()).then(|| {
-            self.text_button(
-                p,
-                format!("{base}.block"),
-                if notice.people.len() == 1 {
-                    "Block their devices"
-                } else {
-                    "Block all their devices"
-                },
-                false,
-                Box::new(actions::BlockIdentity),
-            )
+            let label = if notice.people.len() == 1 {
+                "Block their devices"
+            } else {
+                "Block all their devices"
+            };
+            beside("block", label, false, Box::new(actions::BlockIdentity))
         });
         let asked = self.identity_ask(p).map(|(at, people)| {
             let answers = vec![
@@ -533,13 +534,11 @@ impl Workspace {
                 // The buttons go to the next line together.
                 let buttons = div().flex().flex_wrap().gap(scaled(8.)).max_w_full();
                 bar.child(
-                    buttons.children(verify).children(block).child(
-                        // Whoever is writing goes on writing.
-                        div()
-                            .flex_none()
-                            .on_mouse_down(MouseButton::Left, questions::keep_focus)
-                            .child(accept),
-                    ),
+                    buttons
+                        .on_mouse_down(MouseButton::Left, questions::keep_focus)
+                        .children(verify)
+                        .children(block)
+                        .child(accept),
                 )
             });
         Some(
