@@ -6289,7 +6289,7 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       their spikes and candidate decisions close).
 
 - [ ] The background tasks view: what is left
-      ([D680 to D682, D1360 to D1366](docs/architecture.md#decision-records),
+      ([D680 to D682, D1360 to D1367](docs/architecture.md#decision-records),
       [ui-and-keyboard.md](docs/ui-and-keyboard.md#tasks); the
       [plan](docs/plans/tasks-system.md)). *Problem:* some slow work is
       not in Tasks, so nobody sees how far it is or can stop it.
@@ -6302,10 +6302,9 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
         the upload of the key backup after a sign-in, which the SDK does
         by itself; and the actor carries out no other command of its
         account while recovery is set up or a key is checked;
-      - the member lists of the network map, and the fetching of old
-        messages, which have rows but not the system's way to run;
-      - `Command::pace` (D1364), which is written and lands by itself;
-      - what is awaited and turns out to be slow.
+      - the member lists of the network map, which have a row but not the
+        system's way to run;
+      - `Command::pace` (D1364), which is written and lands by itself.
 
       *Done when:* no command says `Pace::NotYet`, and each kind of work
       above is listed or has a reason not to be.

@@ -434,6 +434,7 @@ impl Kyubi {
                 | AccountEvent::FileFacts { .. }
                 | AccountEvent::OlderPhotos(_)
                 | AccountEvent::Upload(_)
+                | AccountEvent::Waits(_)
                 | AccountEvent::KeysSaved { .. }
                 | AccountEvent::ImagePacks { .. }
                 | AccountEvent::BotCommands { .. }

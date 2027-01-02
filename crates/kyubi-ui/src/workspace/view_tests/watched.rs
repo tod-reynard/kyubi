@@ -3,7 +3,8 @@
 
 //! View tests of the slow work that is only watched, among the tasks
 //! (`tasks/watched.rs`, D1366): Kyubi's own Tor that starts, the setting up
-//! of recovery, and an account that is removed.
+//! of recovery, and an account that is removed. And of what the user waits
+//! for (`tasks/waits.rs`, D1367).
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -12,7 +13,9 @@ use gpui::{Entity, TestAppContext, VisualTestContext};
 use kyubi_core::egress::NetworkPolicy;
 use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, ActorGone, Command};
 use kyubi_matrix::account::crypto::{CryptoError, RecoveryOutcome};
+use kyubi_matrix::account::rows::RoomKey;
 use kyubi_matrix::account::tor_service::TorStatus;
+use kyubi_matrix::account::waits::{WaitNow, WaitsFor};
 use kyubi_matrix::storage::AcctId;
 use tokio::sync::oneshot;
 
@@ -67,6 +70,20 @@ impl<'a> Shown<'a> {
             asked,
             cx,
         }
+    }
+
+    /// The account says that the user waits for number `id`, or no longer.
+    fn waits(&mut self, what: WaitsFor, (id, room): (u64, Option<u64>), over: bool) {
+        let now = WaitNow {
+            id,
+            what,
+            room: room.map(RoomKey),
+            over,
+        };
+        self.workspace.update(self.cx, |ws, cx| {
+            ws.account_event(0, AccountEvent::Waits(now), cx);
+        });
+        self.cx.run_until_parked();
     }
 
     fn wait(&mut self, seconds: u64) {
@@ -190,4 +207,51 @@ fn a_removal_outlives_its_account(cx: &mut TestAppContext) {
         .update(w.cx, |ws, cx| ws.watched_ended(id, Ok(()), cx));
     w.wait(3);
     assert_eq!(w.listed(), [""; 0]);
+}
+
+/// What the user waits for is listed once it is slow, all of one kind as one
+/// task without buttons, and is gone as it ends.
+#[gpui::test]
+fn what_is_waited_for_is_listed_once_it_is_slow(cx: &mut TestAppContext) {
+    let mut shown = Shown::new(cx);
+    shown.waits(WaitsFor::Join, (0, None), false);
+    shown.waits(WaitsFor::Join, (0, None), true);
+    shown.wait(10);
+    assert_eq!(shown.listed(), [""; 0], "it was quick");
+
+    shown.waits(WaitsFor::Messages, (1, Some(1)), false);
+    assert_eq!(shown.listed(), [""; 0], "not slow yet");
+    shown.wait(6);
+    let listed = shown.listed();
+    let [one] = listed.as_slice() else {
+        panic!("one is listed: {listed:?}");
+    };
+    assert!(
+        one.starts_with("messages_on_screen running: Load messages of "),
+        "{one}"
+    );
+    assert!(one.ends_with("[]"), "nobody can stop it: {one}");
+
+    // A second room joins it, and a join is another task.
+    shown.waits(WaitsFor::Messages, (2, Some(99)), false);
+    shown.waits(WaitsFor::Join, (3, None), false);
+    shown.wait(6);
+    let listed = shown.listed().join("\n");
+    assert!(listed.contains("Load messages of 2 rooms"), "{listed}");
+    assert!(listed.contains("join running: Join a room"), "{listed}");
+    shown.waits(WaitsFor::Messages, (1, Some(1)), true);
+    shown.waits(WaitsFor::Join, (3, None), true);
+    let listed = shown.listed();
+    assert_eq!(listed.len(), 1, "{listed:?}");
+    shown.waits(WaitsFor::Messages, (2, Some(99)), true);
+    assert_eq!(shown.listed(), [""; 0]);
+
+    // An account that stops waits for nothing.
+    shown.waits(WaitsFor::Search, (4, Some(1)), false);
+    shown.wait(6);
+    assert_eq!(shown.listed().len(), 1);
+    shown
+        .workspace
+        .update(shown.cx, |ws, cx| ws.actor_gone(0, cx));
+    assert_eq!(shown.listed(), [""; 0]);
 }

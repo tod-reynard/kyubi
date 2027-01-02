@@ -178,6 +178,7 @@ use super::tor_service::{AccountTor, CircuitAsker, Hop};
 use super::typing::Typists;
 use super::unread::{self, UnreadCommand};
 use super::uploads::{Follower, UploadNow, Uploads};
+use super::waits::{WaitNow, Waits, WaitsFor};
 use super::{BackupDownload, ReceiveFrom, Threading};
 use crate::fault::{self, Cause, Fault};
 use crate::key_pool::{self, KeyLookup, KeyPool, Seat};
@@ -1517,6 +1518,9 @@ pub enum AccountEvent {
     /// How an upload stands: as it is queued, now and then while it is sent,
     /// and as it ends (D1365).
     Upload(UploadNow),
+    /// The user waits for something that turned out to be slow, or no longer
+    /// does (D1367).
+    Waits(WaitNow),
     /// The setting up of recovery saves the account's room keys
     /// ([`Command::EnableRecovery`]), and is so far (D1366).
     KeysSaved {
@@ -2850,7 +2854,8 @@ pub async fn start_prepared(
     let (settled, settling) = crypto::Settled::after_start(client.clone());
     tasks.push(tokio::spawn(settling.instrument(span.clone())));
     let turns = Turns::default();
-    let loads = Loads::at(&turns);
+    let waits = Waits::told(events.clone());
+    let loads = Loads::at(&turns, &waits);
     // Before the first sync, so that the index hears of every one (D893).
     let index = options.index.clone().unwrap_or_else(MessageIndex::none);
     let following = index.follow(&client).await;
@@ -3151,6 +3156,7 @@ pub async fn start_prepared(
             moderation,
             turns,
             loads,
+            waits,
             history,
             following: Some(following),
             join_requests,
@@ -3335,6 +3341,8 @@ struct Actor {
     /// When the user loads messages, which the fetching of old ones gives
     /// way to.
     loads: Loads,
+    /// Tells what the user waits for, once it is slow.
+    waits: Waits,
     /// What fetches the account's old messages (D893).
     history: History,
     /// The message index's hold on the syncs of this run.
@@ -5346,9 +5354,14 @@ impl Actor {
     }
 
     /// Runs `join`, a join of `room` by the SDK, and tells the account's
-    /// history that this device joined, if it did.
+    /// history that this device joined, if it did. The user waits for it.
     fn joining<T>(&self, room: RoomKey, join: impl Future<Output = T>) -> impl Future<Output = T> {
-        history_share::joining(self.sharing.own_joins(), self.keys.room_id(room), join)
+        let wait = self.waits.begin(WaitsFor::Join, Some(room));
+        let join = history_share::joining(self.sharing.own_joins(), self.keys.room_id(room), join);
+        async move {
+            let _wait = wait;
+            join.await
+        }
     }
 
     async fn join(&self, room: RoomKey) -> CryptoOutcome {
@@ -5370,11 +5383,13 @@ impl Actor {
         let own = self.join_requests.own();
         let accepts = command.ask == room_membership::MembershipAsk::Accept;
         let joins = self.sharing.own_joins().filter(|_| accepts);
+        let wait = accepts.then(|| self.waits.begin(WaitsFor::Join, Some(command.room)));
         let room = self.keys.room_id(command.room);
         let busy = self.busy.raise();
         self.tasks.retain(|task| !task.is_finished());
         self.tasks.push(tokio::spawn(
             async move {
+                let _wait = wait;
                 let change =
                     room_membership::run(&client, &keys, command, |room| own.withdrew(room));
                 Box::pin(history_share::joining(joins, room, change)).await;
@@ -5447,10 +5462,13 @@ impl Actor {
         let read_only = self.read_only.clone();
         let stop = stop.at(&self.turns);
         let joins = self.sharing.own_joins();
+        // A link's room has no key yet.
+        let wait = self.waits.begin(WaitsFor::Join, None);
         let busy = self.busy.raise();
         self.tasks.retain(|task| !task.is_finished());
         self.tasks.push(tokio::spawn(
             async move {
+                let _wait = wait;
                 let why = reason.as_ref();
                 let of = (&client, &keys, &read_only);
                 let joined = links::join_told(of, &href, why, &stop, joins.as_ref());
@@ -5499,10 +5517,12 @@ impl Actor {
         let client = self.client.clone();
         let keys = self.keys.clone();
         let joins = self.sharing.own_joins();
+        let wait = self.waits.begin(WaitsFor::Join, Some(room));
         let busy = self.busy.raise();
         self.tasks.retain(|task| !task.is_finished());
         self.tasks.push(tokio::spawn(
             async move {
+                let _wait = wait;
                 let id = keys.room_id(room);
                 let join = room_membership::rejoin(&client, &keys, room, done);
                 Box::pin(history_share::joining(joins, id, join)).await;
@@ -5525,10 +5545,12 @@ impl Actor {
                 return;
             }
         };
+        let wait = self.waits.begin(WaitsFor::Join, None);
         let busy = self.busy.raise();
         self.tasks.retain(|task| !task.is_finished());
         self.tasks.push(tokio::spawn(
             async move {
+                let _wait = wait;
                 let _answered = done.send(join.await);
                 drop(busy);
             }
@@ -6382,7 +6404,7 @@ impl Actor {
     fn fill_first(&mut self, room: RoomKey, opened: Arc<Timeline>) -> oneshot::Receiver<()> {
         let (filled, fills) = oneshot::channel();
         let busy = self.busy.raise();
-        let load = self.loads.begin();
+        let load = self.loads.begin(WaitsFor::Messages, room);
         self.beside(async move {
             let _load = load;
             let older = fill(room, &opened).await;
@@ -6433,7 +6455,7 @@ impl Actor {
         };
         let timeline = Arc::clone(&open.timeline);
         let busy = self.busy.raise();
-        let load = self.loads.begin();
+        let load = self.loads.begin(WaitsFor::Messages, room);
         self.tasks.retain(|task| !task.is_finished());
         self.tasks.push(tokio::spawn(
             async move {
@@ -6538,7 +6560,7 @@ impl Actor {
         };
         let keys = self.keys.clone();
         let busy = self.busy.raise();
-        let load = self.loads.begin();
+        let load = self.loads.begin(WaitsFor::Messages, room);
         self.tasks.retain(|task| !task.is_finished());
         self.tasks.push(tokio::spawn(
             async move {
@@ -8107,7 +8129,7 @@ impl Forward {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         while fills.try_join_next().is_some() {}
-        let load = self.loads.begin();
+        let load = self.loads.begin(WaitsFor::Messages, room);
         fills.spawn(
             async move {
                 let _load = load;

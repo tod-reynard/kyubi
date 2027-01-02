@@ -69,6 +69,7 @@ mod fetching;
 pub(super) mod job;
 mod kept;
 mod uploads;
+mod waits;
 pub(super) mod watched;
 use fetching::{Fetching, reached_words};
 use kept::{Keeping, KeptStep};
@@ -297,6 +298,8 @@ pub(super) enum What {
     Images(RoomKey),
     /// Somebody else does it, and nobody can stop it.
     Watched(watched::Watched),
+    /// The user waits for it on screen, and it is slow (D1367).
+    Waits(waits::Waits),
     /// It fetches missing full member lists for the profile network map (D1071).
     NetworkMembers,
     /// It shares the older messages of rooms ahead, with so many people
@@ -323,7 +326,7 @@ impl What {
             Self::Broadcast { .. } => Kind::Broadcast,
             // For what the core decides an upload is a file as well.
             Self::Save { .. } | Self::Upload(_) | Self::NetworkMembers => Kind::Save,
-            Self::Images(_) => Kind::Images,
+            Self::Images(_) | Self::Waits(_) => Kind::Images,
             Self::Watched(watched) => watched.kind(),
             Self::Fetch(_) => Kind::Fetch,
         }
@@ -334,6 +337,7 @@ impl What {
         match self {
             Self::Upload(_) => "upload",
             Self::Watched(watched) => watched.name(),
+            Self::Waits(waits) => waits.name(),
             _ => kind_name(self.kind()),
         }
     }
@@ -780,6 +784,7 @@ impl TasksUi {
     pub(super) fn forget_account(&mut self, account: usize) {
         let _fetched = self.fetching_gone(account);
         let _uploaded = self.uploads_gone(account);
+        let _waited = self.waits_gone(account);
         self.list.retain(|task| {
             let stays = task.account != Some(account);
             // Its actor may go on for a while: the account moves elsewhere.
@@ -1234,7 +1239,8 @@ impl Workspace {
         // It goes on by itself when the account is back, and nothing is said
         // of it, paused or not (D683).
         let uploads = self.tasks.uploads_gone(account);
-        let fetched = self.tasks.fetching_gone(account) || uploads;
+        let waits = self.tasks.waits_gone(account);
+        let fetched = self.tasks.fetching_gone(account) || uploads || waits;
         let paused = |task: &&Task| task.account == Some(account) && task.phase() == Phase::Held;
         let paused: Vec<u64> = self
             .tasks
@@ -1579,6 +1585,7 @@ impl Workspace {
             | What::Settings(_)
             | What::Several(_)
             | What::Images(_)
+            | What::Waits(_)
             | What::Ahead { .. } => {}
             What::Fetch(_) => self.end_fetching(id, cx),
         }
@@ -1765,6 +1772,7 @@ impl Workspace {
             | What::Upload(_)
             | What::Images(_)
             | What::Watched(_)
+            | What::Waits(_)
             | What::Ahead { .. }
             | What::NetworkMembers
             | What::Fetch(_) => {}
@@ -2050,6 +2058,7 @@ impl Workspace {
                 format!("Fetch member lists for {}", counted(steps, "room", "rooms"))
             }
             What::Watched(watched) => watched.title(),
+            What::Waits(waits) => self.waits_title(task.account, waits),
             What::Images(room) => format!(
                 "Load {} in {}",
                 counted(task.images, "image", "images"),

@@ -7481,6 +7481,10 @@ impl Workspace {
                 this.keys_saved(index, (saved, all), cx);
                 None
             }
+            kyubi_matrix::account::actor::AccountEvent::Waits(now) => {
+                this.wait_heard(index, now, cx);
+                None
+            }
             kyubi_matrix::account::actor::AccountEvent::Upload(now) => {
                 this.upload_heard(index, now, cx);
                 None

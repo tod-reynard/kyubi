@@ -2525,6 +2525,10 @@ bottom dock, and the button in the [status bar](#the-status-bar) or
   removed, with the step it is at; Kyubi's own Tor that starts, with its
   percentage, where an account of the window uses it; and the setting up
   of recovery, with how many room keys are saved.
+- **What the user waits for on screen** is listed once it is slow, one
+  line for all of a kind in an account: the messages of rooms that open
+  or are read further back, a search in older messages, and a room that
+  is joined ([D1367](architecture.md#decision-records)).
 - **The check of the account's older photos** is listed in the same way,
   with how many are left to download, and can be cancelled. A file that
   is fetched to be forwarded can too, and then no review opens.

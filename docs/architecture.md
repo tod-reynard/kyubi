@@ -15523,6 +15523,27 @@ account. Tasks lists them by what their owners say.
 Reason: an account's removal and the saving of its keys are what a user
 must not cut off by quitting, so they have to be able to see it.
 
+### D1367. What the user waits for is listed once it is slow (accepted)
+
+2027-01-02. Opening a room, a page of older messages, a search further
+back and a join go out at once and take no turn (D1361). On a slow
+network or a busy homeserver each may take a minute, and nothing said so
+beyond the place where it was asked for, which the user may have left.
+
+- **The account tells of it after a second** and once more as it ends.
+  The list then shows it as it does a room's images: after
+  `interface.tasks.list_after_seconds`, and not at all once it is over.
+- **All of one kind in one account is one line**, "Load messages of 3
+  rooms": an account whose network is slow has a whole window of them.
+- **It has no buttons**, and whether it went well is said where it was
+  asked for. What the user waits for never goes through the line of
+  D1361 for being listed.
+- **Not told of**: what matrix-sdk asks for by itself, requests about
+  one person or setting, and what is drawn on screen as it arrives.
+
+Reason: it is the part that no check of the code can find (D1363), and
+the owner wants whatever takes time to be seen in Tasks.
+
 ### D690. A replied-to message that is not loaded is looked for (accepted as a feature; the choices listed as proposed are proposed)
 
 The owner asked on 2026-12-23 that Kyubi try harder to avoid "A message

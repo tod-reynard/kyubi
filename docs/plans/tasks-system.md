@@ -134,12 +134,17 @@ Each lands by itself.
        `tasks/uploads.rs`, `leave_space_and`). So are the removal of an
        account, the start of Tor, the setting up of recovery and the
        check of older photos (`tasks/watched.rs`, D1366), and a file
-       that is fetched to be forwarded. Left: files that are saved and a
-       room's images get `run_job` and their own line here, and so does
-       a message to several rooms.
-6. [ ] The fetching of member lists and of old messages, once the work
-   on both has landed.
-7. [ ] What is awaited and turns out to be slow.
+       that is fetched to be forwarded. Files that are fetched have four
+       places of their own in each account, which are the second line of
+       D1361 (`account/downloads.rs`). Left: a file that is saved, a
+       room's images and a message to several rooms get `run_job`, so
+       that the end of their code ends them.
+6. [ ] The fetching of member lists, once the work on it has landed.
+       That of old messages takes its turns in the line, behind the rest
+       (2027-01-02, `Turns::behind`).
+7. [x] What is awaited and turns out to be slow: messages, a search
+       further back and a join (2027-01-02: `account/waits.rs`,
+       `tasks/waits.rs`, D1367).
 
 ## Not planned
 
