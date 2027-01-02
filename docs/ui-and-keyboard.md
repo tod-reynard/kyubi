@@ -2457,14 +2457,19 @@ beside the theme in the settings, the new-tab panel and, with Vim keys,
   of all themes, each with its colours, where one is found by typing.
   Choosing there is saved at once.
 - **Five tabs** hold the values: Colours, Shape, Text, Icons and Window.
-  The first line of each says which theme the part comes from.
+  The first line of each says which theme the part is taken from, and
+  choosing another there is a change like any other: drawn at once, and
+  written into the theme you chose when it is saved
+  ([D1210](architecture.md#decision-records)).
 - **A colour** opens into three sliders, for lightness, colourfulness
   and hue, and a field for its text. Below stands its lowest contrast
   and the one it needs. "Fix it" makes it readable with the least change
   (D883).
 - **Every change is drawn at once** and is in no file. The foot counts
-  the changes and says where saving puts them: in a copy of the user's
-  own for a theme that comes with Kyubi. "Undo all" drops them.
+  the changes and says where saving puts them: in the chosen theme, or
+  in a copy of the user's own where that one comes with Kyubi. "Undo
+  all" drops them. A part that only the user's settings take from
+  another theme is named there, and saving puts that into the theme too.
 - **Nothing moves when a value changes.** The button at a value's end
   that takes its change back has its place there before it is drawn, and
   the foot's buttons are faint while there is nothing to save, never
@@ -2496,7 +2501,12 @@ bottom dock, and the button in the [status bar](#the-status-bar) or
   So is marking twenty rooms read or more (D1082). After five seconds:
   an act on one person or room, marking fewer rooms read, a file that is
   fetched to be saved, a room's images that load, and the
-  [fetching of old messages](#fetching-old-messages).
+  [fetching of old messages](#fetching-old-messages). These numbers, the
+  five seconds and how many ended tasks stay are settings of the
+  profile, `interface.tasks.*`, and a file can be kept off the list by
+  its size ([D1362](architecture.md#decision-records)). They hold at
+  once. None of them hides a command on several that was not done for
+  all of them.
 - **The head** says how many tasks go on, and has "Pause all" (or "Go on
   with all") and "Clear finished".
 - **A task** is one line: what it does, how it stands, a bar with how
@@ -2512,9 +2522,10 @@ bottom dock, and the button in the [status bar](#the-status-bar) or
   The button that cancels says that what is done stays done.
 - **"Try again"** asks about those that were not done, in the command's
   own question. Nothing is sent before the answer.
-- **What has ended stays** until it is cleared, fifty at most. One that
-  was cut off, because its account stopped, stays until it is cleared or
-  gone on with, and "Clear finished" leaves it.
+- **What has ended stays** until it is cleared, fifty at most unless
+  `interface.tasks.keep_ended` says otherwise. One that was cut off,
+  because its account stopped, stays until it is cleared or gone on
+  with, and "Clear finished" leaves it.
 - **A quit, and a disconnected profile,** end every command before the
   accounts stop: no request goes out after that, and one that had gone
   out counts as not known.
@@ -3100,6 +3111,17 @@ rooms are a tree.
 - **Who wrote a room's latest message** stands before it, in a direct
   room too. The name takes at most two fifths of the line, and a list
   too narrow for both shows the message alone (D452, built 2026-12-23).
+- **More of the latest message** (D1404, built 2027-01-02) is in the
+  tooltip of a row: who sent it, with their picture if that is on this
+  computer, and up to twelve lines of it, with its own line breaks. A
+  spoiler stays hidden. By default (`interface.navigator.tooltips` =
+  `as-rows`) only a row that shows the message has the tooltip, so a
+  list of names alone puts no message on the screen; `always` gives it
+  to every row and `never` to none. By key, `g m`
+  (`navigator::ShowLatest`) opens a card under the list with the whole
+  message of the selected room, whatever the setting says. The card
+  follows the selection, `pagedown` and `pageup` scroll it, and `escape`
+  or `g m` closes it. No server is asked for anything.
 - **The filter** field above the tree lists the tab's matching rooms
   flat, each once and from folded subspaces too, the best match first
   (D551, KT-23 to KT-27).
@@ -3142,6 +3164,7 @@ rooms are a tree.
 | `i` | the same, and go to the room's composer, as a click does (`navigator::Write`, D205) | yes |
 | `shift-enter` | open the selected room as a tab that stays, and focus it (`navigator::OpenTab`) | yes |
 | `p` | open it as a preview, which the next preview replaces; focus stays (`navigator::Preview`) | yes |
+| `g m` | show the selected room's whole latest message in a card under the list, which follows the selection, or close that (`navigator::ShowLatest`, D1404) | yes |
 | `l` / `right` | unfold the selected space, or open the selected room (`navigator::Expand`) | yes |
 | `h` / `left` | fold the selected space, or go up to the space the entry is under (`navigator::Collapse`) | yes |
 | `z` | fold or unfold the selected space (`navigator::ToggleFold`) | yes |
@@ -5631,11 +5654,12 @@ count as presses.
 
 ### Which-key overlay
 
-**Proposed.** The `Workspace` entity subscribes with
+**Built** (the delay's setting on 2027-01-02), its design **proposed**.
+The overlay (`which_key.rs`) subscribes with
 `cx.observe_pending_input(window, …)`. When
 `Window::pending_input_keystrokes()` returns a non-empty sequence that
-is still pending after `controls.keyboard.which_key_delay` (proposed
-default 300 ms, a setting in [configuration.md](configuration.md)), the
+is still pending after `controls.keyboard.which_key_delay` (300 ms
+unless set, a setting in [configuration.md](configuration.md)), the
 overlay appears at the bottom of the focused tab group:
 
 - Its entries come from `Window::possible_bindings_for_input(pending)`,
@@ -5646,7 +5670,8 @@ overlay appears at the bottom of the focused tab group:
   kyubi's key-group registry (`ctrl-w` → "Window", `space o` → "Open",
   `g` → "Go to"). GPUI bindings carry no description, so the group names
   are kyubi data that the default keymap, feature modules and user
-  keymap files can all contribute.
+  keymap files can all contribute. While no binding that acts here goes
+  on from the keys there is nothing to list, and no overlay.
 - When `Window::pending_input()` reports an armed timeout, the overlay
   shows the time remaining and pauses it with
   `set_pending_input_timeout_paused` while visible.
@@ -5692,13 +5717,16 @@ opened. It does not list every action: `kyubi-ctl actions` does.
   `workspace::palette_tests` names each action left out, with the
   offered action that does the same or, where there is none, a check
   that every preset binds it where it acts.
-- **Order.** With nothing typed, the table's: what a newcomer looks for,
-  then what the focused panel can do, then the modules' entries, then
-  the layout. With a query, the commands each typed word fits (D550):
-  one that starts a word of the title before one that starts a hidden
-  word (the finding words, the group, the action's name), and either
-  also with a plural `s` too many. Of equal commands those whose title
-  begins with what is typed stand first, then the table's order. Only
+- **Order.** With nothing typed, the up to ten commands run from the
+  palette last stand first, the latest ahead
+  ([D334](architecture.md#decision-records), built 2027-01-02), and the
+  others in the table's order: what a newcomer looks for, then what the
+  focused panel can do, then the modules' entries, then the layout. With
+  a query, the commands each typed word fits (D550): one that starts a
+  word of the title before one that starts a hidden word (the finding
+  words, the group, the action's name), and either also with a plural
+  `s` too many. Of equal commands those whose title begins with what is
+  typed stand first, then those run lately, then the table's order. Only
   when nothing fits so, those that have the typed letters scattered over
   them, those with the letters closest together first (D551, KT-23 to
   KT-27).
@@ -5715,9 +5743,8 @@ opened. It does not list every action: `kyubi-ctl actions` does.
   takes arguments, counted from 0. No title of an account or space
   enters it.
 
-Not built: recently run actions first ([TODO.md](../TODO.md), KT-4),
-unavailable actions greyed with the reason, and editing an action's
-binding from its entry.
+Not built: unavailable actions greyed with the reason, and editing an
+action's binding from its entry.
 
 ### Quick switcher
 
@@ -5726,10 +5753,10 @@ choices are proposed). `secondary-k` (`switcher::Open`) opens the
 palette's list over places instead of actions, in every preset and in
 text too; with Vim keys there is `space space` outside text as well.
 Pressed again it closes. The command palette's key changes it to the
-palette, and its own changes the palette to it. The palette's first
-entry, "Go to a room, a space or a view", opens it too, and so does the
-left half of the field in the window bar, "Go to a room", whose right
-half, "Run a command", opens the palette.
+palette, and its own changes the palette to it. The palette's entry "Go
+to a room, a space or a view", its first while nothing was run from it,
+opens it too, and so does the left half of the field in the window bar,
+"Go to a room", whose right half, "Run a command", opens the palette.
 
 - **What it lists.** Every room and every top-level space of each
   account the window shows, the open panels that are not a room's
@@ -9153,6 +9180,7 @@ bundled theme is used in its place. The file has:
 | `[light]`, `[dark]`, `[light_high_contrast]`, `[dark_high_contrast]` | The tokens below for each scheme, and `identity`, 1 to 24 colours for people, rooms and spaces |
 | `[identity]` | How the identity colours grow into more: `grow`, `lightness_band`, `chroma_band`, `gap`, in OKLab |
 | `[shape]` | `corners`, `panel_corners`, `round_people`, `spacing`, `gaps`, `message_cards`, `message_gaps`, `lines`, `focus_line`, `shadows`, `panel_shadows`, `raised`, `focus_mark`, as the settings `appearance.shape.*` and `interface.panels.focus_mark` have them |
+| `[from]` | `light_colours`, `dark_colours`, `shape`, `fonts`, `icons`, `window`, each the ID of a theme that gives what this one leaves out of that part, before the theme it extends does; `""` takes the part from nobody, whatever that one says ([D1210](architecture.md#decision-records)) |
 | `[fonts]` | `interface`, `messages` and `code`, each the name of a folder in the theme's `fonts/`, or of a font on the system; `messages` is `interface`, the interface's own, where it is left out |
 | `[icons]` | `lines`, the thickness of the icons in percent, and `emoji`, the emoji style |
 | `[window]` | `effect`, `opacity`, `navigator_opacity`, `messages_opacity`, `cards_opacity`, `overlays_opacity`, `keep_readable`, `in_high_contrast`, `grain`, `picture`, `picture_fit`, as the settings `appearance.window.*` have them |
@@ -9209,7 +9237,8 @@ So the light colours of one theme go with the dark ones of another. What
 a theme gives of shape, fonts and icons takes the place of a setting's
 default, so the user's own setting wins over it, and
 `appearance.from.shape`, `.fonts`, `.icons` and `.window` take each from
-another theme (D886).
+another theme (D886). A theme says the same for itself in `[from]`, and
+takes along what the other theme takes (D1210).
 
 **A see-through window (D884, D1000, D1008, D1222).** `effect` is
 `solid`, a material by its maker's name, `blur`, or `clear`, which

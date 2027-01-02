@@ -6,11 +6,15 @@
 //! Each value there is one of an ordinary setting, with that setting's type
 //! and bounds, and takes the place of the setting's default. What the user
 //! sets wins, as over any default. A theme can give no other setting.
+//!
+//! Its `[from]` table names the themes it takes parts from (D1210), as the
+//! settings `appearance.from.*` do for the user.
 
 use crate::SettingMeta;
 use crate::groups::{AppearanceFonts, AppearanceShape, AppearanceWindow, Icons, Panels};
 use crate::registry::Setting as _;
 
+use super::SchemeKind;
 use super::picture::PICTURE;
 
 /// A table of a theme file that gives settings.
@@ -24,6 +28,78 @@ pub enum Part {
     Icons,
     /// `[window]`.
     Window,
+}
+
+/// A part of the look that a theme can take from another one, by its
+/// `[from]` table (D1210).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Taken {
+    /// The light colours, those of high contrast among them.
+    LightColours,
+    /// The dark ones.
+    DarkColours,
+    /// A table of settings.
+    Of(Part),
+}
+
+/// The table of a theme file that names the themes it takes parts from.
+pub(super) const FROM: &str = "from";
+
+impl Taken {
+    /// All of them, in the order a file has them.
+    pub const ALL: [Self; 6] = [
+        Self::LightColours,
+        Self::DarkColours,
+        Self::Of(Part::Shape),
+        Self::Of(Part::Fonts),
+        Self::Of(Part::Icons),
+        Self::Of(Part::Window),
+    ];
+
+    /// What the colours of a scheme belong to.
+    #[must_use]
+    pub const fn of_scheme(kind: SchemeKind) -> Self {
+        match kind {
+            SchemeKind::Light | SchemeKind::LightHighContrast => Self::LightColours,
+            SchemeKind::Dark | SchemeKind::DarkHighContrast => Self::DarkColours,
+        }
+    }
+
+    /// Its key in the `[from]` table.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::LightColours => "light_colours",
+            Self::DarkColours => "dark_colours",
+            Self::Of(part) => part.name(),
+        }
+    }
+
+    /// The user's setting that says the same and wins over it.
+    #[must_use]
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::LightColours => "appearance.from.light_colours",
+            Self::DarkColours => "appearance.from.dark_colours",
+            Self::Of(Part::Shape) => "appearance.from.shape",
+            Self::Of(Part::Fonts) => "appearance.from.fonts",
+            Self::Of(Part::Icons) => "appearance.from.icons",
+            Self::Of(Part::Window) => "appearance.from.window",
+        }
+    }
+
+    /// It in words, as in "takes the shape from".
+    #[must_use]
+    pub const fn words(self) -> &'static str {
+        match self {
+            Self::LightColours => "the light colours",
+            Self::DarkColours => "the dark colours",
+            Self::Of(Part::Shape) => "the shape",
+            Self::Of(Part::Fonts) => "the fonts",
+            Self::Of(Part::Icons) => "the icons",
+            Self::Of(Part::Window) => "the window",
+        }
+    }
 }
 
 /// A setting a theme can give.
