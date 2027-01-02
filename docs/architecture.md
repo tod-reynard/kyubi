@@ -20514,6 +20514,28 @@ Rejected: a limit on how many of these jobs run at once, since each
 landing would still start all of them; and running them only at night,
 since one failure would then have a whole day's landings behind it.
 
+### D1178. A landing compiles everything on Windows too (accepted)
+
+2027-01-02. A landing ran on Linux alone. The move to matrix-sdk 0.21
+passed it with a test that doesn't compile on Windows, so that from then
+on no Windows job could build the tests. The next landing cancelled the
+Windows run that would have shown it, and since D1177 such a break can
+stand for five hours.
+
+- **`gate` needs `clippy-windows`**, a job of `ci.yml` that runs
+  `just clippy` on Windows: it compiles and lints both workspaces with
+  all tests and features. It runs no test.
+- **It reads the cache** that `ci-windows.yml` saves on master, and
+  saves none.
+- **It should not make a landing longer.** The same job took 7 to 11
+  minutes in three runs of 2027-01-01, and the longest Linux job of a
+  landing takes about 15. It holds one runner of the 20 that D1177 gave
+  back.
+
+Rejected: the Windows tests in the landing, since they take 30 to 40
+minutes; and compiling for Windows on a Linux runner, which needs
+Microsoft's libraries there for the crates with C code.
+
 ### D1230. The user's own accounts are shown by name, like anybody else (accepted; the choices listed as proposed are proposed)
 
 The owner asked on 2027-01-01 that an own account is displayed like any

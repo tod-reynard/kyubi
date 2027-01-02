@@ -4103,6 +4103,11 @@ background. `just land-test` tests it against a throwaway repository. A
 push to any other `ci/<task>` branch still gets a full run without
 landing.
 
+**Windows in a landing.** Since 2027-01-02 the job `clippy-windows`
+compiles and lints everything on Windows, tests too, and `gate` needs it
+([D1178](architecture.md#decision-records)). The tests themselves run
+there every four hours (D1177).
+
 **What a full run skips.** `ci.yml` has no path filter, so `gate` always
 reports; its `plan` job (`.github/scripts/ci-plan.sh`) decides instead.
 Documentation alone runs the `fmt` job only: Markdown, skills, REUSE and
