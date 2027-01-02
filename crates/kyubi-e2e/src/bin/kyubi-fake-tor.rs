@@ -50,6 +50,16 @@ struct Args {
     /// whose old port was taken.
     #[arg(long)]
     move_port: bool,
+    /// Answer every question about circuits with one through these relays.
+    /// Without it such a question gets no answer.
+    #[arg(long, value_delimiter = ',')]
+    circuit_through: Option<Vec<std::net::IpAddr>>,
+}
+
+/// The number of the question, where `line` asks for a slot's circuits.
+fn circuits_asked(line: &str) -> Option<u64> {
+    let line: serde_json::Value = serde_json::from_str(line).ok()?;
+    (line.get("type")?.as_str()? == "circuits").then(|| line.get("ask")?.as_u64())?
 }
 
 fn main() -> anyhow::Result<()> {
@@ -71,6 +81,20 @@ fn main() -> anyhow::Result<()> {
     let mut ready = false;
     for line in std::io::stdin().lock().lines() {
         let Ok(line) = line else { break };
+        if let Some(ask) = circuits_asked(&line)
+            && args.circuit_through.is_some()
+        {
+            let relays: Vec<_> = args
+                .circuit_through
+                .iter()
+                .flatten()
+                .map(|at| serde_json::json!({ "kind": "relay", "addresses": [at] }))
+                .collect();
+            let answer =
+                serde_json::json!({ "type": "circuits", "ask": ask, "circuits": [relays] });
+            writeln!(out, "{answer}")?;
+            out.flush()?;
+        }
         if !ready && line.contains(r#""type":"configure""#) {
             writeln!(
                 out,

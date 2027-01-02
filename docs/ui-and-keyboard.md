@@ -2047,6 +2047,24 @@ Service names are from [research/matrix-sdk.md](research/matrix-sdk.md)
     place in the list stay. An account that the change left stopped says
     so and offers "Connect as before" (`account::ConnectAsBefore`);
     Kyubi never goes back by itself.
+  - *The Tor circuit* (`account::TorCircuit {account}` opens the page
+    from anywhere; [D1350](architecture.md#decision-records)).
+    *Built, 2027-01-01.* Under the connection of an account over Kyubi's
+    own Tor stands the way its open connections take, from this computer
+    over each relay to the homeserver, each stop
+    `.connection.circuit.<n>.stop.<m>`. A relay has its country, and its
+    IP address and network as dots; a press on any of them, or `i`
+    (`account::ToggleCircuitAddresses`), shows or hides them for the
+    whole page, and they are hidden again when the window loses the
+    focus or the page is left. [`privacy.tor_circuit`](configuration.md)
+    says what is drawn without a press. The user's own bridge never has
+    an address here. Of an onion homeserver's own relays the page says
+    that nobody here can see them. Where there is no circuit to draw, it
+    says why, and for the Tor the user runs that Kyubi cannot show it.
+    It is asked again every three seconds while the window is in front,
+    and never over the network. The snapshot has what the stops are and
+    whether addresses are drawn; neither it nor the accessibility tree
+    has an address or a network.
   - *New Tor circuit* (`t`, `account::NewTorCircuit`), for an account
     over Tor alone.
   - *Pause* and *Connect* (`p`, `account::Pause`; `shift-p`,
@@ -2093,11 +2111,11 @@ Service names are from [research/matrix-sdk.md](research/matrix-sdk.md)
 
 - **The account's menu** is one menu, for a right click on the account
   in the rail and for a click on it in the status bar: browse its rooms,
-  "Pause" or, while it rests, "Connect", "New Tor circuit" for an
-  account over Tor, its connection, its devices, verification, mute,
-  then "Edit account", "Move to another profile" where there are
-  profiles, and "Remove from Kyubi…", which asks first. Deactivating is
-  not in it (D540).
+  "Pause" or, while it rests, "Connect", "Show the Tor circuit" and "New
+  Tor circuit" for an account over Tor, its connection, its devices,
+  verification, mute, then "Edit account", "Move to another profile"
+  where there are profiles, and "Remove from Kyubi…", which asks first.
+  Deactivating is not in it (D540).
 
 - **Settings that name kyubi to the homeserver.** Turning on a setting
   whose data sits in kyubi's own namespace, such as
@@ -3636,6 +3654,7 @@ the account's page, 2026-12-23.
 | `alt-enter` / `escape` at that question | take the name away (`device_rename::ConfirmRemoval`) / go back to the name field (`device_rename::Cancel`) | |
 | `enter` / `ctrl-enter` / `escape` in the name field | rename, or with an empty field ask whether to take the name away (`device_rename::Submit`) / send a flagged name as it is (`device_rename::SendAnyway`) / close the dialog (`device_rename::Cancel`) | |
 | `c` / `t` / `d` | the selected account's connection (`account::Connection`) / new Tor circuit (`account::NewTorCircuit`) / devices (`account::Devices`) | yes |
+| `i` | show or hide the IP addresses and networks of the relays in the selected account's Tor circuit (`account::ToggleCircuitAddresses`) | yes |
 | `p` / `shift-p` | pause the selected account (`account::Pause`) / connect it again (`account::Resume`) | yes |
 | `alt-c` / `enter` / `escape` while `connecting` | the next connection (`account_connection::NextConnection`; `UseConnection {connection}` takes one by name) / reconnect that way (`Submit`) / close the form (`Cancel`) | |
 | `j` / `down`, `k` / `up` while `devices` | next / previous device (`account_devices::SelectNext`, `SelectPrev`; `Select {place}` takes one by its place) | yes |

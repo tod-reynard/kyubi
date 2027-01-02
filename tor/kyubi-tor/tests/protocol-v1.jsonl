@@ -4,6 +4,7 @@ in {"type":"add_client","slot":18446744073709551615,"user":"00112233445566778899
 in {"type":"add_client","slot":7,"user":"0123456789abcdef0123456789abcdef","pass":"fedcba9876543210fedcba9876543210","kind":"throwaway"}
 in {"type":"add_client","slot":8,"user":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","pass":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","kind":"per_destination"}
 in {"type":"remove_client","slot":7}
+in {"type":"circuits","ask":3,"slot":8}
 in {"type":"dormant","mode":"soft"}
 in {"type":"dormant","mode":"normal"}
 in {"type":"shutdown"}
@@ -11,3 +12,5 @@ out {"type":"listening","port":9150,"protocol":1}
 out {"type":"bootstrap","frac":0.43,"ready":false,"blocked":null,"text":"43%: fetching microdescriptors"}
 out {"type":"bootstrap","frac":1.0,"ready":true,"blocked":null,"text":"done"}
 out {"type":"error","kind":"add_client","text":"duplicate username"}
+out {"type":"circuits","ask":3,"circuits":[]}
+out {"type":"circuits","ask":4,"circuits":[[{"kind":"relay","addresses":["192.0.2.1","2001:db8::1"]},{"kind":"relay","addresses":["198.51.100.2"]},{"kind":"relay","addresses":["203.0.113.3"]}],[{"kind":"bridge"},{"kind":"relay","addresses":["198.51.100.2"]},{"kind":"relay","addresses":["203.0.113.3"]},{"kind":"onion"}]]}
