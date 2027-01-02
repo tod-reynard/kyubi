@@ -606,8 +606,15 @@ impl Library {
             let id = Some(id.clone()).filter(|id| !id.is_empty() || is_said);
             if let (Some(own), Some(id)) = (own, id.as_deref().filter(|id| !id.is_empty())) {
                 let givers = part_givers(&self.entries, &says, None, id, KYUBI);
-                let givers = self.up_to_kyubis(&givers.places).into_iter();
-                let givers: Vec<&Kept> = givers
+                // Without Kyubi's own where it only stands behind all others:
+                // what `theme` sets and extends comes before it there.
+                let takes = givers.chosen.takes.iter().map(|take| &take.chain);
+                let named: Vec<_> = takes.chain([&givers.chosen.chain]).collect();
+                let mut places = givers.places;
+                places.retain(|at| named.iter().any(|chain| chain.places.contains(at)));
+                let givers: Vec<&Kept> = self
+                    .up_to_kyubis(&places)
+                    .into_iter()
                     .take_while(|kept| !std::ptr::eq(*kept, own))
                     .collect();
                 changes.extend(own.hides(*taken, &givers, draft));

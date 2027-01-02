@@ -48758,7 +48758,9 @@ pub fn part_givers<'a>(themes: &[ThemeEntry], says: &[Option<&'a str>], from: Op
 - What the theme editor takes and hasn't saved comes as `from` too, so
   that values hidden by the chosen theme show as they will once the
   editor has saved and dropped those. In a ring of takes the order may
-  differ from the saved one; both tell the circle.
+  differ from the saved one; both tell the circle. It is drawn as it
+  will be in the chosen theme's own file; a new theme may differ where
+  the theme taken from leads back to the chosen one.
 - It tells the user of each fault of a chain: that of `from` and of
   `chosen`, and for each of their takes that of its chain. As in section
   156 the theme at fault is the last one of the chain, and where the

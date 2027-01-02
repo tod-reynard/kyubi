@@ -660,7 +660,12 @@ fn a_take_looks_the_same_once_it_is_saved() {
             "child",
             "back",
         ] {
-            if other == chosen {
+            // What the editor draws is the chosen theme with the take in its
+            // own file. A new theme leaves that file as it is, so the two
+            // differ where the other theme leads back to the chosen one and
+            // that one takes the part itself.
+            let leads_back = chosen == "mine" && ["child", "back"].contains(&other);
+            if other == chosen || (name.is_some() && leads_back) {
                 continue;
             }
             let config = Config::with("same", &themes);
