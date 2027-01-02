@@ -74,7 +74,10 @@ jobs:
       # and its text with pbpaste. The command line is `just test`'s, so the
       # test binary is the one already built, and `--no-tests=fail` fails a
       # filter that matches nothing.
+      # It runs too where a test before it failed: twice in one day a test of
+      # another crate kept it from running (2027-01-02).
       - name: The secret copy read back with osascript and pbpaste
+        if: ${{ !cancelled() }}
         run: >-
           cargo nextest run --workspace --locked --run-ignored only --no-tests=fail
           -E 'test(/^secret_clipboard::readback_tests::/)'
