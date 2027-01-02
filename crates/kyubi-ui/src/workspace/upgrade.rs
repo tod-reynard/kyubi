@@ -258,6 +258,12 @@ fn brings(look: &Look) -> bool {
     look.line == Line::BringAlong
 }
 
+/// Whether the room is replaced and nobody and no space is left to bring to the
+/// new one.
+fn all_brought(look: &Look) -> bool {
+    brings(look) && look.others.is_empty() && open_places(look).next().is_none()
+}
+
 /// The spaces in which the new room can take the old one's place.
 fn open_places(look: &Look) -> impl Iterator<Item = RoomKey> {
     look.places
@@ -1004,10 +1010,14 @@ impl Workspace {
                     confirm.to_owned(),
                     super::manage::actions::Confirm,
                 );
+                let answers = if all_brought(look) {
+                    vec![cancel("Close")]
+                } else {
+                    vec![confirm, cancel("Cancel")]
+                };
                 vec![
                     self.render_upgrade_question(p, base, space, upgrading, look),
-                    self.answers(p, base, vec![confirm, cancel("Cancel")], &[])
-                        .into_any_element(),
+                    self.answers(p, base, answers, &[]).into_any_element(),
                 ]
             }
         }
@@ -1033,7 +1043,11 @@ impl Workspace {
         let t = &self.tokens;
         let what = if space { "space" } else { "room" };
         let title = if brings(look) {
-            "Bring the others along?".to_owned()
+            if all_brought(look) {
+                "Everybody is brought along".to_owned()
+            } else {
+                "Bring the others along?".to_owned()
+            }
         } else {
             format!("Upgrade this {what}?")
         };
@@ -1041,16 +1055,18 @@ impl Workspace {
             Some(Ok(agreed)) => sentences(&agreed.question, space),
             Some(Err(refusal)) => vec![format!("{}.", refusal_text(refusal))],
             None if brings(look) => vec![match look.new_name.as_deref().map(shortened) {
-                Some(name) if !name.is_empty() => format!(
-                    "This {what} was replaced by \u{201c}{name}\u{201d}. What is chosen here is \
-                     done for that one."
-                ),
-                _ => format!(
-                    "This {what} was replaced. What is chosen here is done for the new one."
-                ),
+                Some(name) if !name.is_empty() => {
+                    format!("This {what} was replaced by \u{201c}{name}\u{201d}.")
+                }
+                _ => format!("This {what} was replaced."),
             }],
             None => vec!["Choose a version.".to_owned()],
         };
+        if all_brought(look) {
+            said.push("Nobody is left to invite, and no space to change.".to_owned());
+        } else if brings(look) {
+            said.push("What is chosen here is done for that one.".to_owned());
+        }
         let places = open_places(look).count();
         let shut = look.places.len() - places;
         if shut > 0 {
@@ -1110,9 +1126,12 @@ impl Workspace {
             choices.push(boxed("invite", label, chosen.invite, toggle));
         }
         if places > 0 {
+            let mut named = look.places.iter().filter(|place| place.may);
+            let only = named.next().filter(|_| places == 1);
+            let only = only.and_then(|place| place.name.as_deref().map(shortened));
             let label = format!(
                 "Put the new {what} in this one's place in {}",
-                counted(places, "space", "spaces")
+                only.unwrap_or_else(|| counted(places, "space", "spaces"))
             );
             let toggle = Box::new(actions::ToggleSpaces);
             choices.push(boxed("spaces", label, chosen.spaces, toggle));

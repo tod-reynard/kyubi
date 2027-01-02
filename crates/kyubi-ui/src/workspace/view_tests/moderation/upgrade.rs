@@ -75,10 +75,12 @@ fn look() -> Look {
         places: vec![
             Place {
                 space: RoomKey(2),
+                name: Some("Tea society".to_owned()),
                 may: true,
             },
             Place {
                 space: RoomKey(7),
+                name: None,
                 may: false,
             },
         ],
@@ -210,6 +212,7 @@ fn a_room_is_upgraded_by_keys(cx: &mut TestAppContext) {
         "Nobody can read it from the new one.",
         "You will be the creator of the new room",
         "It stays as it is in 1 space whose list you may not change.",
+        "Put the new room in this one's place in Tea society",
         "Person 3",
     ] {
         assert!(read.contains(words), "{words} in {read}");
@@ -441,6 +444,27 @@ fn the_others_are_brought_along(cx: &mut TestAppContext) {
         assert_eq!(upgrade.new_room, Some(RoomKey(9)), "the one asked about");
         assert_eq!(also(upgrade), (vec![], vec![3, 5]));
     });
+    assert_eq!(snap(&workspace, cx), None);
+}
+
+/// Where everybody is in the new room and no space is left, it says so and
+/// offers nothing.
+#[gpui::test]
+fn nothing_is_left_to_bring_along(cx: &mut TestAppContext) {
+    let (workspace, heard, cx) = manage_with(cx, || {
+        let mut look = replaced();
+        look.others.clear();
+        look.places.clear();
+        look
+    });
+    deliver(&workspace, cx, replaced_admin());
+    press(cx, "v");
+    let tree = tree(cx);
+    assert!(tree.contains("Nobody is left to invite"));
+    assert!(tree.contains("Close") && !tree.contains("Bring them along"));
+    press(cx, "y");
+    assert_eq!(sent(&heard), 0);
+    press(cx, "escape");
     assert_eq!(snap(&workspace, cx), None);
 }
 

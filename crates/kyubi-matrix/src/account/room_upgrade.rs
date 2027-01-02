@@ -137,10 +137,12 @@ impl std::fmt::Debug for Somebody {
 }
 
 /// A space the old room is in.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Place {
     /// The space.
     pub space: RoomKey,
+    /// Its name, if it has one.
+    pub name: Option<String>,
     /// Whether this account may change its list.
     pub may: bool,
 }
@@ -634,10 +636,13 @@ pub(super) async fn look(
         let at = keys.room(space.room_id());
         places.push(Place {
             space: at,
+            name: space.cached_display_name().map(|name| name.to_string()),
             may: may_list(client, keys, at).await,
         });
     }
-    let offers = known.offers();
+    // A replaced room is offered no version, also where the core has some.
+    let line = known.line(next.is_some());
+    let offers = known.offers().filter(|_| line != Line::BringAlong);
     let available = known.available.as_deref().unwrap_or_default();
     let offered = offers.iter().flat_map(|offers| &offers.places);
     let versions = offered
@@ -654,7 +659,7 @@ pub(super) async fn look(
     let waiting = u64::try_from(others.len()).unwrap_or(u64::MAX);
     Ok(Box::new(Look {
         room: key,
-        line: known.line(next.is_some()),
+        line,
         new_name: next
             .as_ref()
             .and_then(|next| next.cached_display_name())

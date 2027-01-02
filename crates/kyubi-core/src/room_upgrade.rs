@@ -8,7 +8,7 @@
 //! versions there are to choose from, [`creators_offer`] who can have unlimited
 //! power in the new room, and [`upgrade_step`] gives the permission for the
 //! request only after the user agreed to what it means. Around it,
-//! [`line`] says what "Manage room" shows, [`invite_at_first`] whether the
+//! [`line()`] says what "Manage room" shows, [`invite_at_first`] whether the
 //! others are to be invited, and [`place_step`] how the new room takes the old
 //! one's place in a space. Rooms and people are the shell's interned keys,
 //! never Matrix identifiers.

@@ -54,7 +54,8 @@ enum Upgrades {
     /// The same, and somebody else says just then that the new room replaced
     /// this one.
     SomebodyElse,
-    /// It is done after the answer "I don't know".
+    /// It is done after the answer "I don't know", and after the first look
+    /// at the old room.
     Late,
 }
 
@@ -67,6 +68,8 @@ struct Inner {
     upgrades: Upgrades,
     /// How many requests to upgrade are answered with a pause first.
     pauses: u32,
+    /// An upgrade that is still to be done.
+    late: Option<Value>,
     /// Whom to stop once a change of this kind was asked for.
     stops: Option<(&'static str, Stopper)>,
     /// Whether somebody else made the new room.
@@ -193,11 +196,7 @@ impl Home {
                 ResponseTemplate::new(502)
             }
             Upgrades::Late => {
-                let (home, body) = (self.clone(), body.clone());
-                std::thread::spawn(move || {
-                    std::thread::sleep(Duration::from_millis(80));
-                    home.upgrade(&body);
-                });
+                self.with(|home| home.late = Some(body));
                 ResponseTemplate::new(504)
             }
         }
@@ -230,6 +229,11 @@ impl Respond for Home {
         }
         let key = (room.into(), part(2).into(), part(3).into());
         let content = self.with(|home| home.state.get(&key).cloned());
+        if part(2) == TOMBSTONE
+            && let Some(body) = self.with(|home| home.late.take())
+        {
+            self.upgrade(&body);
+        }
         content.map_or_else(
             || {
                 ResponseTemplate::new(404)
@@ -447,6 +451,7 @@ async fn a_look_reads_what_an_upgrade_means() {
     assert_eq!(leaders, [ADA]);
     let places = [Place {
         space: f.room(SPACE),
+        name: look.places[0].name.clone(),
         may: true,
     }];
     assert_eq!(look.places, places);
@@ -627,6 +632,7 @@ async fn the_rest_of_an_upgrade_is_done_later() {
     let mut others: Vec<_> = look.others.iter().map(|other| other.id.as_str()).collect();
     others.sort_unstable();
     assert_eq!(others, [BEN, CLEO], "Ada is invited already");
+    assert!(look.versions.is_empty() && look.chosen.is_none());
     let linked = linked(&f.keys, &f.client.get_room(id(OLD)).expect("the room")).await;
     assert!(linked.replaced);
     assert_eq!(linked.new_room.map(|to| to.room), Some(f.room(NEW)));
