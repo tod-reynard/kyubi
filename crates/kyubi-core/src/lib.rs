@@ -596,6 +596,8 @@ pub mod task_line;
 
 pub mod system_looks;
 
+pub mod window_chrome;
+
 pub mod tasks;
 
 pub mod tab_row;
