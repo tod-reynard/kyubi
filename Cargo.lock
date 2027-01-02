@@ -5006,6 +5006,7 @@ dependencies = [
  "rpassword",
  "rusqlite",
  "rustix",
+ "serde",
  "serde_json",
  "skrifa 0.44.0",
  "tokio",
@@ -5335,6 +5336,7 @@ dependencies = [
 name = "kyubi-platform"
 version = "0.0.0"
 dependencies = [
+ "backtrace",
  "block2 0.6.2",
  "libc",
  "objc2-app-kit 0.3.2",

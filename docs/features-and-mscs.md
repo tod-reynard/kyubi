@@ -319,10 +319,10 @@ the event into plain facts (its kind, its type string and, for
 `m.room.message`, its `msgtype`) and calls the core. It calls
 `default_event_filter` itself, because that is a library call. The
 core's side is `kyubi-core::timeline`: `claim_set` and `admits`, with
-the deny table behind `protocol_denied`, properties EF-1 to EF-11 in
+the deny table behind `protocol_denied`, properties EF-1 to EF-12 in
 [verification.md](verification.md#30-timeline-filter), specified on
-2026-12-03 (EF-10 and EF-11 added 2026-12-04 and 2026-12-05; EF-1 to
-EF-3 changed 2026-12-19). A type a module only reads
+2026-12-03 (EF-10, EF-11 and EF-12 added 2026-12-04, 2026-12-05 and
+2026-12-25; EF-1 to EF-3 changed 2026-12-19). A type a module only reads
 (`EventRole::Hidden`) registers nothing in the filter either: the first
 entry that declares a type as an item or an aggregation decides its
 role, as the startup check keeps it, and a `Hidden` entry before or

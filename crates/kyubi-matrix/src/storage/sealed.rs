@@ -75,6 +75,9 @@ pub enum Purpose {
     /// The account's messages that somebody else deleted (D1081), another
     /// such custom value.
     OwnDeleted,
+    /// The rooms whose member list was fetched whole (D1271), another such
+    /// custom value.
+    MemberLists,
     /// `<data>/accounts/<acct-id>/rooms.enc`, under the account's store key.
     RoomSettings,
     /// `<data>/accounts/<acct-id>/settings.enc` of this account, under the
@@ -101,6 +104,7 @@ impl Purpose {
             Self::OwnJoins => b"kyubi own joins v1",
             Self::OtherBans => b"kyubi other bans v1",
             Self::OwnDeleted => b"kyubi own deleted v1",
+            Self::MemberLists => b"kyubi member lists v1",
             Self::RoomSettings => b"kyubi rooms.enc v1",
             Self::Arrivals(room) => {
                 let mut label = b"kyubi arrivals v1 ".to_vec();

@@ -166,6 +166,7 @@ impl Workspace {
         self.menu = None;
         self.room_picker = None;
         self.emoji_picker = None;
+        self.freeze_reports = None;
         self.layout_list = None;
         self.layout_list_back = None;
         self.viewer = None;

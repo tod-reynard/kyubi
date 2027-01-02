@@ -124,7 +124,16 @@ pub enum Request {
         #[serde(default)]
         unredacted: bool,
     },
+    /// Block the app's main thread, as a defect that freezes the window
+    /// would, to try what kyubi does about one (D1160).
+    Stall {
+        /// For how long, in milliseconds; at most [`LONGEST_STALL_MS`].
+        ms: u32,
+    },
 }
+
+/// The longest time a [`Request::Stall`] blocks the app.
+pub const LONGEST_STALL_MS: u32 = 30_000;
 
 /// One response from the app.
 #[derive(Serialize, Deserialize, schemars::JsonSchema)]
@@ -3018,7 +3027,8 @@ pub struct FailedInviteSnapshot {
 /// file's name or the caption.
 #[derive(Serialize, Deserialize, schemars::JsonSchema)]
 pub struct AttachmentReviewSnapshot {
-    /// `preparing`, `ready` or `failed`.
+    /// `preparing`, `ready` or `failed`; of a file that is forwarded as it
+    /// is, `same`, or `fetching` while it is fetched for a new copy (D1372).
     pub stage: String,
     /// What the processing step did: `stripped`, `re_encoded`, `as_is`,
     /// `ask` or `refused`.
