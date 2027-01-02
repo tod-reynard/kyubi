@@ -92378,3 +92378,120 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Notes**: the specifier's hint, an `assert` with an `exists`, did not
   carry the proof in either of the two forms above.
+
+### 2027-01-02, Changing a room's addresses, not verified
+
+- **Component and properties**:
+  [210. Changing a room's addresses](verification.md#210-changing-a-rooms-addresses),
+  AD-1 to AD-11, in the new module `kyubi-core::addresses`, for
+  [D1265](architecture.md#decision-records). Specified and not proved.
+  The two exec functions have stub bodies: `step` asks about nothing,
+  and every address that is added is to be listed.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: specification only, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds the shell
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8. No switch of model.
+
+- **Size**: `addresses.rs` has 1,819 lines: six types of plain data and
+  three ghost ones, two exec functions, 24 specification functions and
+  39 lemmas. No body of the exec functions is written.
+
+- **Effort**: one session. The spec was written against the `verus`
+  binary on the module alone, under 5 s a run, and then in the crate
+  (`cargo verus focus -p kyubi-core -- --verify-only-module addresses`):
+  48 verified and 2 errors, which are the two stubs, each failing its
+  contract. Every lemma went through at its first complete run. Failed
+  runs on the way: a name bound by `matches` in an `if` of a proof, and
+  a trigger over a literal list. The whole crate's gate was not run.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: AD-1: `lemma_ad1_what_is_made`. AD-2:
+  `lemma_ad2_the_main_one`. AD-3: `lemma_ad3_who_is_listed`,
+  `lemma_ad3_the_order_stays`. AD-4:
+  `lemma_ad4_when_the_event_is_written`. AD-5:
+  `lemma_ad5_what_is_freed`. AD-1 to AD-5 also:
+  `lemma_one_wish_in_values`, `lemma_several_wishes_in_values`,
+  `lemma_ad7_what_nobody_touched`. AD-6: the literal clause of `step`,
+  `lemma_ad6_when_the_user_is_asked`. AD-7 to AD-9 are relational and
+  lemmas themselves. AD-10: the literal clauses of `stands_when_added`,
+  `lemma_ad10_without_a_main_one`. AD-11: the signatures.
+
+- **Mutants**: planned for the independent pass. The specifier applied
+  each misreading to the spec functions, since there are no bodies yet,
+  one in each run, and each made a lemma fail, named here:
+  1. AD-1, `spec_goes`: an address that is only to be not listed isn't
+     made; or one of another server is; or one that leads here already
+     is. `lemma_ad1_what_is_made`.
+  2. AD-2, `spec_new_main`: the first that is to be the main one is.
+     `lemma_several_wishes_in_values`.
+  3. AD-2, `spec_main_then`: the main address stays though the user
+     wants something else of it; or goes though they did not touch it.
+     `lemma_ad2_the_main_one`, `lemma_one_wish_in_values`.
+  4. AD-2, `spec_stands`: of several that are to be the main one only
+     the last comes into the event. `lemma_ad3_who_is_listed`.
+  5. AD-2, `spec_main_now`: of several main ones held the last counts.
+     `lemma_main_now`.
+  6. AD-3, `spec_stay_with_main`: the old main address is not listed; or
+     is though it is to be gone. `lemma_one_wish_in_values`.
+  7. AD-3, `spec_leaves`: an address leaves the list when it becomes the
+     main one; or one that is to be not listed stays.
+     `lemma_ad3_who_is_listed`.
+  8. AD-3, `spec_goes`: a new main address is put into the list too.
+     `lemma_one_wish_in_values`.
+  9. AD-3, `spec_stay`: the list is turned round.
+     `lemma_one_wish_in_values`.
+  10. AD-4, `spec_plan`: the event is always written; or only where the
+      main address changes. `lemma_ad4_when_the_event_is_written`.
+  11. AD-5, `spec_goes`: what is to be not listed is freed; or what
+      leads nowhere; or what is another server's.
+      `lemma_ad5_what_is_freed`.
+  12. AD-6, `spec_agreed`: one yes is enough for all.
+      `lemma_ad6_when_the_user_is_asked`.
+  13. All, `spec_word`: the first word on an address counts.
+      `lemma_word`.
+
+  Slips of the bodies, one for each property: an address that is wanted
+  twice is made twice; the search for the main address starts at the
+  front; the old main address is put before the list; the event is
+  compared by its list alone; an address is freed that is main and was
+  to be gone before it was wanted again; only what was not agreed to is
+  named in the question; an address the user did not touch is taken for
+  *gone*; the list is built from `held` without leaving out what it has
+  twice; `own` is read from the first entry; `stands_when_added` looks
+  at what is held alone.
+
+- **Second check**: missing: the row "Changing a room's addresses" in
+  verification.md's *Property tests in the shell*, an item in
+  [TODO.md](../TODO.md).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D1265 alone; there
+  is no shell code for it yet. Not audited yet (D89). On the high-stakes
+  list with AD-5 and AD-6; the owner has not read its top-level
+  statements.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the two bodies, the verus-prover's, and what the
+  shell supplies, listed in the section.
+
+- **Notes**: for the prover. `lemma_ad6_when_the_user_is_asked` and
+  `lemma_ad10_without_a_main_one` give the literal clauses of the two
+  contracts from their first ones. The specification functions count
+  from the end, or over the first `n` entries, so that a loop from the
+  front carries `spec_gather(.., i)` and
+  `spec_listed_now(held.take(i))`; the lists are those of one helper, by
+  `Part`. `PartialEq` of a `Vec` says nothing in Verus without a lemma,
+  so the two lists are best compared place by place.

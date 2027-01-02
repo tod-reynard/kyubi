@@ -137,7 +137,8 @@ a person (component 218) is `person_block`'s.
 How the rails are arranged (component 162) is `rail_order`'s.
 
 The settings of several rooms (component 175) are `several_rooms`'s.
-Cleaning up after a wave of spam (component 209) is `cleanup`'s.
+Cleaning up after a wave of spam (component 209) is `cleanup`'s, and
+changing a room's addresses (component 210) is `addresses`'s.
 
 Verification reaches as far as Verus can express and is never narrowed
 to save effort
@@ -397,6 +398,8 @@ From
 - **`RC-`** is the prefix of the redacted source (component 188).
 - **`CU-`** is the prefix of cleaning up after a wave of spam (component
   209).
+- **`AD-`** is the prefix of changing a room's addresses (component
+  210).
 - **`TQ-`** is the prefix of an account's line (component 229, module
   `task_line`).
 - **`RU-`** is the prefix of one run at a time (component 211, module
@@ -2250,6 +2253,9 @@ plain body may stand there instead. Component 209 (cleaning up after a
 wave of spam) is on it too: CU-1 to CU-3, whose messages are deleted
 after a removal or a ban, CU-4 to CU-7, CU-11 and CU-12, who is taken
 for a newcomer.
+
+Component 210 (changing a room's addresses) is on it too: AD-5, which
+address is given up for good, and AD-6, when the user is asked first.
 
 ### Checking a spec by mutating it
 
