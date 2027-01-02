@@ -417,8 +417,8 @@ attempt, successful or not, is recorded in
 | 229 | An account's line | `kyubi-core::task_line` | TQ-1 to TQ-10 | What the user waits for on screen is under way at once and is counted against nothing; of an account's commands and of what goes on behind no more than the line's width is under way together; a command goes before what goes on behind, and of one rank the one that stood first, so two commands take turns step by step; what goes on behind begins only once nothing awaited and no command has been in the line for half a second; the homeserver's pause holds for both, and never gets shorter; where there is room somebody is always next, at once or after exactly the time that is named, and nobody who left holds anybody up ([D1361](architecture.md#decision-records)); specified, audited and proved 2027-01-01 |
 | 231 | The same file again | `kyubi-core::same_file` | SF-1 to SF-4 | A message to another room names the address and key of a received file only if the same account received it and sends it, the file is encrypted, on a server and not known to be altered, the setting is on for both rooms, the room it goes to is known to be encrypted and does not refuse what was not found clean; the permit is for one account, one room and one file, and is spent; and the review opens on the file itself only where this holds for every room it goes to ([D1372](architecture.md#decision-records)); specified and proved 2027-01-02 |
 | 234 | VPN exits | `kyubi-core::vpn_exits` | VX-1 to VX-10 | A list of exits holds only addresses inside its provider's VPN, and the user's own only private and loopback ones; an exit is drawn only from entries that are up and in an allowed country, never the one the account has nor one that another account has, and none exactly when nothing fits; one that no other account had comes first, then, where that is preferred, one in a country without another account's exit, and each of those alike can be drawn; an exit changes without a press exactly when its profile is activated and the setting says so; a list is fetched only after a press, by the proxy inside that VPN and under a permit for a third party by a proxy; and one that is too large or has no usable entry changes nothing ([D1390, D1391](architecture.md#decision-records)); specified, audited, amended and proved 2027-01-02 |
-| 240 | The post-quantum upgrade of a session | `kyubi-core::pq_session` | PQ-1 to PQ-9 | Once two devices use an upgraded session, no message and no order of messages sends a key through another, only the user can allow it, and a key needs a permit that names the session and is checked again when it is used; a session is installed only for an answer with a right tag to the offer that waits; no offer gets two keys; the one that answered keeps the session until it is used or a newer one replaces it; of two offers at once one counts; starting over after a lost session asks first; a device with the secret of own devices insists on it ([D1420](architecture.md#decision-records)); specified 2027-01-02, not proved |
-| 241 | What is said of post-quantum protection | `kyubi-core::pq_claim` | PQ-10 to PQ-13 | A message is called protected exactly where this device sent it, every device that got its key got it through an upgraded session, none is dehydrated, and no backup that Kyubi knows or has to expect holds it; else the first reason is named ([D1420](architecture.md#decision-records)); specified 2027-01-02, not proved |
+| 240 | The post-quantum upgrade of a session | `kyubi-core::pq_session` | PQ-1 to PQ-9 | Once two devices use an upgraded session, no message and no order of messages sends a key through another, only the user can allow it, and a key needs a permit that names the session and is checked again when it is used; a session is installed only for an answer with a right tag to the offer that waits; no offer gets two keys; the one that answered keeps the session until it is used or a newer one replaces it; of two offers at once one counts; starting over after a lost session asks first; a device with the secret of own devices insists on it ([D1420](architecture.md#decision-records)); verified 2027-01-02 |
+| 241 | What is said of post-quantum protection | `kyubi-core::pq_claim` | PQ-10 to PQ-13 | A message is called protected exactly where this device sent it, every device that got its key got it through an upgraded session, none is dehydrated, and no backup that Kyubi knows or has to expect holds it; else the first reason is named ([D1420](architecture.md#decision-records)); verified 2027-01-02 |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -61085,9 +61085,9 @@ facts, so the core makes them (D15): `kyubi-core::pq_session`. A mistake
 in them fails silently, since a key that goes the old way arrives all
 the same.
 
-**Status.** Specified with stub bodies on 2027-01-02 (ledger entry
-"Post-quantum sessions, not verified"). Not proved. Nothing calls it
-yet: the shell is step 2 of the
+**Status.** Specified on 2027-01-02 and proved the same day (ledger
+entry "Post-quantum sessions, verified"). Nothing calls it yet: the
+shell is step 2 of the
 [plan](plans/post-quantum-sessions.md#steps-each-with-a-place-to-stop).
 
 *Sketch (as specified):*
@@ -61244,9 +61244,8 @@ post-quantum protection. [D1420](architecture.md#decision-records) lifts
 that for a message for which it is true, and what makes it true is a
 decision over plain facts (D15): `kyubi-core::pq_claim`.
 
-**Status.** Specified with a stub body on 2027-01-02 (ledger entry
-"Post-quantum sessions, not verified"). Not proved, and nothing calls it
-yet.
+**Status.** Specified on 2027-01-02 and proved the same day (ledger
+entry "Post-quantum sessions, verified"). Nothing calls it yet.
 
 *Sketch (as specified):*
 

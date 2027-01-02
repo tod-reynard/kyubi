@@ -119,16 +119,40 @@ pub struct Policy {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Input {
     /// The other device said hello.
-    Hello { now: u64 },
+    Hello {
+        /// The clock in milliseconds.
+        now: u64,
+    },
     /// The time has come to try again, to give an offer up or to repeat the
     /// upgrade.
-    Due { now: u64 },
+    Due {
+        /// The clock in milliseconds.
+        now: u64,
+    },
     /// An offer came. `peer_first` is [`comes_first`] of the other device's
     /// key, `shared` whether the other says it has the shared secret.
-    Offer { via: Via, number: u64, peer_first: bool, shared: bool },
+    Offer {
+        /// Through which session.
+        via: Via,
+        /// The offer's number.
+        number: u64,
+        /// The other device's key is the smaller.
+        peer_first: bool,
+        /// The other says it has the shared secret.
+        shared: bool,
+    },
     /// An answer came. `tag` says that its tag is right for the keys computed
     /// from it.
-    Answer { via: Via, number: u64, shared: bool, tag: bool },
+    Answer {
+        /// Through which session.
+        via: Via,
+        /// The offer's number.
+        number: u64,
+        /// The other says it has the shared secret.
+        shared: bool,
+        /// The tag is right.
+        tag: bool,
+    },
     /// Something was decrypted in the session of [`Pair::answer`].
     Finish,
     /// Something was decrypted in the upgraded session in use.
@@ -136,16 +160,33 @@ pub enum Input {
     /// Something was decrypted in any other session. `rested` says that this
     /// device sent the other no [`Act::Touch`] and no [`Act::SayLost`] for an
     /// hour.
-    Elsewhere { rested: bool },
+    Elsewhere {
+        /// Nothing of the kind went out for an hour.
+        rested: bool,
+    },
     /// A message came that no session of this device can read.
-    Unreadable { now: u64, rested: bool },
+    Unreadable {
+        /// The clock in milliseconds.
+        now: u64,
+        /// Nothing of the kind went out for an hour.
+        rested: bool,
+    },
     /// The other device said that it can't read the upgraded session in use,
     /// and named the last message that this device sent in it.
-    Lost { now: u64 },
+    Lost {
+        /// The clock in milliseconds.
+        now: u64,
+    },
     /// The user said to start over where the session is lost.
-    StartAgain { now: u64 },
+    StartAgain {
+        /// The clock in milliseconds.
+        now: u64,
+    },
     /// The user asked for another try.
-    TryAgain { now: u64 },
+    TryAgain {
+        /// The clock in milliseconds.
+        now: u64,
+    },
     /// The user said that keys may go to this device as they did before any
     /// upgrade. That lasts until [`Input::TryAgain`].
     GoOnWithout,
@@ -158,19 +199,40 @@ pub enum Act {
     /// Nothing.
     Nothing,
     /// Send an offer with this number.
-    Offer { number: u64, via: Via },
+    Offer {
+        /// The offer's number.
+        number: u64,
+        /// Through which session.
+        via: Via,
+    },
     /// Make a session for the offer with this number and answer it, through the
     /// very session that the offer came through.
-    Answer { number: u64, via: Via },
+    Answer {
+        /// The offer's number.
+        number: u64,
+        /// Through which session.
+        via: Via,
+    },
     /// Send the stored answer again, byte for byte, through the session that the
     /// offer came through.
-    AnswerAgain { number: u64, via: Via },
+    AnswerAgain {
+        /// The offer's number.
+        number: u64,
+        /// Through which session.
+        via: Via,
+    },
     /// Use the session of this answer from now on, and send something in it.
-    Install { number: u64 },
+    Install {
+        /// The offer's number.
+        number: u64,
+    },
     /// Use the session that an answer of this device made.
     Confirm,
     /// Send something empty, through the session that the pair uses.
-    Touch { via: Via },
+    Touch {
+        /// Through which session.
+        via: Via,
+    },
     /// Say that a message can't be read, and name it.
     SayLost,
     /// Ask whether to start over.
@@ -583,9 +645,265 @@ pub fn step(pair: Pair, input: Input, policy: Policy) -> (out: (Pair, Act))
         out.1 is AskToWaive ==> policy.shared && !policy.waived && (input is Offer && out.0 == pair
             || input is Answer && out.0 == (Pair { offer: None, ..pair })),
 {
-    // The frozen spec's stub.
-    let _ = (input, policy);
-    (pair, Act::Nothing)
+    decide(pair, input, policy)
+}
+
+/// Decides what [`step`] does. Its contract is the spec function alone, so
+/// that the proof of the clauses there doesn't carry this body with it.
+fn decide(pair: Pair, input: Input, policy: Policy) -> (out: (Pair, Act))
+    ensures
+        out == spec_step(pair, input, policy),
+{
+    match input {
+        Input::Hello { now } => {
+            let agreed = matches!(pair.lost, Lost::Agreed);
+            if pair.session.is_some() && !agreed {
+                (pair, Act::Nothing)
+            } else {
+                let met = Pair { greeted: true, tries: 0, missed: 0, ..pair };
+                if pair.offer.is_none() {
+                    make_offer(met, now, policy)
+                } else {
+                    (met, Act::Nothing)
+                }
+            }
+        },
+        Input::Due { now } => if pair.greeted && !is_asked(pair) {
+            make_offer(pair, now, policy)
+        } else {
+            (pair, Act::Nothing)
+        },
+        Input::Offer { via, number, peer_first, shared } => {
+            if !is_heard(pair, via) {
+                return (pair, Act::Nothing);
+            }
+            let same = match pair.answer {
+                Some(a) => a.number == number,
+                None => false,
+            };
+            if same {
+                (pair, Act::AnswerAgain { number, via })
+            } else if pair.plain || !policy.on || number <= pair.last_theirs || (
+            pair.offer.is_some() && !peer_first) {
+                (pair, Act::Nothing)
+            } else if policy.shared && !policy.waived && !shared {
+                (pair, Act::AskToWaive)
+            } else {
+                (
+                    Pair {
+                        greeted: true,
+                        offer: None,
+                        answer: Some(
+                            Session { number, ours: false, shared: policy.shared && shared },
+                        ),
+                        outside: pair.session.is_some() && matches!(via, Via::Other),
+                        last_theirs: number,
+                        ..pair
+                    },
+                    Act::Answer { number, via },
+                )
+            }
+        },
+        Input::Answer { via, number, shared, tag } => {
+            if !is_heard(pair, via) {
+                return (pair, Act::Nothing);
+            }
+            let mixed = match pair.offer {
+                Some(o) if o.number == number => o.shared && shared,
+                _ => return (pair, Act::Nothing),
+            };
+            if policy.shared && !policy.waived && !mixed {
+                (Pair { offer: None, ..pair }, Act::AskToWaive)
+            } else if tag {
+                (uses(pair, Session { number, ours: true, shared: mixed }), Act::Install { number })
+            } else {
+                (Pair { offer: None, ..pair }, Act::Nothing)
+            }
+        },
+        Input::Finish => match pair.answer {
+            Some(a) => (uses(pair, a), Act::Confirm),
+            None => (pair, Act::Nothing),
+        },
+        Input::Read => if pair.session.is_some() {
+            let kept = matches!(pair.lost, Lost::No);
+            (
+                Pair {
+                    lost: Lost::No,
+                    offer: if kept {
+                        pair.offer
+                    } else {
+                        None
+                    },
+                    answer: if pair.outside {
+                        None
+                    } else {
+                        pair.answer
+                    },
+                    outside: false,
+                    tries: 0,
+                    missed: 0,
+                    ..pair
+                },
+                Act::Nothing,
+            )
+        } else {
+            (pair, Act::Nothing)
+        },
+        Input::Elsewhere { rested } => if rested && is_upgraded(pair) {
+            (pair, Act::Touch { via: Via::Upgraded })
+        } else {
+            (pair, Act::Nothing)
+        },
+        Input::Unreadable { now, rested } => {
+            let agreed = matches!(pair.lost, Lost::Agreed);
+            if !rested || is_asked(pair) || !policy.on {
+                (pair, Act::Nothing)
+            } else if pair.session.is_none() && pair.answer.is_none() && !pair.greeted {
+                if pair.missed < MAX_MISSED {
+                    (Pair { missed: pair.missed + 1, ..pair }, Act::SayLost)
+                } else {
+                    (pair, Act::Nothing)
+                }
+            } else if agreed || (pair.session.is_none() && pair.answer.is_none()) {
+                (pair, Act::SayLost)
+            } else if pair.missed < MAX_MISSED {
+                (Pair { missed: pair.missed + 1, ..pair }, Act::Touch { via: way(pair) })
+            } else if pair.session.is_some() {
+                lose(pair, now, policy)
+            } else {
+                (pair, Act::SayLost)
+            }
+        },
+        Input::Lost { now } => if is_upgraded(pair) {
+            lose(pair, now, policy)
+        } else {
+            (pair, Act::Nothing)
+        },
+        Input::StartAgain { now } => if is_asked(pair) {
+            make_offer(Pair { lost: Lost::Agreed, tries: 0, ..pair }, now, policy)
+        } else {
+            (pair, Act::Nothing)
+        },
+        Input::TryAgain { now } => if pair.greeted && !is_asked(pair) {
+            make_offer(Pair { tries: 0, plain: false, ..pair }, now, policy)
+        } else {
+            (pair, Act::Nothing)
+        },
+        Input::GoOnWithout => (
+            Pair {
+                greeted: pair.greeted,
+                session: None,
+                lost: Lost::No,
+                offer: None,
+                answer: None,
+                outside: false,
+                plain: true,
+                last_ours: pair.last_ours,
+                last_theirs: pair.last_theirs,
+                tries: 0,
+                missed: 0,
+            },
+            Act::Nothing,
+        ),
+    }
+}
+
+/// Whether the user is being asked about a lost session.
+fn is_asked(pair: Pair) -> (asked: bool)
+    ensures
+        asked == (pair.lost is Asked),
+{
+    matches!(pair.lost, Lost::Asked)
+}
+
+/// Whether the pair uses an upgraded session that isn't lost.
+fn is_upgraded(pair: Pair) -> (upgraded: bool)
+    ensures
+        upgraded == spec_upgraded(pair),
+{
+    pair.session.is_some() && matches!(pair.lost, Lost::No)
+}
+
+/// Through which session this device speaks.
+fn way(pair: Pair) -> (through: Via)
+    ensures
+        through == spec_way(pair),
+{
+    if is_upgraded(pair) {
+        Via::Upgraded
+    } else {
+        Via::Other
+    }
+}
+
+/// Whether an offer or an answer that came through this session counts (PQ-7).
+fn is_heard(pair: Pair, via: Via) -> (heard: bool)
+    ensures
+        heard == spec_heard(pair, via),
+{
+    pair.session.is_none()
+        || matches!(
+        (via, pair.lost),
+        (Via::Upgraded, Lost::No) | (Via::Other, Lost::Agreed)
+    )
+}
+
+/// Makes the next offer, if one may go out (PQ-6).
+fn make_offer(pair: Pair, now: u64, policy: Policy) -> (out: (Pair, Act))
+    ensures
+        out == spec_offer(pair, now, policy),
+{
+    if pair.tries >= MAX_TRIES || pair.plain || !policy.on || (now <= pair.last_ours
+        && pair.last_ours == u64::MAX) {
+        return (Pair { offer: None, ..pair }, Act::Nothing);
+    }
+    let number = if now > pair.last_ours {
+        now
+    } else {
+        pair.last_ours + 1
+    };
+    (
+        Pair {
+            offer: Some(Offered { number, shared: policy.shared }),
+            last_ours: number,
+            tries: pair.tries + 1,
+            ..pair
+        },
+        Act::Offer { number, via: way(pair) },
+    )
+}
+
+/// The session in use counts as lost from now on (PQ-7).
+fn lose(pair: Pair, now: u64, policy: Policy) -> (out: (Pair, Act))
+    ensures
+        out == spec_lose(pair, now, policy),
+{
+    let over = Pair { offer: None, tries: 0, missed: 0, ..pair };
+    if policy.again_by_itself {
+        make_offer(Pair { lost: Lost::Agreed, ..over }, now, policy)
+    } else {
+        (Pair { lost: Lost::Asked, ..over }, Act::AskToStartAgain)
+    }
+}
+
+/// The pair once it uses a new session.
+fn uses(pair: Pair, session: Session) -> (out: Pair)
+    ensures
+        out == spec_uses(pair, session),
+{
+    Pair {
+        greeted: true,
+        session: Some(session),
+        lost: Lost::No,
+        offer: None,
+        answer: None,
+        outside: false,
+        plain: false,
+        last_ours: pair.last_ours,
+        last_theirs: pair.last_theirs,
+        tries: 0,
+        missed: 0,
+    }
 }
 
 /// The session that a permit is for.
@@ -646,9 +964,20 @@ impl KeyPermit {
             now.session is Some ==> through != Some(Through::Classical),
             now.session is Some && !(now.lost is No) ==> through is None,
     {
-        // The frozen spec's stub.
-        let _ = (account, device, now);
-        None
+        if !self.account.same(account) || self.device.0 != device.0 || self.device.1 != device.1 {
+            return None;
+        }
+        let still = match (now.session, self.through) {
+            (Some(used), Through::Upgraded(session)) => matches!(now.lost, Lost::No) && used.number
+                == session.number && used.ours == session.ours && used.shared == session.shared,
+            (None, Through::Classical) => !self.required,
+            _ => false,
+        };
+        if still {
+            Some(self.through)
+        } else {
+            None
+        }
     }
 }
 
@@ -693,9 +1022,12 @@ pub fn route(account: AcctId, device: (u128, u128), pair: Pair, required: bool) 
             && permit->0.spec_through() is Classical,
         pair.session is None && required ==> permit is None,
 {
-    // The frozen spec's stub.
-    let _ = (account, device, pair, required);
-    None
+    let through = match pair.session {
+        Some(session) if matches!(pair.lost, Lost::No) => Through::Upgraded(session),
+        None if !required => Through::Classical,
+        _ => return None,
+    };
+    Some(KeyPermit { account, device, required, through })
 }
 
 /// Decides whose offer counts where both devices made one: that of `a` exactly
@@ -707,9 +1039,7 @@ pub fn comes_first(a: (u128, u128), b: (u128, u128)) -> (first: bool)
         first <==> a.0 * 0x1_0000_0000_0000_0000_0000_0000_0000_0000 + a.1 < b.0
             * 0x1_0000_0000_0000_0000_0000_0000_0000_0000 + b.1,
 {
-    // The frozen spec's stub.
-    let _ = (a, b);
-    false
+    a.0 < b.0 || (a.0 == b.0 && a.1 < b.1)
 }
 
 /// PQ-1 with PQ-9, over any length of time. Once a pair is pinned, no secret
