@@ -82,7 +82,7 @@ found is answered under I or V, which would have come before it.
 | U. Hostile text | identifiers, names and room texts holding every class of character a homeserver may send: controls (a line feed, a tab, NUL, DEL, C1), bidirectional and format characters, combining marks, look-alikes, through every drawn text, tooltip and label | a drawn text or tooltip holds no control or bidirectional character from its input, and has exactly the lines its design gives it; each character the design escapes is escaped wherever it is drawn | 11: B88, B227, B244, B245, B269, B503, B937, B950, B957, B1115, B1610 | in part, since 2026-12-21: `id_draw`'s tooltip tests feed a line feed, NUL, DEL and a C1 control; not over every drawn text |
 | M. Image sampling | every frame a view test or the workspace walk draws, at random element sizes, text sizes and scale factors (1, 1.25, 1.5, 2), with images of random sizes and with thin lines and transparent edges | each raster image is painted from a texture of the device pixels its bounds cover, give or take one: GPUI samples once per pixel without mipmaps, so a larger texture aliases; and a transparent edge is no darker than the colours beside it; and an emoji looks as the same glyph drawn much larger and averaged | 2: B92, B640 | in part, since 2026-12-21: `kyubi-media`'s `sized` tests (an even tone from thin lines, no dark fringe) and `kyubi-ui`'s `picture` tests (a picture is made at the size asked); since 2026-12-23 `crates/kyubi/tests/faces.rs` compares every 29th glyph of the bundled emoji fonts on Windows; nothing reads the sizes a frame paints (`TODO.md`, "Image sampling over every drawn frame") |
 | V. Unicode corpus | every sequence of Unicode's emoji test list (fully qualified, unqualified, with `U+FE0E`) and every character a bundled text face has a glyph for, inside and between words, through every kind of site that draws text a user or a server wrote, with each `appearance.emoji` value, on each OS | Unicode's own rules: a sequence with emoji presentation is drawn from a colour glyph of an emoji face, one glyph per sequence where the face has one, and none of its ink is lost; a sequence with text presentation is drawn in the text face; under a spoiler's mask neither can be seen | 9: B89, B94, B165, B166, B168, B170, B357, B641, B1069 | no; `TODO.md`, "Every emoji sequence drawn as Unicode presents it" |
-| K. Refused steps in scripts | each git push, gh call and file write of a workflow script (`scripts/land.py`, `scripts/app-install.py`) refused or failing in turn, in a throwaway repository | the script ends, says what failed, and leaves nothing held that it does not name (a lock, a moved branch, a half-installed file) | 4: B95, B171, B172, B689 | in part: `just land-test` makes up a refused deletion, a refused takeover, a refused push to master and a GitHub that gives no answer, chosen by hand |
+| K. Refused steps in scripts | each git push, gh call and file write of a workflow script (`scripts/land.py`, `scripts/app-install.py`) refused or failing in turn, in a throwaway repository | the script ends, says what failed, and leaves nothing held that it does not name (a lock, a moved branch, a half-installed file) | 5: B95, B171, B172, B689, B1554 | in part: `just land-test` makes up a refused deletion, a refused takeover, a refused push to master and a GitHub that gives no answer, chosen by hand |
 | X. Zoom scaling | every frame of the workspace, drawn at two interface zooms in windows whose sizes have the same ratio | each element's bounds have that ratio too, but for one-pixel lines | 1: B123 | in part, since 2026-12-21: `kyubi-ui`'s `zoom_tests` measure parts chosen by hand; not over every drawn element (`TODO.md`, "Every drawn element follows the zoom") |
 | Y. Accessibility contract | every frame any view test or the workspace walk draws, in a window with a screen reader connected | the tree GPUI makes for the reader: every element with a role has a name, what can be selected or pressed has a Click, no label holds an identifier, and a selection the keys move is the focused element or is spoken; and each announcement changes what the platform's adapter reads | 11: B178, B340, B341, B342, B343, B348, B680, B1160, B1163, B1183, B1611 | yes, since 2026-12-22: `kyubi-ui`'s `workspace/contract_tests.rs`; that every announcement is a change is a unit test of the live region, not judged over every frame |
 | H. Load | the workspace over synthetic accounts of the largest sizes there are (a room of 200,000 members, 5,000 rooms, a day's messages in a minute), with every view opened and every kind of event arriving | the window's thread never works longer than a set time on one event or frame | 12: B1030, B1207, B1243, B1250, B1460, B1461, B1631, B1641, B1642, B1643, B1644, B1645 | no; `TODO.md`, "Performance at scale, DWIM input composition and CI benchmarks" |
@@ -19721,6 +19721,28 @@ found is answered under I or V, which would have come before it.
   keeps such values apart, or taking the words these tests look for from
   the registry (`identifies`) in place of writing them out.
 - **Regression test**: the same tests, with the names as they are now.
+- **Fixed by**: this entry's commit.
+
+### B1554. 2027-01-02, the Linux app build stops at random while it copies libraries
+
+- **Found by**: run 53246564757 of `app.yml` on `master`, whose job
+  `build (ubuntu-26.04, kyubi)` ended with exit code 141.
+- **Where**: `.github/scripts/appimage-libs.sh`. The same pattern stood
+  twice in `.github/scripts/orca-linux.sh`.
+- **What goes wrong**: `ldconfig -p` is piped into an `awk` that leaves
+  at the first match. If `ldconfig` is still writing, SIGPIPE ends it,
+  and `set -o pipefail` with `set -e` ends the script. No Linux build is
+  then packaged, so none is there to install. In the Orca script a line
+  that was spoken could count as not spoken.
+- **Since**: 1f10947a7, which added the script.
+- **Would have caught it first**: each script of CI run with every
+  program that writes into a pipe made slow in turn, judged by the
+  script ending as it does without the delay
+  ([K](#checks-the-entries-call-for)). It doesn't exist.
+- **Regression test**: none: it takes Debian 12's `mawk` and chance.
+  With that `mawk`, 4 of 300 runs of the old line ended with 141, and
+  none of 300 of the new one. Ubuntu 24.04's `mawk` reads all its input
+  first and never showed it.
 - **Fixed by**: this entry's commit.
 
 ### B1552. 2027-01-02, two settings in the settings editor change nothing

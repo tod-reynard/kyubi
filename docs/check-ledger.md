@@ -12505,6 +12505,21 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the type is named.
 - **Model**: not known for the test.
 
+### 2027-01-02, `build (ubuntu-26.04, kyubi)` of `app.yml`, bug
+
+- **Check**: CI job 164903537374 of run 53246564757, the app build of
+  `master` at ec8008ebb.
+- **Change under test**: none of its own; the script had passed in the
+  builds before.
+- **What failed**: the step that runs `.github/scripts/appimage-libs.sh`
+  ended with exit code 141, 0.1 s after its start.
+- **Cause**: `awk` left the pipe at its first match while `ldconfig` was
+  still writing, and `pipefail` made that an error.
+- **Bug**: [B1554](bug-ledger.md).
+- **Follow-up**: `awk` reads to the end. Of the other scripts CI runs
+  with `pipefail`, `orca-linux.sh` had the pattern too, and was changed.
+- **Model**: Claude Opus 5.6.
+
 ### 2027-01-02, clippy on the media limits, slip
 
 - **Check**: `cargo clippy` of the workspace, in a cloud thread.
