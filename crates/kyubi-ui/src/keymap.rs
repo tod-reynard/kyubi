@@ -233,8 +233,8 @@ const ROW: &str = "Timeline && !Input && !MembersSidebar && !ThreadsSidebar && !
                    && !paste_asking";
 
 /// [`ROW`] in a thread panel.
-const THREAD_ROW: &str = "ThreadPanel && !Input && !send_confirming && !link_asking \
-                          && !dialog_open && !deleting && !paste_asking";
+const THREAD_ROW: &str = "ThreadPanel && !Input && !confirming && !send_confirming \
+                          && !link_asking && !dialog_open && !deleting && !paste_asking";
 
 /// The media viewer, but for the emoji picker's field in it, and while a link
 /// of a file asks nothing.
@@ -427,6 +427,9 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     const SET_FIND: &str = "SettingsFind > Input";
     const SET_SEARCH: &str = "SettingsSearch > Input";
     const TL: &str = "Timeline && !Input";
+    // The messages of a room and of a thread, whose keys are the same
+    // (D1436).
+    const BOTH: &str = "(Timeline || ThreadPanel) && !Input";
     const COMPLETING: &str = "(Composer && completing) > Input";
     // Where `enter` starts a new line, the field's own binding does it
     // (D1193).
@@ -441,7 +444,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     const EVENT: &str = "EventPanel && !Input";
     // The panels that show messages, whose rich text acts in each (D136).
     const MESSAGES: &str = "(Timeline || ThreadPanel || EventPanel) && !Input";
-    const CONFIRM: &str = "Timeline && confirming && !Input";
+    const CONFIRM: &str = "(Timeline || ThreadPanel) && confirming && !Input";
     const SEND_AS: &str = "Timeline && send_confirming && !long_asking && !Input";
     const SEND_AS_THREAD: &str = "ThreadPanel && send_confirming && !long_asking && !Input";
     // It is asked in the place of the send-as confirmation.
@@ -804,8 +807,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         bare("shift-m", navigator::OpenMessages { space: true }, NAV),
         bare("v", navigator::OpenRight, NAV),
         bare("s", navigator::OpenBelow, NAV),
-        bare("i", accounts::FocusComposer, TL),
-        bare("a", accounts::FocusComposer, TL),
+        bare("i", accounts::FocusComposer, BOTH),
+        bare("a", accounts::FocusComposer, BOTH),
         all("enter", accounts::composer::Send::default(), SENDS),
         all(
             "secondary-enter",
@@ -859,17 +862,23 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     ]);
     // Ticking messages, to act on several (ui-and-keyboard.md, Selecting
     // several; D1010, D1011).
-    rows.extend([
-        bare("x", ticks::Mark, ROW),
-        yields("space", ticks::Mark, ROW),
-        standard("secondary-shift-x", ticks::Mark, ROW),
-        bare("shift-j", ticks::MarkNext, ROW),
-        all("shift-down", ticks::MarkNext, ROW),
-        bare("shift-k", ticks::MarkPrev, ROW),
-        all("shift-up", ticks::MarkPrev, ROW),
-        all("secondary-a", ticks::MarkAll, ROW),
-        all("escape", ticks::ClearMarks, "Timeline && ticked && !Input"),
-    ]);
+    for row in [ROW, THREAD_ROW] {
+        rows.extend([
+            bare("x", ticks::Mark, row),
+            yields("space", ticks::Mark, row),
+            standard("secondary-shift-x", ticks::Mark, row),
+            bare("shift-j", ticks::MarkNext, row),
+            all("shift-down", ticks::MarkNext, row),
+            bare("shift-k", ticks::MarkPrev, row),
+            all("shift-up", ticks::MarkPrev, row),
+            all("secondary-a", ticks::MarkAll, row),
+        ]);
+    }
+    rows.push(all(
+        "escape",
+        ticks::ClearMarks,
+        "(Timeline || ThreadPanel) && ticked && !Input",
+    ));
     // Editing and deleting the selected message (ui-and-keyboard.md, Default
     // keymap: TimelineEvent; D250), and the question before a deletion,
     // which the panel's context names `deleting` while it waits.
@@ -925,14 +934,14 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         all("down", accounts::SelectNextRow, TL),
         bare("k", accounts::SelectPrevRow, TL),
         all("up", accounts::SelectPrevRow, TL),
-        bare("g g", accounts::SelectOldestRow, TL),
-        all("home", accounts::SelectOldestRow, TL),
-        bare("shift-g", accounts::SelectNewestRow, TL),
-        all("end", accounts::SelectNewestRow, TL),
-        kyubi("ctrl-d", accounts::HalfPageDown, TL),
-        kyubi("ctrl-u", accounts::HalfPageUp, TL),
-        all("pagedown", accounts::PageDown, TL),
-        all("pageup", accounts::PageUp, TL),
+        bare("g g", accounts::SelectOldestRow, BOTH),
+        all("home", accounts::SelectOldestRow, BOTH),
+        bare("shift-g", accounts::SelectNewestRow, BOTH),
+        all("end", accounts::SelectNewestRow, BOTH),
+        kyubi("ctrl-d", accounts::HalfPageDown, BOTH),
+        kyubi("ctrl-u", accounts::HalfPageUp, BOTH),
+        all("pagedown", accounts::PageDown, BOTH),
+        all("pageup", accounts::PageUp, BOTH),
         // The event panel's moves, as the timeline's (D68, D25).
         bare("j", event::SelectNextRow, EVENT),
         all("down", event::SelectNextRow, EVENT),
@@ -946,27 +955,25 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         kyubi("ctrl-u", event::HalfPageUp, EVENT),
         all("pagedown", event::PageDown, EVENT),
         all("pageup", event::PageUp, EVENT),
-        bare(">", accounts::Quote, TL),
+        bare(">", accounts::Quote, BOTH),
         // As matui and concord have it.
         bare("r", accounts::PickReaction, ROW),
-        vim("shift-r", accounts::Reply, TL),
-        bare("g s", accounts::ViewSource, TL),
-        bare("g shift-s", accounts::ViewRedactedSource, TL),
-        bare("g c", accounts::CopySource, TL),
+        bare("r", accounts::PickReaction, THREAD_ROW),
+        vim("shift-r", accounts::Reply, BOTH),
+        bare("g s", accounts::ViewSource, BOTH),
+        bare("g shift-s", accounts::ViewRedactedSource, BOTH),
+        bare("g c", accounts::CopySource, BOTH),
         // The selected row's notes in the status line (D138).
-        bare("g n", accounts::ShowRowNotes, TL),
+        bare("g n", accounts::ShowRowNotes, BOTH),
         // Who reacted to it, in a card that stays while the selection moves
         // (D267).
-        bare("g +", accounts::ShowReactions, TL),
-        bare("g +", accounts::ShowReactions, THREAD_ROW),
+        bare("g +", accounts::ShowReactions, BOTH),
         // Its emoji in the same kind of card (D514).
-        bare("g e", accounts::ShowEmoji, TL),
-        bare("g e", accounts::ShowEmoji, THREAD_ROW),
+        bare("g e", accounts::ShowEmoji, BOTH),
         // And what its links open (D713).
-        bare("g k", accounts::ShowLinks, TL),
-        bare("g k", accounts::ShowLinks, THREAD_ROW),
+        bare("g k", accounts::ShowLinks, BOTH),
         // And who has read up to it, in the same card.
-        bare("g v", accounts::ShowReaders, TL),
+        bare("g v", accounts::ShowReaders, BOTH),
         all("escape", reactions::Close, REACTED),
         all("pagedown", reactions::ScrollDown, REACTED),
         all("pageup", reactions::ScrollUp, REACTED),
@@ -1095,7 +1102,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     rows.push(bare(
         "g i",
         crate::workspace::preview_actions::ShowImage::default(),
-        TL,
+        BOTH,
     ));
     // The message the selected one answers, where it could not be loaded
     // (ui-and-keyboard.md, Replies, D691).
@@ -1120,11 +1127,11 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     ));
     // The selected row's text, and `1` to `9` for the reactions it already
     // has (ui-and-keyboard.md, Default keymap: TimelineEvent).
-    rows.push(bare("y", accounts::CopyText, TL));
+    rows.push(bare("y", accounts::CopyText, BOTH));
     // The same text read-only, to select a part of it by key (D207); its
     // field pushes `Input` inside `MessageText`.
-    rows.push(bare("shift-v", accounts::SelectText, TL));
-    rows.push(vim("v", accounts::SelectText, TL));
+    rows.push(bare("shift-v", accounts::SelectText, BOTH));
+    rows.push(vim("v", accounts::SelectText, BOTH));
     rows.extend([
         bare(
             "y",
@@ -1138,7 +1145,6 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         all("secondary-enter", dictionary::Save, "Dictionary > Input"),
         all("escape", dictionary::Close, "Dictionary > Input"),
     ]);
-    rows.push(bare("y", accounts::CopyText, THREAD_ROW));
     {
         // Below the keys of a row: of two bindings the later one wins.
         const ASKING: &str = "identity_blocking && !Input";
@@ -1184,7 +1190,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     rows.push(bare(
         "shift-y",
         crate::workspace::link_actions::CopyPermalink,
-        TL,
+        BOTH,
     ));
     // A link's question (privacy-and-security.md, Links and permalinks),
     // which the panel's context names `link_asking` while it waits.
@@ -1286,8 +1292,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare("[", pins::PrevPinned, TL),
             bare("g p", pins::GoToPinned, TL),
             bare("g u", accounts::GoToUnread, TL),
-            bare("g b", accounts::ReturnToRow, TL),
-            bare("g b", accounts::ReturnToRow, THREAD_ROW),
+            bare("g b", accounts::ReturnToRow, BOTH),
             bare("g shift-u", accounts::MarkRead, TL),
             bare("g @", accounts::GoToNextMention, TL),
             bare("g o", accounts::GoToReplied::default(), MESSAGES),
@@ -1856,7 +1861,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     // D1100 and D1101). `enter` alone never shares.
     {
         use crate::workspace::share_history_actions as share;
-        const FROM: &str = "(Timeline || Members && !chat_asking \
+        const FROM: &str = "(Timeline || ThreadPanel || Members && !chat_asking \
              || Person && !chat_asking && !block_asking) && !Input";
         const ASKING: &str = "SharingHistory && !Input";
         rows.extend([
@@ -2076,7 +2081,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
                 accounts::composer::Attach::default(),
                 "Composer",
             ),
-            standard("secondary-u", accounts::composer::Attach::default(), TL),
+            standard("secondary-u", accounts::composer::Attach::default(), BOTH),
             all("enter", review::PressControl, CONTROL),
         ]);
         rows.extend([CAPTION, CONTROL].into_iter().flat_map(|at| {
@@ -2897,15 +2902,15 @@ fn reading_rows(os: OperatingSystem) -> Vec<Row> {
     } else {
         ("alt-end", "alt-a")
     };
-    ["Timeline && !Input", "Timeline > Composer > Input"]
-        .into_iter()
-        .flat_map(|context| {
-            [
-                all(newest, accounts::SelectNewestRow, context),
-                all(mention, accounts::GoToNextMention, context),
-            ]
-        })
-        .collect()
+    let mut rows = Vec::new();
+    for context in ["Timeline && !Input", "Timeline > Composer > Input"] {
+        rows.push(all(newest, accounts::SelectNewestRow, context));
+        rows.push(all(mention, accounts::GoToNextMention, context));
+    }
+    for context in ["ThreadPanel && !Input", "ThreadPanel > Composer > Input"] {
+        rows.push(all(newest, accounts::SelectNewestRow, context));
+    }
+    rows
 }
 
 /// The rows of the `kyubi` preset on `os` (D101, D119): bare keys
@@ -2927,6 +2932,7 @@ fn kyubi_rows(os: OperatingSystem) -> Vec<Row> {
         // A new-tab panel (D104, D112), in text too, as `secondary-w` is.
         kyubi("secondary-t", actions::NewTab, "Workspace"),
         kyubi("enter", accounts::Reply, ROW),
+        kyubi("enter", accounts::Reply, THREAD_ROW),
         // On the message of the image shown (D303).
         kyubi("enter", accounts::Reply, VIEWER),
     ];

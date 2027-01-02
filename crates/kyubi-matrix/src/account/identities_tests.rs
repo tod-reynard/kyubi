@@ -1392,6 +1392,7 @@ fn commands(acct: AcctId, room: RoomKey) -> Vec<(&'static str, bool, Command)> {
             Command::SendReply {
                 send_as,
                 room,
+                thread: None,
                 row,
                 target,
                 body: body(),

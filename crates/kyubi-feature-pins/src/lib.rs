@@ -94,9 +94,9 @@ static EVENT_TYPES: [EventTypeSpec; 1] = [EventTypeSpec {
 actions!(
     pins,
     [
-        /// Pin the selected message of the timeline.
+        /// Pin the selected message of the room or the thread.
         Pin,
-        /// Unpin the selected entry of the list of pinned messages, or else the selected message of the timeline.
+        /// Unpin the selected entry of the list of pinned messages, or else the selected message of the room or the thread.
         Unpin,
     ]
 );
@@ -121,7 +121,7 @@ const fn palette(title: &'static str, description: &'static str) -> PaletteEntry
         title,
         description,
         category: "Pinned messages",
-        when: "Timeline",
+        when: "Timeline || ThreadPanel",
     }
 }
 
@@ -159,7 +159,7 @@ static KEY_GROUPS: [KeyGroupSpec; 1] = [KeyGroupSpec {
 const fn bind(keystrokes: &'static str, action: &'static str) -> KeyBindingSpec {
     KeyBindingSpec {
         layer: Layer::Vim,
-        context: "Timeline && !Input",
+        context: "(Timeline || ThreadPanel) && !Input",
         keystrokes,
         action,
         args: None,

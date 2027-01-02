@@ -13345,6 +13345,42 @@ Backfilled on 2026-12-19 (issue 2).
   before a request.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
+### 2027-01-02, tests that state what a thread leaves out, feature branch
+
+- **Check**: the tests of `kyubi-ui`, `kyubi-feature-threads` and
+  `kyubi-feature-pins`.
+- **Change under test**: a thread's messages take the actions of a
+  room's (D1436).
+- **What failed**: `the_message_keys_rest_while_something_waits` (a
+  count of keys), `an_action_is_offered_wherever_a_key_runs_it`,
+  `the_mouse_reacts_in_a_thread` (one button alone),
+  `the_module_claims_its_actions_and_a_hidden_state_type` (pinning in a
+  timeline alone),
+  `every_action_and_binding_is_in_the_threads_namespace` (the key for
+  writing in a thread is the core's now), and
+  `the_notes_reach_the_status_line_and_the_snapshot_holds_no_identifier`.
+- **Cause**: five stated what the change does away with. The second was
+  right: the palette left out an entry in a composer where its key runs.
+  The last was right too: with nothing selected, the message had other
+  words than every other action's.
+- **Bug**: none that landed.
+- **Follow-up**: the five say what D1436 decided; the palette's entry
+  and the words are mended.
+- **Model**: Claude Opus 5.6.
+
+### 2027-01-02, an answer to a deleted message of a thread, feature branch
+
+- **Check**: a new test in `kyubi-matrix`'s `tests/file_replies.rs`.
+- **Change under test**: an answer stays in its panel's thread (B1842).
+- **What failed**: the answer was refused with `NoSuchRow`, where the
+  test wanted it sent with the thread's root.
+- **Cause**: the test. A deleted message leaves the thread's timeline,
+  so only an answer on its way at that moment can name it.
+- **Bug**: none.
+- **Follow-up**: the test states the refusal, and a unit test of
+  `keep_in_thread` the root.
+- **Model**: Claude Opus 5.6.
+
 ### 2027-01-02, clippy over the workspace after two new events, slip
 
 - **Check**: `cargo clippy --workspace --all-targets --all-features`,

@@ -156,7 +156,7 @@ impl Workspace {
         } else {
             div().flex_none().child("a message")
         };
-        let id = format!("kyubi.panel.timeline.{p}.reply");
+        let id = format!("kyubi.panel.{}.{p}.reply", at.view());
         let pointed = SharedString::from(format!("reply-{p}-pointed"));
         let line = || {
             div()
@@ -250,7 +250,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        let at = self.messages_at(panel).filter(|at| at.thread.is_none());
+        let at = self.messages_at(panel);
         let Some(at) = at.filter(|at| self.replies_at(*at)) else {
             return self.refuse(NO_REPLY, cx);
         };

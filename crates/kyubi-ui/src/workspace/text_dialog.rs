@@ -28,6 +28,7 @@ use gpui_base::input::{InputAccessibility, Textarea, TextareaState};
 use kyubi_matrix::account::rows::RowContent;
 
 use super::Workspace;
+use super::messages_at::MessagesAt;
 use crate::assets::Icon;
 use crate::theme::{OUTLINE, RADIUS_CONTROL, scaled};
 
@@ -82,7 +83,7 @@ impl Workspace {
     /// `timeline::SelectText`: opens the selected message's text for
     /// selecting by key, in place of one that is open.
     pub(super) fn open_message_text(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let Some(row) = self.chosen_row(cx) else {
+        let Some((at, row)) = self.chosen_in_focus(cx) else {
             return;
         };
         let RowContent::Message { body, .. } = &row.content else {
@@ -91,7 +92,7 @@ impl Workspace {
             return;
         };
         let text = self.masked_body(&row, body);
-        let panel = self.layout.focused_panel().raw();
+        let (panel, view) = (at.panel.raw(), at.view());
         let field = cx.new(|cx| {
             let mut state = TextareaState::new(window, cx).auto_grow(1, MAX_LINES);
             state.set_value(text, window, cx);
@@ -100,7 +101,7 @@ impl Workspace {
                 InputAccessibility::new(Some(Role::MultilineTextInput))
                     .with_label(Some("Text of the message, read-only".into()))
                     .with_accessibility_id(Some(
-                        format!("kyubi.panel.timeline.{panel}.text.field").into(),
+                        format!("kyubi.panel.{view}.{panel}.text.field").into(),
                     )),
             );
             state
@@ -137,13 +138,14 @@ impl Workspace {
     }
 
     /// The panel's open message text.
-    pub(super) fn render_message_text(&self, p: u64) -> Option<AnyElement> {
+    pub(super) fn render_message_text(&self, at: MessagesAt) -> Option<AnyElement> {
+        let p = at.panel.raw();
         let field = self.text_dialogs.field(p)?;
         let mut context = KeyContext::default();
         context.add("MessageText");
         self.vim_context(field, &mut context);
         let t = &self.tokens;
-        let base = format!("kyubi.panel.timeline.{p}.text");
+        let base = format!("kyubi.panel.{}.{p}.text", at.view());
         Some(
             div()
                 .id(SharedString::from(format!("message-text-{p}")))

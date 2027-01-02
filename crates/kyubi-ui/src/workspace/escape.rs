@@ -10,7 +10,7 @@
 use gpui::{Context, OperatingSystem, Window};
 use gpui_base::TextSelection;
 
-use super::{PanelKind, Workspace, held_keys, text_select};
+use super::{Workspace, held_keys, text_select};
 
 impl Workspace {
     /// `app::Escape`.
@@ -51,7 +51,6 @@ impl Workspace {
     /// Whether the keys act on a selected message.
     pub(super) fn on_a_message(&self) -> bool {
         let panel = self.layout.focused_panel();
-        self.selection_shown(panel.raw())
-            && matches!(self.panel_kind(panel), PanelKind::Timeline(..))
+        self.selection_shown(panel.raw()) && self.messages_at(panel).is_some()
     }
 }

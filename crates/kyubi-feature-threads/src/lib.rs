@@ -373,8 +373,12 @@ static BINDINGS: [KeyBindingSpec; 30] = [
     bare(PANEL, "g p", "threads::FocusParent"),
     bare(PANEL, "q", "threads::Close"),
     bare(PANEL, "shift-s", "threads::ToggleSubscription"),
-    bare(PANEL, "r", "threads::ReplyInThread"),
-    bare(PANEL, "shift-r", "threads::MarkRead"),
+    // Vim's keys have `shift-r` for a reply, in a room and in a thread.
+    KeyBindingSpec {
+        layer: Layer::Kyubi,
+        ..bind(PANEL, "shift-r", "threads::MarkRead")
+    },
+    bare(PANEL, "g shift-u", "threads::MarkRead"),
     bare(PANEL, "n", "threads::NextUnread"),
     bare(PANEL, "shift-n", "threads::PrevUnread"),
     bare(PANEL, "j", "threads::SelectNext"),

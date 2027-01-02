@@ -660,7 +660,7 @@ fn a_command_waits_for_its_confirmations(cx: &mut TestAppContext) {
     w.asked().sent.clear();
     w.thread();
     w.typed("/help@gate");
-    w.asked().refusals = vec![SendError::NeedsConfirmation, SendError::ConfirmSend];
+    w.asked().refusals = vec![SendError::RootNeedsConfirmation, SendError::ConfirmSend];
     w.send();
     let asks = |w: &mut Window<'_>| thread_waiting(&w.workspace, w.cx).map(|(what, _)| what);
     assert_eq!(asks(&mut w).as_deref(), Some("pooled_thread_reply"));

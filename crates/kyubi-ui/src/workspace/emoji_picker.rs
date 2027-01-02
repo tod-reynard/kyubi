@@ -1390,7 +1390,7 @@ impl Workspace {
                 self.put_custom_emoji(at, &image, window, cx);
             }
             (For::Ticked, taken) => {
-                self.react_to_ticked(at.panel.raw(), reaction_key(taken), window, cx);
+                self.react_to_ticked(at, reaction_key(taken), window, cx);
             }
             (For::Reaction(key), taken) => match self.row_of(at, key).cloned() {
                 Some(row) => {

@@ -777,7 +777,7 @@ fn a_reply_shown_in_the_room_is_answered_in_its_thread(cx: &mut TestAppContext) 
     value.thread = Some(RowThread::Reply { thread: THREAD });
     feed(&w.ws, w.cx, vec![VectorDiff::Set { index: 0, value }]);
     w.settle();
-    w.asked().refusals = vec![SendError::NeedsConfirmation];
+    w.asked().refusals = vec![SendError::RootNeedsConfirmation];
     w.keys("b 1");
     let said = w.said().expect("why");
     assert!(

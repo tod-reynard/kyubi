@@ -67,7 +67,7 @@ impl Subject {
 /// A report to send.
 pub struct ReportCommand {
     /// The room it is about, or the room of the row it is about; for an
-    /// event or a sender, the room's live timeline must be open.
+    /// event or a sender, the timeline with the row must be open.
     pub room: RoomKey,
     /// What it reports.
     pub subject: Subject,

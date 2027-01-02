@@ -50,7 +50,7 @@ use matrix_sdk::ruma::events::room::encrypted::{self, OriginalSyncRoomEncryptedE
 use matrix_sdk::ruma::events::room::message::sanitize::remove_plain_reply_fallback;
 use matrix_sdk::ruma::events::room::message::{
     AddMentions, ForwardThread, MessageType, OriginalSyncRoomMessageEvent, Relation, ReplyMetadata,
-    RoomMessageEventContent, RoomMessageEventContentWithoutRelation,
+    ReplyWithinThread, RoomMessageEventContent, RoomMessageEventContentWithoutRelation,
 };
 use matrix_sdk::ruma::events::room::redaction::SyncRoomRedactionEvent;
 use matrix_sdk::ruma::events::sticker::StickerEventContent;
@@ -1138,13 +1138,15 @@ impl Answered {
     /// `content` as the reply to it, from what is held. It is what
     /// `Room::make_reply_event` makes of a message (matrix-sdk 0.20.1,
     /// `room/reply.rs`), which asks the homeserver for one that the event
-    /// cache lacks. `notify` is the bell's choice (D695). `None` if nothing
-    /// is held of it.
+    /// cache lacks. `notify` is the bell's choice (D695). In the thread of
+    /// `root` it answers the message there (D1437). `None` if nothing is held
+    /// of it, or it is in no such thread.
     pub(super) fn reply(
         &self,
         own: Option<&UserId>,
         content: RoomMessageEventContentWithoutRelation,
         notify: bool,
+        root: Option<&EventId>,
     ) -> Option<RoomMessageEventContent> {
         let event = self.message.as_ref()?.deserialize().ok()?;
         let AnySyncTimelineEvent::MessageLike(message) = &event else {
@@ -1159,7 +1161,11 @@ impl Answered {
         };
         let mentions = answer_mentions(own.map(|own| own == event.sender()), notify);
         let to = ReplyMetadata::new(event.event_id(), event.sender(), thread);
-        Some(content.make_reply_to(to, ForwardThread::Yes, mentions))
+        let Some(root) = root else {
+            return Some(content.make_reply_to(to, ForwardThread::Yes, mentions));
+        };
+        let of = thread.map_or_else(|| event.event_id(), |thread| &*thread.event_id);
+        (of == root).then(|| content.make_for_thread(to, ReplyWithinThread::Yes, mentions))
     }
 }
 
