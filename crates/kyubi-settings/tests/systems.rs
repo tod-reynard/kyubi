@@ -116,7 +116,7 @@ fn edit(target: Target, key: &str, op: EditOp) -> Edit {
     }
 }
 
-const ZOOM: &str = "appearance.zoom";
+const ZOOM: &str = "appearance.size.zoom";
 
 /// One file for three machines: each takes its own block, and the plain
 /// value where it has none. A setting no room may set can be in such a block,
@@ -127,20 +127,20 @@ fn a_block_holds_on_its_system_alone() {
         (
             "toml",
             "settings.toml",
-            "[appearance]\nzoom = 110\n\n[\"[os=windows]\".appearance]\nzoom = 125\n\n\
-             [\"[os=macos]\"]\nappearance.zoom = 90\n",
+            "[appearance.size]\nzoom = 110\n\n[\"[os=windows]\".appearance.size]\nzoom = 125\n\n\
+             [\"[os=macos]\"]\nappearance.size.zoom = 90\n",
         ),
         (
             "jsonc",
             "settings.jsonc",
-            "{ \"appearance.zoom\": 110, \"[os=windows]\": { \"appearance\": { \"zoom\": 125 } },\n\
-             \"[os=macos]\": { \"appearance.zoom\": 90 } }",
+            "{ \"appearance.size.zoom\": 110, \"[os=windows]\": { \"appearance\": { \"size\": { \"zoom\": 125 } } },\n\
+             \"[os=macos]\": { \"appearance.size.zoom\": 90 } }",
         ),
         (
             "yaml",
             "settings.yaml",
-            "appearance:\n  zoom: 110\n\"[os=windows]\":\n  appearance.zoom: 125\n\
-             \"[os=macos]\":\n  appearance.zoom: 90\n",
+            "appearance:\n  size:\n    zoom: 110\n\"[os=windows]\":\n  appearance.size.zoom: 125\n\
+             \"[os=macos]\":\n  appearance.size.zoom: 90\n",
         ),
     ] {
         let (_, mut settings) = load(&format!("holds-{format}"), &[(file, content)]);
@@ -162,7 +162,7 @@ fn a_room_takes_the_stores_system() {
         "rooms",
         &[(
             "settings.toml",
-            "[composer]\nsend_key = \"enter\"\n\n[\"[dm][os=windows]\".composer]\n\
+            "[writing.composer]\nsend_key = \"enter\"\n\n[\"[dm][os=windows]\".writing.composer]\n\
              send_key = \"ctrl-enter\"\n",
         )],
     );
@@ -173,8 +173,14 @@ fn a_room_takes_the_stores_system() {
         } else {
             "enter"
         };
-        assert_eq!(in_room(&settings, "composer.send_key", true), expected);
-        assert_eq!(in_room(&settings, "composer.send_key", false), "enter");
+        assert_eq!(
+            in_room(&settings, "writing.composer.send_key", true),
+            expected
+        );
+        assert_eq!(
+            in_room(&settings, "writing.composer.send_key", false),
+            "enter"
+        );
     }
 }
 
@@ -239,7 +245,7 @@ fn a_block_that_cannot_hold_is_reported() {
             "only a block of `[os=…]` alone",
         ),
     ] {
-        let content = format!("[\"{block}\"]\nappearance.zoom = 125\n");
+        let content = format!("[\"{block}\"]\nappearance.size.zoom = 125\n");
         let (_, mut settings) = load(&format!("wrong-{name}"), &[("settings.toml", &content)]);
         let found = &settings
             .file(&FileId::Application)
@@ -260,7 +266,7 @@ fn a_block_that_cannot_hold_is_reported() {
 /// the plain one with the next.
 #[test]
 fn an_edit_goes_to_the_block_that_holds_here() {
-    let original = "# mine\n[appearance]\nzoom = 100\n\n[\"[os=windows]\".appearance]\nzoom = 125 # far away\n";
+    let original = "# mine\n[appearance.size]\nzoom = 100\n\n[\"[os=windows]\".appearance.size]\nzoom = 125 # far away\n";
     let (dir, mut settings) = load("edit", &[("settings.toml", original)]);
     let write = |settings: &mut Settings, system, op| {
         settings.set_system(system);
@@ -293,9 +299,9 @@ fn an_edit_goes_to_the_block_that_holds_here() {
 /// value's stand-in would hold over a plain one (D147).
 #[test]
 fn an_edit_mends_a_value_of_the_block_that_cannot_be_read() {
-    let key = "network.require_tor";
+    let key = "network.tor.required";
     let content =
-        "[network]\nrequire_tor = false\n\n[\"[os=linux]\".network]\nrequire_tor = \"no\"\n";
+        "[network.tor]\nrequired = false\n\n[\"[os=linux]\".network.tor]\nrequired = \"no\"\n";
     let (_, mut settings) = load("mend", &[("settings.toml", content)]);
     assert_eq!(
         on_each(&mut settings, key),
@@ -317,8 +323,8 @@ fn an_edit_mends_a_value_of_the_block_that_cannot_be_read() {
 /// not.
 #[test]
 fn an_edit_beneath_a_block_that_cannot_be_read_is_refused() {
-    let key = "network.require_tor";
-    let content = "\"[os=linux]\" = 3\n\n[network]\nrequire_tor = false\n";
+    let key = "network.tor.required";
+    let content = "\"[os=linux]\" = 3\n\n[network.tor]\nrequired = false\n";
     let (dir, mut settings) = load("lost", &[("settings.toml", content)]);
     assert_eq!(
         on_each(&mut settings, key),
@@ -350,7 +356,7 @@ fn an_edit_beneath_a_block_that_cannot_be_read_is_refused() {
 /// the block in the sealed text.
 #[test]
 fn a_rooms_edit_holds_over_a_block_of_the_plain_file() {
-    let key = "composer.send_key";
+    let key = "writing.composer.send_key";
     let plain =
         format!("[rooms.\"{ROOM}\".\"[os=windows]\".composer]\nsend_key = \"ctrl-enter\"\n");
     let (_, mut settings) = load(
@@ -381,15 +387,15 @@ fn a_rooms_edit_holds_over_a_block_of_the_plain_file() {
 /// edit goes to its block there just the same (D620).
 #[test]
 fn an_edit_goes_to_the_block_beside_an_accounts_text() {
-    let key = "accounts.marker_tag";
+    let key = "accounts.names.tag";
     let content =
-        "[accounts]\nmarker_tag = \"P\"\n\n[\"[os=windows]\".accounts]\nmarker_tag = \"W\"\n";
+        "[accounts.names]\ntag = \"P\"\n\n[\"[os=windows]\".accounts.names]\ntag = \"W\"\n";
     let (_, mut settings) = load("beside", &[("accounts/acct-a/settings.toml", content)]);
     let held = |settings: &Settings| {
         let file = settings
             .file(&FileId::Account(ACCT.to_owned()))
             .expect("known");
-        assert!(!file.text.contains("marker_tag"), "{}", file.text);
+        assert!(!file.text.contains("accounts.names"), "{}", file.text);
         SYSTEMS.map(|system| {
             let name = match system {
                 System::Linux => "os=linux",
@@ -432,7 +438,7 @@ fn an_edit_goes_to_the_block_beside_an_accounts_text() {
 /// block for this system there, and not into it (D146, D620).
 #[test]
 fn old_values_of_a_room_do_not_replace_a_sealed_block() {
-    let key = "composer.send_key";
+    let key = "writing.composer.send_key";
     let plain = format!("[rooms.\"{ROOM}\".composer]\nsend_key = \"ctrl-enter\"\n");
     let (_, mut settings) = load(
         "fold-beneath",

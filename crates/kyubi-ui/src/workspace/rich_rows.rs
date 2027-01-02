@@ -105,7 +105,7 @@ use crate::settings::SettingsGlobal;
 use crate::settings_editor;
 use crate::snapshot::RichSnap;
 use crate::syntax::{self, Syntax};
-use crate::theme::{OUTLINE, TEXT, Tokens, scaled, spaced};
+use crate::theme::{OUTLINE, TEXT, Tokens, fonts, scaled, spaced};
 
 pub(super) mod document;
 mod topic_text;
@@ -2470,16 +2470,17 @@ impl Workspace {
         self.with_file_facts(p, place, row, body)
     }
 
-    /// The drawn text of `row` in the colour of its kind: a notice, which
-    /// programs send, is fainter than what people say (D492). Links,
-    /// mentions and colours the sender chose keep theirs.
+    /// The drawn text of `row` in the font of messages (D1212) and in the
+    /// colour of its kind: a notice, which programs send, is fainter than what
+    /// people say (D492). Links, mentions and colours the sender chose keep
+    /// theirs.
     fn toned(&self, row: &TimelineRow, text: AnyElement) -> AnyElement {
-        if is_notice(row) {
-            let quiet = div().min_w_0().text_color(self.tokens.text_muted);
-            quiet.child(text).into_any_element()
-        } else {
-            text
-        }
+        div()
+            .min_w_0()
+            .font_family(fonts::messages())
+            .when(is_notice(row), |d| d.text_color(self.tokens.text_muted))
+            .child(text)
+            .into_any_element()
     }
 
     /// [`Self::render_body`] and [`Self::render_panel_body`], in a panel
@@ -2849,7 +2850,7 @@ impl Workspace {
             .styles
             .iter()
             .filter(|(_, s)| s.code)
-            .map(|(r, _)| (r.clone(), crate::theme::fonts::code()))
+            .map(|(r, _)| (r.clone(), fonts::code()))
             .collect();
         let (drawn, blanks) = block.masked_text(revealed);
         let faces = crate::emoji::merge(&code, &blanks);
@@ -3028,7 +3029,7 @@ impl Workspace {
                 .border(OUTLINE)
                 .border_color(t.divider)
                 .bg(t.code_background)
-                .font_family(crate::theme::fonts::code())
+                .font_family(fonts::code())
                 .text_size(scaled(11.5)),
             BlockKind::Small => line.text_xs().text_color(t.text_muted),
             BlockKind::Text | BlockKind::Rule => line,

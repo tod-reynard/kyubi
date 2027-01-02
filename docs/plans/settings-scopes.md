@@ -68,7 +68,7 @@ Read in the source on 2026-12-21.
   ([D54](../architecture.md#decision-records)), so no room ID reaches
   the interface. That works today for attachments, receipts, media
   loading, notifications and module flags. Some room settings have no
-  reader at all yet, such as `composer.send_key` (TODO.md).
+  reader at all yet, such as `writing.composer.send_key` (TODO.md).
 - **What identifies anyone in the files today.** An account's directory
   is named by a random `acct-id`, so the account is not named. Room and
   space tables in its file are keyed by the real room ID, in plain text.
@@ -99,31 +99,32 @@ Nothing is `application` because only one value has been needed so far.
 
 | Setting | Proposed | Why, and what it needs |
 |---|---|---|
-| `appearance.mode`, `.focus_mark`, `.expand_palette`, `.emoji` | `profile` | A window has one profile. Two open windows need Q424 |
+| `appearance.colours.mode`, `.focus_mark`, `.expand_palette`, `.emoji` | `profile` | A window has one profile. Two open windows need Q424 |
 | `appearance.identity_colours.*` (32) | `profile` | As above |
-| `network.require_tor` | `profile` | It is `tighten-only`: "all profiles" on cannot be turned off by a profile, and a profile can require Tor for its own accounts. Resolved for each account at launch, not once for all; a value that does not resolve stops the launch, as before |
-| `network.direct.ipv4_only` | `account` | The network policy it refines is per account. Never a room or space |
+| `network.tor.required` | `profile` | It is `tighten-only`: "all profiles" on cannot be turned off by a profile, and a profile can require Tor for its own accounts. Resolved for each account at launch, not once for all; a value that does not resolve stops the launch, as before |
+| `network.connections.ipv4_only` | `account` | The network policy it refines is per account. Never a room or space |
 | `privacy.clipboard.secret_clear_secs` | `profile` | Read at each copy |
-| `privacy.attachments.max_dimension`, `.jpeg_quality` | `room` | The room's other attachment settings are read together with them |
+| `writing.images.max_dimension`, `.jpeg_quality` | `room` | The room's other attachment settings are read together with them |
 | `privacy.attachments.review` | `room` | Needs a safety order, `always` before `when-unclean`, so that a space someone else controls cannot switch the review off |
-| `keymap.preset` | `profile`, later | GPUI has one keymap per process. [keybindings-and-actions.md](keybindings-and-actions.md) already designs scoped bindings through an opaque key-context tag; this waits for it |
-| `log.filter` | stays | One log per process |
+| `controls.keyboard.preset` | `profile`, later | GPUI has one keymap per process. [keybindings-and-actions.md](keybindings-and-actions.md) already designs scoped bindings through an opaque key-context tag; this waits for it |
+| `advanced.logs.filter` | stays | One log per process |
 | `network.tor.detect_environment` | stays | A fact about the machine, read before any account |
 | `privacy.attachments.ffmpeg_path` | stays | The path of a program on this machine, approved once. Removed on 2026-12-26 (D852) |
 | `privacy.timing.startup_delay_max_secs` | stays | Under D134 it bounds the delays between profiles, which no profile may lower |
-| `window.default_profile` | stays | Chooses the profile; D134 replaces it with `application.start_profile` |
+| `window.default_profile` | stays | Chooses the profile; D134 replaces it with `general.start.profile` |
 
 That is 42 raised now, one later and five left.
 
 ### Settings designed but not yet registered
 
 - To `profile`: `appearance.light_theme`, `appearance.dark_theme`,
-  `network.default_policy`, `accounts.cross_verify` (D134 allows pairs
-  within one profile only).
-- To `account`: `accounts.store_profile`.
+  `network.connections.default_policy`,
+  `security.encryption.cross_verify` (D134 allows pairs within one
+  profile only).
+- To `account`: `advanced.storage.store_profile`.
 - Staying `application`: `network.tor.bridges`, `.transports` and
-  `.dormant_when_idle` (one Tor helper), `privacy.at_rest.key_storage`
-  (one state key), `settings.new_file_format`.
+  `.dormant_when_idle` (one Tor helper), `security.lock.key_storage`
+  (one state key), `advanced.files.new_file_format`.
 - A zoom level, when it is added: `profile`.
 
 ### Settings that stop at the profile or account
@@ -132,9 +133,9 @@ Nearly all of these stay, because nothing narrower exists for the value
 to act on. `encryption.*` is fixed when the account's client is built.
 Presence, the device name and the timezone are one value per account on
 the server. `privacy.screen_capture.exclude` protects a whole window.
-`keyboard.*` acts on the window. `threads.open_in` and
-`threads.tab_replaces` go from `profile` to `room`, since a thread is
-opened from a room's timeline.
+`keyboard.*` acts on the window. `messages.threads.open_in` and
+`messages.threads.tab_replaces` go from `profile` to `room`, since a
+thread is opened from a room's timeline.
 
 ### "All profiles" and the profile
 
@@ -244,14 +245,14 @@ quiet", "Space (not pinned)" or "This profile".
 
 A **preset** is a named group of settings that rooms, spaces and
 accounts can use. The word is always qualified where it could be taken
-for the keymap's `keymap.preset`. "Tag" is avoided: Matrix has room
-tags, and settings metadata has tags.
+for the keymap's `controls.keyboard.preset`. "Tag" is avoided: Matrix
+has room tags, and settings metadata has tags.
 
 ```toml
 # In the "All profiles" file or a profile's file.
 [presets.quiet]
-"notifications.sound" = "none"
-"timeline.show_membership_events" = false
+"notifications.messages.sound" = "none"
+"messages.timeline.show_membership_events" = false
 ```
 
 - **Content.** Only settings whose max scope is `room`, without
@@ -313,7 +314,7 @@ the sealed value.
 ## Work
 
 1. Done 2026-12-21: the owner's answers and the documentation. D145's
-   timing rule and `application.start_profile` wait for D134.
+   timing rule and `general.start.profile` wait for D134.
 2. Done 2026-12-21, but for the two `threads` settings, whose room
    values need the thread module's room lookup (D54) and come with step
    5: the max scopes, the safety order of `privacy.attachments.review`,

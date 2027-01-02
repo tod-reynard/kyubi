@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Sends from a timeline panel under the send-as check, and the
-//! confirmation `composer.confirm_send` asks for
+//! confirmation `writing.composer.confirm_send` asks for
 //! ([accounts-and-crypto.md, Never sending from the wrong account](../../../docs/accounts-and-crypto.md#never-sending-from-the-wrong-account);
 //! D25).
 //!
@@ -188,7 +188,7 @@ impl PendingSend {
 
 /// The confirmation's text: it names the account the send goes out as.
 pub(super) fn confirm_text(label: &str) -> String {
-    format!("Send as {label}? composer.confirm_send asks before this account sends.")
+    format!("Send as {label}? writing.composer.confirm_send asks before this account sends.")
 }
 
 /// The same for `pending`: a command to a bot names the bot too.
@@ -198,7 +198,7 @@ pub(super) fn question(pending: &PendingSend, label: &str, reader: Reader) -> St
         |bot| {
             let bot = bot.said(reader);
             format!(
-                "Send as {label} to {bot}? composer.confirm_send asks before this account sends."
+                "Send as {label} to {bot}? writing.composer.confirm_send asks before this account sends."
             )
         },
     )

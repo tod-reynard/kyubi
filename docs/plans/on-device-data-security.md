@@ -48,7 +48,7 @@ between that baseline and strong on-device protection:
    `crates/kyubi/src/main.rs:476-481` aborts if no keyring opens, and
    users who distrust the OS keyring cannot choose a passphrase.
    - *Recommendation:* Make passphrase mode a first-class onboarding
-     choice (`privacy.at_rest.key_storage = "passphrase"`) as well as an
+     choice (`security.lock.key_storage = "passphrase"`) as well as an
      automatic fallback, backed by an authenticated `<data>/keys.enc`
      envelope (`KYK1`, RFC 9106 Argon2id wrapping the existing random
      32-byte `StateKey` and per-account `StoreKey`s). Because keys are
@@ -123,7 +123,7 @@ between that baseline and strong on-device protection:
    non-identifier dependency text. Meanwhile, `crates/kyubi/src/logs.rs`
    keeps `Redactor.key` in an unzeroized `[u8; 32]` and allocates
    unzeroized pre-redaction scratch strings.
-   - *Recommendation:* Keep `privacy.logs.to_file = false` by default.
+   - *Recommendation:* Keep `advanced.logs.to_file = false` by default.
      When enabled, write framed 256-bit `XChaCha20-Poly1305` streams
      (`KYL1`, keyed from `StateKey` via domain-separated BLAKE3, zero
      new crates, post-quantum symmetric) under `<cache>/logs/`. Gate
@@ -189,7 +189,7 @@ Checked in repository sources on **2026-12-10**:
 - **Logging (`crates/kyubi/src/logs.rs`,
   `crates/kyubi-ui/src/logs.rs`):** `RingLayer` runs every string
   through `kyubi-core::redact` and pushes records to an in-memory
-  `LogRing` (4,096 records). File writing for `privacy.logs.to_file` is
+  `LogRing` (4,096 records). File writing for `advanced.logs.to_file` is
   not wired yet (`to_json` is `#[cfg(test)]`), `kyubi logs <file>`
   currently parses plain JSON Lines, `Redactor.key` is an unzeroized
   `[u8; 32]`, and `Collect::record_debug` / `Redactor::redact` allocate
@@ -363,7 +363,7 @@ passphrase where a keyring works, 2.4's cooldown, change, migration and
 reset, key files, and everything after section 2.
 
 [D14](../architecture.md#decision-records) already decided that Kyubi
-supports a passphrase-backed key store (`privacy.at_rest.key_storage`:
+supports a passphrase-backed key store (`security.lock.key_storage`:
 `keyring` | `passphrase`), and `kyubi-core::storage` already proves
 `choose_secret_store` (ST-3, ST-4). This section turns that outline into
 an implementable specification that treats passphrase mode as an
@@ -514,8 +514,8 @@ Key properties of `KYK1`:
   - If the OS keyring cannot open on startup, onboarding pre-selects
     **Kyubi Passphrase** and displays the `keyring_unavailable` notice
     (ST-4).
-- **Startup gate:** When `privacy.at_rest.key_storage = "passphrase"`
-  (or `keys.enc` exists and keyring is unavailable), `kyubi` opens the
+- **Startup gate:** When `security.lock.key_storage = "passphrase"` (or
+  `keys.enc` exists and keyring is unavailable), `kyubi` opens the
   window directly onto the **Unlock** screen (`ViewKind::LockScreen`,
   Section 3) *before* opening `AccountBook`, `accounts.enc`, any
   `AccountActor`, or `kyubi-tor`.
@@ -549,7 +549,7 @@ Key properties of `KYK1`:
        keyring entry.
     3. Prompt for new passphrase (and optional keyfiles); seal and
        atomically write `<data>/keys.enc`; verify open.
-    4. Write `privacy.at_rest.key_storage = "passphrase"` to application
+    4. Write `security.lock.key_storage = "passphrase"` to application
        settings.
     5. Delete `app/state-key`, `acct-*/store-key` and `acct-*/session`
        from `OsKeyring`. (If crash occurs before step 5, next start sees
@@ -559,7 +559,7 @@ Key properties of `KYK1`:
     1. Open `OsKeyring` and verify write/read-back with a probe entry.
     2. Write `StateKey` and all `StoreKey`s to `OsKeyring`, verify
        read-back of every entry.
-    3. Write `privacy.at_rest.key_storage = "keyring"` to application
+    3. Write `security.lock.key_storage = "keyring"` to application
        settings.
     4. Overwrite `<data>/keys.enc` with zeros, `sync_all`, and remove
        it.
@@ -592,7 +592,7 @@ Key properties of `KYK1`:
 **Default posture:**
 
 - Under `passphrase` mode: enabled by default at **15 minutes** idle
-  (`privacy.at_rest.auto_lock_minutes = 15`), plus
+  (`security.lock.auto_lock_minutes = 15`), plus
   `lock_on_screen_lock = true` and `lock_on_sleep = true`.
 - Under `keyring` mode: **off by default** (`auto_lock_minutes = 0`),
   opt-in. Why: automatically locking a chat client in keyring mode would
@@ -648,9 +648,9 @@ cryptographic lock):
      `OlmMachine`), `StoreKey`, `StoredSession`, and `KeyPool` members.
 5. **Flush and close encrypted logs, wipe in-memory logs, and drop all
    keys:**
-   - If `privacy.logs.to_file` is active, flush any pending records into
-     a `Final` `KYL1` frame, close the file handles, and zeroize every
-     active log `FileKey` and `LogRootKey` (Section 6.1).
+   - If `advanced.logs.to_file` is active, flush any pending records
+     into a `Final` `KYL1` frame, close the file handles, and zeroize
+     every active log `FileKey` and `LogRootKey` (Section 6.1).
    - Clear and zeroize `LogRing` and drop `Redactor`'s locked BLAKE3 tag
      key (rotating to a fresh key on unlock; Section 6.4).
    - Drop `AccountBook`, `StateKey`, `PassphraseStore` (KEK + all
@@ -692,8 +692,8 @@ shell, which consults `kyubi-core::lock`:
   D25).
 - **Inactivity timer:** Record monotonic `Instant` on every GPUI
   keyboard, pointer, and scroll event across any Kyubi window; check
-  every 15 seconds against `privacy.at_rest.auto_lock_minutes`. (Do
-  *not* poll OS-wide input hooks by default—measuring Kyubi's own input
+  every 15 seconds against `security.lock.auto_lock_minutes`. (Do *not*
+  poll OS-wide input hooks by default—measuring Kyubi's own input
   requires zero special macOS Input Monitoring permissions and avoids
   privacy-sensitive global input APIs.)
 - **OS screen lock and sleep/hibernate (checked 2026-12-10):**
@@ -1041,7 +1041,7 @@ rows and temporary query sorts stop leaving plaintext residue on disk.
 ## 6. Encrypted opt-in log files and hardened in-memory logs (D74)
 
 [D74](../architecture.md#decision-records) (**decided** 2026-12-10)
-requires that when `privacy.logs.to_file` is enabled, on-disk log files
+requires that when `advanced.logs.to_file` is enabled, on-disk log files
 are encrypted at rest, `kyubi logs` authenticates through whatever gate
 the active key storage requires, `kyubi-ctl` stays unencrypted unless
 testing log encryption itself, and in-memory logs share Kyubi's memory
@@ -1050,7 +1050,7 @@ are **proposed**.
 
 ### 6.1 On-disk log format: `KYL1` framed AEAD stream
 
-`privacy.logs.to_file` stays `false` by default (nothing reaches disk).
+`advanced.logs.to_file` stays `false` by default (nothing reaches disk).
 When enabled, Kyubi writes redacted JSON Lines inside framed
 `XChaCha20-Poly1305` streams under `<cache>/logs/` (`app.log.enc` and
 `<acct-id>.log.enc`, keeping D23 identifier-free file names). Framing
@@ -1213,11 +1213,11 @@ Keep `KYL1` framing decisions in `kyubi-core` (D15):
 
 | Key | Values | Merge | Default | Notes |
 |---|---|---|---|---|
-| `privacy.at_rest.key_storage` | `keyring`, `passphrase` | `replace` | `keyring` | Existing key ([configuration.md](../configuration.md)); `keyring` falls back to `passphrase` if no keyring opens |
+| `security.lock.key_storage` | `keyring`, `passphrase` | `replace` | `keyring` | Existing key ([configuration.md](../configuration.md)); `keyring` falls back to `passphrase` if no keyring opens |
 | `privacy.at_rest.passphrase_kdf` | `standard` (64 MiB/t=3), `strong` (256 MiB/t=4) | `tighten-only` | `standard` | Applies on creation and passphrase change |
-| `privacy.at_rest.auto_lock_minutes` | integer `0..=1440` | `tighten-only` (smaller non-zero safer; `0` = off is least safe) | `0` (`keyring`), `15` (`passphrase`) | Auto-lock inactivity threshold |
-| `privacy.at_rest.lock_on_screen_lock` | `bool` | `tighten-only` (`true` safer) | `false` (`keyring`), `true` (`passphrase`) | Lock on OS session lock |
-| `privacy.at_rest.lock_on_sleep` | `bool` | `tighten-only` (`true` safer) | `false` (`keyring`), `true` (`passphrase`) | Lock on OS suspend/hibernate |
+| `security.lock.auto_lock_minutes` | integer `0..=1440` | `tighten-only` (smaller non-zero safer; `0` = off is least safe) | `0` (`keyring`), `15` (`passphrase`) | Auto-lock inactivity threshold |
+| `security.lock.lock_on_screen_lock` | `bool` | `tighten-only` (`true` safer) | `false` (`keyring`), `true` (`passphrase`) | Lock on OS session lock |
+| `security.lock.lock_on_sleep` | `bool` | `tighten-only` (`true` safer) | `false` (`keyring`), `true` (`passphrase`) | Lock on OS suspend/hibernate |
 | `privacy.at_rest.require_os_biometrics` | `bool` | `tighten-only` (`true` safer) | `false` | macOS Data Protection Keychain `RequireUserPresence` / Windows TPM UI policy |
 | `privacy.at_rest.secret_memory` | `mlock`, `memfd-secret` | `replace` | `mlock` | Linux only for `memfd-secret`; forces `lock_on_sleep` check |
 | `privacy.at_rest.full_db_encryption` | `bool` | `tighten-only` (`true` safer) | `true` (once Phase 4 lands) | Controls SQLite3MC page-level encryption |
@@ -1259,7 +1259,7 @@ zero-identifier `Snapshot`:
 | Phase | Deliverables | Dependencies & spikes |
 |---|---|---|
 | **Phase 0 (Wire existing M2/M6 gaps)** | Wire startup `0700` + owner check (Q159) and Windows DACL check (ST-1) on `<config>`, `<data>`, `<cache>`; wire `kyubi-platform::harden_process` (`RLIMIT_CORE`, `PR_SET_DUMPABLE`, WER flags + `WerAddExcludedApplication`); wire `Client::pause().await` in `actor.rs` shutdown; wire `session/windows.enc`; wrap `Collect::record_debug` / `Redactor::redact` scratch buffers and `LogRing` eviction in `Zeroizing` | Low risk; mostly closes existing items in `TODO.md` |
-| **Phase 1 (First-class Passphrase mode & encrypted opt-in logs)** | `KYK1` `keys.enc` reader/writer + `PassphraseStore` + `kyubi-core::storage` `ST-18`..`ST-23` proofs; onboarding choice; `LockScreen` startup unlock gate; `ChangePassphrase` & `MigrateKeyStorage`; optional keyfiles; `KYL1` encrypted `privacy.logs.to_file` sink and authenticated `kyubi logs <file>` CLI (D74) | Uses already-pinned `argon2` 0.6.0, `blake3` and `chacha20poly1305` 0.11.0 |
+| **Phase 1 (First-class Passphrase mode & encrypted opt-in logs)** | `KYK1` `keys.enc` reader/writer + `PassphraseStore` + `kyubi-core::storage` `ST-18`..`ST-23` proofs; onboarding choice; `LockScreen` startup unlock gate; `ChangePassphrase` & `MigrateKeyStorage`; optional keyfiles; `KYL1` encrypted `advanced.logs.to_file` sink and authenticated `kyubi logs <file>` CLI (D74) | Uses already-pinned `argon2` 0.6.0, `blake3` and `chacha20poly1305` 0.11.0 |
 | **Phase 2 (Auto-lock)** | `kyubi-core::lock` (`LK-1`..`LK-8`); `app::Lock` action; inactivity timer; Windows/macOS/Linux (`systemd-logind` delay lock) sleep & screen-lock monitors; full actor/cache/UI/`LogRing` teardown, `KYL1` `Final` flush and `Redactor` key rotation on lock | Depends on Phase 1 for cryptographic unlock |
 | **Phase 3 (Keyring upgrades & memory hardening)** | macOS Data Protection Keychain (`protected` + signed `.app` migration); Linux `oo7` 0.7.3 + Flatpak manifest; Windows `OWNER RIGHTS` process DACL + safe `SetProcessMitigationPolicy` + optional CNG TPM wrap (including `kyubi logs` OS auth prompts); `kyubi-platform::secret_mem` (`SecretBuf` for keys and `Redactor.key`, `mlock`, `MADV_DONTDUMP`, `MADV_WIPEONFORK`, opt-in `memfd_secret`) | Spikes: (a) Windows process DACL with `S-1-3-4` vs GPUI/Direct3D11 + NVDA/Narrator UI Automation; (b) `oo7` attribute parity with existing `zbus-secret-service-keyring-store` entries and BSD build check; (c) Windows CNG TPM `NCrypt` + `NCRYPT_UI_FORCE_HIGH_PROTECTION_FLAG` UX |
 | **Phase 4 (Full SQLite database encryption)** | Spike `sqlite3mc-src` 207.1.0 + `sqlite3_auto_extension` + `sqlite3_key_v2` (ChaCha20-Poly1305, `SQLITE_TEMP_STORE=3`, `SQLITE_DEFAULT_SECURE_DELETE=1`) against `kyubi-matrix` T1a/e2e tests; benchmark double-encryption vs page-only; upstream `on_connect` to `matrix-sdk-sqlite` and `bundled-sqlite3mc` to `libsqlite3-sys`; ship automatic migration for existing stores | Spike before D-record for `[patch.crates-io]` on `libsqlite3-sys` (if upstreaming has not landed yet); confirm `deny.toml` licences and Windows MSVC + Linux CI compilation |

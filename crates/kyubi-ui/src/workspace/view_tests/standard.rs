@@ -157,7 +157,7 @@ fn a_room_that_is_only_read_takes_nothing(cx: &mut TestAppContext) {
     cx.update(|cx| crate::features::install(kyubi_feature_api::registry::Modules::collect(), cx));
     let (workspace, cx) = room(cx, STANDARD);
     fed(&workspace, cx, 3);
-    setting_of(&workspace, cx, "composer.read_only", [true, true]);
+    setting_of(&workspace, cx, "writing.composer.read_only", [true, true]);
     cx.simulate_input("a");
     assert!(!writing(&workspace, cx));
     let said = cx.update(|_, cx| workspace.read(cx).status.as_ref().map(ToString::to_string));

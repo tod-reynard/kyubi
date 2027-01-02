@@ -450,7 +450,7 @@ async fn only_what_the_account_may_change_is_changed() {
 }
 
 /// A settings route that has Markdown on in threads alone, and has
-/// `composer.confirm_send` ask there as `confirm` says.
+/// `writing.composer.confirm_send` ask there as `confirm` says.
 fn in_threads(confirm: &'static str) -> RoomSettingsLookups {
     let (route, mut asked) = RoomSettingsLookups::channel();
     tokio::spawn(async move {
@@ -459,10 +459,10 @@ fn in_threads(confirm: &'static str) -> RoomSettingsLookups {
                 continue;
             };
             let value = |key: &String| match key.as_str() {
-                "composer.markdown" => Some(json!(lookup.facts.thread)),
-                "composer.confirm_send" if lookup.facts.thread => Some(json!(confirm)),
-                "composer.confirm_send" => Some(json!("never")),
-                "composer.read_only" => Some(json!(false)),
+                "writing.composer.markdown" => Some(json!(lookup.facts.thread)),
+                "writing.composer.confirm_send" if lookup.facts.thread => Some(json!(confirm)),
+                "writing.composer.confirm_send" => Some(json!("never")),
+                "writing.composer.read_only" => Some(json!(false)),
                 _ => None,
             };
             let answer = lookup.keys.iter().map(value).collect();

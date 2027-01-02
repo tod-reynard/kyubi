@@ -302,7 +302,7 @@ fn failure_text(failure: AddFailure) -> &'static str {
              rooms."
         }
         AddFailure::TorRequired => {
-            "The setting network.require_tor is on, and this account would not use Tor. Nothing \
+            "The setting network.tor.required is on, and this account would not use Tor. Nothing \
              was sent."
         }
         AddFailure::Credentials => "The homeserver refused the username or the password.",
@@ -802,7 +802,7 @@ impl Workspace {
         (offer, chosen)
     }
 
-    /// `network.default_policy`; Tor where it cannot be read.
+    /// `network.connections.default_policy`; Tor where it cannot be read.
     pub(super) fn default_connection(&self, cx: &gpui::App) -> NetworkPolicy {
         use kyubi_settings::groups::{DefaultPolicy, Network};
         let Some(settings) = cx.try_global::<SettingsGlobal>() else {
@@ -1105,7 +1105,7 @@ impl Workspace {
 
     /// `add_account::OpenPage`: hands the login page to the system's
     /// browser, where the core lets this account (AA-7), asked again with
-    /// `network.require_tor` as it stands, as for any link (LA-2, LA-6).
+    /// `network.tor.required` as it stands, as for any link (LA-2, LA-6).
     fn open_login_page(&mut self, panel: u64, cx: &Context<'_, Self>) {
         let Some(sending) = self.adding.get(panel).and_then(|f| f.sending.as_ref()) else {
             return;
@@ -1136,12 +1136,12 @@ impl Workspace {
                 .stack(&kyubi_settings::store::Context::Window {
                     profile: self.window_profile(),
                 })
-                .and_then(|stack| stack.group::<kyubi_settings::groups::Network>())
+                .and_then(|stack| stack.group::<kyubi_settings::groups::Tor>())
                 .ok()
         });
         network.map_or(PanelPolicy::Unknown, |group| PanelPolicy::Known {
             policy,
-            require_tor: group.require_tor,
+            require_tor: group.required,
         })
     }
 

@@ -8,8 +8,8 @@
 //! The supervisor in `kyubi-net` starts it with
 //! `--state-dir <dir> --cache-dir <dir> --port-hint <port>` and talks to it
 //! in newline-delimited JSON ([`protocol`]): stdin carries `configure`,
-//! `add_client`, `remove_client`, `dormant` and `shutdown`; stdout carries
-//! `listening`, `bootstrap` and `error`. EOF on stdin ends the helper, so a
+//! `add_client`, `remove_client`, `circuits`, `dormant` and `shutdown`; stdout
+//! carries `listening`, `bootstrap`, `circuits` and `error`. EOF on stdin ends the helper, so a
 //! crashed GUI leaves none behind. stderr carries log lines that name no
 //! host, credential or slot.
 //!
@@ -294,6 +294,11 @@ impl State {
                 bridges,
                 transports,
             } => {
+                // Before arti gets them, so that no circuit through one is ever
+                // told with its address.
+                if !bridges.is_empty() {
+                    self.slots.uses_bridges();
+                }
                 let config = match tor::config(&self.base, &bridges, &transports) {
                     Ok(config) => config,
                     Err(e) => return self.error("configure", &e.0),
@@ -336,6 +341,10 @@ impl State {
                 if !in_map && !had_client {
                     self.error("remove_client", "no such slot");
                 }
+            }
+            Incoming::Circuits { ask, slot } => {
+                let circuits = self.slots.circuits(slot);
+                let _sent = self.out.send(Outgoing::Circuits { ask, circuits });
             }
             Incoming::Dormant { mode } => {
                 if let Some(client) = &self.client {
@@ -438,4 +447,44 @@ fn percent(frac: f32) -> u8 {
     )]
     let p = scaled as u8;
     p
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A `configure` with bridges has the first relay of every circuit told
+    /// as the user's bridge from then on, even where arti refuses the lines
+    /// (D1351).
+    #[tokio::test]
+    async fn bridges_are_noted_before_arti_gets_them() {
+        let dir = std::env::temp_dir().join("kyubi-tor-bridges-test");
+        let (out, mut told) = mpsc::unbounded_channel();
+        let map = CredentialMap::new(&[]).expect("an empty map");
+        let mut state = State {
+            base: tor::Base {
+                state_dir: dir.join("state"),
+                cache_dir: dir.join("cache"),
+                network: serde_json::Map::new(),
+            },
+            client: None,
+            map: Arc::new(Mutex::new(map)),
+            slots: tor::Slots::default(),
+            out,
+        };
+        assert!(!state.slots.has_bridges());
+        let message = Incoming::Configure {
+            bridges: vec!["not a bridge line".to_owned()],
+            transports: std::collections::BTreeMap::new(),
+        };
+        state.handle(message).await;
+        assert!(state.slots.has_bridges());
+        assert!(matches!(
+            told.try_recv(),
+            Ok(Outgoing::Error {
+                kind: "configure",
+                ..
+            })
+        ));
+    }
 }

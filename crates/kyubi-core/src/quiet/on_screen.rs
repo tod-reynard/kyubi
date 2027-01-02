@@ -213,7 +213,7 @@ pub fn on_screen(place: Place, screen: &ScreenFacts) -> (seen: bool)
 
 /// Takes back what would be shown of a message that is on screen. `seen` is
 /// [`on_screen`]'s answer for it, and `anyway` whether the user wants to be
-/// notified all the same (`notifications.when_on_screen`).
+/// notified all the same (`notifications.messages.when_on_screen`).
 ///
 /// QT-14: an answer that shows nothing keeps its reason. One that shows a
 /// notification, new or merged, stays as it is unless the message is seen and

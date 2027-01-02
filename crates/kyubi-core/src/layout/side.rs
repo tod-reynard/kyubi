@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! One view beside a room (LT-61 to LT-64, D961): what the shell opens from a
-//! room, or from a view of one, when `tabs.keep_previews` is `when-asked`.
+//! room, or from a view of one, when `interface.tabs.keep_previews` is `when-asked`.
 //!
 //! Room info, a search, the members, a person, the thread list, a message's
 //! source and a thread then share the room's one place. The panel there
@@ -60,7 +60,7 @@ verus! {
 pub enum SidePlace {
     /// Beside the room, in its thread place (LT-30).
     Beside,
-    /// In the room's own tab group, as `threads.open_in = "tab"` has a thread
+    /// In the room's own tab group, as `messages.threads.open_in = "tab"` has a thread
     /// (LT-43).
     OwnGroup,
 }
@@ -900,7 +900,7 @@ impl Layout {
     /// D961), and returns the panel that was focused or made. The room is the
     /// timeline [`Self::side_opener`] gives for `from`, the panel it is asked
     /// from, and the navigator's panel `nav`. The shell asks it when
-    /// `tabs.keep_previews` is `when-asked`.
+    /// `interface.tabs.keep_previews` is `when-asked`.
     ///
     /// A context that is already open is focused and nothing is made (LT-19);
     /// that pushes nothing onto the undo stack, and a preview it finds stays
@@ -1631,7 +1631,7 @@ pub proof fn lemma_lt62_the_first_view_opens_as_a_thread_does(
     m.lemma_panel(t);
 }
 
-/// LT-62, D961: with `threads.open_in = "tab"`, "a thread that is first is a tab
+/// LT-62, D961: with `messages.threads.open_in = "tab"`, "a thread that is first is a tab
 /// of the room's own group". Timeline `t` of the centre has no view, and its
 /// group holds no other timeline's. The new panel is the tab after the active
 /// one there and has the focus; no panel leaves, no group is made, and no link.

@@ -7,9 +7,9 @@
 //!
 //! The user pauses an account and connects it again, in its place: it keeps
 //! its number, its panels and what they show. An account whose
-//! `accounts.start_mode` is `on-demand` rests until the user turns to it,
+//! `accounts.connection.start_mode` is `on-demand` rests until the user turns to it,
 //! and pauses by itself once it was unused for as long as
-//! `accounts.idle_pause_minutes` says and a random time more.
+//! `accounts.connection.idle_pause_minutes` says and a random time more.
 //!
 //! This file tells what happened and when: which act moved the focus, how
 //! long an account was unused, whether something of it is under way. What
@@ -46,7 +46,7 @@ use crate::views::ViewKind;
 use crate::waking::{Asked, Look, after_waking};
 
 /// The setting that says when an account connects.
-const START_MODE: &str = "accounts.start_mode";
+const START_MODE: &str = "accounts.connection.start_mode";
 
 /// How soon a pause must be asked for again to be done although something
 /// waits to be sent.

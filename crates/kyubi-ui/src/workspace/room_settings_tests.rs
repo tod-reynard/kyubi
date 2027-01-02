@@ -36,8 +36,8 @@ use crate::text_edit::Whose;
 use crate::text_editor::Opened;
 
 const AUTOLOAD: &str = "privacy.media.autoload";
-const TYPING: &str = "privacy.typing.send";
-const QUALITY: &str = "privacy.attachments.jpeg_quality";
+const TYPING: &str = "privacy.activity.typing_notices";
+const QUALITY: &str = "writing.images.jpeg_quality";
 
 pub(super) type Inbox = Arc<Mutex<Vec<Command>>>;
 
@@ -328,7 +328,7 @@ fn a_rooms_settings_are_changed_from_its_menu(cx: &mut TestAppContext) {
     w.serve();
     let keys: Vec<&str> = w.shown().0.iter().map(|r| r.key).collect();
     assert!(keys.contains(&AUTOLOAD) && keys.contains(&TYPING));
-    assert!(!keys.contains(&"network.require_tor"), "{keys:?}");
+    assert!(!keys.contains(&"network.tor.required"), "{keys:?}");
     assert_eq!(w.row(TYPING), is("false", "default", None));
 
     // By the keyboard: a checkbox turns over once the account has done it,
@@ -627,7 +627,7 @@ fn a_rooms_name_is_drawn_with_the_chosen_emoji(cx: &mut TestAppContext) {
 }
 
 /// What the tests below change in a room's text.
-const SENDS_TYPING: &str = "privacy.typing.send";
+const SENDS_TYPING: &str = "privacy.activity.typing_notices";
 
 /// A room's settings are edited as text as an account's are (D622): a save
 /// goes through the room's account, a change made in the app reaches the
@@ -645,7 +645,7 @@ fn a_rooms_settings_are_edited_as_text(cx: &mut TestAppContext) {
     let text = std::fs::read_to_string(&file).expect("the text");
     assert!(!text.contains("example.org") && !text.contains(&w.acct));
 
-    let typed = "{ \"privacy.typing.send\": true /* here */ }";
+    let typed = "{ \"privacy.activity.typing_notices\": true /* here */ }";
     std::fs::write(&file, typed).expect("saved");
     saved(w.cx);
     assert_eq!(
@@ -749,7 +749,7 @@ fn a_text_goes_to_the_account_as_it_is_now(cx: &mut TestAppContext) {
         let acct = ws.accounts[0].acct;
         ws.accounts[0].handle = Arc::new(Keeping { acct, inbox });
     });
-    let typed = "{ \"privacy.typing.send\": true }";
+    let typed = "{ \"privacy.activity.typing_notices\": true }";
     std::fs::write(&file, typed).expect("saved");
     saved(w.cx);
     assert!(

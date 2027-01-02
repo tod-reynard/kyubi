@@ -92,7 +92,10 @@ fn at_level(level: &'static str) -> RoomSettingsLookups {
                     let _gone = lookup.reply.send(vec![Some(level); lookup.rooms.len()]);
                 }
                 RoomRequest::Lookup(lookup) => {
-                    let keys = ["notifications.direct_level", "notifications.level"];
+                    let keys = [
+                        "notifications.messages.direct_level",
+                        "notifications.messages.level",
+                    ];
                     assert_eq!(lookup.keys, keys);
                     let _gone = lookup
                         .reply

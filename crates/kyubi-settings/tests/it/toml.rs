@@ -223,14 +223,18 @@ fn set(section: Section, key: &'static str, value: Value) -> SettingEdit {
 
 #[test]
 fn a_new_top_level_key_gets_its_group_table() {
-    let text = "# settings\nlog.filter = \"info\"\n";
+    let text = "# settings\nadvanced.logs.filter = \"info\"\n";
     let new = apply(
         text,
-        &set(Section::top(), "privacy.typing.send", json!(true)),
+        &set(
+            Section::top(),
+            "privacy.activity.typing_notices",
+            json!(true),
+        ),
     )
     .expect("edits");
     assert!(new.starts_with(text), "{new}");
-    assert!(new.contains("[privacy.typing]"), "{new}");
+    assert!(new.contains("[privacy.activity]"), "{new}");
 }
 
 #[test]
@@ -239,30 +243,34 @@ fn a_new_key_in_a_new_room_gets_the_room_table() {
         table: Table::Room("!r:example.org".to_owned()),
         condition: None,
     };
-    let new = apply("", &set(section, "composer.send_key", json!("ctrl-enter"))).expect("edits");
+    let new = apply(
+        "",
+        &set(section, "writing.composer.send_key", json!("ctrl-enter")),
+    )
+    .expect("edits");
     assert!(new.contains("[rooms.\"!r:example.org\"]"), "{new}");
     assert!(!new.contains("[rooms]"), "{new}");
 }
 
 #[test]
 fn a_value_keeps_its_trailing_comment() {
-    let text = "[appearance]\nmode = \"dark\" # mine\n";
+    let text = "[appearance.colours]\nmode = \"dark\" # mine\n";
     let new = apply(
         text,
-        &set(Section::top(), "appearance.mode", json!("light")),
+        &set(Section::top(), "appearance.colours.mode", json!("light")),
     )
     .expect("edits");
-    assert_eq!(new, "[appearance]\nmode = \"light\" # mine\n");
+    assert_eq!(new, "[appearance.colours]\nmode = \"light\" # mine\n");
 }
 
 #[test]
 fn a_duplicated_setting_is_refused() {
-    let text = "\"log.filter\" = \"info\"\n[log]\nfilter = \"warn\"\n";
+    let text = "\"advanced.logs.filter\" = \"info\"\n[advanced.logs]\nfilter = \"warn\"\n";
     let result = kyubi_settings::toml::edit(
         text,
         FileKind::Account,
         &registry(),
-        &set(Section::top(), "log.filter", json!("debug")),
+        &set(Section::top(), "advanced.logs.filter", json!("debug")),
     );
     assert_eq!(result, Err(EditError::Duplicate));
 }
@@ -273,24 +281,24 @@ fn syntax_errors_are_refused() {
         "[log\nfilter = 1",
         FileKind::Account,
         &registry(),
-        &set(Section::top(), "log.filter", json!("debug")),
+        &set(Section::top(), "advanced.logs.filter", json!("debug")),
     );
     assert_eq!(result, Err(EditError::Syntax));
 }
 
 #[test]
 fn a_first_key_in_a_comment_only_file_goes_below_the_comments() {
-    let edit = set(Section::top(), "accounts.marker_tag", json!("W"));
+    let edit = set(Section::top(), "accounts.names.tag", json!("W"));
     for (text, expected) in [
         (
             "#:schema ./x.json",
-            "#:schema ./x.json\n[accounts]\nmarker_tag = \"W\"\n",
+            "#:schema ./x.json\n[accounts.names]\ntag = \"W\"\n",
         ),
         (
             "#:schema ./x.json\r\n",
-            "#:schema ./x.json\r\n[accounts]\r\nmarker_tag = \"W\"\r\n",
+            "#:schema ./x.json\r\n[accounts.names]\r\ntag = \"W\"\r\n",
         ),
-        ("# a\n\n# b", "# a\n\n# b\n[accounts]\nmarker_tag = \"W\"\n"),
+        ("# a\n\n# b", "# a\n\n# b\n[accounts.names]\ntag = \"W\"\n"),
     ] {
         assert_eq!(apply(text, &edit).expect("edits"), expected, "{text:?}");
     }

@@ -125,9 +125,6 @@ pub const fn flag_meta(
     }
 }
 
-/// The order of flag groups among setting groups: after the core's.
-pub const FLAG_GROUP_ORDER: u32 = 2000;
-
 /// Declares and registers a module's `labs.<id>` flag as a static
 /// `SettingGroup`, for [`crate::FeatureModule::settings`].
 ///
@@ -188,7 +185,7 @@ macro_rules! feature_flag {
             prefix: "labs",
             title: $title,
             description: $description,
-            order: $crate::flag::FLAG_GROUP_ORDER,
+            order: 0,
             feature: ::core::option::Option::Some(::core::stringify!($id)),
             metas: &[$crate::flag::flag_meta(
                 ::core::concat!("labs.", ::core::stringify!($id)),

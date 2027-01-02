@@ -20,7 +20,7 @@ use kyubi_matrix::storage::AcctId;
 use kyubi_settings::groups;
 
 /// The setting that says when a paste asks.
-pub const PASTE_CHECK: &str = "composer.paste_check";
+pub const PASTE_CHECK: &str = "writing.composer.paste_check";
 
 /// The account a copy is made as, or a paste goes to, with its profile.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -111,7 +111,7 @@ pub fn noted(cx: &mut App) -> u64 {
 }
 
 /// Whether pasting `text` as `into` asks first. `setting` is what
-/// `composer.paste_check` resolved to for the room, if it did.
+/// `writing.composer.paste_check` resolved to for the room, if it did.
 pub fn check(
     text: &str,
     into: &Origin,
