@@ -1691,6 +1691,9 @@ impl Change<'_> {
                 names,
             })),
             Err(Unmade::Refused(refusal)) => Err(EditAnswer::Address(refusal)),
+            Err(Unmade::Failed(failure)) if tries.acted() => {
+                Err(EditAnswer::Address(AddressRefusal::Partly(failure)))
+            }
             Err(Unmade::Failed(failure)) => Err(EditAnswer::Failed(failure)),
         }
     }

@@ -5,6 +5,7 @@
 
 use gpui::{Entity, TestAppContext, VisualTestContext};
 use kyubi_core::addresses::Stands;
+use kyubi_matrix::account::moderation::Failure;
 use kyubi_matrix::account::room_addresses::Address;
 use kyubi_matrix::account::room_admin::{RoomAdmin, RoomEdit};
 
@@ -170,6 +171,60 @@ fn a_taken_address_is_selected(cx: &mut TestAppContext) {
     assert!(hear(&heard, |h| h.edited.is_empty()));
     let problem = super::said(&workspace, cx);
     assert!(!problem.contains("taken"), "{problem}");
+}
+
+/// Of very many addresses only some are lines; a changed one always is, also
+/// while another is looked for, and one that could not be read says so.
+#[gpui::test]
+fn a_changed_address_stays_in_sight(cx: &mut TestAppContext) {
+    let (workspace, _heard, cx) = open(cx);
+    open_manage(&workspace, cx, 100);
+    let mut admin = with_addresses(100);
+    let held = admin.addresses.as_mut().expect("the test's addresses");
+    held.all.extend((0..90).map(|at| Address {
+        text: format!("#many{at}:home.example.org"),
+        own: true,
+        here: true,
+        main: false,
+        listed: false,
+    }));
+    deliver(&workspace, cx, admin);
+    assert_eq!(said(&workspace, cx).len(), 60);
+    let field = managed(&workspace, cx).at("new_address");
+    select(cx, field);
+    press(cx, "enter");
+    cx.simulate_input("many77");
+    cx.run_until_parked();
+    press(cx, "escape");
+    assert_eq!(said(&workspace, cx).len(), 1);
+    let first = managed(&workspace, cx).first("address.");
+    select(cx, first);
+    press(cx, "x");
+    select(cx, field);
+    press(cx, "enter secondary-a backspace escape");
+    let all = said(&workspace, cx);
+    assert_eq!((all.len(), all[0].clone()), (60, ("gone".to_owned(), true)));
+}
+
+/// Addresses that could not be read are said to be so, and none is added.
+#[gpui::test]
+fn unread_addresses_are_not_added_to(cx: &mut TestAppContext) {
+    let (workspace, _heard, cx) = open(cx);
+    cx.dispatch_action(manage::Open);
+    cx.run_until_parked();
+    let mut admin = with_addresses(100);
+    admin.addresses = Err(Failure::Unreadable);
+    deliver(&workspace, cx, admin);
+    assert_eq!(said(&workspace, cx), []);
+    let at = managed(&workspace, cx).at("new_address");
+    select(cx, at);
+    press(cx, "enter");
+    // The keys are still the lines'.
+    press(cx, "j");
+    assert_eq!(managed(&workspace, cx).selected, at + 1);
+    cx.dispatch_action(manage::AddAddress);
+    cx.run_until_parked();
+    assert_eq!(managed(&workspace, cx).changes, 0);
 }
 
 /// Who may not change the addresses reads them.

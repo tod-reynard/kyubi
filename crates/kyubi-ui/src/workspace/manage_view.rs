@@ -25,8 +25,8 @@ use kyubi_matrix::account::rows::RoomKey;
 use super::acting::counted;
 use super::identity::Element;
 use super::manage::{
-    Half, Line, MANAGE_VIEW, PanelState, Saving, Section, Stage, actions, address_now, level_known,
-    level_now, level_text, taken_off, warning_text, who_has,
+    Half, Line, MANAGE_VIEW, PanelState, Saving, Section, Stage, actions, level_known, level_now,
+    level_text, taken_off, warning_text, who_has,
 };
 use super::navigator_view::id_text;
 use super::questions::Answer;
@@ -464,8 +464,8 @@ impl Workspace {
         );
         let left = match line {
             Line::Address(text) => {
-                let now = address_now(admin, &state.draft, text);
-                let off = now.as_ref().is_none_or(|now| now.stands == Stands::Gone);
+                let now = state.address(text);
+                let off = now.is_none_or(|now| now.stands == Stands::Gone);
                 let lost = now.is_some_and(|now| now.leads == Some(false) && now.was.is_some());
                 let shown = div()
                     .font_family(fonts::code())
@@ -806,6 +806,10 @@ impl Workspace {
                 }
                 (value, controls)
             }
+            Line::NewAddress if admin.addresses.is_err() => {
+                let said = "The addresses could not be read.".to_owned();
+                (said.clone(), vec![words(said)])
+            }
             Line::NewAddress => {
                 let field = self
                     .manage_box(
@@ -849,7 +853,7 @@ impl Workspace {
                 (String::new(), shown.collect())
             }
             Line::Address(text) => {
-                let now = address_now(admin, &state.draft, text);
+                let now = state.address(text);
                 let gone = now.is_none_or(|now| now.stands == Stands::Gone);
                 let values = self.manage_values(p, line);
                 let chosen = values.iter().find(|(_, on)| *on);

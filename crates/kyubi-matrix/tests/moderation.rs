@@ -73,6 +73,14 @@ struct Held {
     loses_answers: Arc<Mutex<bool>>,
     /// As `pauses`, for the acts with a reason alone.
     pauses_reasons: Arc<Mutex<u32>>,
+    /// How many requests are answered before the pauses begin.
+    passes: Arc<Mutex<u32>>,
+    /// After how many acts somebody else gives the room which addresses.
+    then: Arc<Mutex<Option<(usize, Value)>>>,
+    /// Whether no address may be freed, and whether somebody else frees one
+    /// just before.
+    keeps: Arc<Mutex<bool>>,
+    loses_address: Arc<Mutex<bool>>,
     /// Where each address leads, of any homeserver.
     directory: Arc<Mutex<BTreeMap<String, String>>>,
 }
@@ -135,7 +143,10 @@ impl Respond for Held {
         };
         {
             let mut pauses = counted.lock().expect("lock");
-            if *pauses > 0 {
+            let mut passes = self.passes.lock().expect("lock");
+            if *passes > 0 {
+                *passes -= 1;
+            } else if *pauses > 0 {
                 *pauses -= 1;
                 if let Some((kind, key, content)) = self.meanwhile.lock().expect("lock").take() {
                     self.set(&kind, &key, content);
@@ -146,7 +157,9 @@ impl Respond for Held {
             }
         }
         if addresses {
-            return self.lead(request.method.as_str(), part(0), &body);
+            let answer = self.lead(request.method.as_str(), part(0), &body);
+            self.somebody_else();
+            return answer;
         }
         if *self.refuses.lock().expect("lock")
             || reasoned && *self.refuses_reasons.lock().expect("lock")
@@ -168,6 +181,7 @@ impl Respond for Held {
             act => act.to_owned(),
         };
         self.sent.lock().expect("lock").push((what, body.clone()));
+        self.somebody_else();
         if *self.loses_answers.lock().expect("lock") {
             let user = body["user_id"].as_str().unwrap_or_default();
             self.set("m.room.member", user, json!({ "membership": "invite" }));
@@ -203,6 +217,15 @@ impl Held {
         leading.map(|(address, _)| address.clone()).collect()
     }
 
+    /// Somebody else changes the room's addresses, once it is their turn.
+    fn somebody_else(&self) {
+        let sent = self.sent.lock().expect("lock").len();
+        let mut then = self.then.lock().expect("lock");
+        if let Some((_, content)) = then.take_if(|(after, _)| *after == sent) {
+            self.set(ALIAS, "", content);
+        }
+    }
+
     /// Whether every address in the content of a room's address event leads
     /// to it.
     fn all_lead_to(&self, room: &str, content: &Value) -> bool {
@@ -222,6 +245,12 @@ impl Held {
             ResponseTemplate::new(status).set_body_json(json!({ "errcode": code, "error": "no" }))
         };
         if method == "DELETE" {
+            if *self.keeps.lock().expect("lock") {
+                return refused(403, "M_FORBIDDEN");
+            }
+            if *self.loses_address.lock().expect("lock") {
+                directory.remove(address);
+            }
             if directory.remove(address).is_none() {
                 return refused(404, "M_NOT_FOUND");
             }
@@ -405,6 +434,16 @@ impl Fixture {
     }
 
     async fn edit(&self, edit: RoomEdit, agreed: Option<Question>) -> EditAnswer {
+        self.edit_or_look(edit, agreed, false).await
+    }
+
+    /// [`Self::edit`], or with `dry` only what it would do.
+    async fn edit_or_look(
+        &self,
+        edit: RoomEdit,
+        agreed: Option<Question>,
+        dry: bool,
+    ) -> EditAnswer {
         let (answers, mut heard) = mpsc::unbounded_channel();
         let (_stopper, stop) = stopper();
         let changes = [RoomChange {
@@ -417,7 +456,7 @@ impl Fixture {
             &self.keys,
             &self.gate,
             &changes,
-            false,
+            dry,
             stop,
             &answers,
         )
@@ -1544,9 +1583,13 @@ async fn an_address_of_another_room_is_named() {
         assert_eq!(f.held.sent(), []);
     }
     // One that is listed already leads here no longer.
-    let mut directory = f.held.directory.lock().expect("lock");
-    directory.remove("#tea:b.example");
-    drop(directory);
+    let gone = f
+        .held
+        .directory
+        .lock()
+        .expect("lock")
+        .remove("#tea:b.example");
+    assert!(gone.is_some());
     let edit = addresses(&[("#old:localhost", Stands::Main)]);
     assert_eq!(
         f.edit(edit, None).await,
@@ -1581,6 +1624,130 @@ async fn addresses_changed_during_a_pause_stay() {
             .count(),
         1
     );
+}
+
+/// A look makes, writes and frees nothing, and says already which address is
+/// another room's, also where the user is asked about one too.
+#[tokio::test]
+async fn a_look_at_addresses_changes_nothing() {
+    let f = with_addresses().await;
+    let new = ("#new:localhost", Stands::Main);
+    let taken = ("#coffee:localhost", Stands::Listed);
+    let gone = ("#old:localhost", Stands::Gone);
+    let look =
+        async |wanted: &[(&str, Stands)]| f.edit_or_look(addresses(wanted), None, true).await;
+    assert_eq!(look(&[new]).await, EditAnswer::Ready);
+    let asks = look(&[new, gone]).await;
+    assert!(matches!(asks, EditAnswer::Asks(Question::Addresses { .. })));
+    let refusal = EditAnswer::Address(AddressRefusal::Taken("#coffee:localhost".into()));
+    assert_eq!(look(&[new, taken]).await, refusal);
+    assert_eq!(look(&[new, taken, gone]).await, refusal);
+    assert_eq!(f.held.sent(), []);
+}
+
+/// What somebody else lists while addresses are made stays listed.
+#[tokio::test]
+async fn an_address_listed_while_others_are_made_stays() {
+    let f = with_addresses().await;
+    let content = json!({ "alias": "#tea:localhost", "alt_aliases": ["#green:b.example"] });
+    *f.held.then.lock().expect("lock") = Some((1, content));
+    let edit = addresses(&[("#new:localhost", Stands::Listed)]);
+    assert_eq!(f.edit(edit, None).await, EditAnswer::Done);
+    let now = json!({
+        "alias": "#tea:localhost",
+        "alt_aliases": ["#green:b.example", "#new:localhost"],
+    });
+    assert_eq!(f.held.get(ALIAS), now);
+}
+
+/// Somebody else lists an address again that is about to be freed: it is
+/// taken from the list once more first, and never freed while it is there.
+#[tokio::test]
+async fn an_address_is_not_freed_while_the_room_names_it() {
+    let f = with_addresses().await;
+    let content = json!({ "alt_aliases": ["#tea:b.example", "#tea:localhost"] });
+    *f.held.then.lock().expect("lock") = Some((1, content));
+    let edit = addresses(&[("#tea:localhost", Stands::Gone)]);
+    let question = Question::Addresses {
+        room: f.room(),
+        names: vec!["#tea:localhost".into()],
+    };
+    assert_eq!(f.edit(edit, Some(question)).await, EditAnswer::Done);
+    let sent = f.held.sent();
+    let names: Vec<&str> = sent.iter().map(|(name, _)| name.as_str()).collect();
+    assert_eq!(names, [ALIAS, ALIAS, "DELETE #tea:localhost"]);
+    assert_eq!(
+        f.held.get(ALIAS),
+        json!({ "alt_aliases": ["#tea:b.example"] })
+    );
+}
+
+/// A pause between two requests goes on with what is left, whichever request
+/// it holds up, and the step is not told to have done nothing: an address
+/// was made before it.
+#[tokio::test]
+async fn a_change_of_addresses_goes_on_after_a_pause() {
+    for passes in 0..4 {
+        let f = with_addresses().await;
+        *f.held.passes.lock().expect("lock") = passes;
+        *f.held.pauses.lock().expect("lock") = 1;
+        let edit = addresses(&[
+            ("#new:localhost", Stands::Main),
+            ("#tea:localhost", Stands::Gone),
+            ("#old:localhost", Stands::Gone),
+        ]);
+        let question = Question::Addresses {
+            room: f.room(),
+            names: vec!["#tea:localhost".into(), "#old:localhost".into()],
+        };
+        let (answers, mut heard) = mpsc::unbounded_channel();
+        let (mut stopper, stop) = stopper();
+        let mut ways = stopper.ways().expect("the first to ask");
+        let changes = [RoomChange {
+            room: f.room(),
+            edit,
+            agreed: Some(question),
+        }];
+        let (client, keys, gate) = (&f.client, &f.keys, &f.gate);
+        run_edits(client, keys, gate, &changes, false, stop, &answers).await;
+        let answer = heard.recv().await.expect("an answer").1;
+        assert_eq!(answer, EditAnswer::Done, "{passes}");
+        let sent = f.held.sent();
+        let mut names: Vec<&str> = sent.iter().map(|(name, _)| name.as_str()).collect();
+        names[2..].sort_unstable();
+        let all = [
+            "PUT #new:localhost",
+            ALIAS,
+            "DELETE #old:localhost",
+            "DELETE #tea:localhost",
+        ];
+        assert_eq!(names, all, "{passes}");
+        let mut put_off = 0;
+        while let Ok((_, way)) = ways.try_recv() {
+            put_off += u32::from(way == Way::PutOff);
+        }
+        assert_eq!(put_off, u32::from(passes == 0), "{passes}");
+    }
+}
+
+/// A homeserver that lets nobody free an address says so after the rest was
+/// done, and one that somebody else freed meanwhile is no failure.
+#[tokio::test]
+async fn a_change_of_addresses_can_be_done_in_part() {
+    let f = with_addresses().await;
+    *f.held.keeps.lock().expect("lock") = true;
+    let edit = addresses(&[("#tea:localhost", Stands::Gone)]);
+    let question = Question::Addresses {
+        room: f.room(),
+        names: vec!["#tea:localhost".into()],
+    };
+    let answer = f.edit(edit.clone(), Some(question.clone())).await;
+    let partly = AddressRefusal::Partly(Failure::NotAllowed);
+    assert_eq!(answer, EditAnswer::Address(partly));
+    assert_eq!(f.held.get(ALIAS)["alias"], Value::Null);
+    *f.held.keeps.lock().expect("lock") = false;
+    *f.held.loses_address.lock().expect("lock") = true;
+    assert_eq!(f.edit(edit, Some(question)).await, EditAnswer::Done);
 }
 
 /// Who may not write the room's event makes no address for it either.

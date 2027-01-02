@@ -11,6 +11,8 @@
 //! ([`kyubi_core::addresses::step`]), asked anew before every try: here the
 //! two are read, and its parts are carried out in their order.
 
+use std::collections::{HashMap, HashSet};
+
 use kyubi_core::addresses::{self, Held, Stands, Step, Wanted};
 use matrix_sdk::ruma::api::client::alias::{create_alias, delete_alias, get_alias};
 use matrix_sdk::ruma::api::client::room::aliases;
@@ -193,22 +195,27 @@ fn is_of(text: &str, server: &str) -> bool {
     text.split_once(':').is_some_and(|(_, of)| of == server)
 }
 
-/// The numbers of addresses for the core, one for each text.
+/// The numbers of addresses for the core, one for each text. A room can name
+/// thousands.
 #[derive(Default)]
-struct Numbers(Vec<String>);
+struct Numbers {
+    texts: Vec<String>,
+    of: HashMap<String, u64>,
+}
 
 impl Numbers {
     fn of(&mut self, text: &str) -> u64 {
-        let at = self.0.iter().position(|known| known == text);
-        let at = at.unwrap_or_else(|| {
-            self.0.push(text.to_owned());
-            self.0.len() - 1
-        });
-        at as u64
+        if let Some(number) = self.of.get(text) {
+            return *number;
+        }
+        let number = self.texts.len() as u64;
+        self.texts.push(text.to_owned());
+        self.of.insert(text.to_owned(), number);
+        number
     }
 
     fn text(&self, number: u64) -> Option<&String> {
-        self.0.get(usize::try_from(number).ok()?)
+        self.texts.get(usize::try_from(number).ok()?)
     }
 
     fn texts(&self, numbers: &[u64]) -> Vec<String> {
@@ -282,6 +289,7 @@ impl Addresses {
             Next::Ask(_) => (Vec::new(), None),
         };
         let (main, others): (_, Vec<String>) = event.unwrap_or_else(now);
+        let others: HashSet<String> = others.into_iter().collect();
         let held = self.all.iter().map(|address| {
             let leads = address.own.then_some(address.here);
             (&address.text, Some(address.now()), leads)
@@ -409,6 +417,8 @@ pub enum AddressRefusal {
     Elsewhere(String),
     /// The room's event was refused: an address in it does not lead here.
     Event,
+    /// A part is done, and the rest is not, for this reason.
+    Partly(Failure),
 }
 
 impl AddressRefusal {
@@ -418,6 +428,7 @@ impl AddressRefusal {
             Self::Taken(_) => "address_taken",
             Self::Elsewhere(_) => "address_elsewhere",
             Self::Event => "address_event",
+            Self::Partly(_) => "address_partly",
         }
     }
 }
@@ -466,10 +477,19 @@ fn is(kind: Option<&ErrorKind>, which: &ErrorKind) -> bool {
     kind.is_some_and(|kind| kind.errcode() == which.errcode())
 }
 
+/// How often the room's event is written in one try. It is written again only
+/// where somebody else changed it back before the rest was done.
+const WRITES: u32 = 3;
+
 /// Changes the addresses of `room` as `edit` says, or with `dry` only looks
 /// whether that could be done. `agreed` are the addresses that the user has
-/// agreed to free. After a pause nothing more is sent: what there is then is
-/// looked at again first, and the rest is done ([`Tries::act`]).
+/// agreed to free.
+///
+/// What is held is read again, and the rest judged by it, before the event is
+/// written after addresses were made, and before each address is freed: what
+/// somebody else did meanwhile stays, and no address is freed that the room
+/// names. After a pause nothing more is sent either until both were read
+/// ([`Tries::act`]).
 pub(super) async fn change(
     client: &Client,
     room: &Room,
@@ -478,87 +498,181 @@ pub(super) async fn change(
     dry: bool,
     tries: &mut Tries,
 ) -> Result<Sent<()>, Unmade> {
-    let (held, mut content) = read(client, room, &mut tries.stop).await?;
+    // What was done in this try, which the directory may not say yet.
+    let (mut made, mut freed) = (Vec::new(), Vec::new());
+    let mut writes = 0;
+    loop {
+        let (held, content) = read(client, room, &mut tries.stop).await?;
+        if made.is_empty() && freed.is_empty() && writes == 0 {
+            others_lead_here(client, room, (&held, edit), tries).await?;
+        }
+        let plan = match held.next(edit, agreed) {
+            Next::Do(plan) => plan,
+            Next::Ask(free) => {
+                // Who is asked can also have the rest.
+                if dry && let Next::Do(plan) = held.next(edit, &free) {
+                    none_taken(client, room, &plan.create, tries).await?;
+                }
+                return Err(Unmade::Asks(free));
+            }
+        };
+        if dry {
+            none_taken(client, room, &plan.create, tries).await?;
+            return Ok(Sent::Got(()));
+        }
+        let create = plan.create.iter().filter(|text| !made.contains(*text));
+        let create: Vec<String> = create.cloned().collect();
+        let free = plan.free.iter().filter(|text| !freed.contains(*text));
+        let free: Vec<String> = free.cloned().collect();
+        if !create.is_empty() {
+            for text in create {
+                if matches!(make(client, room, &text, tries).await?, Sent::Paused) {
+                    return Ok(Sent::Paused);
+                }
+                made.push(text);
+            }
+            if plan.event.is_none() && free.is_empty() {
+                return Ok(Sent::Got(()));
+            }
+        } else if let Some(event) = plan.event {
+            if writes == WRITES {
+                return Err(Failure::Unclear.into());
+            }
+            if matches!(name(room, content, event, tries).await?, Sent::Paused) {
+                return Ok(Sent::Paused);
+            }
+            writes += 1;
+            if free.is_empty() {
+                return Ok(Sent::Got(()));
+            }
+        } else if let Some((text, rest)) = free.split_first() {
+            if matches!(free_one(client, text, tries).await?, Sent::Paused) {
+                return Ok(Sent::Paused);
+            }
+            if rest.is_empty() {
+                return Ok(Sent::Got(()));
+            }
+            freed.push(text.clone());
+        } else {
+            return Ok(Sent::Got(()));
+        }
+    }
+}
+
+/// Whether the addresses of other homeservers that are new to the room lead
+/// to it: only who is on them can make them do so.
+async fn others_lead_here(
+    client: &Client,
+    room: &Room,
+    (held, edit): (&Addresses, &AddressesEdit),
+    tries: &mut Tries,
+) -> Result<(), Unmade> {
     for (text, stands) in &edit.0 {
         let shown = matches!(stands, Stands::Main | Stands::Listed);
-        if shown && !is_of(text, &held.server) && !held.has(text) {
-            let leads = leads(client, room, text, &mut tries.stop).await?;
-            if leads != Some(true) {
-                return Err(Unmade::Refused(AddressRefusal::Elsewhere(text.clone())));
-            }
+        if shown
+            && !is_of(text, &held.server)
+            && !held.has(text)
+            && leads(client, room, text, &mut tries.stop).await? != Some(true)
+        {
+            return Err(Unmade::Refused(AddressRefusal::Elsewhere(text.clone())));
         }
     }
-    let plan = match held.next(edit, agreed) {
-        Next::Ask(free) => return Err(Unmade::Asks(free)),
-        Next::Do(plan) => plan,
-    };
-    if dry {
-        // Nothing is made, so that none of it is made for nothing.
-        for text in &plan.create {
-            if leads(client, room, text, &mut tries.stop).await? == Some(false) {
-                return Err(Unmade::Refused(AddressRefusal::Taken(text.clone())));
-            }
-        }
-        return Ok(Sent::Got(()));
-    }
-    for text in &plan.create {
-        let request = create_alias::v3::Request::new(parsed(text)?, room.room_id().to_owned());
-        let mut taken = false;
-        let request = client.send(request).with_request_config(once());
-        let sent = tries.act(async {
-            let Err(error) = request.await else {
-                return Ok(());
-            };
-            let error = matrix_sdk::Error::from(error);
-            let conflict = error
-                .as_client_api_error()
-                .is_some_and(|error| error.status_code.as_u16() == 409);
-            taken = conflict || is(error.client_api_error_kind(), &ErrorKind::Exclusive);
-            Err(error)
-        });
-        let sent = sent.await;
-        if taken {
+    Ok(())
+}
+
+/// Looks whether one of `create` leads to another room, before anything is
+/// done, so that none of them is made for nothing.
+async fn none_taken(
+    client: &Client,
+    room: &Room,
+    create: &[String],
+    tries: &mut Tries,
+) -> Result<(), Unmade> {
+    for text in create {
+        if leads(client, room, text, &mut tries.stop).await? == Some(false) {
             return Err(Unmade::Refused(AddressRefusal::Taken(text.clone())));
         }
-        if matches!(sent?, Sent::Paused) {
-            return Ok(Sent::Paused);
-        }
-        tries.done();
     }
-    if let Some((main, others)) = plan.event {
-        match main {
-            Some(main) => content.insert("alias".to_owned(), main.into()),
-            None => content.remove("alias"),
+    Ok(())
+}
+
+/// Makes the address `text` lead to `room`.
+async fn make(
+    client: &Client,
+    room: &Room,
+    text: &str,
+    tries: &mut Tries,
+) -> Result<Sent<()>, Unmade> {
+    let request = create_alias::v3::Request::new(parsed(text)?, room.room_id().to_owned());
+    let mut taken = false;
+    let request = client.send(request).with_request_config(once());
+    let sent = tries.act(async {
+        let Err(error) = request.await else {
+            return Ok(());
         };
-        if others.is_empty() {
-            content.remove("alt_aliases");
-        } else {
-            content.insert("alt_aliases".to_owned(), others.into());
-        }
-        let kind = StateEventType::RoomCanonicalAlias;
-        match write_state(room, kind, &content, None, tries).await {
-            Ok(Sent::Got(())) => tries.done(),
-            Ok(Sent::Paused) => return Ok(Sent::Paused),
-            Err(Failure::Refused) => return Err(Unmade::Refused(AddressRefusal::Event)),
-            Err(failure) => return Err(failure.into()),
-        }
+        let error = matrix_sdk::Error::from(error);
+        let conflict = error
+            .as_client_api_error()
+            .is_some_and(|error| error.status_code.as_u16() == 409);
+        taken = conflict || is(error.client_api_error_kind(), &ErrorKind::Exclusive);
+        Err(error)
+    });
+    let sent = sent.await;
+    // It may have been made by a request whose answer was lost.
+    if taken && leads(client, room, text, &mut tries.stop).await? != Some(true) {
+        return Err(Unmade::Refused(AddressRefusal::Taken(text.to_owned())));
     }
-    for text in &plan.free {
-        let request = delete_alias::v3::Request::new(parsed(text)?);
-        let request = client.send(request).with_request_config(once());
-        let sent = tries.act(async {
-            match request.await {
-                Ok(_) => Ok(()),
-                // Somebody else did it meanwhile.
-                Err(error) if is(error.client_api_error_kind(), &ErrorKind::NotFound) => Ok(()),
-                Err(error) => Err(error.into()),
-            }
-        });
-        if matches!(sent.await?, Sent::Paused) {
-            return Ok(Sent::Paused);
-        }
-        tries.done();
+    if !taken && matches!(sent?, Sent::Paused) {
+        return Ok(Sent::Paused);
     }
+    tries.done();
+    Ok(Sent::Got(()))
+}
+
+/// Writes the room's event with these addresses, on top of its `content`.
+async fn name(
+    room: &Room,
+    mut content: Map<String, Value>,
+    (main, others): (Option<String>, Vec<String>),
+    tries: &mut Tries,
+) -> Result<Sent<()>, Unmade> {
+    match main {
+        Some(main) => content.insert("alias".to_owned(), main.into()),
+        None => content.remove("alias"),
+    };
+    if others.is_empty() {
+        content.remove("alt_aliases");
+    } else {
+        content.insert("alt_aliases".to_owned(), others.into());
+    }
+    let kind = StateEventType::RoomCanonicalAlias;
+    match write_state(room, kind, &content, None, tries).await {
+        Ok(Sent::Got(())) => {
+            tries.done();
+            Ok(Sent::Got(()))
+        }
+        Ok(Sent::Paused) => Ok(Sent::Paused),
+        Err(Failure::Refused) => Err(Unmade::Refused(AddressRefusal::Event)),
+        Err(failure) => Err(failure.into()),
+    }
+}
+
+/// Frees the address `text`, which the user agreed to.
+async fn free_one(client: &Client, text: &str, tries: &mut Tries) -> Result<Sent<()>, Unmade> {
+    let request = client.send(delete_alias::v3::Request::new(parsed(text)?));
+    let request = request.with_request_config(once());
+    let sent = tries.act(async {
+        match request.await {
+            Ok(_) => Ok(()),
+            // Somebody else did it meanwhile.
+            Err(error) if is(error.client_api_error_kind(), &ErrorKind::NotFound) => Ok(()),
+            Err(error) => Err(error.into()),
+        }
+    });
+    if matches!(sent.await?, Sent::Paused) {
+        return Ok(Sent::Paused);
+    }
+    tries.done();
     Ok(Sent::Got(()))
 }
 

@@ -748,6 +748,11 @@ pub(super) struct PanelState {
     /// The lines as they are drawn; made again when the room, the changes
     /// or the typed part of a server's name change.
     lines: Vec<Line>,
+    /// The addresses as edited, made again with the lines: a room can name
+    /// thousands.
+    addresses: HashMap<String, Edited>,
+    /// Whether they could not be read.
+    addresses_unread: bool,
     /// How the shown servers stand, by their place in the actor's list.
     standing: HashMap<usize, Standing>,
     /// How many addresses are not among the lines, and how many entries and
@@ -833,6 +838,11 @@ impl PanelState {
             }
             Err(why) => self.problems.push(why),
         }
+    }
+
+    /// The address `text` as edited so far, if the room has it or is to.
+    pub(super) fn address(&self, text: &str) -> Option<&Edited> {
+        self.addresses.get(text)
     }
 
     /// Selects the line of the address `text`, which a problem is about.
@@ -1093,7 +1103,7 @@ fn answer_text(kind: EditKind, answer: &EditAnswer, admin: &RoomAdmin) -> Option
             return Some(format!("{what} is not saved: {SPOILER_TOO_LONG}."));
         }
         EditAnswer::Picture(why) => return Some(format!("{what} is not saved: {why}.")),
-        EditAnswer::Address(refusal) => return Some(address_text(refusal).to_owned()),
+        EditAnswer::Address(refusal) => return Some(address_text(refusal)),
         // Nothing was changed, and what is to be done stands in the room.
         EditAnswer::Failed(Failure::HeldBack(why)) if kind == EditKind::EncryptState => {
             return Some(format!(
@@ -1108,7 +1118,7 @@ fn answer_text(kind: EditKind, answer: &EditAnswer, admin: &RoomAdmin) -> Option
 
 /// Why the addresses are not saved. The line of the address it is about is
 /// selected, since its name is for nobody who only listens (D92).
-const fn address_text(refusal: &AddressRefusal) -> &'static str {
+fn address_text(refusal: &AddressRefusal) -> String {
     match refusal {
         AddressRefusal::Taken(_) => {
             "The selected address is not saved: it leads to another room already, or your \
@@ -1122,7 +1132,11 @@ const fn address_text(refusal: &AddressRefusal) -> &'static str {
             "Your homeserver does not take the addresses: one of them may lead to this room no \
              longer. Take that one away and save again."
         }
+        AddressRefusal::Partly(failure) => {
+            return format!("The addresses are changed only in part: {failure}.");
+        }
     }
+    .to_owned()
 }
 
 /// Why what was typed is no new address.
@@ -1489,9 +1503,12 @@ impl Workspace {
         let address = state.address.read(cx).value().to_lowercase();
         let address = address.trim().trim_start_matches('#');
         let may_add = admin.refuses(state.at.1, EditKind::Addresses).is_none();
+        let edited = admin.addresses.as_ref().ok();
+        let edited = edited.map(|held| held.edited(&state.draft.addresses));
         let shows = Shows {
             part,
             address,
+            edited: edited.as_deref(),
             may_add,
             offered,
         };
@@ -1502,6 +1519,9 @@ impl Workspace {
             .unwrap_or(state.selected)
             .min(lines.len().saturating_sub(1));
         state.standing = standings(admin, &state.draft, &lines);
+        state.addresses_unread = edited.is_none();
+        let edited = edited.into_iter().flatten();
+        state.addresses = edited.map(|one| (one.text.clone(), one)).collect();
         state.lines = lines;
         state.unlisted = unlisted;
     }
@@ -1732,11 +1752,10 @@ impl Workspace {
                     .collect()
             }
             Line::Address(text) => {
-                let now = address_now(admin, &state.draft, text);
-                let Some(now) = now else {
+                let Some(now) = state.address(text) else {
                     return Vec::new();
                 };
-                address_values(&now)
+                address_values(now)
                     .iter()
                     .map(|(text, stands)| ((*text).to_owned(), *stands == now.stands))
                     .collect()
@@ -1783,6 +1802,10 @@ impl Workspace {
             }
             Line::Name => state.name.read(cx).focus_handle(cx),
             Line::Topic => state.topic.read(cx).focus_handle(cx),
+            Line::NewAddress if state.addresses_unread => {
+                self.refuse("Refused: the room's addresses could not be read", cx);
+                return;
+            }
             Line::NewAddress => state.address.read(cx).focus_handle(cx),
             Line::NewEntry => state.entry.read(cx).focus_handle(cx),
             Line::Level(name) => {
@@ -2116,6 +2139,8 @@ impl Workspace {
                 return (Item::Failed, Some("It has a question for you".to_owned()));
             }
             EditAnswer::Failed(failure) => failed_item(*failure),
+            EditAnswer::Address(AddressRefusal::Partly(Failure::Unclear)) => Item::Unclear,
+            EditAnswer::Address(AddressRefusal::Partly(_)) => Item::Failed,
             _ => Item::Refused,
         };
         let why = match self.manage.rooms.get(&place) {
@@ -2701,7 +2726,8 @@ impl Workspace {
                 format!("{} chars", state.address.read(cx).value().chars().count())
             }
             Line::NewEntry => format!("{} chars", state.entry.read(cx).value().chars().count()),
-            Line::Address(text) => address_now(admin, draft, text)
+            Line::Address(text) => state
+                .address(text)
                 .map_or("gone", |now| match now.stands {
                     Stands::Main => "main",
                     Stands::Listed => "listed",
@@ -2749,10 +2775,7 @@ impl Workspace {
         let Some(state) = self.manage.panels.get(&panel) else {
             return false;
         };
-        let Some(admin) = self.admin_of(state.at.0, state.at.1) else {
-            return false;
-        };
-        if state.saved.contains(&line.kind()) {
+        if self.admin_of(state.at.0, state.at.1).is_none() || state.saved.contains(&line.kind()) {
             return false;
         }
         let draft = &state.draft;
@@ -2771,9 +2794,7 @@ impl Workspace {
             Line::Join => draft.join.is_some(),
             Line::History => draft.history.is_some(),
             Line::Listed => draft.listed.is_some(),
-            Line::Address(text) => {
-                address_now(admin, draft, text).is_some_and(|now| now.is_changed())
-            }
+            Line::Address(text) => state.address(text).is_some_and(Edited::is_changed),
             Line::Level(name) => draft.levels.contains_key(name),
             Line::IpLiterals => draft.servers.ip_literals.is_some(),
             Line::Entry(half, text) => {
@@ -2890,7 +2911,7 @@ fn standings(admin: &RoomAdmin, draft: &Draft, lines: &[Line]) -> HashMap<usize,
 }
 
 /// The address `text` as edited so far, if the room has it or is to.
-pub(super) fn address_now(admin: &RoomAdmin, draft: &Draft, text: &str) -> Option<Edited> {
+fn address_now(admin: &RoomAdmin, draft: &Draft, text: &str) -> Option<Edited> {
     let held = admin.addresses.as_ref().ok()?;
     let edited = held.edited(&draft.addresses).into_iter();
     edited.into_iter().find(|address| address.text == text)
@@ -3004,6 +3025,8 @@ struct Shows<'a> {
     part: &'a str,
     /// The part of an address typed so far.
     address: &'a str,
+    /// The addresses as edited, if they could be read.
+    edited: Option<&'a [Edited]>,
     /// Whether the account may give the room an address.
     may_add: bool,
     /// Whether the account may turn encryption on for the name and the topic
@@ -3046,8 +3069,7 @@ fn lines(admin: &RoomAdmin, draft: &Draft, shows: &Shows<'_>) -> (Vec<Line>, Unl
     lines.extend([Line::Join, Line::History]);
     lines.extend(admin.listed.map(|_| Line::Listed));
     let mut unlisted = Unlisted::default();
-    if let Ok(held) = &admin.addresses {
-        let edited = held.edited(&draft.addresses);
+    if let Some(edited) = shows.edited {
         // The field also finds one of many.
         if shows.may_add || edited.len() > SHOWN {
             lines.push(Line::NewAddress);
@@ -3056,9 +3078,17 @@ fn lines(admin: &RoomAdmin, draft: &Draft, shows: &Shows<'_>) -> (Vec<Line>, Unl
         // one.
         let (new, mut old): (Vec<_>, Vec<_>) = edited.iter().partition(|one| one.was.is_none());
         old.sort_by_key(|one| one.was != Some(Stands::Main));
+        if edited.len() > SHOWN {
+            // A change is never out of sight.
+            old.retain(|one| one.is_changed() || one.text.to_lowercase().contains(shows.address));
+            old.sort_by_key(|one| !one.is_changed());
+        }
         let all = new.into_iter().rev().chain(old);
         let all = all.map(|one| (Line::Address(one.text.clone()), one.text.as_str()));
-        unlisted.addresses = show(&mut lines, all.collect(), shows.address);
+        unlisted.addresses = show(&mut lines, all.collect(), "");
+    } else {
+        // Its line says that they could not be read.
+        lines.push(Line::NewAddress);
     }
     lines.extend(
         level_names(admin.space, &admin.levels)
@@ -3211,6 +3241,8 @@ fn new_panel(
     PanelState {
         at,
         lines: Vec::new(),
+        addresses: HashMap::new(),
+        addresses_unread: false,
         standing: HashMap::new(),
         unlisted: Unlisted::default(),
         selected: 0,
