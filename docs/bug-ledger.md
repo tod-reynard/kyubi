@@ -21383,6 +21383,25 @@ found is answered under I or V, which would have come before it.
 - **Regression test**: `what_one_was_put_out_of_is_named_as_it_was`.
 - **Fixed by**: this entry's feature.
 
+### B1791. 2027-01-02, finding a room over an open list cannot be left by `escape`
+
+- **Found by**: the random walk of the workspace, whose steps other new
+  actions had changed.
+- **Where**: `Workspace::find_room` of `kyubi-ui`, unverified shell.
+- **What goes wrong**: as B1351, with the navigator's filter in place of
+  a search. `navigator::FindRoom` while the quick switcher, the palette
+  or the list of layouts is open left that list open and put the keys
+  behind it. `escape` in the filter then did nothing, and with Vim's
+  keys no window key could be reached.
+- **Since**: the action (D119).
+- **Would have caught it first**: the walk
+  ([W](#checks-the-entries-call-for)) with more seeds than the one that
+  CI runs.
+- **Regression test**: `kyubi-ui`'s
+  `walk_tests::finding_a_room_closes_the_list_it_was_asked_over`.
+- **Fixed by**: this entry's commit: finding a room closes the list
+  first.
+
 ### B1825. 2027-01-02, old messages without a key are tried again after every page
 
 - **Found by**: the owner, in their log: hundreds of thousands of failed

@@ -12939,3 +12939,17 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: this entry's commit splits the block; clippy over the
   workspace runs on Windows before the landing is asked for again.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, `the_workspace_holds_under_a_random_walk`, older bug
+
+- **Check**: the random walk of `kyubi-ui`, in a cloud thread's run of
+  all tests.
+- **Change under test**: the names in the lines of a room's changes
+  (D1406 to D1409), joined with the features that waited before it.
+- **What failed**: "ctrl-w leads no window keys", two steps long: a
+  press that opens the quick switcher, then `navigator::FindRoom`.
+- **Cause**: the action left the switcher open and put the keys behind
+  it. The joined features add actions, which give the walk other steps.
+- **Bug**: B1791.
+- **Follow-up**: this entry's commit.
+- **Model**: Claude Opus 5.6.
