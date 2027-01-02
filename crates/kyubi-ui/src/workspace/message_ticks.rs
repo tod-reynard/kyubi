@@ -8,7 +8,7 @@
 //! What a click, a key and a new batch of rows tick is the core's
 //! (`kyubi_core::ticks`), over the rows the selection may rest on (KS-35).
 //! A deleted message is none of them, so it loses its tick. The box in a
-//! row's margin and the bar are `tick.rs`'s; what the bar and a menu do to
+//! row's side and the bar are `tick.rs`'s; what the bar and a menu do to
 //! the ticked messages is in `several_messages.rs`.
 
 use std::collections::HashMap;
@@ -28,7 +28,7 @@ use super::several_messages::{MessageAct, Offer};
 use super::threads::rows_in_view;
 use super::tick::{RowTick, TickBar, TickPlace};
 use super::timeline_list::screen_of;
-use super::timeline_view::HEADER;
+use super::timeline_view::{FRAME_APART, HEADER, row_side};
 use super::{Workspace, move_in};
 use crate::actions::ActivatePanel;
 use crate::theme::scaled;
@@ -93,9 +93,6 @@ pub mod actions {
         pub row: u64,
     }
 }
-
-/// How wide the margin left of a message is, in design pixels.
-pub(super) const MESSAGE_MARGIN: f32 = 18.;
 
 /// What "More" takes on the bar, and what stands between two buttons.
 const MORE: f32 = 26.;
@@ -499,7 +496,8 @@ impl Workspace {
             tick: Box::new(actions::MarkMessage { row }),
             draw: Box::new(actions::MarkTo { row }),
             place: TickPlace {
-                width: MESSAGE_MARGIN,
+                from: FRAME_APART,
+                width: row_side(),
                 in_sight: true,
             },
         })

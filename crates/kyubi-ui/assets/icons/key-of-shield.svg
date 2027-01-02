@@ -1,0 +1,16 @@
+<!-- SPDX-FileCopyrightText: 2027 The Kyubi contributors -->
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- The key at the corner of shield-with-key.svg (D1430). -->
+<svg
+  xmlns="http://www.w3.org/2000/svg"
+  width="30"
+  height="30"
+  viewBox="0 0 30 30"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <circle cx="24" cy="18.5" r="3.6" /><path d="M21.4 21.1 15.5 27" /><path d="m18 24.5 2.6 2.6" />
+</svg>
