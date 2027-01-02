@@ -3701,6 +3701,7 @@ debug_variants!(crate::attachment::MimeKey {
     Pdf,
     Zip,
     Text,
+    Svg,
 });
 
 impl fmt::Debug for crate::attachment::Sniffed {
@@ -3833,9 +3834,17 @@ debug_variants!(crate::attachment::Action {
     Ask,
     Refuse
 });
+debug_variants!(crate::attachment::SvgAttribute {
+    Keep,
+    Drop,
+    Empty,
+    Declarations,
+    Picture
+});
 debug_variants!(crate::attachment::Class {
     Raster,
     Converted,
+    Drawn,
     Tagged,
     Opaque
 });

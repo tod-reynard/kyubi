@@ -7402,6 +7402,26 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       opens the room from the entry, by mouse and by keys, and the entry
       goes when the card does.
 
+- [ ] **The proof of component 232**
+      ([verification.md §232](docs/verification.md#232-svg-files-the-user-sends)).
+      Problem: the five functions of `kyubi-core::attachment::svg` are
+      stubs and fail their contracts, and nothing calls them. Done when
+      the crate verifies with `--no-cheating`, no clause is changed, and
+      `kyubi-media` cleans an SVG by them.
+
+- [ ] **The mutation pass of component 232**
+      ([verification.md §232](docs/verification.md#232-svg-files-the-user-sends),
+      [D84](docs/architecture.md#decision-records)). Problem: the five
+      functions are proved, but nobody has tried a wrong rule against
+      their specification, and what SG-1 to SG-5 let through leaves the
+      machine. Done when an agent that is neither the specifier nor the
+      prover has run the 38 mutants planned in the ledger entry "SVG
+      files the user sends, not verified" and the four in "No brace in a
+      value of an SVG, not verified", each survivor is fixed or
+      explained there, and the ledger says whether the owner has read
+      the top-level statements, since SG-1 to SG-5 are on the
+      high-stakes list.
+
 - [ ] **The property test of shared history** (HX-1 to HX-20,
       [verification.md §186](docs/verification.md#186-sharing-history-with-somebody-already-in-the-room)),
       in `kyubi-matrix`, by neither Verus role (D77), from D1100 to
