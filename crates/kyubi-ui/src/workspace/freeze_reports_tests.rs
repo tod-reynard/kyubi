@@ -10,9 +10,9 @@ use std::sync::{Arc, Mutex};
 use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext};
 use kyubi_settings::groups::KeymapPreset;
 
-use super::Workspace;
 use super::account_page_tests::{run, status};
 use super::preset_tests::workspace_with;
+use super::{Workspace, log_actions};
 use crate::actions;
 use crate::reports::{Report, ReportKind, Reports, ReportsGlobal};
 
@@ -126,7 +126,7 @@ fn the_keys_alone_read_copy_and_delete(cx: &mut TestAppContext) {
 fn the_mouse_alone_reads_and_deletes(cx: &mut TestAppContext) {
     let kept = two();
     let (workspace, cx) = window(cx, Arc::clone(&kept));
-    run(cx, super::log_actions::OpenReports);
+    run(cx, log_actions::OpenReports);
     click(cx, "freeze-report-1");
     assert!(starts(shown(&workspace, cx), "first", false));
     click(cx, "freeze-reports-copy");
@@ -172,4 +172,33 @@ fn what_cannot_be_shown_is_said(cx: &mut TestAppContext) {
     *kept.all.lock().unwrap() = None;
     cx.simulate_keystrokes("r");
     assert_eq!(note(cx), Some("The reports could not be read"));
+}
+
+/// Found by a live run: the action that opened the list puts it away, and a
+/// report that comes while it is open is listed, with what was selected and
+/// asked left as it was.
+#[gpui::test]
+fn the_open_list_takes_a_new_report_and_is_put_away(cx: &mut TestAppContext) {
+    let kept = two();
+    let (workspace, cx) = window(cx, Arc::clone(&kept));
+    run(cx, log_actions::OpenReports);
+    cx.simulate_keystrokes("j d");
+    assert!(starts(shown(&workspace, cx), "first", true));
+    let third = report("third", ReportKind::Freeze { seconds: Some(6) });
+    kept.all.lock().unwrap().as_mut().unwrap().insert(0, third);
+    workspace.update(cx, |workspace, cx| workspace.say_report("A report", cx));
+    assert!(
+        starts(shown(&workspace, cx), "first", true),
+        "it still asks"
+    );
+    cx.simulate_keystrokes("escape k k");
+    assert!(
+        starts(shown(&workspace, cx), "third", false),
+        "it is listed"
+    );
+
+    run(cx, log_actions::OpenReports);
+    assert_eq!(shown(&workspace, cx), None, "it is put away");
+    run(cx, log_actions::OpenReports);
+    assert!(shown(&workspace, cx).is_some(), "and opens again");
 }

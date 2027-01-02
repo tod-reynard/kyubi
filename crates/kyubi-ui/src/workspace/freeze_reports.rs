@@ -170,20 +170,35 @@ impl FreezeReports {
         self.back.clone()
     }
 
-    /// Reads the reports anew.
+    /// Reads the reports, and then again when there is a new one. Those shown
+    /// stay until it has.
     fn read(&mut self, cx: &mut Context<'_, Self>) {
         let Some(reports) = self.reports.clone() else {
             return;
         };
-        self.listed = Listed::Reading;
+        if self.all().is_empty() {
+            self.listed = Listed::Reading;
+        }
         let all = cx.background_spawn(async move { reports.all() });
         self.work = cx.spawn(async move |this, cx| {
             let all = all.await;
-            let _gone = this.update(cx, |this, cx| {
-                this.listed = all.map_or(Listed::Unread, Listed::Read);
-                this.select(this.selected, cx);
-            });
+            let _gone = this.update(cx, |this, cx| this.took(all, cx));
         });
+    }
+
+    /// Takes the reports as they were read. The one selected stays selected,
+    /// and a question about it open.
+    fn took(&mut self, all: Option<Vec<Report>>, cx: &mut Context<'_, Self>) {
+        let before = self.chosen().cloned();
+        self.listed = all.map_or(Listed::Unread, Listed::Read);
+        let found = before.and_then(|b| self.all().iter().position(|r| *r == b));
+        match found {
+            Some(at) => {
+                self.selected = at;
+                cx.notify();
+            }
+            None => self.select(self.selected, cx),
+        }
     }
 
     fn all(&self) -> &[Report] {
@@ -258,8 +273,7 @@ impl FreezeReports {
             let (gone, all) = gone.await;
             let _closed = this.update(cx, |this, cx| {
                 this.refused = (!gone).then_some(NOT_DELETED);
-                this.listed = all.map_or(Listed::Unread, Listed::Read);
-                this.select(this.selected, cx);
+                this.took(all, cx);
             });
         });
         cx.notify();
@@ -561,6 +575,15 @@ impl FreezeReports {
 }
 
 impl Workspace {
+    /// Says in the status line that there is a new report, and has the list
+    /// show it if it is open.
+    pub fn say_report(&mut self, text: impl Into<SharedString>, cx: &mut Context<'_, Self>) {
+        self.say_failed(text, cx);
+        if let Some(open) = self.freeze_reports.clone() {
+            open.update(cx, |open, cx| open.read(cx));
+        }
+    }
+
     /// `log::OpenReports`: shows the reports of freezes and crashes, or puts
     /// them away while they are shown.
     pub(super) fn toggle_freeze_reports(
@@ -569,7 +592,10 @@ impl Workspace {
         cx: &mut Context<'_, Self>,
     ) {
         if let Some(open) = self.freeze_reports.clone() {
-            return open.update(cx, |open, cx| open.close(window, cx));
+            // Not through the dialog's own `close`, which updates the
+            // workspace that is being updated here.
+            let back = open.read(cx).back();
+            return self.close_freeze_reports(open.entity_id(), back.as_ref(), window, cx);
         }
         if self.palette.is_some() {
             self.close_palette(window, cx);

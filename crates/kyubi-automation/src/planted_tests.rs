@@ -908,6 +908,7 @@ fn kind(request: &Request) -> &'static str {
         Request::Shutdown => "shutdown",
         Request::Session => "session",
         Request::A11yDump { .. } => "a11y_dump",
+        Request::Stall { .. } => "stall",
     }
 }
 
@@ -1491,6 +1492,7 @@ fn every_kind() -> Vec<Request> {
         Request::Shutdown,
         Request::Session,
         Request::A11yDump { unredacted: true },
+        Request::Stall { ms: 1 },
     ]
 }
 

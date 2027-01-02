@@ -705,7 +705,7 @@ pub(crate) fn tell(
                     stage
                         .workspace()
                         .clone()
-                        .update(cx, |workspace, cx| workspace.say_failed(text, cx));
+                        .update(cx, |workspace, cx| workspace.say_report(text, cx));
                 });
                 if shown.is_err() {
                     return;

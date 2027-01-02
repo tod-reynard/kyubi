@@ -4,7 +4,7 @@
 //! The reports of freezes and crashes, as the window knows them (D1160;
 //! [privacy-and-security.md](../../docs/privacy-and-security.md#reports-of-freezes-and-crashes)):
 //! `kyubi` writes and reads them, and the list of reports
-//! (`workspace/reports.rs`) shows, copies and deletes them.
+//! (`workspace/freeze_reports.rs`) shows, copies and deletes them.
 
 use std::sync::Arc;
 

@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 90,
+  "protocol_version": 91,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -280,6 +280,26 @@ expression: schema
         },
         "required": [
           "op"
+        ]
+      },
+      {
+        "description": "Block the app's main thread, as a defect that freezes the window\nwould, to try what kyubi does about one (D1160).",
+        "type": "object",
+        "properties": {
+          "op": {
+            "type": "string",
+            "const": "stall"
+          },
+          "ms": {
+            "description": "For how long, in milliseconds; at most [`LONGEST_STALL_MS`].",
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "op",
+          "ms"
         ]
       }
     ]

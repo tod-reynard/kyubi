@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 90;
+pub const PROTOCOL_VERSION: u32 = 91;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -124,7 +124,16 @@ pub enum Request {
         #[serde(default)]
         unredacted: bool,
     },
+    /// Block the app's main thread, as a defect that freezes the window
+    /// would, to try what kyubi does about one (D1160).
+    Stall {
+        /// For how long, in milliseconds; at most [`LONGEST_STALL_MS`].
+        ms: u32,
+    },
 }
+
+/// The longest time a [`Request::Stall`] blocks the app.
+pub const LONGEST_STALL_MS: u32 = 30_000;
 
 /// One response from the app.
 #[derive(Serialize, Deserialize, schemars::JsonSchema)]
