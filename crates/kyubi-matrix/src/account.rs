@@ -85,6 +85,7 @@ pub mod own_deleted;
 pub mod own_member;
 pub mod own_reads;
 pub mod own_users;
+pub mod pace;
 pub mod person;
 pub mod pictures;
 pub mod pins;

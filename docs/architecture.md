@@ -15339,6 +15339,29 @@ take, which a slow homeserver or Tor would trip.
 
 Reason: D1360 holds only as long as nobody forgets it.
 
+### D1364. Six answers to how a command waits, and the test reads who steers (accepted)
+
+2027-01-02. Written into the code, D1363 needed two more answers and a
+simpler second check. It stands in the rest.
+
+- **`Command::pace` names one of six.** Beside the four there are a step
+  of a job, for what Tasks asks for one by one, such as each file of
+  several that are saved, and *not yet*, for what may take long and is
+  not in Tasks: uploads, the setting up of recovery and its key, the
+  check of older photos and the member lists of the network map. Nothing
+  new may say *not yet*, and each is an open item of `TODO.md`. What
+  follows the screen also covers what is told of it, such as that a
+  message was read.
+- **The inventory test alone looks for who makes a `Stopper`**, in the
+  code that ships, and names each place, how often and what for. Clippy
+  would refuse the same calls in some sixty tests that steer a job by
+  hand, and every one would need an exception of its own.
+- **What neither sees:** slow work that isn't a command of an account,
+  such as the start of Tor. It is listed by hand.
+
+Reason: an answer that doesn't fit would be given wrongly, and a check
+with sixty exceptions is read by nobody.
+
 ### D690. A replied-to message that is not loaded is looked for (accepted as a feature; the choices listed as proposed are proposed)
 
 The owner asked on 2026-12-23 that Kyubi try harder to avoid "A message

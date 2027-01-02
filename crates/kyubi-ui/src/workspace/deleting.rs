@@ -976,47 +976,50 @@ impl Workspace {
             ready,
         };
         self.deleting.pending += 1;
-        Some(self.run_job_in(job, window, cx, async move |doing, this, cx| {
-            let mut told: Vec<Option<Answer>> = vec![None; count];
-            while let Some(new) = doing.answers(&mut come, cx).await {
-                for (at, answer) in &new {
-                    if let Some(slot) = told.get_mut(*at) {
-                        *slot = Some(*answer);
-                    }
-                }
-                let _updated = this.update(cx, |this, cx| {
+        Some(
+            self.run_job_in(job, window, cx, async move |doing, this, cx| {
+                let mut told: Vec<Option<Answer>> = vec![None; count];
+                while let Some(new) = doing.answers(&mut come, cx).await {
                     for (at, answer) in &new {
-                        doing.heard(this, *at, step_of(*answer), cx);
-                    }
-                    if let Some((id, run, places)) = &asked
-                        && let Some(question) = this.deleting.of_run(*id, *run)
-                    {
-                        for (at, answer) in &new {
-                            let listed = places.get(*at);
-                            if let Some(listed) = listed.and_then(|at| question.listed.get_mut(*at))
-                            {
-                                listed.answer = Some(*answer);
-                            }
+                        if let Some(slot) = told.get_mut(*at) {
+                            *slot = Some(*answer);
                         }
-                        question.regroup();
-                        this.data_revision += 1;
                     }
+                    let _updated = this.update(cx, |this, cx| {
+                        for (at, answer) in &new {
+                            doing.heard(this, *at, step_of(*answer), cx);
+                        }
+                        if let Some((id, run, places)) = &asked
+                            && let Some(question) = this.deleting.of_run(*id, *run)
+                        {
+                            for (at, answer) in &new {
+                                let listed = places.get(*at);
+                                if let Some(listed) =
+                                    listed.and_then(|at| question.listed.get_mut(*at))
+                                {
+                                    listed.answer = Some(*answer);
+                                }
+                            }
+                            question.regroup();
+                            this.data_revision += 1;
+                        }
+                        cx.notify();
+                    });
+                }
+                let _updated = this.in_place(cx, |this, window, cx| {
+                    this.deleting.pending = this.deleting.pending.saturating_sub(1);
+                    doing.over(this, cx);
+                    match &asked {
+                        Some((id, run, places)) if this.deleting.of_run(*id, *run).is_some() => {
+                            this.deleting_over(places, window, cx);
+                        }
+                        _ => this.say_deleted(&told, events, left),
+                    }
+                    this.data_revision += 1;
                     cx.notify();
                 });
-            }
-            let _updated = this.in_place(cx, |this, window, cx| {
-                this.deleting.pending = this.deleting.pending.saturating_sub(1);
-                doing.over(this, cx);
-                match &asked {
-                    Some((id, run, places)) if this.deleting.of_run(*id, *run).is_some() => {
-                        this.deleting_over(places, window, cx);
-                    }
-                    _ => this.say_deleted(&told, events, left),
-                }
-                this.data_revision += 1;
-                cx.notify();
-            });
-        }))
+            }),
+        )
     }
 
     /// The run over those at `went` is over: the question closes where all

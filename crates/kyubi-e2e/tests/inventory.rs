@@ -878,6 +878,76 @@ fn constructors_appear_only_at_sanctioned_sites() {
     );
 }
 
+/// Who makes the two ends that steer a job, how often and what for (D1364).
+/// The interface does it in the one file that lists the job in Tasks; an
+/// account does for what it starts by itself, or for one room.
+const STEERED: [(&str, usize, &str); 7] = [
+    (
+        "crates/kyubi-matrix/src/account/history.rs",
+        1,
+        "the fetching of old messages, which Tasks lists by its own row",
+    ),
+    (
+        "crates/kyubi-matrix/src/account/history_share/ahead.rs",
+        2,
+        "keys shared ahead: the run is handed to Tasks, and one room's is short",
+    ),
+    (
+        "crates/kyubi-matrix/src/account/mark_read.rs",
+        1,
+        "one room, which nothing pauses",
+    ),
+    (
+        "crates/kyubi-matrix/src/account/pins.rs",
+        1,
+        "one change of one room's pins",
+    ),
+    (
+        "crates/kyubi-matrix/src/account/resend_state.rs",
+        2,
+        "the checks of one room",
+    ),
+    (
+        "crates/kyubi-matrix/src/account/room_admin.rs",
+        1,
+        "the Manage view's reading of one room",
+    ),
+    (
+        "crates/kyubi-matrix/src/account/several_rooms.rs",
+        1,
+        "what a question about several rooms waits for",
+    ),
+];
+
+/// Nothing else steers work of its own, past Tasks. With `Command::pace`,
+/// which asks a job for its `Stop`, this is what notices a job that Tasks
+/// does not run.
+#[test]
+fn only_tasks_steers_a_job() {
+    let mut found = Vec::new();
+    for (path, text) in sources() {
+        if is_for_tests(&path)
+            || path == "crates/kyubi-matrix/src/account/steer.rs"
+            || path == "crates/kyubi-ui/src/workspace/tasks/job.rs"
+        {
+            continue;
+        }
+        let calls = shipping_code(&text).matches("stopper()").count();
+        if calls > 0 {
+            found.push((path, calls));
+        }
+    }
+    let listed: Vec<_> = STEERED
+        .iter()
+        .map(|(path, calls, _)| ((*path).to_owned(), *calls))
+        .collect();
+    assert_eq!(
+        found, listed,
+        "a job is run with `Workspace::run_job`, which lists it in Tasks; \
+         see docs/implementation/rust.md, \"Slow work goes through Tasks\""
+    );
+}
+
 /// The mock server, and matrix-sdk's feature that brings it, are named among
 /// the dependencies of tests alone (D337).
 #[test]
