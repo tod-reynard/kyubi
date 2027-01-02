@@ -38,7 +38,7 @@ use kyubi_settings::store::AccountInfo;
 use tokio::sync::oneshot;
 
 use super::super::account_manager::ManagerSnap;
-use super::super::file_facts::actions::CheckOlderPhotos;
+use super::super::file_facts::actions::{CheckOlderPhotos, StopCheckingPhotos};
 use super::super::privacy::actions::{
     Check, CheckAll, Dismiss, Fix, MarkHomeNetwork, OpenDashboard, Select, SetFilter, SeverityArg,
     ShowAccount, ToggleAddress, ToggleAddresses, ToggleDismissed, WayArg,
@@ -46,6 +46,7 @@ use super::super::privacy::actions::{
 use super::super::privacy::{PrivacySnap, account_number};
 use super::super::session_file::Dismissals;
 use super::super::stage_tests::Config;
+use super::super::tasks::phase_name;
 use super::super::{PanelKind, SettingsOf, Workspace};
 use super::file_facts::{holds, photo};
 use super::{click, workspace_of};
@@ -1378,6 +1379,59 @@ fn a_check_of_photos_ends_with_its_account(cx: &mut TestAppContext) {
         assert!(tree(cx).contains("5 older photos of yours"));
         let _counts = asked(&logs[1]);
     }
+}
+
+/// The check is among the tasks, with how many photos are left. Cancelling
+/// it there asks the account to stop, once, and so does the dashboard's
+/// button; it has ended when the account says so.
+#[gpui::test]
+fn a_check_of_older_photos_is_among_the_tasks(cx: &mut TestAppContext) {
+    let (workspace, logs, cx) = window(cx, links(1, false));
+    let tasks = |cx: &mut VisualTestContext| {
+        workspace.read_with(cx, |ws, _| {
+            let tasks = ws.tasks.all();
+            tasks
+                .map(|(id, task)| (id, ws.task_words(task), phase_name(task.phase())))
+                .collect::<Vec<_>>()
+        })
+    };
+    let runs = |left| OlderPhotos {
+        missing: None,
+        left,
+        running: true,
+    };
+    tell_photos(&workspace, cx, 0, uncounted(Some(12)));
+    assert_eq!(tasks(cx), [], "a count is no work to show");
+    click(cx, ".photos.1.check");
+    tell_photos(&workspace, cx, 0, runs(5));
+    let listed = tasks(cx);
+    let [(first, words, "running")] = listed.as_slice() else {
+        panic!("one goes on: {listed:?}");
+    };
+    assert!(words.contains("5 left to download"), "{words}");
+    let _before = asked(&logs[0]);
+    workspace.update(cx, |ws, cx| ws.end_task(*first, cx));
+    act(cx, StopCheckingPhotos::default());
+    settle(cx);
+    assert_eq!(asked(&logs[0]).photos, [OlderPhotosAsk::Stop]);
+    assert_eq!(tasks(cx).first().map(|task| task.2), Some("cancelling"));
+    tell_photos(&workspace, cx, 0, uncounted(Some(5)));
+    assert_eq!(tasks(cx), []);
+
+    click(cx, ".photos.1.check");
+    tell_photos(&workspace, cx, 0, runs(1));
+    tell_photos(&workspace, cx, 0, uncounted(Some(0)));
+    assert_eq!(tasks(cx), []);
+
+    // An account that stops ends its check with it, and nobody will say how.
+    tell_photos(&workspace, cx, 0, uncounted(Some(3)));
+    click(cx, ".photos.1.check");
+    assert_eq!(tasks(cx).len(), 1);
+    workspace.update(cx, |ws, cx| {
+        ws.account_event(0, AccountEvent::State(AccountState::Paused), cx);
+    });
+    settle(cx);
+    assert_eq!(tasks(cx), []);
 }
 
 /// A count that was under way when the user started the check does not end

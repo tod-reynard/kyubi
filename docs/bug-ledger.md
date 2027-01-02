@@ -65,7 +65,7 @@ found is answered under I or V, which would have come before it.
 | I. Independent tests | random inputs to a verified component, made as its callers make them and through the real library where one is involved (ruma's encoders, GPUI's keymap, matrix-sdk-ui's timeline), written by neither Verus role (D77) | an oracle written from the design, not from the spec: no byte of a planted identifier survives redaction; the library's own answer agrees with the component's; the design's sentences hold after every step | 95: B18, B19, B20, B27, B28, B29, B30, B31, B32, B33, B34, B35, B36, B37, B42, B43, B46, B47, B50, B57, B61, B63, B64, B96, B97, B150, B151, B152, B209, B231, B255, B260, B261, B263, B264, B265, B267, B268, B270, B272, B274, B275, B290, B353, B388, B403, B404, B409, B430, B476, B477, B478, B502, B505, B512, B713, B724, B727, B740, B747, B951, B1011, B1017, B1068, B1091, B1092, B1156, B1270, B1271, B1273, B1274, B1275, B1276, B1278, B1279, B1305, B1306, B1308, B1309, B1310, B1311, B1450, B1451, B1600, B1601, B1602, B1606, B1660, B1661, B1662, B1751, B1752, B1753, B1763, B1766 | in part: `conflict_tests` for the keymap's conflict findings since 2026-12-19, and `announce_tests.rs` with hand-built diffs; the rest are planned per component in [verification.md](verification.md#property-tests-in-the-shell) and `TODO.md` |
 | N. Faulty network | random faults on each account's connection at the harness relay (cuts, stalls, resets, redirects, bodies cut short, 5xx) for random spans, while the accounts send messages of random lengths | once the faults stop, every account syncs again within its bound, and every message sent meanwhile goes out once; the state shown names the fault's class; a request refused for good is named in the room it holds back | 46: B2, B4, B39, B182, B206, B207, B208, B222, B250, B252, B253, B254, B331, B458, B511, B546, B592, B670, B694, B741, B744, B954, B1066, B1112, B1117, B1151, B1185, B1260, B1261, B1262, B1263, B1264, B1267, B1268, B1290, B1294, B1295, B1317, B1337, B1339, B1340, B1498, B1634, B1635, B1850, B1851 | in part: `Relay::cut` on a fixed schedule since B2's fix; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
 | P. Randomised peers | end-to-end scenarios whose peer actions (key rotations, new devices, messages, requests) come in a random order, the seed logged | everything a peer sends kyubi is shown, and every peer stands at the last message they read | 17: B1, B91, B251, B457, B759, B1000, B1113, B1118, B1231, B1232, B1235, B1236, B1237, B1280, B1291, B1292, B1490 | no; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
-| C. Interleavings | every schedule of the threads or tasks that share a structure, through loom or shuttle | the result of the same operations run one after another | 53: B7, B51, B130, B141, B226, B240, B262, B300, B356, B380, B387, B459, B490, B501, B510, B543, B595, B612, B623, B692, B712, B714, B729, B745, B863, B901, B903, B927, B952, B1023, B1026, B1072, B1131, B1133, B1153, B1157, B1244, B1245, B1249, B1265, B1266, B1319, B1320, B1322, B1323, B1342, B1474, B1700, B1720, B1760, B1761, B1765, B1828 | no; `TODO.md`, "Interleavings of the shell's shared structures" |
+| C. Interleavings | every schedule of the threads or tasks that share a structure, through loom or shuttle | the result of the same operations run one after another | 57: B7, B51, B130, B141, B226, B240, B262, B300, B356, B380, B387, B459, B490, B501, B510, B543, B595, B612, B623, B692, B712, B714, B729, B745, B863, B901, B903, B927, B952, B1023, B1026, B1072, B1131, B1133, B1153, B1157, B1244, B1245, B1249, B1265, B1266, B1319, B1320, B1322, B1323, B1342, B1474, B1700, B1720, B1721, B1722, B1723, B1724, B1760, B1761, B1765, B1828 | no; `TODO.md`, "Interleavings of the shell's shared structures" |
 | R. Library sequences | random sequences of calls through the real library | an invariant kyubi relies on (a record inside an account span carries its account; every room the client holds is listed; a call about one room changes no other) | 36: B6, B80, B127, B212, B215, B220, B224, B302, B320, B321, B611, B614, B783, B923, B925, B928, B1012, B1080, B1217, B1230, B1233, B1234, B1281, B1296, B1313, B1472, B1491, B1492, B1493, B1494, B1495, B1496, B1497, B1663, B1664, B1665 | no |
 | S. Idle soak | an hour of an idle app with fixture accounts on each OS | rate budgets on log events (wakes, restarts, requests a minute) | 11: B11, B725, B781, B784, B788, B1013, B1014, B1110, B1640, B1825, B1827 | no; `TODO.md`, "An idle soak with rate budgets" |
 | Q. Clean machines | the packages and the installed app, each installed, started, updated over an older version and removed on machines that never built or ran kyubi: old and new releases of several systems | it starts and shows its window, its helper answers, what the system's menu shows is complete, the user's files stay byte for byte, and nothing of the program is left behind | 9: B810, B811, B812, B813, B814, B932, B966, B1300, B1702 | yes for the packages, but for an update under a running app, since 2026-12-23: `packages.yml`, with `packaging/linux/try.sh` and `packaging/windows/try.ps1` |
@@ -21436,10 +21436,74 @@ found is answered under I or V, which would have come before it.
 - **Would have caught it first**: interleavings of a share with a
   command and with pauses, judged by no two requests being out at once
   ([C](#checks-the-entries-call-for)).
+
+### B1721. 2027-01-02, an upload whose end was missed is listed as done or for ever
+
+- **Found by**: the shell-reviewer, in the change that lists uploads
+  (D1365), before it landed.
+- **Where**: `kyubi_matrix::account::uploads` (`Follower`), unverified
+  shell.
+- **What goes wrong**: the send queue's channel holds 32 updates. Where
+  it ran over, a file that was taken back was said to be done, and one
+  that was refused went on for ever. A cancel that came as the upload
+  ended said "done" too, though its message was taken back.
+- **Since**: D1365, never released.
+- **Would have caught it first**: interleavings of the queue, a cancel
+  and a slow reader, judged by the end that the queue's store shows
+  ([C](#checks-the-entries-call-for)).
+
+### B1722. 2027-01-02, a file taken back just before a quit is sent at the next start
+
+- **Found by**: the shell-reviewer, in the same change, and its test for
+  it, which found a second way: a stopping actor drops the commands that
+  wait, and the cancel was one of them.
+- **Where**: `kyubi_matrix::account::actor` (`serve`) and
+  `uploads::Follower`, unverified shell.
+- **What goes wrong**: a stop ended the cancel in the middle, or never
+  began it. The queue kept the file.
+- **Since**: D1365, never released.
+- **Would have caught it first**: interleavings of a stop with each
+  command that holds something back, judged by what the next start sends
+  ([C](#checks-the-entries-call-for)).
 - **Regression test**:
   `after_a_pause_a_message_goes_in_a_turn_of_its_own`.
 - **Fixed by**: this entry's commit: the turn is held until the message
   went.
+
+### B1723. 2027-01-02, an account does nothing else while its recovery is set up
+
+- **Found by**: reading, for the list of slow work that goes past Tasks.
+- **Where**: `kyubi_matrix::account::actor` (`enable_recovery`,
+  `recover`), unverified shell.
+- **What goes wrong**: both were awaited inside the account's loop. For
+  the minutes in which every room key is saved, or the whole key backup
+  is fetched, the account opened no room and sent nothing.
+- **Since**: recovery was built, 2026-12-02.
+- **Would have caught it first**: each command while each other waits
+  for a homeserver that doesn't answer, judged by whether it is carried
+  out ([C](#checks-the-entries-call-for)).
+- **Regression test**:
+  `an_account_goes_on_while_its_recovery_is_set_up`.
+- **Fixed by**: this entry's commit (D1368).
+
+### B1724. 2027-01-02, two slips in recovery beside the account's commands, before they landed
+
+- **Found by**: the `shell-reviewer` (D90).
+- **Where**: `kyubi_matrix::account::actor` (`serve`,
+  `Command::Devices`), unverified shell.
+- **What goes wrong**: a stop that came when a recovery key had just
+  been made, but the account's loop had not heard of it, dropped the
+  key, while the one before it was of no use any more; and the work went
+  on while the rest of the account stopped. And the list of devices said
+  that signing out loses no messages before every key was saved.
+- **Since**: D1368, never landed.
+- **Would have caught it first**: interleavings of a stop, and of each
+  command that reads the state of recovery, with the steps of its set-up
+  ([C](#checks-the-entries-call-for)).
+- **Regression test**: `what_had_ended_at_a_stop_is_answered`. What the
+  list of devices says meanwhile has none: the mock homeserver keeps no
+  key backup.
+- **Fixed by**: this entry's commit.
 
 ### B1735. 2027-01-02, four slips in forwarding a file as it is, before it landed
 

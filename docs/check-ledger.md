@@ -13144,6 +13144,34 @@ Backfilled on 2026-12-19 (issue 2).
   before a request.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
+### 2027-01-02, clippy over the workspace after two new events, slip
+
+- **Check**: `cargo clippy --workspace --all-targets --all-features`,
+  before a landing.
+- **Change under test**: uploads and watched work among the tasks
+  (D1365, D1366), with two new kinds of `AccountEvent`.
+- **What failed**: two end to end tests of `kyubi-e2e` match the events
+  of an account without a catch-all and did not name the new ones, and a
+  helper of a new view test always answered `Some`.
+- **Cause**: only the changed crates had been compiled.
+- **Bug**: none.
+- **Follow-up**: both are named, and the helper answers the status.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, `the_leave_question_keeps_the_space_chosen`, slip
+
+- **Check**: the unit test of that name in `kyubi-ui`, in the run of the
+  whole crate.
+- **Change under test**: a space that is left with its rooms is one
+  task, whose last step is the space itself.
+- **What failed**: the test wanted the list of what is left without the
+  space, which the account used to add.
+- **Cause**: the test says how it was before. Only the view tests of the
+  feature had run.
+- **Bug**: none.
+- **Follow-up**: the test wants the space last.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
 ### 2027-01-02, `the_workspace_holds_under_a_random_walk`, wrong check
 
 - **Check**: the random walk of `kyubi-ui`, in a cloud thread's run of
@@ -13226,3 +13254,18 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: B1872.
 - **Follow-up**: the commit of this entry.
 - **Model**: `claude-opus-5-6`, Claude Code, a cloud thread.
+
+### 2027-01-02, the documentation in `clippy` on links to private items, slip
+
+- **Check**: `cargo doc` with warnings refused, in the job `clippy` of
+  `ci.yml`. Another agent ran it over a landing's run that held the
+  change and said so before CI did.
+- **Change under test**: what Tasks lists (D1365 to D1367).
+- **What failed**: two public modules, `uploads` and `waits`, linked to
+  private items in their documentation.
+- **Cause**: clippy, lint and the tests had run before the landing was
+  asked for, the documentation had not.
+- **Bug**: none.
+- **Follow-up**: the names stand without a link. The documentation is
+  built before the landing is asked for again.
+- **Model**: Claude Opus 5.6.

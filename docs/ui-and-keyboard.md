@@ -2525,7 +2525,7 @@ bottom dock, and the button in the [status bar](#the-status-bar) or
   save of several of a room's settings, and a message to several rooms.
   So is marking twenty rooms read or more (D1082). After five seconds:
   an act on one person or room, marking fewer rooms read, a file that is
-  fetched to be saved, a room's images that load, and the
+  sent, or fetched to be saved, a room's images that load, and the
   [fetching of old messages](#fetching-old-messages). These numbers, the
   five seconds and how many ended tasks stay are settings of the
   profile, `interface.tasks.*`, and a file can be kept off the list by
@@ -2537,8 +2537,32 @@ bottom dock, and the button in the [status bar](#the-status-bar) or
 - **A task** is one line: what it does, how it stands, a bar with how
   far it is, and its buttons. It says when the homeserver asked for a
   pause and counts down, and what was done, not done and not sent. An
-  image or a file has no bar, only how long it has been loading, since
-  the SDK does not tell how much has come.
+  image, or a file that is fetched, has no bar, only how long it has
+  been loading, since the SDK does not tell how much has come.
+- **A file that is sent** says "3.2 MB of 8.1 MB sent". It can be
+  cancelled, which takes its whole message back. It can't be paused,
+  since the messages behind it in its room would wait too. One that was
+  not sent says why, and its room asks what to do with it. A file that
+  an earlier start left in the queue is listed again
+  ([D1365](architecture.md#decision-records)).
+- **What nobody can stop** is listed once it is slow, without buttons
+  ([D1366](architecture.md#decision-records)): an account that is
+  removed, with the step it is at; Kyubi's own Tor that starts, with its
+  percentage, where an account of the window uses it; the setting up of
+  recovery, with how many room keys are saved; and the keys of older
+  messages that are fetched once a recovery key was typed in. The
+  account can be used meanwhile
+  ([D1368](architecture.md#decision-records)).
+- **What the user waits for on screen** is listed once it is slow, one
+  line for all of a kind in an account: the messages of rooms that open
+  or are read further back, a search in older messages, and a room that
+  is joined ([D1367](architecture.md#decision-records)).
+- **The check of the account's older photos** is listed in the same way,
+  with how many are left to download, and can be cancelled. A file that
+  is fetched to be forwarded can too, and then no review opens.
+- **Leaving a space with its rooms** is one task, whose steps are the
+  rooms and then the space. A room that could not be left does not stop
+  the others.
 - **A step** is one person, room or setting of a task. The arrow, `l` or
   `enter` lists them under it, each with what came of it and why.
 - **Pausing and cancelling take effect between two requests.** Until the

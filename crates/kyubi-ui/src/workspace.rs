@@ -1864,6 +1864,7 @@ impl Workspace {
             return;
         }
         self.recoveries.insert(index, "recovering");
+        let task = self.watch_work(Some(index), tasks::watched::Own::Keys, "", cx);
         self.pending_recoveries += 1;
         self.data_revision += 1;
         cx.notify();
@@ -1871,18 +1872,20 @@ impl Workspace {
             let outcome = answer.await;
             let _updated = this.update(cx, |this, cx| {
                 this.pending_recoveries = this.pending_recoveries.saturating_sub(1);
-                let ok = matches!(outcome, Ok(Ok(())));
-                this.recoveries
-                    .insert(index, if ok { "recovered" } else { "failed" });
-                if ok {
-                    this.notice = Some("Recovered: this device is verified".into());
-                } else {
-                    let why = match outcome {
-                        Ok(Err(e)) => e.to_string(),
-                        _ => "the account is not connected".to_owned(),
-                    };
-                    this.status = Some(StatusLine::failed(format!("Recovery failed: {why}")));
+                let ended = match outcome {
+                    Ok(Ok(())) => Ok(()),
+                    Ok(Err(why)) => Err(why.to_string()),
+                    Err(_gone) => Err("the account is not connected".to_owned()),
+                };
+                let word = if ended.is_ok() { "recovered" } else { "failed" };
+                this.recoveries.insert(index, word);
+                match &ended {
+                    Ok(()) => this.notice = Some("Recovered: this device is verified".into()),
+                    Err(why) => {
+                        this.status = Some(StatusLine::failed(format!("Recovery failed: {why}")));
+                    }
                 }
+                this.watched_ended(task, ended, cx);
                 this.data_revision += 1;
                 cx.notify();
             });
@@ -7727,6 +7730,18 @@ impl Workspace {
                 this.older_photos_counted(index, older, cx);
                 None
             }
+            kyubi_matrix::account::actor::AccountEvent::KeysSaved { saved, all } => {
+                this.keys_saved(index, (saved, all), cx);
+                None
+            }
+            kyubi_matrix::account::actor::AccountEvent::Waits(now) => {
+                this.wait_heard(index, now, cx);
+                None
+            }
+            kyubi_matrix::account::actor::AccountEvent::Upload(now) => {
+                this.upload_heard(index, now, cx);
+                None
+            }
             kyubi_matrix::account::actor::AccountEvent::ImagePacks { room, packs } => {
                 this.packs_loaded(index, room, packs, cx);
                 None
@@ -8078,7 +8093,7 @@ impl Workspace {
         this.heard_failed(index, failed, cx);
         if let Some(state) = state {
             this.hear_tor(index, state, cx);
-            this.photos_follow(index, state);
+            this.photos_follow(index, state, cx);
             this.hear_outage(index, state, cx);
             this.look_whether_unused(index, cx);
         }

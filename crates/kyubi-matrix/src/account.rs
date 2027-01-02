@@ -109,6 +109,7 @@ pub mod read_together;
 mod readers;
 pub mod receipts;
 mod received;
+mod recovering;
 pub mod removal;
 pub mod reporting;
 pub mod requests;
@@ -141,6 +142,8 @@ pub mod topic;
 pub mod tor_service;
 mod typing;
 pub mod unread;
+pub mod uploads;
+pub mod waits;
 pub mod wake;
 
 use std::fmt;

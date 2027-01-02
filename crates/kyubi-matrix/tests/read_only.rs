@@ -23,6 +23,7 @@ use kyubi_matrix::account::edits::{Change, ChangeMessage, Place};
 use kyubi_matrix::account::image_packs::{PackImage, Stated};
 use kyubi_matrix::account::links::LinkCommand;
 use kyubi_matrix::account::members::MembersCommand;
+use kyubi_matrix::account::membership::{ChangeMembership, MembershipAsk};
 use kyubi_matrix::account::mentions::DraftText;
 use kyubi_matrix::account::message_acts::{MessagesAct, MessagesCommand};
 use kyubi_matrix::account::moderation::stopper;
@@ -737,12 +738,16 @@ async fn joining_leaving_and_verifying_go_on() {
         let gate = r.gate(Some(values));
         let answers = [
             put!(r, gate, |done| Command::Join { room, done }),
-            put!(r, gate, |done| Command::LeaveSpace {
-                browser: 1,
-                rooms: vec![room],
-                reason: None,
-                done
-            }),
+            put!(r, gate, |done| Command::ChangeMembership(
+                ChangeMembership {
+                    room,
+                    ask: MembershipAsk::Leave,
+                    confirmed: true,
+                    reason: None,
+                    stop: None,
+                    done
+                }
+            )),
             put!(r, gate, |done| Command::RequestVerification {
                 user: OtherUser(user_id!("@bob:hs.test").to_owned()),
                 done

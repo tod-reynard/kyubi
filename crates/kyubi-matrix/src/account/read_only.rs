@@ -228,7 +228,6 @@ fn asks(command: &Command) -> Asks<'_> {
         | Command::Rejoin { .. }
         | Command::Knock(KnockCommand::Ask { .. })
         | Command::RoomPreview(PreviewCommand::Join { .. }) => Asks::Account(Act::Join),
-        Command::LeaveSpace { .. } => Asks::Account(Act::Leave),
         Command::ChangeMembership(change) => Asks::Account(match change.ask {
             MembershipAsk::Accept => Act::Join,
             MembershipAsk::Decline | MembershipAsk::Leave | MembershipAsk::Withdraw => Act::Leave,
@@ -303,6 +302,9 @@ fn asks(command: &Command) -> Asks<'_> {
         | Command::LookAtFiles { .. }
         | Command::Quotes(_)
         | Command::OlderPhotos(_)
+        // What is not sent yet asks nobody. Should its message be on its
+        // way already, what is deleted is the account's own.
+        | Command::CancelUpload { .. }
         | Command::LocateFile { .. }
         | Command::LoadImagePacks { .. }
         | Command::LoadBotCommands { .. }
@@ -335,7 +337,6 @@ fn asks(command: &Command) -> Asks<'_> {
         | Command::PageHierarchy { .. }
         | Command::PreviewChild { .. }
         | Command::PrepareLeave { .. }
-        | Command::CancelLeave { .. }
         | Command::CloseHierarchy { .. }
         | Command::JoinedRooms { .. }
         | Command::SpaceEditor { .. }

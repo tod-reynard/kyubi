@@ -6367,7 +6367,7 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       their spikes and candidate decisions close).
 
 - [ ] The background tasks view: what is left
-      ([D680 to D682, D1360 to D1364](docs/architecture.md#decision-records),
+      ([D680 to D682, D1360 to D1368](docs/architecture.md#decision-records),
       [ui-and-keyboard.md](docs/ui-and-keyboard.md#tasks); the
       [plan](docs/plans/tasks-system.md)). *Problem:* some slow work is
       not in Tasks, so nobody sees how far it is or can stop it.
@@ -6376,20 +6376,9 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       way to run a job, the settings of what is listed, and two checks
       for what goes past it. *Left:*
 
-      - uploads, with how far they are (matrix-sdk tells that of an
-        upload, and gives a download only when all of it is there);
-      - the setting up of recovery, its key and the upload of the key
-        backup;
-      - the removal of an account and the start of Tor;
-      - a space that is left with many of its rooms, which also holds up
-        the account's other commands until the last one is left
-        (`Hierarchies::leave`, `crates/kyubi-matrix/src/account/spaces.rs`);
-      - a file that is fetched to be forwarded (`fetch_to_forward`);
-      - the check of older photos;
-      - the member lists of the network map, and the fetching of old
-        messages, which have rows but not the system's way to run;
-      - `Command::pace` (D1364), which is written and lands by itself;
-      - what is awaited and turns out to be slow.
+      - a file that is fetched for a new copy of it, which only its
+        review shows (`copy_instead`);
+      - `Command::pace` (D1364), which is written and lands by itself.
 
       *Done when:* no command says `Pace::NotYet`, and each kind of work
       above is listed or has a reason not to be.
