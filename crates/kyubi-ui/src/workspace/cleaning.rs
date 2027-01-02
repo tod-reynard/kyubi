@@ -336,9 +336,9 @@ mod tests {
         };
         assert_eq!(pasts(None), pasts(Some("1d")));
         assert_eq!(pasts(Some("30m")).last(), Some(&Some("30m".to_owned())));
-        assert!(past("30m").is_ok());
-        assert!(past("soon").is_err());
-        assert!(past("").is_err());
+        past("30m").unwrap();
+        past("soon").unwrap_err();
+        past("").unwrap_err();
     }
 
     /// Nobody is looked for in a room where the act failed or was held back.

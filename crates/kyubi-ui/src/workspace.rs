@@ -393,6 +393,7 @@ mod sidebar_tests;
 mod sight;
 mod slash;
 mod slide;
+mod slider;
 mod source;
 mod source_redacted;
 mod space_browser;
@@ -445,6 +446,9 @@ mod timeline_list;
 mod timeline_view;
 mod to_bot;
 mod topic;
+mod tor_circuit;
+#[cfg(test)]
+mod tor_circuit_tests;
 mod trust_mark;
 mod typed_in;
 mod typing;
@@ -551,6 +555,7 @@ use status::{Serial, StatusLine};
 pub use text_dialog::actions as message_text_actions;
 pub use threads::actions as thread_select_actions;
 pub use topic::actions as topic_actions;
+pub use tor_circuit::CircuitSnap;
 pub use unsent::actions as unsent_actions;
 pub use user_files::actions as user_files_actions;
 pub use verification::actions as verification_actions;
@@ -1117,6 +1122,7 @@ impl Workspace {
                 this.leave_room();
             }
             this.window_activity(window, cx);
+            this.circuits_window(cx);
             this.see_focused_put_out(window, cx);
         });
         // What had the keys is gone, such as a panel that a press still
@@ -2832,6 +2838,7 @@ impl Workspace {
                         .and_then(|editor| editor.field_handle(cx))
                 })
                 .or_else(|| self.theme_field_handle(panel, cx))
+                .or_else(|| self.map_field_handle(panel, cx))
                 .or_else(|| self.edits.keys_in_reason(panel.raw(), cx))
                 .or_else(|| self.several_field(panel, cx))
         };
@@ -3895,11 +3902,7 @@ impl Workspace {
                 }
                 PanelKind::View(ViewKind::Log) => self.log_key_context(panel.raw()),
                 PanelKind::View(ViewKind::ThemeEditor) => self.theme_key_context(),
-                PanelKind::View(ViewKind::NetworkMap)
-                    if self.network_map.choosing_account.is_some() =>
-                {
-                    "NetworkMap choosing"
-                }
+                PanelKind::View(ViewKind::NetworkMap) => self.network_map_key_context(),
                 // Its question alone takes keys.
                 PanelKind::View(ViewKind::Notifications) if self.inbox.asking.is_some() => {
                     "MarkingAllRead"
@@ -4791,6 +4794,7 @@ impl Render for Workspace {
         self.reconcile_link_panel();
         self.reconcile_sound();
         self.reconcile_navigator(window, cx);
+        self.reconcile_circuits(cx);
         self.follow_open_room(None, cx);
         self.reconcile_composers(window, cx);
         self.reconcile_new_tabs(window, cx);
@@ -6822,6 +6826,16 @@ impl Render for Workspace {
                     this.reconnect(a.account, false, cx);
                 }),
             )
+            .on_action(
+                cx.listener(|this, a: &account_page::actions::TorCircuit, w, cx| {
+                    this.open_circuit(a.account, w, cx);
+                }),
+            )
+            .on_action(cx.listener(
+                |this, _: &account_page::actions::ToggleCircuitAddresses, _, cx| {
+                    this.toggle_circuit_addresses(cx);
+                },
+            ))
             .on_action(
                 cx.listener(|this, a: &account_page::actions::ConnectAsBefore, _, cx| {
                     this.reconnect(a.account, true, cx);

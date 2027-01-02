@@ -487,7 +487,7 @@ fn what_a_paused_search_found_can_be_let_go(cx: &mut TestAppContext) {
 fn a_search_that_is_cut_off_deletes_nothing(cx: &mut TestAppContext) {
     let mut w = Window::new(cx);
     w.delete("/ban @*:spam.example -y -d 1w");
-    w.workspace.update(w.cx, |ws, cx| ws.cut_tasks(cx));
+    w.workspace.update(w.cx, Workspace::cut_tasks);
     w.finds(outcome_of(&[5]));
     assert_eq!(w.asked().deletions.len(), 0);
 }
@@ -590,7 +590,11 @@ fn only_whom_the_ban_reached_loses_messages(cx: &mut TestAppContext) {
     let mut w = Window::new(cx);
     w.asked().slow = Some(Vec::new());
     w.delete("/ban @*:spam.example -d 1h");
-    std::thread::sleep(Duration::from_millis(5));
+    // The clock goes on while the question is read.
+    let opened = now_ms();
+    while now_ms() < opened + 5 {
+        std::hint::spin_loop();
+    }
     let agreed = now_ms();
     w.keys("y");
     let failed = acting::Answer::Failed(Failure::NotAllowed);
@@ -636,7 +640,7 @@ fn a_ban_that_is_stopped_deletes_nothing(cx: &mut TestAppContext) {
     assert_eq!(search.who.len(), 2);
     w.cx.run_until_parked();
     w.delete("/ban @*:spam.example -y -d 1h");
-    w.workspace.update(w.cx, |ws, cx| ws.cut_tasks(cx));
+    w.workspace.update(w.cx, Workspace::cut_tasks);
     w.acts(&[acting::Answer::Done, acting::Answer::Done]);
     assert_eq!(w.asked().searches.len(), 0);
 }

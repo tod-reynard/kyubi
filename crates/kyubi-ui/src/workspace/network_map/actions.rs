@@ -175,43 +175,98 @@ pub struct SetWindow {
     pub window: WindowArg,
 }
 
-/// Force simulation parameter adjusted by [`AdjustForce`].
+/// A number in the controls of the map.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
-pub enum ForceParamArg {
-    /// Centering gravity pull toward the origin.
-    Center,
-    /// Many-body repulsion strength multiplier.
-    Repel,
-    /// Spring attraction strength multiplier.
-    LinkStrength,
-    /// Spring rest-length multiplier.
+pub enum NumberArg {
+    /// The most people shown for each room.
+    PeoplePerRoom,
+    /// The most people shown on the whole map.
+    PeopleTotal,
+    /// The pull towards the middle, in percent of the usual.
+    CenterForce,
+    /// How strongly nodes push each other away, in percent of the usual.
+    RepelForce,
+    /// How strongly lines pull their ends together, in percent of the usual.
+    LinkForce,
+    /// How long lines like to be, in percent of the usual.
     LinkDistance,
-    /// Extra collision spacing between nodes.
-    Spacing,
+    /// The free space kept around a node, in pixels at a zoom of 100%.
+    NodeSpacing,
 }
 
-/// Step one physics parameter by `delta` discrete steps (positive increases,
-/// negative decreases).
+/// Give a number of the controls a value. One beyond the number's range
+/// becomes the end it is beyond.
 #[derive(Clone, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
 #[action(namespace = network_map)]
-pub struct AdjustForce {
-    /// Which force parameter to adjust.
-    pub param: ForceParamArg,
-    /// Number of steps to move (`+1` or `-1` for steppers).
-    pub delta: i32,
+pub struct SetNumber {
+    /// Which number.
+    pub number: NumberArg,
+    /// Its new value.
+    pub to: u32,
 }
 
-/// Adjust in-panel people display caps (`None` keeps the current value).
+/// Move a number of the controls by steps, which are larger for a larger
+/// number.
+#[derive(Clone, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+#[action(namespace = network_map)]
+pub struct StepNumber {
+    /// Which number; the one the keys are on when absent.
+    #[serde(default)]
+    pub number: Option<NumberArg>,
+    /// How many steps, fewer than 0 for down.
+    pub by: i32,
+}
+
+/// Type a number of the controls.
 #[derive(Clone, Default, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
 #[action(namespace = network_map)]
-pub struct SetPeopleCaps {
-    /// Maximum people nominated per room (`0..=5000`).
+pub struct EditNumber {
+    /// Which number; the one the keys are on when absent.
     #[serde(default)]
-    pub per_room: Option<usize>,
-    /// Maximum people displayed across the whole map (`0..=20000`).
+    pub number: Option<NumberArg>,
+}
+
+/// Put the keys on a number of the controls.
+#[derive(Clone, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+#[action(namespace = network_map)]
+pub struct SelectNumber {
+    /// Which number.
+    pub number: NumberArg,
+}
+
+/// A direction on the screen.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum DirectionArg {
+    /// To the left.
+    Left,
+    /// To the right.
+    Right,
+    /// Up.
+    Up,
+    /// Down.
+    Down,
+}
+
+/// Move the view over the map, as a scroll bar does: to the right shows what
+/// is further right.
+#[derive(Clone, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+#[action(namespace = network_map)]
+pub struct Pan {
+    /// Which way.
+    pub direction: DirectionArg,
+}
+
+/// Show a room or a space in the map: the one the navigator has selected, or
+/// the room of the focused panel.
+#[derive(Clone, Default, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+#[action(namespace = network_map)]
+pub struct ShowRoom {
+    /// This space instead, by its number of the navigator's account, as in its
+    /// `.tab.<k>` ID.
     #[serde(default)]
-    pub total: Option<usize>,
+    pub space: Option<u64>,
 }
 
 /// Set canvas label mode (`auto`, `all`, or `none`).
@@ -229,6 +284,9 @@ gpui::actions!(
         Open,
         /// Open or close the active profile's 2D network map.
         Toggle,
+        /// Show the person of the focused panel, or the one selected in it, in
+        /// the map.
+        ShowPerson,
         /// Select the next node in canonical order.
         StepNext,
         /// Select the previous node in canonical order.
@@ -265,8 +323,22 @@ gpui::actions!(
         Reseed,
         /// Unpin every node, re-seed positions, and fit the graph to view.
         ResetLayout,
-        /// Restore default physics force parameters.
+        /// Give the forces their usual values again.
         ResetForces,
+        /// Give the people limits the values of the settings again.
+        ResetLimits,
+        /// Give the number the keys are on its usual value again.
+        ResetNumber,
+        /// Put the keys on the next number of the controls, opening them.
+        NextNumber,
+        /// Put the keys on the number before, opening the controls.
+        PrevNumber,
+        /// Take the keys off the numbers.
+        LeaveNumbers,
+        /// Take the number that is typed.
+        ApplyNumber,
+        /// Leave the number as it was.
+        CancelNumber,
         /// Show or hide the Display & Forces popover panel.
         ToggleControls,
         /// Show or hide the right-hand node inspector panel.

@@ -40,6 +40,11 @@ tokio = "1.54.1"
 # Names arti's runtime type, `PreferredRuntime`, which arti-client does not
 # re-export. No features: arti-client's own choices (tokio, rustls) unify.
 tor-rtcompat = { version = "0.49.0", default-features = false }
+# What an open stream's circuit goes through (D1351). `stream-ctrl` switches on
+# `DataStream::client_stream_ctrl`; it is none of arti's experimental features.
+# tor-linkspec has the trait that gives a relay's addresses.
+tor-proto = { version = "0.49.0", default-features = false, features = ["stream-ctrl"] }
+tor-linkspec = { version = "0.49.0", default-features = false }
 futures = { version = "0.3.34", default-features = false, features = ["std"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
