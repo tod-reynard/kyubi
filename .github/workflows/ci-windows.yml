@@ -222,3 +222,19 @@ jobs:
           path: target/leak/
           if-no-files-found: ignore
           retention-days: 14
+
+  # The next of master's slow checks (D1179). The end of a run that GitHub's own
+  # token started starts nothing by itself, so this asks for it.
+  next:
+    needs: [clippy, test, test-ui, player, verify, gui-windows, leak-os-windows]
+    if: ${{ !cancelled() && github.ref == 'refs/heads/master' }}
+    continue-on-error: true
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - run: gh workflow run master-checks.yml --ref master -f after=ci-windows.yml
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}

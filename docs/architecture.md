@@ -21241,7 +21241,9 @@ of it stays.
 
 - **`master-checks.yml` starts them.** It runs after each landing of
   code, after each of the four checks, and after `kani.yml`, which runs
-  at night. `scripts/start_checks.py` decides.
+  at night. The last job of each check asks for it, since the end of a
+  run that GitHub's own token started starts no other.
+  `scripts/start_checks.py` decides.
 - **One at a time.** It starts the check that waits longest, so the four
   never ask for their runners at once beside a landing's.
 - **Each at most every four hours**, and only if master changed what it
