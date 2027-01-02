@@ -1996,6 +1996,27 @@ fn finding_a_room_closes_the_list_it_was_asked_over() {
     }
 }
 
+/// B1835, as the walk found it: a search asked for from the menu of a search
+/// left the menu open, with the keys to come back to a field that was gone.
+#[test]
+fn a_search_closes_the_menu_it_was_opened_over() {
+    let mut running = Walk::init_test(&Model {
+        vim: false,
+        seed: 0,
+        removed: [false; 2],
+    });
+    for action in [
+        Box::new(crate::workspace::search_actions::InRoom) as Box<dyn Action>,
+        Box::new(crate::workspace::members_actions::LeaveFilter),
+        Box::new(crate::workspace::context_menu::actions::Open { on: None, at: None }),
+        Box::new(crate::workspace::search_actions::InRoom),
+    ] {
+        act(&mut running, action);
+    }
+    take(&mut running, &Step::Background(Event::Remove(0)));
+    end(running);
+}
+
 /// As the walk found it: the theme was chosen whose panels lie apart, and the walk took the gap around the groups for a hole
 /// beside the centre.
 #[test]

@@ -36,6 +36,7 @@ use crate::accounts::{self, navigator};
 use crate::actions::{self, RegionArg, Side, Towards, panel};
 use crate::settings_editor;
 use crate::workspace::account_settings_actions as account_settings;
+use crate::workspace::dictionary_actions as dictionary;
 use crate::workspace::event_panel_actions as event;
 use crate::workspace::message_text_actions as message_text;
 use crate::workspace::reactions_actions as reactions;
@@ -241,6 +242,10 @@ const VIEWER: &str = "MediaViewer && !Input && !link_asking";
 
 /// The same while it shows a text file, whose rows are bound after the others.
 const VIEWED_TEXT: &str = "MediaViewer && text_file && !Input && !link_asking";
+
+/// The same while it shows the drawing that a file is, whose text is a press
+/// away (D1376).
+const VIEWED_DRAWING: &str = "MediaViewer && drawn_file && !Input && !link_asking";
 
 /// The same while it shows a video.
 const VIEWED_VIDEO: &str = "MediaViewer && video && !Input && !link_asking";
@@ -823,6 +828,23 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         all("tab", accounts::composer::Complete, "Composer > Input"),
         all("secondary-e", accounts::composer::PickEmoji, "Composer"),
         all("secondary-l", accounts::composer::TogglePoll, "Composer"),
+        // Spelling (D1386): the chord of VS Code's quick fixes, office
+        // programs' f7, and in Vim's Normal mode Vim's own.
+        all(
+            "secondary-.",
+            accounts::composer::SuggestSpelling,
+            "Composer",
+        ),
+        all("f7", accounts::composer::NextMisspelling, "Composer"),
+        all(
+            "shift-f7",
+            accounts::composer::PreviousMisspelling,
+            "Composer",
+        ),
+        vim("z =", accounts::composer::SuggestSpelling, WRITING),
+        vim("z g", accounts::composer::AddToDictionary, WRITING),
+        vim("] s", accounts::composer::NextMisspelling, WRITING),
+        vim("[ s", accounts::composer::PreviousMisspelling, WRITING),
         all(bell, accounts::composer::ToggleReplyBell, "Composer"),
         all(answered, accounts::composer::GoToReplied, "Composer"),
         // The composer's completion menu (D410).
@@ -1112,6 +1134,9 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         // Copies as in tmux; `standard` has no bare `y`.
         all("enter", message_text::Copy, "MessageText > Input"),
         all("escape", message_text::Close, "MessageText > Input"),
+        // The user's own words; `enter` starts the next line there.
+        all("secondary-enter", dictionary::Save, "Dictionary > Input"),
+        all("escape", dictionary::Close, "Dictionary > Input"),
     ]);
     rows.push(bare("y", accounts::CopyText, THREAD_ROW));
     {
@@ -1857,6 +1882,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         const ASKING: &str = "Manage && manage_asking && !Input";
         const SAVING: &str = "Manage && manage_saving && !Input";
         const TOPIC: &str = "ManageTopic > Input";
+        const ADDRESS: &str = "ManageAddress > Input";
         const ENTRY: &str = "ManageEntry > Input";
         const NUMBER: &str = "ManageNumber > Input";
         const NAME: &str = "ManageField > Input";
@@ -1889,11 +1915,12 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             all("escape", manage::Cancel, SAVING),
             bare("p", tasks::TogglePause::default(), SAVING),
             all("enter", manage::LeaveField, NAME),
+            all("enter", manage::AddAddress, ADDRESS),
             all("enter", manage::ShutOut, ENTRY),
             all("secondary-enter", manage::LetIn, ENTRY),
             all("enter", manage::SetNumber, NUMBER),
         ]);
-        rows.extend([NAME, TOPIC, ENTRY, NUMBER].map(|field| {
+        rows.extend([NAME, TOPIC, ADDRESS, ENTRY, NUMBER].map(|field| {
             // In a field `escape` goes back to the lines.
             all("escape", manage::LeaveField, field)
         }));
@@ -2512,17 +2539,20 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         const NODES: &str = "NetworkMap && !choosing && !numbers && !Input";
         const NUMBERS: &str = "NetworkMap && numbers && !Input";
         const TYPED: &str = "MapNumber > Input";
+        const FIND: &str = "MapFind > Input";
         const CHOOSING: &str = "NetworkMap && choosing && !Input";
         rows.extend([
             all("secondary-shift-g", network_map::Open, "Workspace"),
             vim("space o g", network_map::Open, WS),
             vim("space g r", network_map::ShowRoom::default(), WS),
             vim("space g p", network_map::ShowPerson, WS),
-            all("down", network_map::StepNext, IN),
-            bare("j", network_map::StepNext, IN),
+            bare("/", network_map::FindNode, IN),
+            all("secondary-f", network_map::FindNode, IN),
+            all("down", network_map::FoundNext, FIND),
+            all("up", network_map::FoundPrev, FIND),
+            all("enter", network_map::TakeFound::default(), FIND),
+            all("escape", network_map::LeaveFind, FIND),
             bare("n", network_map::StepNext, IN),
-            all("up", network_map::StepPrev, IN),
-            bare("k", network_map::StepPrev, IN),
             bare("p", network_map::StepPrev, IN),
             all("pagedown", network_map::StepSpaceNext, IN),
             bare("]", network_map::StepSpaceNext, IN),
@@ -2533,6 +2563,16 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare("h", network_map::ToggleHierarchy, IN_PLAIN),
             bare("u", network_map::ToggleHulls, IN_PLAIN),
             bare("m", network_map::NextSizeMode, IN_PLAIN),
+            bare("b", network_map::ToggleCircles, IN_PLAIN),
+            bare("y", network_map::ToggleTypeColours, IN_PLAIN),
+            bare("a", network_map::TogglePictures, IN_PLAIN),
+            bare("e", network_map::ToggleSpaceRooms, IN_PLAIN),
+            bare("d", network_map::NextDirects, IN_PLAIN),
+            bare("t", network_map::ToggleTalk, IN_PLAIN),
+            bare("o", network_map::FilterNode::default(), IN_PLAIN),
+            bare("x", network_map::HideNode::default(), NODES),
+            bare("shift-x", network_map::ShowHidden, IN_PLAIN),
+            bare("shift-o", network_map::ClearFilter, IN_PLAIN),
             bare("shift-m", network_map::SyncMembers, IN_PLAIN),
             bare("shift-f", network_map::FetchSelectedMembers, IN_PLAIN),
             bare("l", network_map::CycleLabels, IN_PLAIN),
@@ -2583,6 +2623,14 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             ];
             for (key, direction) in ways {
                 rows.push(all(key, network_map::Pan { direction }, IN));
+            }
+            let ways = [("left", Left), ("right", Right), ("up", Up), ("down", Down)];
+            for (key, direction) in ways {
+                rows.push(all(key, network_map::StepTowards { direction }, IN));
+            }
+            // Left and right have arrows alone: `h` and `l` are taken.
+            for (key, direction) in [("j", Down), ("k", Up)] {
+                rows.push(bare(key, network_map::StepTowards { direction }, IN));
             }
         }
         for (key, account) in DIGITS.into_iter().zip(1..) {
@@ -2723,6 +2771,8 @@ fn media_rows(timeline: &'static str, event: &'static str) -> Vec<Row> {
         standard("secondary-shift-c", viewer::CopyText, VIEWED_TEXT),
         // As VS Code has it.
         standard("secondary-shift-v", viewer::ToggleSource, VIEWED_TEXT),
+        bare("m", viewer::ToggleSource, VIEWED_DRAWING),
+        standard("secondary-shift-v", viewer::ToggleSource, VIEWED_DRAWING),
         // A video fills the window, and takes the keys that video players have
         // (D851). The files beside it are a `shift` away.
         // In the `vim` preset `space` leads, so there is the key mpv has too

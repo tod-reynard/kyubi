@@ -6,7 +6,7 @@
 use super::sort::{lemma_concat_contains, lemma_push_contains};
 #[cfg(verus_only)]
 use super::{
-    AccountObs, Filter, PersonObs, RoomObsModel, lemma_cand_person_total_over,
+    AccountObs, FilterModel, PersonObs, RoomObsModel, lemma_cand_person_total_over,
     lemma_people_ids_set_members, lemma_room_ids_set_members, spec_better_person,
     spec_cand_person_edge, spec_cand_person_msgs, spec_people_ids_set, spec_person_cand_room_count,
     spec_person_cand_rooms, spec_person_room_msgs, spec_room_ids_set, spec_room_outranking_set,
@@ -31,9 +31,9 @@ pub(super) open spec fn spec_person_scores_distinct(s: Seq<PersonScore>) -> bool
     forall|i: int, j: int| #![trigger s[i], s[j]] 0 <= i < j < s.len() ==> s[i].id != s[j].id
 }
 
-/// Strictly descending by `spec_better_person` (`kept` first, then higher `msgs`, then more
+/// Strictly descending by `spec_better_person` (those in `kept` first, then higher `msgs`, then more
 /// candidate rooms, then lower `id`).
-pub(super) open spec fn spec_person_scores_desc(kept: Option<u64>, s: Seq<PersonScore>) -> bool {
+pub(super) open spec fn spec_person_scores_desc(kept: Seq<u64>, s: Seq<PersonScore>) -> bool {
     forall|i: int, j: int|
         #![trigger s[i], s[j]]
         0 <= i < j < s.len() ==> spec_better_person(
@@ -79,11 +79,31 @@ pub(super) open spec fn spec_stage1_edges_sorted(s: Seq<Stage1Edge>) -> bool {
         0 <= i < j < s.len() ==> spec_stage1_edge_lt(s[i], s[j])
 }
 
+/// Whether `id` is one of those who are kept.
+fn is_kept(kept: &[u64], id: u64) -> (found: bool)
+    ensures
+        found == kept@.contains(id),
+{
+    let mut i: usize = 0;
+    while i < kept.len()
+        invariant
+            i <= kept.len(),
+            forall|k: int| 0 <= k < i ==> kept@[k] != id,
+        decreases kept.len() - i,
+    {
+        if kept[i] == id {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
 /// Exec comparison matching `spec_better_person`.
-fn better_person_exec(kept: Option<u64>, a: PersonScore, b: PersonScore) -> (better: bool)
+fn better_person_exec(kept: &[u64], a: PersonScore, b: PersonScore) -> (better: bool)
     ensures
         better == spec_better_person(
-            kept,
+            kept@,
             a.msgs,
             a.rooms as nat,
             a.id,
@@ -95,30 +115,26 @@ fn better_person_exec(kept: Option<u64>, a: PersonScore, b: PersonScore) -> (bet
     if a.id == b.id {
         return false;
     }
-    if let Some(k) = kept {
-        if k == b.id {
-            return false;
-        }
-        if k == a.id {
-            return true;
-        }
+    let a_is_kept = is_kept(kept, a.id);
+    if a_is_kept != is_kept(kept, b.id) {
+        return a_is_kept;
     }
     a.msgs > b.msgs || (a.msgs == b.msgs && a.rooms > b.rooms) || (a.msgs == b.msgs && a.rooms
         == b.rooms && a.id < b.id)
 }
 
 /// Merges two strictly descending `PersonScore` slices with disjoint `id` sets.
-fn merge_person_scores_desc(kept: Option<u64>, a: &[PersonScore], b: &[PersonScore]) -> (out: Vec<
+fn merge_person_scores_desc(kept: &[u64], a: &[PersonScore], b: &[PersonScore]) -> (out: Vec<
     PersonScore,
 >)
     requires
-        spec_person_scores_desc(kept, a@),
-        spec_person_scores_desc(kept, b@),
+        spec_person_scores_desc(kept@, a@),
+        spec_person_scores_desc(kept@, b@),
         forall|i: int, j: int|
             #![trigger a@[i], b@[j]]
             0 <= i < a@.len() && 0 <= j < b@.len() ==> a@[i].id != b@[j].id,
     ensures
-        spec_person_scores_desc(kept, out@),
+        spec_person_scores_desc(kept@, out@),
         forall|v: PersonScore|
             #![trigger out@.contains(v)]
             #![trigger a@.contains(v)]
@@ -132,12 +148,12 @@ fn merge_person_scores_desc(kept: Option<u64>, a: &[PersonScore], b: &[PersonSco
         invariant
             i <= a@.len(),
             j <= b@.len(),
-            spec_person_scores_desc(kept, a@),
-            spec_person_scores_desc(kept, b@),
+            spec_person_scores_desc(kept@, a@),
+            spec_person_scores_desc(kept@, b@),
             forall|p: int, q: int|
                 #![trigger a@[p], b@[q]]
                 0 <= p < a@.len() && 0 <= q < b@.len() ==> a@[p].id != b@[q].id,
-            spec_person_scores_desc(kept, out@),
+            spec_person_scores_desc(kept@, out@),
             forall|p: int, q: int|
                 #![trigger out@[p], a@[q]]
                 0 <= p < out@.len() && i <= q < a@.len() ==> out@[p].id != a@[q].id,
@@ -145,7 +161,7 @@ fn merge_person_scores_desc(kept: Option<u64>, a: &[PersonScore], b: &[PersonSco
                 #![trigger out@[p], b@[q]]
                 0 <= p < out@.len() && j <= q < b@.len() ==> out@[p].id != b@[q].id,
             out@.len() > 0 ==> (i < a@.len() ==> spec_better_person(
-                kept,
+                kept@,
                 out@.last().msgs,
                 out@.last().rooms as nat,
                 out@.last().id,
@@ -154,7 +170,7 @@ fn merge_person_scores_desc(kept: Option<u64>, a: &[PersonScore], b: &[PersonSco
                 a@[i as int].id,
             )),
             out@.len() > 0 ==> (j < b@.len() ==> spec_better_person(
-                kept,
+                kept@,
                 out@.last().msgs,
                 out@.last().rooms as nat,
                 out@.last().id,
@@ -181,7 +197,7 @@ fn merge_person_scores_desc(kept: Option<u64>, a: &[PersonScore], b: &[PersonSco
                 assert(a@.take(i + 1) =~= a@.take(i as int).push(item));
                 if i + 1 < a@.len() {
                     assert(spec_better_person(
-                        kept,
+                        kept@,
                         a@[i as int].msgs,
                         a@[i as int].rooms as nat,
                         a@[i as int].id,
@@ -193,7 +209,7 @@ fn merge_person_scores_desc(kept: Option<u64>, a: &[PersonScore], b: &[PersonSco
                 assert forall|p: int, q: int|
                     #![trigger out@[p], out@[q]]
                     0 <= p < q < out@.len() implies spec_better_person(
-                    kept,
+                    kept@,
                     out@[p].msgs,
                     out@[p].rooms as nat,
                     out@[p].id,
@@ -204,7 +220,7 @@ fn merge_person_scores_desc(kept: Option<u64>, a: &[PersonScore], b: &[PersonSco
                     if q == prev_out.len() as int && p < prev_out.len() - 1 {
                         assert(prev_out[p].id != a@[i as int].id);
                         assert(spec_better_person(
-                            kept,
+                            kept@,
                             prev_out[p].msgs,
                             prev_out[p].rooms as nat,
                             prev_out[p].id,
@@ -224,7 +240,7 @@ fn merge_person_scores_desc(kept: Option<u64>, a: &[PersonScore], b: &[PersonSco
                 if i < a@.len() {
                     assert(a@[i as int].id != b@[j as int].id);
                     assert(spec_better_person(
-                        kept,
+                        kept@,
                         b@[j as int].msgs,
                         b@[j as int].rooms as nat,
                         b@[j as int].id,
@@ -238,7 +254,7 @@ fn merge_person_scores_desc(kept: Option<u64>, a: &[PersonScore], b: &[PersonSco
                 assert(b@.take(j + 1) =~= b@.take(j as int).push(item));
                 if j + 1 < b@.len() {
                     assert(spec_better_person(
-                        kept,
+                        kept@,
                         b@[j as int].msgs,
                         b@[j as int].rooms as nat,
                         b@[j as int].id,
@@ -250,7 +266,7 @@ fn merge_person_scores_desc(kept: Option<u64>, a: &[PersonScore], b: &[PersonSco
                 assert forall|p: int, q: int|
                     #![trigger out@[p], out@[q]]
                     0 <= p < q < out@.len() implies spec_better_person(
-                    kept,
+                    kept@,
                     out@[p].msgs,
                     out@[p].rooms as nat,
                     out@[p].id,
@@ -261,7 +277,7 @@ fn merge_person_scores_desc(kept: Option<u64>, a: &[PersonScore], b: &[PersonSco
                     if q == prev_out.len() as int && p < prev_out.len() - 1 {
                         assert(prev_out[p].id != b@[j as int].id);
                         assert(spec_better_person(
-                            kept,
+                            kept@,
                             prev_out[p].msgs,
                             prev_out[p].rooms as nat,
                             prev_out[p].id,
@@ -283,17 +299,13 @@ fn merge_person_scores_desc(kept: Option<u64>, a: &[PersonScore], b: &[PersonSco
 }
 
 /// Merge-sorts `xs[from..to]` strictly descending by `spec_better_person`.
-fn sort_person_scores_desc_range(
-    kept: Option<u64>,
-    xs: &[PersonScore],
-    from: usize,
-    to: usize,
-) -> (out: Vec<PersonScore>)
+fn sort_person_scores_desc_range(kept: &[u64], xs: &[PersonScore], from: usize, to: usize) -> (out:
+    Vec<PersonScore>)
     requires
         from <= to <= xs@.len(),
         spec_person_scores_distinct(xs@),
     ensures
-        spec_person_scores_desc(kept, out@),
+        spec_person_scores_desc(kept@, out@),
         forall|v: PersonScore|
             #![trigger out@.contains(v)]
             #![trigger xs@.subrange(from as int, to as int).contains(v)]
@@ -342,13 +354,11 @@ fn sort_person_scores_desc_range(
 }
 
 /// Merge-sorts distinct `PersonScore`s strictly descending by `spec_better_person`.
-pub(super) fn sort_person_scores_desc(kept: Option<u64>, xs: &[PersonScore]) -> (out: Vec<
-    PersonScore,
->)
+pub(super) fn sort_person_scores_desc(kept: &[u64], xs: &[PersonScore]) -> (out: Vec<PersonScore>)
     requires
         spec_person_scores_distinct(xs@),
     ensures
-        spec_person_scores_desc(kept, out@),
+        spec_person_scores_desc(kept@, out@),
         forall|v: PersonScore|
             #![trigger out@.contains(v)]
             #![trigger xs@.contains(v)]
@@ -757,7 +767,7 @@ pub(super) proof fn lemma_stage1_ranked_outranking(
     accounts: Seq<AccountObs>,
     rm: Seq<RoomObsModel>,
     people: Seq<PersonObs>,
-    filter: Filter,
+    filter: FilterModel,
     room: u64,
     ranked: Seq<PersonScore>,
 )
@@ -896,7 +906,7 @@ pub(super) proof fn lemma_stage2_ranked_outranking(
     accounts: Seq<AccountObs>,
     rm: Seq<RoomObsModel>,
     people: Seq<PersonObs>,
-    filter: Filter,
+    filter: FilterModel,
     ranked: Seq<PersonScore>,
 )
     requires
@@ -1041,7 +1051,7 @@ pub(super) proof fn lemma_cand_person_msgs_from_slice(
     accounts: Seq<AccountObs>,
     rm: Seq<RoomObsModel>,
     people: Seq<PersonObs>,
-    filter: Filter,
+    filter: FilterModel,
     cand_pr: Seq<Stage1Edge>,
     start: int,
     end: int,
@@ -1121,7 +1131,7 @@ pub(super) proof fn lemma_cand_person_room_count_from_slice(
     accounts: Seq<AccountObs>,
     rm: Seq<RoomObsModel>,
     people: Seq<PersonObs>,
-    filter: Filter,
+    filter: FilterModel,
     cand_pr: Seq<Stage1Edge>,
     start: int,
     end: int,

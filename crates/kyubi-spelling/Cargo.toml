@@ -1,0 +1,30 @@
+[package]
+name = "kyubi-spelling"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "Spelling dictionaries: those that ship with kyubi and the user's own (D1382, D1383)"
+# One test binary for all of tests/ (tests/it/main.rs).
+autotests = false
+
+[lints]
+workspace = true
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"
+
+[dependencies]
+brotli-decompressor.workspace = true
+encoding_rs.workspace = true
+kyubi-core.workspace = true
+spellbook.workspace = true
+sys-locale.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+toml_edit.workspace = true
+uuid.workspace = true

@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Places, springs, camera transform, curved-arc geometry and convex-hull
-//! helper of the profile network map
+//! Places, springs, camera transform and curved-arc geometry of the profile
+//! network map
 //! ([D1070](../../../../../docs/architecture.md#decision-records);
 //! [plans/network-map.md](../../../../../docs/plans/network-map.md)).
 //!
@@ -25,7 +25,7 @@ use std::collections::HashMap;
 use std::hash::{BuildHasher as _, BuildHasherDefault, DefaultHasher};
 
 use kyubi_core::network_map::{
-    GraphNode, NetworkGraph, NodeKind, NodeRef, SizeMode, SpaceEdgeKind,
+    GraphNode, NetworkGraph, NodeKind, NodeRef, SizeMode, SpaceEdgeKind, score_log,
 };
 
 use self::layout::{Layout, Spring};
@@ -59,6 +59,10 @@ const STEPS_TO_REST: u32 = 200;
 /// Nodes moved between two frames while the map is warm: a small map takes
 /// more steps a frame, and so settles sooner.
 const WARM_NODES: usize = 16_000;
+/// How often a round tries to part nodes that lie over each other before they
+/// are drawn, while the map moves and once it rests.
+const TRIES: u32 = 6;
+const TRIES_AT_REST: u32 = 200;
 /// Maximum live message comets kept simultaneously.
 pub(super) const MAX_PULSES: usize = 32;
 
@@ -121,17 +125,45 @@ pub(super) fn sanitize_coord(v: f32) -> f32 {
     }
 }
 
-/// Visual radius in world units for one node under `size_mode`.
+/// What the sizes of the nodes say.
+#[derive(Clone, Copy)]
+pub(super) struct Sizes<'a> {
+    pub(super) mode: SizeMode,
+    /// The members each space counts.
+    pub(super) spaces: &'a HashMap<u64, u64>,
+}
+
+/// Somebody with this many messages in the window is drawn as large as people
+/// get.
+const MESSAGES_MOST: u64 = 1_000;
+
+/// A space of this many members is drawn as large as spaces get.
+const SPACE_MEMBERS_MOST: u64 = 5_000;
+
+/// Visual radius in world units for one node under `sizes`.
 #[must_use]
-pub(super) fn node_radius(node: &GraphNode, size_mode: SizeMode) -> f32 {
+pub(super) fn node_radius(node: &GraphNode, sizes: &Sizes<'_>) -> f32 {
+    let part = |value, most| f32::from(score_log(value, most)) / 1000.0;
     match node.kind {
-        NodeKind::Space => 17.5,
+        NodeKind::Space => match sizes.mode {
+            SizeMode::Dual | SizeMode::Members => {
+                let members = sizes.spaces.get(&node.id).copied();
+                let members = members.unwrap_or(node.members);
+                12.5 + part(members, SPACE_MEMBERS_MOST) * 15.0
+            }
+            SizeMode::Activity => 17.5,
+        },
         NodeKind::Account => 14.0,
-        NodeKind::Person => 5.5,
+        NodeKind::Person => match sizes.mode {
+            SizeMode::Dual | SizeMode::Activity => {
+                4.5 + part(node.msgs_in_window, MESSAGES_MOST) * 9.5
+            }
+            SizeMode::Members => 5.5,
+        },
         NodeKind::Room => {
             let mem = f32::from(node.member_score) / 1000.0;
             let act = f32::from(node.activity_score) / 1000.0;
-            match size_mode {
+            match sizes.mode {
                 SizeMode::Dual | SizeMode::Members => 9.5 + mem * 14.5,
                 SizeMode::Activity => 9.5 + act * 14.5,
             }
@@ -168,6 +200,17 @@ pub(super) struct SimNode {
     charge: f32,
 }
 
+impl SimNode {
+    /// How far from its middle anything of it is drawn: a room or an account is a square
+    /// with rounded corners, which reach further than its sides.
+    fn reach(&self) -> f32 {
+        match self.key.kind {
+            NodeKind::Room | NodeKind::Account => self.radius * 1.3,
+            _ => self.radius,
+        }
+    }
+}
+
 /// A line of the map between two indices in [`Simulation::nodes`].
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Link {
@@ -177,6 +220,22 @@ pub(super) struct Link {
     pub(super) target: u32,
     distance: f32,
     strength: f32,
+}
+
+/// How long the line of a member to a room likes to be, and how strongly it
+/// pulls, where they sent `sent` messages there and `most` in their busiest
+/// room. The more of what somebody says is said in a room, the nearer to it
+/// they are (D1292); who says nothing is as near to each of their rooms.
+fn pull(account: bool, sent: u64, most: u64) -> (f32, f32) {
+    let (distance, strength) = if account { (118.0, 0.14) } else { (62.0, 0.22) };
+    if most == 0 {
+        return (distance, strength);
+    }
+    let part = f32::from(score_log(sent, most)) / 1000.0;
+    (
+        distance * (1.35 - 0.6 * part),
+        strength * (0.45 + 1.75 * part),
+    )
 }
 
 /// What a graph is as nodes and lines by index. Made once per graph, off the
@@ -189,19 +248,27 @@ pub(super) struct Wiring {
     /// Lines between people or accounts and their rooms, those first that
     /// say most ([`Wiring::of`]).
     memberships: Vec<Link>,
+    /// Lines between two people.
+    people: Vec<Link>,
     /// Changes with any node or line, whatever their order.
     print: u64,
 }
 
 impl Wiring {
     const fn lines(&self) -> usize {
-        self.hierarchy.len() + self.memberships.len()
+        self.hierarchy.len() + self.memberships.len() + self.people.len()
     }
 
-    /// The lines of `graph`. Memberships are sorted so that a part from the
+    /// Every line.
+    fn all(&self) -> impl Iterator<Item = &Link> {
+        let others = self.hierarchy.iter().chain(&self.memberships);
+        others.chain(&self.people)
+    }
+
+    /// The lines of `graph`, and those of `between` people. Memberships are sorted so that a part from the
     /// front still shows the map's shape: every node's busiest line, then the
     /// other lines on which messages were sent, then the silent ones.
-    pub(super) fn of(graph: &NetworkGraph) -> Self {
+    pub(super) fn of(graph: &NetworkGraph, between: &[[NodeRef; 2]]) -> Self {
         let count = graph.nodes.len();
         let mut index = HashMap::with_capacity(count);
         let hasher = BuildHasherDefault::<DefaultHasher>::default();
@@ -244,10 +311,6 @@ impl Wiring {
             let (Some(&source), Some(target)) = (member, room(edge.room)) else {
                 continue;
             };
-            let (distance, strength) = match edge.member_kind {
-                NodeKind::Account => (118.0, 0.14),
-                _ => (62.0, 0.22),
-            };
             print = print.wrapping_add(hasher.hash_one((source, target)));
             let here = ranked.len();
             let sent = edge.msgs_in_window;
@@ -256,9 +319,10 @@ impl Wiring {
                 Link {
                     source,
                     target,
-                    distance,
-                    strength,
+                    distance: 0.0,
+                    strength: 0.0,
                 },
+                sent,
             ));
             busiest = match busiest {
                 Some((of, at, most)) if of == source && most >= sent => Some((of, at, most)),
@@ -274,11 +338,37 @@ impl Wiring {
         if let Some((_, at, _)) = busiest {
             ranked[at].0 = 0;
         }
-        ranked.sort_by_key(|(rank, _)| *rank);
+        let mut most: HashMap<u32, u64> = HashMap::new();
+        for (_, link, sent) in ranked.iter().filter(|(rank, ..)| *rank == 0) {
+            most.insert(link.source, *sent);
+        }
+        for (_, link, sent) in &mut ranked {
+            let account = graph.nodes.get(link.source as usize);
+            let account = account.is_some_and(|node| node.kind == NodeKind::Account);
+            let most = most.get(&link.source).copied().unwrap_or(0);
+            (link.distance, link.strength) = pull(account, *sent, most);
+        }
+        ranked.sort_by_key(|(rank, ..)| *rank);
+
+        let mut people = Vec::with_capacity(between.len());
+        for ends in between {
+            let [source, target] = ends.map(|end| index.get(&(kind_key(end.kind), end.id)));
+            let (Some(&source), Some(&target)) = (source, target) else {
+                continue;
+            };
+            print = print.wrapping_add(hasher.hash_one((source, target, "people")));
+            people.push(Link {
+                source,
+                target,
+                distance: 84.0,
+                strength: 0.2,
+            });
+        }
         Self {
             index,
             hierarchy,
-            memberships: ranked.into_iter().map(|(_, link)| link).collect(),
+            memberships: ranked.into_iter().map(|(_, link, _)| link).collect(),
+            people,
             print,
         }
     }
@@ -383,6 +473,11 @@ pub(super) struct Round {
 }
 
 impl Round {
+    /// Where the round has put node `at`.
+    pub(super) fn place(&self, at: usize) -> Option<(f32, f32)> {
+        Some((*self.layout.x.get(at)?, *self.layout.y.get(at)?))
+    }
+
     /// Computes the steps; fewer when the map comes to rest before.
     pub(super) fn run(mut self) -> Self {
         for _ in 0..self.steps {
@@ -397,6 +492,9 @@ impl Round {
         if self.to_rest {
             self.alpha = 0.0;
         }
+        let rests = self.alpha <= 0.0;
+        self.layout
+            .lay_bare(if rests { TRIES_AT_REST } else { TRIES });
         self
     }
 }
@@ -416,6 +514,8 @@ pub(super) struct Simulation {
     epoch: u64,
     /// Whether the map was warmed up since the round that is away began.
     warmed: bool,
+    /// Counts up whenever a node moves or changes its size.
+    moves: u64,
     /// The map as it was left, until the whole graph is back.
     parked: Option<Parked>,
     whole: bool,
@@ -458,6 +558,7 @@ impl Simulation {
     pub(super) fn close(&mut self) {
         let old = std::mem::take(self);
         self.forces = old.forces;
+        self.moves = old.moves + 1;
         self.parked = old.parked.or_else(|| {
             (!old.nodes.is_empty()).then(|| Parked {
                 places: old
@@ -469,6 +570,11 @@ impl Simulation {
                 print: old.wiring.print,
             })
         });
+    }
+
+    /// A number that is another whenever a node has moved or changed its size.
+    pub(super) const fn moves(&self) -> u64 {
+        self.moves
     }
 
     /// Current force-directed tuning parameters.
@@ -496,7 +602,7 @@ impl Simulation {
 
     /// Takes over `graph`, wired as `wiring`. Nodes the map has, or had when
     /// it was last open, keep their places and pins; new ones appear beside
-    /// what they are tied to. The map warms up by how much is new, and not at
+    /// what they are tied to, or spread out where most are new. The map warms up by how much is new, and not at
     /// all if nothing is.
     ///
     /// `whole` is false for the graph shown until every account has told what
@@ -505,7 +611,7 @@ impl Simulation {
         &mut self,
         graph: &NetworkGraph,
         wiring: Wiring,
-        size_mode: SizeMode,
+        sizes: &Sizes<'_>,
         whole: bool,
     ) {
         let parked = self.parked.take();
@@ -539,7 +645,7 @@ impl Simulation {
                 x,
                 y,
                 pin,
-                radius: node_radius(gn, size_mode),
+                radius: node_radius(gn, sizes),
                 charge: match gn.kind {
                     NodeKind::Space => -340.0,
                     NodeKind::Account => -280.0,
@@ -550,7 +656,9 @@ impl Simulation {
         }
 
         let new = fresh.iter().filter(|new| **new).count();
-        if new < nodes.len() {
+        // Beside a few nodes there is no room for many: those stay where a
+        // map starts, or all of them would begin in one pile.
+        if new <= nodes.len() / 2 {
             place_beside(&mut nodes, &fresh, &wiring);
         }
         // Compared with the map as it was left, where there is one: what came
@@ -571,6 +679,7 @@ impl Simulation {
         self.nodes = nodes;
         self.wiring = wiring;
         self.epoch += 1;
+        self.moves += 1;
         self.rebuild_layout();
         if self.nodes.is_empty() {
             self.alpha = 0.0;
@@ -592,8 +701,9 @@ impl Simulation {
 
     /// The two ends of every line, by index.
     pub(super) fn ties(&self) -> impl Iterator<Item = (usize, usize)> {
-        let links = self.wiring.hierarchy.iter().chain(&self.wiring.memberships);
-        links.map(|link| (link.source as usize, link.target as usize))
+        self.wiring
+            .all()
+            .map(|link| (link.source as usize, link.target as usize))
     }
 
     /// Lines between spaces and what is in them.
@@ -607,27 +717,38 @@ impl Simulation {
         let mut layout = self.layout.take().unwrap_or_default();
         layout.clear();
         let mut lines = vec![0_u32; self.nodes.len()];
-        let links = || self.wiring.hierarchy.iter().chain(&self.wiring.memberships);
-        for link in links() {
+        for link in self.wiring.all() {
             lines[link.source as usize] += 1;
             lines[link.target as usize] += 1;
         }
         for (at, node) in self.nodes.iter().enumerate() {
-            layout.add(node.x, node.y, node.radius, node.charge);
+            layout.add(node.x, node.y, node.reach(), node.charge);
             layout.hold(at, node.pin);
         }
         #[expect(clippy::cast_precision_loss, reason = "a count of lines at a node")]
-        layout.set_springs(links().map(|link| {
+        let spring = |link: &Link, in_space: bool| {
             let source = lines[link.source as usize] as f32;
             let target = lines[link.target as usize] as f32;
+            let even = source / (source + target);
             Spring {
                 source: link.source,
                 target: link.target,
                 distance: link.distance,
                 strength: link.strength,
-                share: source / (source + target),
+                // A room follows its space however many people hold it, so
+                // that the rooms of a space stay together and its outline is
+                // of one piece where it can be.
+                share: if in_space {
+                    even.max(1.0 - 1.0 / source.max(1.0))
+                } else {
+                    even
+                },
             }
-        }));
+        };
+        let wiring = &self.wiring;
+        let in_spaces = wiring.hierarchy.iter().map(|link| spring(link, true));
+        let others = wiring.memberships.iter().chain(&wiring.people);
+        layout.set_springs(in_spaces.chain(others.map(|link| spring(link, false))));
         self.layout = Some(layout);
     }
 
@@ -648,7 +769,7 @@ impl Simulation {
         let mut layout = self.layout.take()?;
         for (at, node) in self.nodes.iter().enumerate() {
             layout.hold(at, node.pin);
-            layout.set_radius(at, node.radius);
+            layout.set_radius(at, node.reach());
         }
         self.warmed = false;
         let at_once =
@@ -692,21 +813,23 @@ impl Simulation {
             round.alpha
         };
         self.layout = Some(round.layout);
+        self.moves += 1;
         true
     }
 
     /// Updates collision/drawing radii without disturbing positions when
     /// switching `Dual` / `Members` / `Activity`.
-    pub(super) fn update_radii(&mut self, graph: &NetworkGraph, size_mode: SizeMode) {
+    pub(super) fn update_radii(&mut self, graph: &NetworkGraph, sizes: &Sizes<'_>) {
         for gn in &graph.nodes {
             let key = NodeRef {
                 kind: gn.kind,
                 id: gn.id,
             };
             if let Some(idx) = self.index_of(key) {
-                self.nodes[idx].radius = node_radius(gn, size_mode);
+                self.nodes[idx].radius = node_radius(gn, sizes);
             }
         }
+        self.moves += 1;
         self.reheat(0.28);
     }
 
@@ -718,6 +841,7 @@ impl Simulation {
             }
         }
         self.epoch += 1;
+        self.moves += 1;
         self.rebuild_layout();
         self.reheat(1.0);
     }
@@ -784,6 +908,7 @@ impl Simulation {
             let n = &mut self.nodes[idx];
             (n.x, n.y) = (x, y);
             n.pin = Some((x, y));
+            self.moves += 1;
             self.reheat(0.35);
         }
     }
@@ -870,7 +995,7 @@ impl Simulation {
 /// others, and leaves it where it is if that is nothing.
 fn place_beside(nodes: &mut [SimNode], fresh: &[bool], wiring: &Wiring) {
     let mut ties = vec![(0.0_f32, 0.0_f32, 0_u32); nodes.len()];
-    for link in wiring.hierarchy.iter().chain(&wiring.memberships) {
+    for link in wiring.all() {
         let (source, target) = (link.source as usize, link.target as usize);
         for (new, old) in [(source, target), (target, source)] {
             if fresh[new] && !fresh[old] {
@@ -980,53 +1105,6 @@ pub(super) fn quad_bezier_tangent(
     }
 }
 
-/// Andrew's monotone-chain 2D convex hull padded outward by `pad` around each
-/// input point so soft space hulls comfortably enclose their canonical rooms.
-#[must_use]
-pub(super) fn padded_convex_hull(points: &[(f32, f32, f32)]) -> Vec<(f32, f32)> {
-    if points.is_empty() {
-        return Vec::new();
-    }
-    let mut ring = Vec::with_capacity(points.len() * 8);
-    for &(x, y, r) in points {
-        let pad = r + 14.0;
-        for step in 0..8 {
-            #[expect(clippy::cast_precision_loss, reason = "step is 0..8")]
-            let ang = (step as f32) * std::f32::consts::FRAC_PI_4;
-            ring.push((
-                sanitize_coord(x + ang.cos() * pad),
-                sanitize_coord(y + ang.sin() * pad),
-            ));
-        }
-    }
-    ring.sort_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.total_cmp(&b.1)));
-    ring.dedup_by(|a, b| (a.0 - b.0).abs() < 1e-3 && (a.1 - b.1).abs() < 1e-3);
-    if ring.len() < 3 {
-        return ring;
-    }
-    let cross = |o: (f32, f32), a: (f32, f32), b: (f32, f32)| -> f32 {
-        (a.0 - o.0) * (b.1 - o.1) - (a.1 - o.1) * (b.0 - o.0)
-    };
-    let mut lower: Vec<(f32, f32)> = Vec::new();
-    for &p in &ring {
-        while lower.len() >= 2 && cross(lower[lower.len() - 2], lower[lower.len() - 1], p) <= 0.0 {
-            lower.pop();
-        }
-        lower.push(p);
-    }
-    let mut upper: Vec<(f32, f32)> = Vec::new();
-    for &p in ring.iter().rev() {
-        while upper.len() >= 2 && cross(upper[upper.len() - 2], upper[upper.len() - 1], p) <= 0.0 {
-            upper.pop();
-        }
-        upper.push(p);
-    }
-    lower.pop();
-    upper.pop();
-    lower.extend(upper);
-    lower
-}
-
 /// Kani bounded model checks (D109, testing-and-automation.md §9): checks
 /// the camera's zoom bounds and that curves are finite, with no panic and no
 /// NaN. The layout's tree has unit tests instead (`layout.rs`): Kani doesn't
@@ -1098,8 +1176,15 @@ mod tests {
         }
     }
 
+    const fn sizes(spaces: &HashMap<u64, u64>) -> Sizes<'_> {
+        Sizes {
+            mode: SizeMode::Dual,
+            spaces,
+        }
+    }
+
     fn take(sim: &mut Simulation, graph: &NetworkGraph) {
-        sim.take_graph(graph, Wiring::of(graph), SizeMode::Dual, true);
+        sim.take_graph(graph, Wiring::of(graph, &[]), &sizes(&HashMap::new()), true);
     }
 
     /// Two rooms, and three people who are in both.
@@ -1122,13 +1207,39 @@ mod tests {
     /// silent lines come last.
     #[test]
     fn lines_are_sorted_by_what_they_say() {
-        let wiring = Wiring::of(&small_graph());
+        let wiring = Wiring::of(&small_graph(), &[]);
         let order: Vec<_> = wiring
             .memberships
             .iter()
             .map(|link| (link.source, link.target))
             .collect();
         assert_eq!(order, [(2, 1), (3, 0), (4, 0), (4, 1), (2, 0), (3, 1)]);
+    }
+
+    /// The first account's two nodes are on the map when all the others come:
+    /// their first frame is no pile around those two.
+    #[test]
+    fn many_new_nodes_do_not_start_in_one_place() {
+        let mut graph = NetworkGraph {
+            nodes: vec![person(3), room_node(20)],
+            space_edges: Vec::new(),
+            member_edges: vec![joined(3, 20, 1)],
+        };
+        let mut sim = Simulation::default();
+        take(&mut sim, &graph);
+        sim.settle();
+        for room in 21..50 {
+            graph.nodes.push(room_node(room));
+            graph.member_edges.push(joined(3, room, 1));
+        }
+        take(&mut sim, &graph);
+        let new = &sim.nodes[2..];
+        for (at, one) in new.iter().enumerate() {
+            for other in &new[at + 1..] {
+                let distance = (one.x - other.x).hypot(one.y - other.y);
+                assert!(distance > one.radius + other.radius, "{distance}");
+            }
+        }
     }
 
     #[test]
@@ -1184,7 +1295,12 @@ mod tests {
             space_edges: Vec::new(),
             member_edges: Vec::new(),
         };
-        sim.take_graph(&rooms, Wiring::of(&rooms), SizeMode::Dual, false);
+        sim.take_graph(
+            &rooms,
+            Wiring::of(&rooms, &[]),
+            &sizes(&HashMap::new()),
+            false,
+        );
         assert!(!sim.is_active());
         take(&mut sim, &graph);
         assert!(!sim.is_active());

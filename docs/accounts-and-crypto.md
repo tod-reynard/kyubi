@@ -1444,9 +1444,11 @@ account's keys never reach this account's backup ([D46][dr],
 calls `recovery().enable().wait_for_backups_to_upload()` and answers
 once with the recovery key, a `RecoveryKey` whose `Debug` prints
 nothing. `Recover` calls `recovery().recover(key)`; under `OneShot` the
-SDK downloads the whole backup before that call returns. The actor
-streams the recovery, backup and own-device states as
-`AccountEvent::Recovery`, `Backup` and `Device`.
+SDK downloads the whole backup before that call returns. Since
+2027-01-02 both run beside the account's other commands
+([D1368](architecture.md#decision-records)). The actor streams the
+recovery, backup and own-device states as `AccountEvent::Recovery`,
+`Backup` and `Device`.
 
 *Built, 2026-12-07 (M6): the key's one-time display and its field.* In
 an account's verification panel, `shift-r`

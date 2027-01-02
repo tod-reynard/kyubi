@@ -300,6 +300,7 @@ mod people_lines;
 mod person;
 pub use network_map::actions as network_map_actions;
 pub use network_map::{NetworkMapSnap, SelectedNodeSnap};
+mod own_words;
 mod pinned_tabs;
 #[cfg(test)]
 mod pinned_tabs_tests;
@@ -427,6 +428,7 @@ mod staged;
 #[cfg(test)]
 mod timeline_turns_tests;
 pub(crate) use staged::Seat;
+mod spelling;
 mod start;
 mod status;
 pub(crate) mod status_bar;
@@ -555,6 +557,7 @@ pub use message_ticks::actions as message_ticks_actions;
 pub(crate) use motions::Scene;
 pub use motions::actions as motion_actions;
 use navigator::OpenRoom;
+pub use own_words::actions as dictionary_actions;
 use page_turns::AskedBy;
 pub(crate) use people::plain_name;
 pub use person::actions as person_actions;
@@ -1049,6 +1052,10 @@ pub struct Workspace {
     broadcasts: broadcast::Broadcasts,
     /// The message texts open for selecting by key (`text_dialog.rs`).
     text_dialogs: text_dialog::TextDialogs,
+    /// The user's own words, open to be changed (`own_words.rs`).
+    own_words_dialogs: own_words::OwnWordsDialogs,
+    /// Spell checking in the composers (`spelling.rs`).
+    spelling: spelling::Spelling,
     /// The attachment review dialogs of timeline panels
     /// (`attachment_review.rs`).
     review_dialogs: attachment_review::ReviewDialogs,
@@ -1253,6 +1260,7 @@ impl Workspace {
             this.privacy_settings_changed(cx);
             this.look_at_uses(cx);
             this.tabs_changed(cx);
+            this.spelling_settings_changed();
             this.task_limits_changed(cx);
         });
         let keymap = cx.observe_global::<crate::keymap::user::UserKeymap>(Self::keymap_read);
@@ -1411,6 +1419,8 @@ impl Workspace {
             poll_dialogs: poll_dialog::PollDialogs::default(),
             broadcasts: broadcast::Broadcasts::default(),
             text_dialogs: text_dialog::TextDialogs::default(),
+            own_words_dialogs: own_words::OwnWordsDialogs::default(),
+            spelling: spelling::Spelling::default(),
             review_dialogs: attachment_review::ReviewDialogs::default(),
             manager: account_manager::ManagerUi::default(),
             adding: add_account::AddForms::default(),
@@ -1817,6 +1827,7 @@ impl Workspace {
     pub fn busy_and_data_revision(&self) -> (usize, u64) {
         let busy = self.pending_logins.saturating_sub(self.adding.waiting())
             + self.pending_recoveries
+            + self.spelling.busy()
             + self.verification.pending()
             + self.settling_identities
             + self.members.pending()
@@ -1865,6 +1876,7 @@ impl Workspace {
             return;
         }
         self.recoveries.insert(index, "recovering");
+        let task = self.watch_work(Some(index), tasks::watched::Own::Keys, "", cx);
         self.pending_recoveries += 1;
         self.data_revision += 1;
         cx.notify();
@@ -1872,18 +1884,20 @@ impl Workspace {
             let outcome = answer.await;
             let _updated = this.update(cx, |this, cx| {
                 this.pending_recoveries = this.pending_recoveries.saturating_sub(1);
-                let ok = matches!(outcome, Ok(Ok(())));
-                this.recoveries
-                    .insert(index, if ok { "recovered" } else { "failed" });
-                if ok {
-                    this.notice = Some("Recovered: this device is verified".into());
-                } else {
-                    let why = match outcome {
-                        Ok(Err(e)) => e.to_string(),
-                        _ => "the account is not connected".to_owned(),
-                    };
-                    this.status = Some(StatusLine::failed(format!("Recovery failed: {why}")));
+                let ended = match outcome {
+                    Ok(Ok(())) => Ok(()),
+                    Ok(Err(why)) => Err(why.to_string()),
+                    Err(_gone) => Err("the account is not connected".to_owned()),
+                };
+                let word = if ended.is_ok() { "recovered" } else { "failed" };
+                this.recoveries.insert(index, word);
+                match &ended {
+                    Ok(()) => this.notice = Some("Recovered: this device is verified".into()),
+                    Err(why) => {
+                        this.status = Some(StatusLine::failed(format!("Recovery failed: {why}")));
+                    }
                 }
+                this.watched_ended(task, ended, cx);
                 this.data_revision += 1;
                 cx.notify();
             });
@@ -2838,6 +2852,7 @@ impl Workspace {
         self.keep_poll_dialogs(&live, cx);
         self.keep_button_forms(&live);
         self.text_dialogs.keep(&live);
+        self.own_words_dialogs.keep(&live);
         self.keep_review_dialogs(&live);
         self.keep_paste(&panels);
         self.keep_manager(&live);
@@ -3048,6 +3063,7 @@ impl Workspace {
         all.extend(self.poll_dialogs.panel_keys());
         all.extend(self.buttons.panel_keys());
         all.extend(self.text_dialogs.panel_keys());
+        all.extend(self.own_words_dialogs.panel_keys());
         all.extend(self.review_dialogs.panel_keys());
         all.extend(self.pastes.panel_keys());
         all.extend(self.manager.panel_keys());
@@ -3114,6 +3130,7 @@ impl Workspace {
             || self.poll_dialogs.is_open(panel)
             || self.buttons.forms.contains_key(&panel)
             || self.text_dialogs.is_open(panel)
+            || self.own_words_dialogs.is_open(panel)
             || self.reports.is_open(panel)
             || self.invites.is_open(panel)
             || self.membership.question(panel).is_some()
@@ -4398,6 +4415,46 @@ impl Workspace {
                 .on_action(cx.listener(move |this, _: &composer::TogglePoll, w, cx| {
                     this.toggle_poll(panel, w, cx);
                 }))
+                .on_action(
+                    cx.listener(move |this, _: &composer::SuggestSpelling, w, cx| {
+                        this.suggest_spelling(panel, w, cx);
+                    }),
+                )
+                .on_action(
+                    cx.listener(move |this, _: &composer::NextMisspelling, w, cx| {
+                        this.step_misspelling(panel, true, w, cx);
+                    }),
+                )
+                .on_action(
+                    cx.listener(move |this, _: &composer::PreviousMisspelling, w, cx| {
+                        this.step_misspelling(panel, false, w, cx);
+                    }),
+                )
+                .on_action(
+                    cx.listener(move |this, _: &composer::AddToDictionary, w, cx| {
+                        this.add_to_dictionary(panel, w, cx);
+                    }),
+                )
+                .on_action(
+                    cx.listener(move |this, a: &composer::UseSuggestion, w, cx| {
+                        this.use_suggestion(panel, a.place, w, cx);
+                    }),
+                )
+                .on_action(
+                    cx.listener(move |this, _: &composer::OpenDictionary, w, cx| {
+                        this.open_own_words(panel, w, cx);
+                    }),
+                )
+                .on_action(
+                    cx.listener(move |this, _: &dictionary_actions::Save, w, cx| {
+                        this.save_own_words(panel, w, cx);
+                    }),
+                )
+                .on_action(
+                    cx.listener(move |this, _: &dictionary_actions::Close, w, cx| {
+                        this.close_own_words(panel, w, cx);
+                    }),
+                )
                 .on_action(cx.listener(|this, _: &composer::Complete, w, cx| {
                     this.complete(w, cx);
                 }))
@@ -5079,7 +5136,7 @@ impl Render for Workspace {
         self.keep_emoji_picker(window, cx);
         self.leave_read_only(window, cx);
         self.see_focused_put_out(window, cx);
-        self.colour_composers(cx);
+        self.colour_composers(window, cx);
         self.reconcile_focused(cx);
         self.reconcile_members(window, cx);
         self.note_requests_seen(window);
@@ -7733,6 +7790,18 @@ impl Workspace {
                 this.older_photos_counted(index, older, cx);
                 None
             }
+            kyubi_matrix::account::actor::AccountEvent::KeysSaved { saved, all } => {
+                this.keys_saved(index, (saved, all), cx);
+                None
+            }
+            kyubi_matrix::account::actor::AccountEvent::Waits(now) => {
+                this.wait_heard(index, now, cx);
+                None
+            }
+            kyubi_matrix::account::actor::AccountEvent::Upload(now) => {
+                this.upload_heard(index, now, cx);
+                None
+            }
             kyubi_matrix::account::actor::AccountEvent::ImagePacks { room, packs } => {
                 this.packs_loaded(index, room, packs, cx);
                 None
@@ -8084,7 +8153,7 @@ impl Workspace {
         this.heard_failed(index, failed, cx);
         if let Some(state) = state {
             this.hear_tor(index, state, cx);
-            this.photos_follow(index, state);
+            this.photos_follow(index, state, cx);
             this.hear_outage(index, state, cx);
             this.look_whether_unused(index, cx);
         }

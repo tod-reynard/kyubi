@@ -3456,6 +3456,41 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
+    "interface.network_map.count_space_rooms": {
+      "type": "boolean",
+      "title": "Count rooms in a space's size",
+      "description": "Whether a space is drawn larger for the members of the rooms in it too,\nand not for its own alone.",
+      "markdownDescription": "Whether a space is drawn larger for the members of the rooms in it too,\nand not for its own alone.",
+      "default": false,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "interface.network_map.direct_chats": {
+      "description": "Whether a direct chat is a line between the people in it (lines), a\nroom like any other (rooms), or left out (hidden).",
+      "type": "string",
+      "enum": [
+        "lines",
+        "rooms",
+        "hidden"
+      ],
+      "enumDescriptions": [
+        "As a line between the people in them. A chat of more than four people\nis a room.",
+        "As rooms.",
+        "Not at all."
+      ],
+      "markdownEnumDescriptions": [
+        "As a line between the people in them. A chat of more than four people\nis a room.",
+        "As rooms.",
+        "Not at all."
+      ],
+      "title": "Direct chats",
+      "markdownDescription": "Whether a direct chat is a line between the people in it (`lines`), a\nroom like any other (`rooms`), or left out (`hidden`).",
+      "default": "lines",
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "interface.network_map.labels": {
       "description": "Which node labels are shown on the canvas (auto, all, or none).",
       "type": "string",
@@ -3527,6 +3562,60 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
+    "interface.network_map.node_colour": {
+      "description": "Whether a node's colour says which one it is (own) or what it is\n(type).",
+      "type": "string",
+      "enum": [
+        "own",
+        "type"
+      ],
+      "enumDescriptions": [
+        "Which one it is: everybody and every room has a colour of their own, as\neverywhere in Kyubi.",
+        "What it is: one colour for people, one for rooms, one for spaces and one\nfor your accounts."
+      ],
+      "markdownEnumDescriptions": [
+        "Which one it is: everybody and every room has a colour of their own, as\neverywhere in Kyubi.",
+        "What it is: one colour for people, one for rooms, one for spaces and one\nfor your accounts."
+      ],
+      "title": "Colours of nodes",
+      "markdownDescription": "Whether a node's colour says which one it is (`own`) or what it is\n(`type`).",
+      "default": "own",
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "interface.network_map.node_shape": {
+      "description": "Whether each type of node has a shape of its own (type), or all are\ncircles (circle).",
+      "type": "string",
+      "enum": [
+        "type",
+        "circle"
+      ],
+      "enumDescriptions": [
+        "What it is: a space is a hexagon, a room a square, a person a circle.",
+        "Nothing: every node is a circle."
+      ],
+      "markdownEnumDescriptions": [
+        "What it is: a space is a hexagon, a room a square, a person a circle.",
+        "Nothing: every node is a circle."
+      ],
+      "title": "Shapes of nodes",
+      "markdownDescription": "Whether each type of node has a shape of its own (`type`), or all are\ncircles (`circle`).",
+      "default": "type",
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "interface.network_map.pictures": {
+      "type": "boolean",
+      "title": "Pictures",
+      "description": "Show the pictures of people, rooms and spaces in their nodes, where they\nare stored on this device already. No server is asked for one.",
+      "markdownDescription": "Show the pictures of people, rooms and spaces in their nodes, where they\nare stored on this device already. No server is asked for one.",
+      "default": true,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "interface.network_map.show_hierarchy": {
       "type": "boolean",
       "title": "Show space hierarchy",
@@ -3539,9 +3628,9 @@ expression: s
     },
     "interface.network_map.show_hulls": {
       "type": "boolean",
-      "title": "Show space hulls",
-      "description": "Draw soft enclosures around each space's canonical children.",
-      "markdownDescription": "Draw soft enclosures around each space's canonical children.",
+      "title": "Show outlines of spaces",
+      "description": "Draw an outline around everything in a space. Two outlines overlap only\naround what is in both spaces.",
+      "markdownDescription": "Draw an outline around everything in a space. Two outlines overlap only\naround what is in both spaces.",
       "default": true,
       "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
@@ -3578,6 +3667,16 @@ expression: s
       "title": "Room sizing",
       "markdownDescription": "Whether rooms show memberships and message activity together\n(`dual`), memberships alone (`members`), or activity alone\n(`activity`).",
       "default": "dual",
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "interface.network_map.talk_lines": {
+      "type": "boolean",
+      "title": "Replies and mentions as lines",
+      "description": "Draw a line between two people where one answered the other or mentioned\nthem within the activity window.",
+      "markdownDescription": "Draw a line between two people where one answered the other or mentioned\nthem within the activity window.",
+      "default": true,
       "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
@@ -3820,9 +3919,9 @@ expression: s
       "type": "integer",
       "minimum": 0,
       "maximum": 100000,
-      "title": "List saved files from",
-      "description": "How many megabytes a file has that is listed while it is fetched to\nbe saved (0 to 100000). A smaller one is never listed, however long it\ntakes.",
-      "markdownDescription": "How many megabytes a file has that is listed while it is fetched to\nbe saved (0 to 100000). A smaller one is never listed, however long it\ntakes.",
+      "title": "List files from",
+      "description": "How many megabytes a file has that is listed while it is sent, or\nfetched to be saved (0 to 100000). A smaller one is never listed,\nhowever long it takes.",
+      "markdownDescription": "How many megabytes a file has that is listed while it is sent, or\nfetched to be saved (0 to 100000). A smaller one is never listed,\nhowever long it takes.",
       "default": 0,
       "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
@@ -6119,6 +6218,16 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
+    "writing.spelling.enabled": {
+      "type": "boolean",
+      "title": "Check spelling",
+      "description": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+      "markdownDescription": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+      "default": true,
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "writing.spelling.languages": {
       "type": "array",
       "uniqueItems": true,
@@ -6126,8 +6235,8 @@ expression: s
         "type": "string"
       },
       "title": "Spelling languages",
-      "description": "Languages the composer checks spelling in, as language tags such as\nen-GB. Languages set at every scope are combined.",
-      "markdownDescription": "Languages the composer checks spelling in, as language tags such as\n`en-GB`. Languages set at every scope are combined.",
+      "description": "Languages the composer checks spelling in, as language tags like\nen-GB. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas en-US, en-GB, en-AU, en-CA, de-DE, de-AT, de-CH,\nfr-FR, es-ES, pt-BR, pt-PT, it-IT, nl-NL, pl-PL,\nru-RU and sv-SE, and the Hunspell dictionaries that you put in\nthe folder dictionaries beside your settings.",
+      "markdownDescription": "Languages the composer checks spelling in, as language tags like\n`en-GB`. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas `en-US`, `en-GB`, `en-AU`, `en-CA`, `de-DE`, `de-AT`, `de-CH`,\n`fr-FR`, `es-ES`, `pt-BR`, `pt-PT`, `it-IT`, `nl-NL`, `pl-PL`,\n`ru-RU` and `sv-SE`, and the Hunspell dictionaries that you put in\nthe folder `dictionaries` beside your settings.",
       "default": [],
       "x-kyubi-max-scope": "room",
       "x-kyubi-merge": "union",
@@ -13007,6 +13116,41 @@ expression: s
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
+        "network_map.count_space_rooms": {
+          "type": "boolean",
+          "title": "Count rooms in a space's size",
+          "description": "Whether a space is drawn larger for the members of the rooms in it too,\nand not for its own alone.",
+          "markdownDescription": "Whether a space is drawn larger for the members of the rooms in it too,\nand not for its own alone.",
+          "default": false,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "network_map.direct_chats": {
+          "description": "Whether a direct chat is a line between the people in it (lines), a\nroom like any other (rooms), or left out (hidden).",
+          "type": "string",
+          "enum": [
+            "lines",
+            "rooms",
+            "hidden"
+          ],
+          "enumDescriptions": [
+            "As a line between the people in them. A chat of more than four people\nis a room.",
+            "As rooms.",
+            "Not at all."
+          ],
+          "markdownEnumDescriptions": [
+            "As a line between the people in them. A chat of more than four people\nis a room.",
+            "As rooms.",
+            "Not at all."
+          ],
+          "title": "Direct chats",
+          "markdownDescription": "Whether a direct chat is a line between the people in it (`lines`), a\nroom like any other (`rooms`), or left out (`hidden`).",
+          "default": "lines",
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "network_map.labels": {
           "description": "Which node labels are shown on the canvas (auto, all, or none).",
           "type": "string",
@@ -13078,6 +13222,60 @@ expression: s
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
+        "network_map.node_colour": {
+          "description": "Whether a node's colour says which one it is (own) or what it is\n(type).",
+          "type": "string",
+          "enum": [
+            "own",
+            "type"
+          ],
+          "enumDescriptions": [
+            "Which one it is: everybody and every room has a colour of their own, as\neverywhere in Kyubi.",
+            "What it is: one colour for people, one for rooms, one for spaces and one\nfor your accounts."
+          ],
+          "markdownEnumDescriptions": [
+            "Which one it is: everybody and every room has a colour of their own, as\neverywhere in Kyubi.",
+            "What it is: one colour for people, one for rooms, one for spaces and one\nfor your accounts."
+          ],
+          "title": "Colours of nodes",
+          "markdownDescription": "Whether a node's colour says which one it is (`own`) or what it is\n(`type`).",
+          "default": "own",
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "network_map.node_shape": {
+          "description": "Whether each type of node has a shape of its own (type), or all are\ncircles (circle).",
+          "type": "string",
+          "enum": [
+            "type",
+            "circle"
+          ],
+          "enumDescriptions": [
+            "What it is: a space is a hexagon, a room a square, a person a circle.",
+            "Nothing: every node is a circle."
+          ],
+          "markdownEnumDescriptions": [
+            "What it is: a space is a hexagon, a room a square, a person a circle.",
+            "Nothing: every node is a circle."
+          ],
+          "title": "Shapes of nodes",
+          "markdownDescription": "Whether each type of node has a shape of its own (`type`), or all are\ncircles (`circle`).",
+          "default": "type",
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "network_map.pictures": {
+          "type": "boolean",
+          "title": "Pictures",
+          "description": "Show the pictures of people, rooms and spaces in their nodes, where they\nare stored on this device already. No server is asked for one.",
+          "markdownDescription": "Show the pictures of people, rooms and spaces in their nodes, where they\nare stored on this device already. No server is asked for one.",
+          "default": true,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "network_map.show_hierarchy": {
           "type": "boolean",
           "title": "Show space hierarchy",
@@ -13090,9 +13288,9 @@ expression: s
         },
         "network_map.show_hulls": {
           "type": "boolean",
-          "title": "Show space hulls",
-          "description": "Draw soft enclosures around each space's canonical children.",
-          "markdownDescription": "Draw soft enclosures around each space's canonical children.",
+          "title": "Show outlines of spaces",
+          "description": "Draw an outline around everything in a space. Two outlines overlap only\naround what is in both spaces.",
+          "markdownDescription": "Draw an outline around everything in a space. Two outlines overlap only\naround what is in both spaces.",
           "default": true,
           "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
@@ -13129,6 +13327,16 @@ expression: s
           "title": "Room sizing",
           "markdownDescription": "Whether rooms show memberships and message activity together\n(`dual`), memberships alone (`members`), or activity alone\n(`activity`).",
           "default": "dual",
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "network_map.talk_lines": {
+          "type": "boolean",
+          "title": "Replies and mentions as lines",
+          "description": "Draw a line between two people where one answered the other or mentioned\nthem within the activity window.",
+          "markdownDescription": "Draw a line between two people where one answered the other or mentioned\nthem within the activity window.",
+          "default": true,
           "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
@@ -13371,9 +13579,9 @@ expression: s
           "type": "integer",
           "minimum": 0,
           "maximum": 100000,
-          "title": "List saved files from",
-          "description": "How many megabytes a file has that is listed while it is fetched to\nbe saved (0 to 100000). A smaller one is never listed, however long it\ntakes.",
-          "markdownDescription": "How many megabytes a file has that is listed while it is fetched to\nbe saved (0 to 100000). A smaller one is never listed, however long it\ntakes.",
+          "title": "List files from",
+          "description": "How many megabytes a file has that is listed while it is sent, or\nfetched to be saved (0 to 100000). A smaller one is never listed,\nhowever long it takes.",
+          "markdownDescription": "How many megabytes a file has that is listed while it is sent, or\nfetched to be saved (0 to 100000). A smaller one is never listed,\nhowever long it takes.",
           "default": 0,
           "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
@@ -13563,6 +13771,41 @@ expression: s
         "network_map": {
           "type": "object",
           "properties": {
+            "count_space_rooms": {
+              "type": "boolean",
+              "title": "Count rooms in a space's size",
+              "description": "Whether a space is drawn larger for the members of the rooms in it too,\nand not for its own alone.",
+              "markdownDescription": "Whether a space is drawn larger for the members of the rooms in it too,\nand not for its own alone.",
+              "default": false,
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "direct_chats": {
+              "description": "Whether a direct chat is a line between the people in it (lines), a\nroom like any other (rooms), or left out (hidden).",
+              "type": "string",
+              "enum": [
+                "lines",
+                "rooms",
+                "hidden"
+              ],
+              "enumDescriptions": [
+                "As a line between the people in them. A chat of more than four people\nis a room.",
+                "As rooms.",
+                "Not at all."
+              ],
+              "markdownEnumDescriptions": [
+                "As a line between the people in them. A chat of more than four people\nis a room.",
+                "As rooms.",
+                "Not at all."
+              ],
+              "title": "Direct chats",
+              "markdownDescription": "Whether a direct chat is a line between the people in it (`lines`), a\nroom like any other (`rooms`), or left out (`hidden`).",
+              "default": "lines",
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
             "labels": {
               "description": "Which node labels are shown on the canvas (auto, all, or none).",
               "type": "string",
@@ -13634,6 +13877,60 @@ expression: s
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
+            "node_colour": {
+              "description": "Whether a node's colour says which one it is (own) or what it is\n(type).",
+              "type": "string",
+              "enum": [
+                "own",
+                "type"
+              ],
+              "enumDescriptions": [
+                "Which one it is: everybody and every room has a colour of their own, as\neverywhere in Kyubi.",
+                "What it is: one colour for people, one for rooms, one for spaces and one\nfor your accounts."
+              ],
+              "markdownEnumDescriptions": [
+                "Which one it is: everybody and every room has a colour of their own, as\neverywhere in Kyubi.",
+                "What it is: one colour for people, one for rooms, one for spaces and one\nfor your accounts."
+              ],
+              "title": "Colours of nodes",
+              "markdownDescription": "Whether a node's colour says which one it is (`own`) or what it is\n(`type`).",
+              "default": "own",
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "node_shape": {
+              "description": "Whether each type of node has a shape of its own (type), or all are\ncircles (circle).",
+              "type": "string",
+              "enum": [
+                "type",
+                "circle"
+              ],
+              "enumDescriptions": [
+                "What it is: a space is a hexagon, a room a square, a person a circle.",
+                "Nothing: every node is a circle."
+              ],
+              "markdownEnumDescriptions": [
+                "What it is: a space is a hexagon, a room a square, a person a circle.",
+                "Nothing: every node is a circle."
+              ],
+              "title": "Shapes of nodes",
+              "markdownDescription": "Whether each type of node has a shape of its own (`type`), or all are\ncircles (`circle`).",
+              "default": "type",
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "pictures": {
+              "type": "boolean",
+              "title": "Pictures",
+              "description": "Show the pictures of people, rooms and spaces in their nodes, where they\nare stored on this device already. No server is asked for one.",
+              "markdownDescription": "Show the pictures of people, rooms and spaces in their nodes, where they\nare stored on this device already. No server is asked for one.",
+              "default": true,
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
             "show_hierarchy": {
               "type": "boolean",
               "title": "Show space hierarchy",
@@ -13646,9 +13943,9 @@ expression: s
             },
             "show_hulls": {
               "type": "boolean",
-              "title": "Show space hulls",
-              "description": "Draw soft enclosures around each space's canonical children.",
-              "markdownDescription": "Draw soft enclosures around each space's canonical children.",
+              "title": "Show outlines of spaces",
+              "description": "Draw an outline around everything in a space. Two outlines overlap only\naround what is in both spaces.",
+              "markdownDescription": "Draw an outline around everything in a space. Two outlines overlap only\naround what is in both spaces.",
               "default": true,
               "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
@@ -13685,6 +13982,16 @@ expression: s
               "title": "Room sizing",
               "markdownDescription": "Whether rooms show memberships and message activity together\n(`dual`), memberships alone (`members`), or activity alone\n(`activity`).",
               "default": "dual",
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "talk_lines": {
+              "type": "boolean",
+              "title": "Replies and mentions as lines",
+              "description": "Draw a line between two people where one answered the other or mentioned\nthem within the activity window.",
+              "markdownDescription": "Draw a line between two people where one answered the other or mentioned\nthem within the activity window.",
+              "default": true,
               "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
@@ -13951,9 +14258,9 @@ expression: s
               "type": "integer",
               "minimum": 0,
               "maximum": 100000,
-              "title": "List saved files from",
-              "description": "How many megabytes a file has that is listed while it is fetched to\nbe saved (0 to 100000). A smaller one is never listed, however long it\ntakes.",
-              "markdownDescription": "How many megabytes a file has that is listed while it is fetched to\nbe saved (0 to 100000). A smaller one is never listed, however long it\ntakes.",
+              "title": "List files from",
+              "description": "How many megabytes a file has that is listed while it is sent, or\nfetched to be saved (0 to 100000). A smaller one is never listed,\nhowever long it takes.",
+              "markdownDescription": "How many megabytes a file has that is listed while it is sent, or\nfetched to be saved (0 to 100000). A smaller one is never listed,\nhowever long it takes.",
               "default": 0,
               "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
@@ -18406,6 +18713,16 @@ expression: s
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
+        "spelling.enabled": {
+          "type": "boolean",
+          "title": "Check spelling",
+          "description": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+          "markdownDescription": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+          "default": true,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "spelling.languages": {
           "type": "array",
           "uniqueItems": true,
@@ -18413,8 +18730,8 @@ expression: s
             "type": "string"
           },
           "title": "Spelling languages",
-          "description": "Languages the composer checks spelling in, as language tags such as\nen-GB. Languages set at every scope are combined.",
-          "markdownDescription": "Languages the composer checks spelling in, as language tags such as\n`en-GB`. Languages set at every scope are combined.",
+          "description": "Languages the composer checks spelling in, as language tags like\nen-GB. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas en-US, en-GB, en-AU, en-CA, de-DE, de-AT, de-CH,\nfr-FR, es-ES, pt-BR, pt-PT, it-IT, nl-NL, pl-PL,\nru-RU and sv-SE, and the Hunspell dictionaries that you put in\nthe folder dictionaries beside your settings.",
+          "markdownDescription": "Languages the composer checks spelling in, as language tags like\n`en-GB`. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas `en-US`, `en-GB`, `en-AU`, `en-CA`, `de-DE`, `de-AT`, `de-CH`,\n`fr-FR`, `es-ES`, `pt-BR`, `pt-PT`, `it-IT`, `nl-NL`, `pl-PL`,\n`ru-RU` and `sv-SE`, and the Hunspell dictionaries that you put in\nthe folder `dictionaries` beside your settings.",
           "default": [],
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "union",
@@ -18751,6 +19068,16 @@ expression: s
         "spelling": {
           "type": "object",
           "properties": {
+            "enabled": {
+              "type": "boolean",
+              "title": "Check spelling",
+              "description": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+              "markdownDescription": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+              "default": true,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
             "languages": {
               "type": "array",
               "uniqueItems": true,
@@ -18758,8 +19085,8 @@ expression: s
                 "type": "string"
               },
               "title": "Spelling languages",
-              "description": "Languages the composer checks spelling in, as language tags such as\nen-GB. Languages set at every scope are combined.",
-              "markdownDescription": "Languages the composer checks spelling in, as language tags such as\n`en-GB`. Languages set at every scope are combined.",
+              "description": "Languages the composer checks spelling in, as language tags like\nen-GB. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas en-US, en-GB, en-AU, en-CA, de-DE, de-AT, de-CH,\nfr-FR, es-ES, pt-BR, pt-PT, it-IT, nl-NL, pl-PL,\nru-RU and sv-SE, and the Hunspell dictionaries that you put in\nthe folder dictionaries beside your settings.",
+              "markdownDescription": "Languages the composer checks spelling in, as language tags like\n`en-GB`. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas `en-US`, `en-GB`, `en-AU`, `en-CA`, `de-DE`, `de-AT`, `de-CH`,\n`fr-FR`, `es-ES`, `pt-BR`, `pt-PT`, `it-IT`, `nl-NL`, `pl-PL`,\n`ru-RU` and `sv-SE`, and the Hunspell dictionaries that you put in\nthe folder `dictionaries` beside your settings.",
               "default": [],
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "union",
@@ -20143,6 +20470,16 @@ expression: s
             "safe": true
           }
         },
+        "writing.spelling.enabled": {
+          "type": "boolean",
+          "title": "Check spelling",
+          "description": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+          "markdownDescription": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+          "default": true,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "writing.spelling.languages": {
           "type": "array",
           "uniqueItems": true,
@@ -20150,8 +20487,8 @@ expression: s
             "type": "string"
           },
           "title": "Spelling languages",
-          "description": "Languages the composer checks spelling in, as language tags such as\nen-GB. Languages set at every scope are combined.",
-          "markdownDescription": "Languages the composer checks spelling in, as language tags such as\n`en-GB`. Languages set at every scope are combined.",
+          "description": "Languages the composer checks spelling in, as language tags like\nen-GB. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas en-US, en-GB, en-AU, en-CA, de-DE, de-AT, de-CH,\nfr-FR, es-ES, pt-BR, pt-PT, it-IT, nl-NL, pl-PL,\nru-RU and sv-SE, and the Hunspell dictionaries that you put in\nthe folder dictionaries beside your settings.",
+          "markdownDescription": "Languages the composer checks spelling in, as language tags like\n`en-GB`. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas `en-US`, `en-GB`, `en-AU`, `en-CA`, `de-DE`, `de-AT`, `de-CH`,\n`fr-FR`, `es-ES`, `pt-BR`, `pt-PT`, `it-IT`, `nl-NL`, `pl-PL`,\n`ru-RU` and `sv-SE`, and the Hunspell dictionaries that you put in\nthe folder `dictionaries` beside your settings.",
           "default": [],
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "union",
@@ -22747,6 +23084,16 @@ expression: s
                 "safe": true
               }
             },
+            "spelling.enabled": {
+              "type": "boolean",
+              "title": "Check spelling",
+              "description": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+              "markdownDescription": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+              "default": true,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
             "spelling.languages": {
               "type": "array",
               "uniqueItems": true,
@@ -22754,8 +23101,8 @@ expression: s
                 "type": "string"
               },
               "title": "Spelling languages",
-              "description": "Languages the composer checks spelling in, as language tags such as\nen-GB. Languages set at every scope are combined.",
-              "markdownDescription": "Languages the composer checks spelling in, as language tags such as\n`en-GB`. Languages set at every scope are combined.",
+              "description": "Languages the composer checks spelling in, as language tags like\nen-GB. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas en-US, en-GB, en-AU, en-CA, de-DE, de-AT, de-CH,\nfr-FR, es-ES, pt-BR, pt-PT, it-IT, nl-NL, pl-PL,\nru-RU and sv-SE, and the Hunspell dictionaries that you put in\nthe folder dictionaries beside your settings.",
+              "markdownDescription": "Languages the composer checks spelling in, as language tags like\n`en-GB`. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas `en-US`, `en-GB`, `en-AU`, `en-CA`, `de-DE`, `de-AT`, `de-CH`,\n`fr-FR`, `es-ES`, `pt-BR`, `pt-PT`, `it-IT`, `nl-NL`, `pl-PL`,\n`ru-RU` and `sv-SE`, and the Hunspell dictionaries that you put in\nthe folder `dictionaries` beside your settings.",
               "default": [],
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "union",
@@ -23023,6 +23370,16 @@ expression: s
             "spelling": {
               "type": "object",
               "properties": {
+                "enabled": {
+                  "type": "boolean",
+                  "title": "Check spelling",
+                  "description": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+                  "markdownDescription": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+                  "default": true,
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never"
+                },
                 "languages": {
                   "type": "array",
                   "uniqueItems": true,
@@ -23030,8 +23387,8 @@ expression: s
                     "type": "string"
                   },
                   "title": "Spelling languages",
-                  "description": "Languages the composer checks spelling in, as language tags such as\nen-GB. Languages set at every scope are combined.",
-                  "markdownDescription": "Languages the composer checks spelling in, as language tags such as\n`en-GB`. Languages set at every scope are combined.",
+                  "description": "Languages the composer checks spelling in, as language tags like\nen-GB. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas en-US, en-GB, en-AU, en-CA, de-DE, de-AT, de-CH,\nfr-FR, es-ES, pt-BR, pt-PT, it-IT, nl-NL, pl-PL,\nru-RU and sv-SE, and the Hunspell dictionaries that you put in\nthe folder dictionaries beside your settings.",
+                  "markdownDescription": "Languages the composer checks spelling in, as language tags like\n`en-GB`. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas `en-US`, `en-GB`, `en-AU`, `en-CA`, `de-DE`, `de-AT`, `de-CH`,\n`fr-FR`, `es-ES`, `pt-BR`, `pt-PT`, `it-IT`, `nl-NL`, `pl-PL`,\n`ru-RU` and `sv-SE`, and the Hunspell dictionaries that you put in\nthe folder `dictionaries` beside your settings.",
                   "default": [],
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "union",

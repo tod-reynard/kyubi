@@ -3313,7 +3313,7 @@ impl Workspace {
             image: self.preview_state((account, room), row),
             motion: self.motion_state(p, (account, room), row),
             file: self.file_state((account, room), row),
-            text: self.text_state((account, room), row),
+            text: self.text_state(p, (account, room), row),
             metadata: self.metadata_snap(p, (account, room), row),
             quote: row.reply.as_deref().map(|reply| quote_name(reply.shown)),
             spoilers: rich

@@ -33,12 +33,14 @@ use kyubi_core::network_map::{GraphNode, LabelMode, NodeKind, NodeRef, SpaceEdge
 
 use self::ink::Ink;
 use super::NetworkMapUi;
+use super::look::Look;
 use super::sim::{
-    Camera, Link, eval_quad_bezier, padded_convex_hull, quad_arc_control, quad_bezier_tangent,
-    room_core_metrics,
+    Camera, Link, eval_quad_bezier, quad_arc_control, quad_bezier_tangent, room_core_metrics,
 };
 use crate::accounts::Reader;
 use crate::emoji::faces::with_emoji;
+use crate::picture::{Cut, paint_later};
+use crate::theme::shape::Corner;
 use crate::theme::{Tokens, fonts};
 use crate::workspace::Workspace;
 
@@ -234,23 +236,26 @@ pub(super) fn paint_map(
         let frame = Frame::new(ws, bounds, window);
         layer(window, |window| frame.hulls(window));
         frame.memberships(window, cx);
+        layer(window, |window| frame.between_people(window, cx));
         layer(window, |window| frame.hierarchy(window));
         layer(window, |window| frame.signals(window));
         let mut letters = Vec::new();
         // A rim is a sprite as a person is, so it needs a layer before theirs.
         layer(window, |window| frame.rims(window, cx));
-        layer(window, |window| frame.people(window, cx));
+        layer(window, |window| frame.people(&mut letters, window, cx));
         layer(window, |window| {
-            frame.each(NodeKind::Room, |node| frame.room(node, window));
+            frame.each(NodeKind::Room, |node| {
+                frame.room(node, &mut letters, window, cx);
+            });
         });
         layer(window, |window| {
             frame.each(NodeKind::Space, |node| {
-                frame.space(node, &mut letters, window);
+                frame.space(node, &mut letters, window, cx);
             });
         });
         layer(window, |window| {
             frame.each(NodeKind::Account, |node| {
-                frame.account(node, &mut letters, window);
+                frame.account(node, &mut letters, window, cx);
             });
         });
         layer(window, |window| frame.marks(window));
@@ -281,12 +286,27 @@ struct Seen<'a> {
     alpha: f32,
 }
 
+/// A node is drawn with its picture from this radius on, in pixels, and with a
+/// letter from a little more.
+const PICTURE_LEAST: f32 = 8.0;
+const LETTER_LEAST: f32 = 11.0;
+
+/// The side a picture is made at for a node that covers `side` device pixels:
+/// one of a few, so that zooming doesn't make one for every step.
+fn picture_side(side: u32) -> u32 {
+    [24, 32, 48, 64, 96, 128]
+        .into_iter()
+        .find(|made| side <= *made)
+        .unwrap_or(192)
+}
+
 /// What every part of a frame is drawn from.
 struct Frame<'a> {
     ws: &'a Workspace,
     nm: &'a NetworkMapUi,
     t: &'a Tokens,
     ink: Ink,
+    look: Look,
     family: SharedString,
     cam: Camera,
     left: f32,
@@ -313,6 +333,7 @@ impl<'a> Frame<'a> {
             nm,
             t: &ws.tokens,
             ink: Ink::new(window),
+            look: nm.look,
             family: fonts::interface(),
             cam,
             left: f32::from(bounds.origin.x),
@@ -413,43 +434,24 @@ impl<'a> Frame<'a> {
         if !self.nm.show_hulls {
             return;
         }
-        let mut pts = Vec::new();
-        for (space_id, members) in &self.nm.canonical_hulls {
-            pts.clear();
-            let mut any_visible = false;
-            for &m_ref in members {
-                if let Some((wx, wy, wr)) = self.place(m_ref) {
-                    let (sx, sy) = self.on_canvas(wx, wy);
-                    if sx >= -120.0
-                        && sx <= self.width + 120.0
-                        && sy >= -120.0
-                        && sy <= self.height + 120.0
-                    {
-                        any_visible = true;
-                    }
-                    pts.push((wx, wy, wr));
-                }
-            }
-            if !any_visible || pts.len() < 2 {
-                continue;
-            }
-            let poly = padded_convex_hull(&pts);
-            if poly.len() < 3 {
-                continue;
-            }
+        for (space_id, rings) in self.nm.outlines_now().iter() {
+            let rings: Vec<Vec<Point<Pixels>>> = rings
+                .iter()
+                .map(|ring| ring.iter().map(|&(x, y)| self.at(self.on_canvas(x, y))))
+                .map(Iterator::collect)
+                .collect();
             let nr = NodeRef {
                 kind: NodeKind::Space,
                 id: *space_id,
             };
-            let hue = self.colour_of(nr);
+            // Its own also where the nodes show their type: what tells two
+            // outlines apart is their colour.
+            let hue = self.t.hashed(self.ws.node_colour_seed(nr));
             let highlighted = self.nm.focus() == Some(nr);
-            let screen_pts: Vec<Point<Pixels>> = poly
-                .iter()
-                .map(|&(x, y)| self.at(self.on_canvas(x, y)))
-                .collect();
-
             let mut fill_path = PathBuilder::fill();
-            fill_path.add_polygon(&screen_pts, true);
+            for ring in &rings {
+                fill_path.add_polygon(ring, true);
+            }
             if let Ok(path) = fill_path.build() {
                 let alpha = if self.t.high_contrast {
                     0.09
@@ -461,7 +463,9 @@ impl<'a> Frame<'a> {
                 window.paint_path(path, hue.opacity(alpha));
             }
             let mut stroke = PathBuilder::stroke(px(if highlighted { 1.4 } else { 1.0 }));
-            stroke.add_polygon(&screen_pts, true);
+            for ring in &rings {
+                stroke.add_polygon(ring, true);
+            }
             if let Ok(path) = stroke.build() {
                 let alpha = if self.t.high_contrast {
                     0.75
@@ -520,6 +524,36 @@ impl<'a> Frame<'a> {
         });
     }
 
+    /// Lines between two people, wider for more messages.
+    fn between_people(&self, window: &mut Window, cx: &App) {
+        for line in &self.nm.lines_between {
+            let [Some(from), Some(to)] = line.ends.map(|end| self.nm.sim.index_of(end)) else {
+                continue;
+            };
+            let (a, b) = (self.spots[from], self.spots[to]);
+            if !seg_visible(a.0, a.1, b.0, b.1, self.width, self.height) {
+                continue;
+            }
+            let focused = self.focus.is_some_and(|focus| focus == from || focus == to);
+            let alpha = match (focused, self.focus.is_some(), self.t.high_contrast) {
+                (true, _, true) => 1.0,
+                (true, _, false) => 0.85,
+                (false, true, _) => 0.14,
+                (false, false, true) => 0.8,
+                (false, false, false) => 0.5,
+            };
+            // What they say among others is fainter than a chat of their own.
+            let alpha = if line.chat { alpha } else { alpha * 0.6 };
+            // Ten times as many messages are half a pixel more.
+            #[expect(clippy::cast_precision_loss, reason = "a line's width")]
+            let width = 1.2 + 0.5 * (line.weight as f32).max(1.0).log10().min(4.0);
+            let ink = self.t.text_muted;
+            let colour = ink.opacity(alpha);
+            self.ink
+                .line(self.at(a), self.at(b), width, colour, window, cx);
+        }
+    }
+
     /// Arcs from spaces to what is in them, dashed where only the space says
     /// so.
     fn hierarchy(&self, window: &mut Window) {
@@ -574,15 +608,18 @@ impl<'a> Frame<'a> {
 
             let mut batch = TriangleBatch::new(width_px);
             let screen_len = (sx1 - sx0).hypot(sy1 - sy0);
+            // A dashed line has a dash for every other step, so its steps are
+            // as short as a dash.
+            let (step_len, most) = if canonical { (18.0, 20) } else { (6.0, 120) };
             #[expect(
                 clippy::cast_possible_truncation,
                 clippy::cast_sign_loss,
-                reason = "screen_len is clamped non-negative and bounded to 6..=20 steps"
+                reason = "screen_len is no less than 0, and the steps are bounded"
             )]
-            let steps = ((screen_len / 18.0).ceil() as usize).clamp(6, 20);
+            let steps = ((screen_len / step_len).ceil() as usize).clamp(6, most);
             curve_pts.clear();
             for step in 0..=steps {
-                #[expect(clippy::cast_precision_loss, reason = "step and steps are <= 20")]
+                #[expect(clippy::cast_precision_loss, reason = "step and steps are <= 120")]
                 let frac = (step as f32) / (steps as f32) * stop_t;
                 let (wx, wy) = eval_quad_bezier((x0, y0), ctrl, (x1, y1), frac);
                 let (sx, sy) = self.on_canvas(wx, wy);
@@ -688,8 +725,58 @@ impl<'a> Frame<'a> {
         }
     }
 
-    /// A rim keeps a person apart from the lines behind it, where there is
-    /// room for one.
+    /// A box `r` around `center`, with corners of `corner` unless every node is
+    /// a circle.
+    fn tile(&self, center: Point<Pixels>, r: f32, corner: f32) -> (Bounds<Pixels>, Pixels) {
+        let bounds = Bounds::new(
+            point(center.x - px(r), center.y - px(r)),
+            size(px(r * 2.0), px(r * 2.0)),
+        );
+        (bounds, px(if self.look.circles { r } else { corner }))
+    }
+
+    /// The node's picture, `r` around its middle, cut to `cut`. Says whether
+    /// there is one to draw.
+    fn picture(&self, seen: &Seen<'_>, r: f32, cut: Cut, window: &mut Window, cx: &App) -> bool {
+        // One that stands back is drawn without, as a picture can't be faded.
+        if !self.look.pictures || seen.r < PICTURE_LEAST || seen.dimmed {
+            return false;
+        }
+        let Some(picture) = self.ws.node_picture(self.key(seen.at)) else {
+            return false;
+        };
+        let bounds = Bounds::new(
+            point(seen.center.x - px(r), seen.center.y - px(r)),
+            size(px(r * 2.0), px(r * 2.0)),
+        );
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "a node's side in device pixels"
+        )]
+        let side = picture_side((r * 2.0 * window.scale_factor()).ceil() as u32);
+        paint_later(&picture, (side, side), cut, bounds, window, cx);
+        true
+    }
+
+    /// The first letter of the node's name over its middle.
+    fn letter(
+        &self,
+        seen: &Seen<'_>,
+        size: f32,
+        weight: FontWeight,
+        ink: Hsla,
+        window: &Window,
+    ) -> Option<DeferredText> {
+        let label = self.ws.node_label_for(self.key(seen.at), Reader::Eye);
+        let mono = first_monogram(&label);
+        (!mono.is_empty()).then(|| {
+            shape_centered_text(&mono, seen.center, size, weight, ink, &self.family, window)
+        })
+    }
+
+    /// What keeps a person apart from the lines behind them, where there is
+    /// room for it.
     fn rims(&self, window: &mut Window, cx: &App) {
         self.each(NodeKind::Person, |seen| {
             if seen.r >= 4.0 {
@@ -699,17 +786,26 @@ impl<'a> Frame<'a> {
         });
     }
 
-    fn people(&self, window: &mut Window, cx: &App) {
+    fn people(&self, texts: &mut Vec<DeferredText>, window: &mut Window, cx: &App) {
         self.each(NodeKind::Person, |seen| {
             let colour = seen
                 .colour
                 .opacity(if seen.dimmed { seen.alpha * 0.7 } else { 0.85 });
             let r = if seen.r >= 4.0 { seen.r - 1.0 } else { seen.r };
             self.ink.dot(seen.center, r, colour, window, cx);
+            if self.picture(seen, r - 1.0, Cut::Round, window, cx) || !self.look.pictures {
+                return;
+            }
+            if seen.r >= LETTER_LEAST {
+                let paper = self.t.background;
+                let ink = paper.opacity(seen.alpha);
+                let size = (seen.r * 0.95).clamp(9.0, 22.0);
+                texts.extend(self.letter(seen, size, FontWeight::BOLD, ink, window));
+            }
         });
     }
 
-    fn room(&self, seen: &Seen<'_>, window: &mut Window) {
+    fn room(&self, seen: &Seen<'_>, texts: &mut Vec<DeferredText>, window: &mut Window, cx: &App) {
         let &Seen {
             node: gn,
             center,
@@ -725,43 +821,41 @@ impl<'a> Frame<'a> {
         let total_glow = (glow + flash * 0.45).clamp(0.0, 1.2);
         if total_glow > 0.08 && !self.t.high_contrast && !dimmed {
             let halo_r = r + 3.5 + total_glow * 5.0 * self.cam.zoom.clamp(0.6, 1.4);
-            let hb = Bounds::new(
-                point(center.x - px(halo_r), center.y - px(halo_r)),
-                size(px(halo_r * 2.0), px(halo_r * 2.0)),
-            );
+            let (halo, round) = self.tile(center, halo_r, corner + 4.0);
             window.paint_quad(
-                fill(hb, colour.opacity((total_glow * 0.18).min(0.26)))
-                    .corner_radii(px(corner + 4.0)),
+                fill(halo, colour.opacity((total_glow * 0.18).min(0.26))).corner_radii(round),
             );
         }
-        let outer = Bounds::new(
-            point(center.x - px(r), center.y - px(r)),
-            size(px(r * 2.0), px(r * 2.0)),
-        );
+        let (outer, round) = self.tile(center, r, corner);
         let border_w = (1.2 + glow * 1.1).clamp(1.2, 2.5);
         let border_col = colour.opacity(alpha * (0.68 + glow * 0.32).min(1.0));
         window.paint_quad(quad(
             outer,
-            px(corner),
+            round,
             self.raised(alpha),
             px(border_w),
             border_col,
             BorderStyle::Solid,
         ));
         let core_r = (r * core_ratio).clamp(2.0, (r - 2.0).max(2.0));
-        let inner = Bounds::new(
-            point(center.x - px(core_r), center.y - px(core_r)),
-            size(px(core_r * 2.0), px(core_r * 2.0)),
-        );
+        let (inner, round) = self.tile(center, core_r, (corner * core_ratio).max(2.0));
         let core_alpha = if self.t.high_contrast {
             (0.4 + glow * 0.55 + flash * 0.25).min(1.0)
         } else {
             (0.24 + glow * 0.56 + flash * 0.3).min(0.95)
         } * alpha;
-        window.paint_quad(
-            fill(inner, colour.opacity(core_alpha))
-                .corner_radii(px((corner * core_ratio).max(2.0))),
-        );
+        window.paint_quad(fill(inner, colour.opacity(core_alpha)).corner_radii(round));
+        let cut = if self.look.circles {
+            Cut::Round
+        } else {
+            Cut::Rounded(Corner::Small((corner - border_w).max(2.0)))
+        };
+        let pictured = self.picture(seen, r - border_w - 0.8, cut, window, cx);
+        if !pictured && self.look.pictures && r >= LETTER_LEAST {
+            let ink = self.t.text.opacity(alpha);
+            let size = (r * 0.8).clamp(9.0, 22.0);
+            texts.extend(self.letter(seen, size, FontWeight::SEMIBOLD, ink, window));
+        }
         if gn.seen_by.len() > 1 {
             let pip_r = (3.0 * self.cam.zoom).clamp(2.4, 4.5);
             let pip = Bounds::new(
@@ -782,16 +876,63 @@ impl<'a> Frame<'a> {
         }
     }
 
-    fn space(&self, seen: &Seen<'_>, texts: &mut Vec<DeferredText>, window: &mut Window) {
+    fn space(&self, seen: &Seen<'_>, texts: &mut Vec<DeferredText>, window: &mut Window, cx: &App) {
         let &Seen {
-            at,
+            r, colour, alpha, ..
+        } = seen;
+        if self.look.circles {
+            self.ringed(seen, window);
+        } else {
+            self.hexagon(seen, window);
+        }
+        let pictured = self.picture(seen, r * 0.74, Cut::Round, window, cx);
+        if !pictured && r >= 10.0 {
+            let size = (r * 0.72).clamp(9.0, 18.0);
+            let ink = colour.opacity(alpha);
+            texts.extend(self.letter(seen, size, FontWeight::SEMIBOLD, ink, window));
+        }
+    }
+
+    /// A space among circles: a circle in a circle.
+    fn ringed(&self, seen: &Seen<'_>, window: &mut Window) {
+        let &Seen {
             center,
             r,
             colour,
             alpha,
             ..
         } = seen;
-        let nr = self.key(at);
+        let tint = if self.t.high_contrast { 0.28 } else { 0.16 };
+        let ground = self.raised(alpha);
+        for (r, back, width, edge) in [
+            (r, ground, 1.9, colour.opacity(alpha)),
+            (
+                (r * 0.74).max(3.0),
+                colour.opacity(tint * alpha),
+                1.0,
+                colour.opacity(0.55 * alpha),
+            ),
+        ] {
+            let (bounds, round) = self.tile(center, r, r);
+            window.paint_quad(quad(
+                bounds,
+                round,
+                back,
+                px(width),
+                edge,
+                BorderStyle::Solid,
+            ));
+        }
+    }
+
+    fn hexagon(&self, seen: &Seen<'_>, window: &mut Window) {
+        let &Seen {
+            center,
+            r,
+            colour,
+            alpha,
+            ..
+        } = seen;
         let outer_pts = hex_points(center, r);
         let mut hex_fill = PathBuilder::fill();
         hex_fill.add_polygon(&outer_pts, true);
@@ -815,26 +956,16 @@ impl<'a> Frame<'a> {
         if let Ok(path) = inner_stroke.build() {
             window.paint_path(path, colour.opacity(0.55 * alpha));
         }
-        if r >= 10.0 {
-            let label = self.ws.node_label_for(nr, Reader::Eye);
-            let mono = first_monogram(&label);
-            if !mono.is_empty() {
-                texts.push(shape_centered_text(
-                    &mono,
-                    center,
-                    (r * 0.72).clamp(9.0, 14.0),
-                    FontWeight::SEMIBOLD,
-                    colour.opacity(alpha),
-                    &self.family,
-                    window,
-                ));
-            }
-        }
     }
 
-    fn account(&self, seen: &Seen<'_>, texts: &mut Vec<DeferredText>, window: &mut Window) {
+    fn account(
+        &self,
+        seen: &Seen<'_>,
+        texts: &mut Vec<DeferredText>,
+        window: &mut Window,
+        cx: &App,
+    ) {
         let &Seen {
-            at,
             node: gn,
             center,
             r,
@@ -842,13 +973,9 @@ impl<'a> Frame<'a> {
             alpha,
             ..
         } = seen;
-        let nr = self.key(at);
         let paused = self.nm.account_meta.get(&gn.id).is_some_and(|m| m.paused);
-        let outer = Bounds::new(
-            point(center.x - px(r), center.y - px(r)),
-            size(px(r * 2.0), px(r * 2.0)),
-        );
         let corner = (r * 0.36).clamp(3.0, 7.0);
+        let (outer, round) = self.tile(center, r, corner);
         let border_style = if paused {
             BorderStyle::Dashed
         } else {
@@ -856,34 +983,26 @@ impl<'a> Frame<'a> {
         };
         window.paint_quad(quad(
             outer,
-            px(corner),
+            round,
             self.raised(alpha),
             px(1.9),
             colour.opacity(alpha),
             border_style,
         ));
         let inner_r = (r - 3.5).max(2.0);
-        let inner = Bounds::new(
-            point(center.x - px(inner_r), center.y - px(inner_r)),
-            size(px(inner_r * 2.0), px(inner_r * 2.0)),
-        );
-        window.paint_quad(
-            fill(inner, colour.opacity(0.24 * alpha)).corner_radii(px((corner - 1.5).max(2.0))),
-        );
-        if r >= 9.0 {
-            let label = self.ws.node_label_for(nr, Reader::Eye);
-            let mono = first_monogram(&label);
-            if !mono.is_empty() {
-                texts.push(shape_centered_text(
-                    &mono,
-                    center,
-                    (r * 0.76).clamp(9.0, 13.0),
-                    FontWeight::BOLD,
-                    self.t.text.opacity(alpha),
-                    &self.family,
-                    window,
-                ));
-            }
+        let inner_corner = (corner - 1.5).max(2.0);
+        let (inner, round) = self.tile(center, inner_r, inner_corner);
+        window.paint_quad(fill(inner, colour.opacity(0.24 * alpha)).corner_radii(round));
+        let cut = if self.look.circles {
+            Cut::Round
+        } else {
+            Cut::Rounded(Corner::Small(inner_corner))
+        };
+        let pictured = self.picture(seen, inner_r, cut, window, cx);
+        if !pictured && r >= 9.0 {
+            let size = (r * 0.76).clamp(9.0, 18.0);
+            let ink = self.t.text.opacity(alpha);
+            texts.extend(self.letter(seen, size, FontWeight::BOLD, ink, window));
         }
     }
 
@@ -908,7 +1027,7 @@ impl<'a> Frame<'a> {
                     self.t.text.opacity(0.65)
                 };
                 let ring_w = if is_selected { 2.0 } else { 1.3 };
-                if node.key.kind == NodeKind::Space {
+                if node.key.kind == NodeKind::Space && !self.look.circles {
                     let pts = hex_points(center, ring_r);
                     let mut ring = PathBuilder::stroke(px(ring_w));
                     ring.add_polygon(&pts, true);
@@ -920,7 +1039,7 @@ impl<'a> Frame<'a> {
                         point(center.x - px(ring_r), center.y - px(ring_r)),
                         size(px(ring_r * 2.0), px(ring_r * 2.0)),
                     );
-                    let corner = if node.key.kind == NodeKind::Person {
+                    let corner = if node.key.kind == NodeKind::Person || self.look.circles {
                         ring_r
                     } else {
                         (ring_r * 0.34).clamp(4.0, 11.0)

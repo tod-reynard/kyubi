@@ -620,6 +620,8 @@ async fn leave_in_turn(
         let sdk_room = room_of(client, keys, key);
         let permit = match answer(sdk_room.as_ref(), key, MembershipAsk::Leave, true) {
             Step::Leave(permit) => permit,
+            // It was left since the question, as on another device.
+            Step::Refuse(Refusal::NotJoined) if sdk_room.is_some() => return Ok(()),
             Step::Refuse(refusal) => return Err(MembershipError::refused(refusal)),
             // No answers to a confirmed leave (JL-1, JL-3).
             Step::Confirm | Step::Join => return Err(MembershipError::Refused),
@@ -647,24 +649,6 @@ async fn leave_in_turn(
             Err(Failure::Unclear) => Err(MembershipError::Unclear),
             Err(_) => Err(MembershipError::Refused),
         };
-    }
-}
-
-/// Leaves `room` after the user agreed to a question that listed it, as one
-/// of a space's rooms or the space itself. A room the account is no longer
-/// in needs no leaving.
-pub(super) async fn leave_listed(
-    client: &Client,
-    keys: &Keys,
-    room: RoomKey,
-    reason: Option<&Reason>,
-) -> Result<(), MembershipError> {
-    let sdk_room = room_of(client, keys, room);
-    match answer(sdk_room.as_ref(), room, MembershipAsk::Leave, true) {
-        Step::Leave(permit) => within(ASK_WAITS, leave(client, keys, permit, reason)).await,
-        // `Confirm` and `Join` are no answers to a confirmed leave (JL-1,
-        // JL-3).
-        Step::Refuse(_) | Step::Confirm | Step::Join => Ok(()),
     }
 }
 

@@ -138,6 +138,17 @@ async fn load(
     uri: &MxcUri,
     settings: impl Into<Option<RoomSettingsLookups>>,
 ) -> Option<Vec<u8>> {
+    load_as(client, room, uri, settings, true).await
+}
+
+/// As [`load`], from the homeserver only if `asks`.
+async fn load_as(
+    client: &Client,
+    room: &RoomId,
+    uri: &MxcUri,
+    settings: impl Into<Option<RoomSettingsLookups>>,
+    asks: bool,
+) -> Option<Vec<u8>> {
     let keys = Keys::default();
     let (events, mut sent) = mpsc::unbounded_channel();
     let avatar = keys.avatar(uri);
@@ -149,7 +160,9 @@ async fn load(
         settings.into(),
         Pictures::new(kyubi_decoder::Decoder::in_process()),
     );
-    avatars.load(&[anew(avatar, Some(keys.room(room)))]);
+    let mut ask = anew(avatar, Some(keys.room(room)));
+    ask.want.asks = asks;
+    avatars.load(&[ask]);
     match tokio::time::timeout(A_WHILE, sent.recv()).await {
         Ok(Some(AccountEvent::Avatar { avatar: of, image })) => {
             assert_eq!(of, avatar);
@@ -183,6 +196,28 @@ async fn an_avatar_of_a_joined_room_comes_from_the_authenticated_endpoint() {
             .is_some()
     );
     assert_eq!(asked(&server).await, [path]);
+}
+
+/// What only the store is asked for, as the network map does for everybody it
+/// draws (D1294), comes from there or not at all.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_picture_of_the_store_alone_asks_the_homeserver_for_nothing() {
+    let server = MatrixMockServer::new().await;
+    media(&server).await;
+    let client = client(&server, vec![MatrixVersion::V1_11]).await;
+    let room = room_id!("!joined:example.org");
+    server
+        .sync_room(&client, JoinedRoomBuilder::new(room))
+        .await;
+    let uri = mxc_uri!("mxc://other.example.net/face");
+    let held = || load_as(&client, room, uri, settings("joined", true), false);
+    assert_eq!(held().await, None);
+    assert_eq!(asked(&server).await, Vec::<String>::new());
+
+    let loaded = load(&client, room, uri, settings("joined", true)).await;
+    assert!(loaded.is_some());
+    assert_eq!(held().await, loaded);
+    assert_eq!(asked(&server).await.len(), 1);
 }
 
 /// A room the account is not in and reads all the same (D730): what loads

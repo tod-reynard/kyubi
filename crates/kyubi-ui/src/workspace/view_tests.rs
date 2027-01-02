@@ -2038,10 +2038,13 @@ mod fetching;
 /// The inbox (`view_tests/inbox.rs`, D430).
 mod inbox;
 mod tasks;
+mod uploads;
+mod watched;
 
 /// The 2D profile network map (`view_tests/network_map.rs`, D1070).
 mod network_map;
 mod network_map_controls;
+mod network_map_filter;
 mod network_members;
 /// The privacy dashboard (`view_tests/privacy.rs`, D590 to D593).
 mod privacy;
@@ -3858,6 +3861,7 @@ impl AccountHandle for Reviewing {
                             moves: None,
                         })
                     }),
+                    svg: None,
                     mime_type: "image/jpeg",
                     original_quality: original_quality.unwrap_or(room.original_quality),
                     room,

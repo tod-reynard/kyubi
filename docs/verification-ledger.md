@@ -89874,6 +89874,613 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Notes**: none.
 
+### 2027-01-01, SVG files the user sends, not verified
+
+- **Component and properties**:
+  [232. SVG files the user sends](verification.md#232-svg-files-the-user-sends),
+  a new component, SG-1 to SG-8, in a new module,
+  `kyubi-core::attachment::svg`, for D1375 and D1376
+  ([decision records](architecture.md#decision-records)). Specified and
+  frozen with stub bodies; not proved. With it, and proved at once,
+  since each needed a case more and no new argument: AT-1, AT-9 and the
+  new AT-68 of component 17, WR-6 of component 96, TF-3 of component
+  124, and a lemma on DS-7 of component 161, whose functions and
+  properties are as they were. Revised after the audit and frozen again,
+  with AT-32 extended and proved; what follows is of the revised one
+  unless it says otherwise.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification and its revision, and the
+  proofs of what was added to components 17, 96 and 124,
+  `claude-opus-5-6`, as the verus-specifier, a subagent of the session
+  that builds D1375 (Claude Code harness, cloud container), at a
+  reasoning-effort setting of 8. No switch of model; no subagent was
+  started.
+
+- **Size**: `attachment/svg.rs` 2,492 lines, 2,174 without blank and
+  comment lines: six lists and a number, the specification functions, 12
+  public lemmas with their helpers, and five exec functions, all stubs.
+  Most of the lemmas' lines are names in literal terms.
+
+- **Effort**: one session; Verus ran on the cloud container. The whole
+  crate with `--no-cheating`: 14,800 verified and 5 errors, which are
+  the five stubs, in 14 minutes; and the same way after the revision,
+  which went through at the first run, 14,802 and 5. Failed runs on the
+  way, all in the lemmas of `svg`: a sequence literal in a trigger,
+  which Verus refuses ("triggers cannot contain array literals"),
+  written as a string's view instead; three lemmas in values over the
+  resource limit, since each name unfolded the lists of 66 and 141 and
+  each value the reading of addresses, split and given a hidden
+  `spec_listed`, `spec_inside` and `spec_picture`; the reading by places
+  of a folded value, which needed each character named in both
+  directions; and two values whose reason was given at the wrong place.
+  No `rlimit` is raised. For the lemmas alone the module was checked
+  outside the crate with the few functions it uses, which takes one
+  minute instead of four.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: SG-1: the clause of `svg_element_kept` on the
+  places of the list, and `lemma_sg1_elements_in_values`. SG-2: the five
+  clauses of `svg_attribute` by name, `lemma_sg2_attributes_in_values`
+  and `lemma_sg2_what_counts`. SG-3: the two clauses of `svg_attribute`
+  on `href`, with `holds_picture`, and `lemma_sg3_references_in_values`.
+  SG-4: `names_nothing_outside` in the contracts of `svg_attribute` and
+  `svg_property_kept`, `lemma_sg4_by_places` and
+  `lemma_sg4_values_in_values`. SG-5: the clause of `svg_property_kept`,
+  `lemma_sg5_properties_in_values` and
+  `lemma_sg5_an_attribute_and_its_property`. SG-6: the clauses of
+  `svg_picture_side` after the first, `lemma_sg6_sides_in_values` and
+  `lemma_sg6_larger_gives_no_smaller`. SG-7: the second and third clause
+  of `claims_drawing`, `lemma_sg7_claims_in_values` and
+  `lemma_sg7_a_drawing_is_a_text`. SG-8: the signatures. AT-9: both
+  lemmas of AT-9, with the SVG in literal terms. AT-32: the clauses of
+  `image_encoding` on `drawing`, and `lemma_at32_a_drawing_is_webp`.
+  AT-68: `lemma_at68_an_svg_is_saved_as_a_text` and the clause of
+  `saved_name` on `ends_in_svg`. WR-6: the clause with `image_tail`,
+  `lemma_wr6_every_extension` and `lemma_wr6_an_svg_in_values`. TF-3:
+  `lemma_tf4_claims_in_values` and `lemma_a_drawing_is_a_text`.
+
+- **Mutants**: planned for the independent mutation pass (D84) and for
+  the prover; none run. Misreadings, applied to the specification
+  function and the body together: (1) SG-1, an element's name is
+  compared in any ASCII case, as in HTML: the clause by places, and
+  `Svg` and `clippath` in values; (2) SG-1, a list of what goes
+  (`script`, `foreignObject`, `metadata`) instead of one of what stays:
+  the same, and `namedview`; (3) SG-2, an `id` always stays, or a
+  `class` that a sheet names does: the clauses on the two, and both
+  values; (4) SG-2, a presentation attribute counts only in a style: the
+  clause on the lists, and `fill`; (5) SG-2, only the attributes that
+  may hold an address (`fill`, `mask`, `filter`) are read for one: the
+  clause on the lists; (6) SG-2, any attribute goes on when nothing in
+  its value leads out: `onload` and `data-name`; (7) SG-3, an address
+  with a `#` anywhere points into the file: the clause on `Keep`, and
+  `other.svg#a`; (8) SG-3, every `data:image/` is a picture, an SVG
+  among them: the clause on `Picture`, and the value; (9) SG-3, a
+  picture is one in any element: the same, and `use` and `a`; (10) SG-3,
+  the type may end anywhere: `data:image/pngx`; (11) SG-4, `url(` in
+  small letters alone: `names_nothing_outside`, and `uRL(`; (12) SG-4,
+  only the first `url(` counts: the same, and `url(#a) url(b)`; (13)
+  SG-4, a comment is passed over and a backslash is a character like
+  others: the same, and `u\72l(x)`; (14) SG-4, white space may stand
+  after the quote, or two quotes before the `#`: the same, and the two
+  values; (15) SG-4, only `url(` begins an address: the same, and
+  `image-set`; (16) SG-5, a style may say only what an attribute may:
+  the clause, and `font`, `marker` and `background`; (17) SG-5, every
+  property stays whose value leads nowhere:
+  `-inkscape-font-specification` and `--name`; (18) SG-6, 512 goes
+  before the setting: the bound by `most`, and 300; (19) SG-6, twice the
+  side only where the SVG is smaller than 512: the clause above 256, and
+  800; (20) SG-6, the setting alone is the upper bound: 8,192, and the
+  value at 16,384; (21) SG-7, the type is asked only where the name says
+  nothing, as in TF-4: the clause by places, and `photo.png`; (22) SG-7,
+  `svgz` is one as well: the same, and the value; (23) AT-68, an SVG is
+  a type of its own for a saved name and keeps `.svg`: the clause on
+  `ends_in_svg`; (24) AT-9, an SVG that was not drawn goes as it is
+  instead of cleaned: both lemmas. Slips, the body alone: (25) SG-1, the
+  walk ends before the last name; (26) SG-2, the second list looked
+  through only where the first has the name; (27) SG-3, `feImage`
+  forgotten; (28) SG-3, only the semicolon ends a type; (29) SG-4, the
+  form feed is no white space; (30) SG-4, the last place of a value is
+  not looked at; (31) SG-5, `spec_inside` asked of the name; (32) SG-6,
+  `own * 2` wraps; (33) SG-6, a setting of 0 gives 0; (34) SG-7, the
+  first full stop instead of the last. Added with the revision,
+  misreadings: (35) SG-2, `requiredExtensions` is kept with what it
+  says: the clause on `Empty`, and the value; (36) SG-2, what usvg takes
+  from a style alone is kept as an attribute too: the clause on the two
+  lists, and `isolation`; (37) AT-32, a drawing without a transparent
+  pixel is a JPEG: the first clause, and both lemmas on drawings. A
+  slip: (38) AT-32, `drawing` is not looked at.
+
+- **Second check**: missing. The test owed is described in the
+  component's row in verification.md's *Property tests in the shell*,
+  for neither Verus role (D77), and is an item of `TODO.md` ("The
+  property test of what an SVG keeps").
+
+- **Human help**: none.
+
+- **Unsupported features met**: a sequence literal cannot stand in a
+  trigger; a string's view can.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D1375, D1376 and the
+  names in usvg 0.49.0's source, which a script outside the tree, not
+  committed, compared with the lists. The callers are not written yet.
+  Stricter than the design's words in one place, which section 232 lists
+  first among its readings: `src(`, `image(` and `image-set(` count as
+  addresses. On the high-stakes list: the owner has not read the
+  top-level statements. Audited by the verus-auditor at the first freeze
+  (D89); its model is not recorded here, since the specifier got the
+  findings and not the audit itself. The findings and the answers: (1)
+  the caller writes no style sheet and no class, so the core kept a
+  `style` element and classes that nobody writes: `style` is off the
+  list, `class` always goes, and `referred` counts for `id` alone. (2)
+  42 attributes on the list are read by neither usvg nor resvg, and
+  three are read from a style alone: each was looked for again in both
+  sources, with the same result, and all 45 no longer stay as
+  attributes; the three stay as properties. Six more that usvg only
+  writes stay, as a reading. (3) the picture of a drawing on white has
+  no transparent pixel and would have been a JPEG, against D1375:
+  `image_encoding` has a second argument, and
+  `lemma_wr6_an_svg_in_values` no longer speaks of an SVG sent as a
+  JPEG. (4) `requiredExtensions` holds another program's address and
+  counts only by being there: the new outcome `Empty`. (5) a reference
+  to an `id` that no kept element has keeps a name: the rule stays, and
+  is a declared reading. (6) a setting of 0, and one over 8,192: the
+  contract stays, and its comment and section 232 say that `scaled_size`
+  follows and refuses the first, and that 8,192 bounds a drawing
+  whatever the second says.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the five bodies, the verus-prover's; what section
+  232 lists under *Not proved*.
+
+- **Notes**: for the prover. A walk over a list, `is_listed(list, name)`
+  with the invariant that no earlier entry is the name, was tried
+  outside the tree and goes through for the long lists without a hint.
+  The reading of a value is easier from `spec_inside`, over the folded
+  value, than by places; `lemma_sg4_by_places` gives the other clause.
+  `lemma_word_at` and `lemma_points_by_places` are there for it, and
+  `text_file` has the folding.
+
+### 2027-01-02, SVG files the user sends, verified
+
+- **Component and properties**:
+  [232. SVG files the user sends](verification.md#232-svg-files-the-user-sends),
+  SG-1 to SG-8, in `kyubi-core::attachment::svg`, against the spec
+  frozen in `99a3ebc` (the entry "SVG files the user sends, not
+  verified"). Proved: the whole contracts of `svg_element_kept`,
+  `svg_attribute`, `svg_property_kept`, `svg_picture_side` and
+  `claims_drawing`. Not proved: none. The lemmas on the specification
+  had verified before. No specification function, `requires` or
+  `ensures` was changed.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: `claude-opus-5-6`, as in the entry above.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that builds D1375 (Claude Code harness, cloud container), at
+    a reasoning-effort setting of 8. No switch of model; no subagent was
+    started; no escalation to the specifier.
+
+- **Size**: 186 exec lines and 243 proof lines added, ratio 1.3, without
+  blank and comment lines, counted from the diff by a script: `spec fn`,
+  `proof fn`, the clauses of a contract or a loop, `proof` blocks and
+  ghost variables are proof.
+
+- **Effort**: one session, with Verus run in the cloud container. Six
+  runs of the module, each of about four minutes, two of them on a copy
+  outside the tree to find which hints could go. The first had 78
+  verified and one error: in `svg_attribute`, that an `href` which
+  begins with `#` is no `Picture`, which needed a lemma
+  (`lemma_a_hash_is_no_picture`). The second went through. The other
+  failures came from trimming, or from a rewrite for Clippy: `vstd` has
+  no specification of `usize::from` for a `bool`; `is_picture` needs
+  both its stretches named; and `stays_inside` needs `lemma_letters` in
+  its loop and the place of each `#` named. The gate,
+  `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --locked -- --no-cheating`:
+  14,828 verified, 0 errors, at the first run, in about 14 minutes. No
+  `rlimit` is raised. `scripts/verus-api-check.py`: 0 findings. Clippy
+  on `kyubi-core` with warnings denied refused three forms of the first
+  draft (`len_zero`, `semicolon_if_nothing_returned` and
+  `bool_to_int_with_if`); it passes now.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as in the entry above; all proved.
+
+- **Mutants**: planned, (1) to (38) of the entry above, not run by the
+  prover (D84). An open item of `TODO.md` ("The mutation pass of
+  component 232").
+
+- **Second check**: missing, as in the entry above. A throwaway program
+  outside the tree, not committed and written by the prover, so no
+  second check, compared `svg_property_kept` with a plain reader on
+  3,000,000 random values put together from pieces of addresses, 55% of
+  which are kept. They agreed on all.
+
+- **Human help**: none. The specifier's notes named the walk over a list
+  and the lemmas that join the two readings of a value.
+
+- **Unsupported features met**: `usize::from(bool)` has no
+  specification; the lint that asks for it is expected, as in
+  `settings::layer`.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: audited before this proof (D89), by the verus-auditor
+  on Claude Opus 5.6, which the entry above could not name; the findings
+  and their answers are there. The prover found no gap. The owner has
+  not read the top-level statements.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: as in the entry above, without the five bodies.
+
+- **Notes**: a value is read once and never copied. `stays_inside`
+  counts how many letters of `url`, `src` and `image-set` it has just
+  read, and remembers a `/` and what has to follow a `url(`. That one
+  number a word is enough, since none of them has its first letter
+  twice. Of an `href` at most 16 characters are read. A release build
+  took 28 ms for a `d` of 8 MiB, and 3 microseconds for an embedded
+  picture of that length. `text_file`'s `small` became visible in the
+  crate for it, and is otherwise as it was.
+
+### 2027-01-02, Spell checking, not verified
+
+- **Component and properties**:
+  [233. Spell checking](verification.md#233-spell-checking), SP-1 to
+  SP-9, the new module `kyubi-core::spelling`: `words`, `marked`,
+  `meant`, `next`, `dictionary`, `chosen` and `offered`. Specified from
+  [D1382 to D1386](architecture.md#decision-records) and frozen. Not
+  proved: the seven bodies are stubs.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, by the
+  session that builds the feature, which writes none of the proofs.
+
+- **Size**: about 620 lines: 24 specification functions, four lemmas
+  with empty bodies, three types and seven exec functions with stubs.
+
+- **Effort**: one session, in a cloud container. Focused on the module:
+  well formed, 6 verified and 11 errors, which are the seven stubs and
+  the four lemmas.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: named under each property in verification.md.
+
+- **Mutants**: planned, none run.
+  1. SP-1: `i <= closed[c].to`, so that the character behind a link is
+     closed too. `lemma_sp1_in_values`.
+  2. SP-2: an apostrophe counts behind a letter alone, so `dogs'` keeps
+     its last one. The third text of `lemma_sp3_in_values` for the other
+     side.
+  3. SP-3: any capital ends the check, so `O'Neil` is none. The second
+     text.
+  4. SP-4: a word that the caret stands in is hidden too. The third line
+     of the same lemma.
+  5. SP-5: a word is right only if every dictionary has it. The clause
+     for two.
+  6. SP-6, SP-7: the last that is touched; the next one from the caret's
+     own place. Their clauses.
+  7. SP-8: the language before the very tag. The first branch of
+     `spec_dictionary`.
+  8. SP-9: all of the first list, then the second.
+     `lemma_sp9_in_values`.
+
+- **Second check**: a property test from the design, which is open in
+  [TODO.md](../TODO.md).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: audited by the `verus-auditor` (`claude-opus-5-6`) on
+  2027-01-02, before the freeze. No clause contradicts another. Seven
+  findings:
+  1. A hyphen counted as a gap, so `#rust-users` and `covid-19` were
+     checked in parts. It is a kind of its own now, and SP-3 looks as
+     far as the next gap.
+  2. `didn'` was marked between its apostrophe and its `t`. SP-4 covers
+     it.
+  3. `meant` gave a word for a click that is on none. It takes `near`.
+  4. `chosen` left its order open. It is that of `have`.
+  5. D1384 said that no capital stands behind a word's first letter, and
+     the spec checks `O'Neil`. D1384 says so too now.
+  6. Words beside a mention, and markup inside a word, were readings
+     that nobody had written down. They are listed.
+  7. What `system` holds was not said. It is an assumption now.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what the shell says of each character, and what
+  the dictionaries answer.
+
+- **Notes**: none.
+
+### 2027-01-02, Spell checking, verified
+
+- **Component and properties**:
+  [233. Spell checking](verification.md#233-spell-checking), SP-1 to
+  SP-9, in `kyubi-core::spelling`, against the spec frozen in
+  `b11ed14a`, of the entry "Spell checking, not verified". All proved:
+  the seven contracts and the four lemmas in values. No specification
+  function, contract or lemma's statement was changed.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as in the
+  entry before. The bodies and the proofs, `claude-opus-5-6`, as the
+  verus-prover, a subagent of the session that builds the feature
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8. No escalation to the specifier, no switch of model.
+
+- **Size**: 419 exec lines and 1,264 proof lines (239 spec, 1,025
+  proof), ratio 3.0, by a script over the formatted source that counts
+  non-blank, non-comment lines as the entries of 2026-11-29 do. Beside
+  the seven bodies there are 15 private exec functions, 7 private
+  specification functions and 19 private lemmas. The module has 1,949
+  lines, 1,356 more than frozen.
+
+- **Effort**: one session. The module depends on `vstd` alone, so it was
+  proved as a file of its own, 5 to 11 s a run, and then run in the
+  crate. Failed runs, all outside the crate:
+  1. Two that did not get as far as proving: `verus` was not on the
+     path, and `!has(..)` is read as Verus's own `!has` operator, so the
+     helper is `holds` now.
+  2. 50 verified, 13 errors. Nine checks ran out of rlimit for one
+     cause: the last clause of `spec_plain` is triggered by
+     `spec_kind(i)` and speaks of `spec_kind(i - 1)`, so it calls for
+     itself without end. Everything but two small lemmas hides
+     `spec_plain` now and goes by `spec_shape`, which has a trigger of
+     its own. The others were missing invariants: where the inner loop
+     of `effective` may stand for a span that is reversed, and which way
+     `next` goes, and the end of a turn of `offered`.
+  3. 62 verified, 6 errors: that lemma once more, `spec_inner` where it
+     was hidden, a bound on a place, and the end of that turn again.
+  4. Four runs with one error each: the clause of `words` on closed
+     stretches, whose trigger `kinds@[i]` does not stand in its body, so
+     that it is proved from the ends of the two stretches, which have no
+     such `i`; and the split of the lemma on `spec_plain`.
+
+  A scripted trim took out 73 of the hints, and the module's rlimit
+  units went down from 19.9 to 13.8 million. Clippy's seven findings
+  then moved a part of `chosen` into `asked`. The costliest function is
+  `lemma_plain_is_cased` with 6.6 million of 30. It verifies with eight
+  seeds of the solver (`--smt-option smt.random_seed=<n>`), each 73
+  verified and 0 errors.
+
+  In the crate, focused on the module: 73 verified, 0 errors, in 4
+  minutes 34 s. The gate, in the container and not on CI, as the
+  launching session asked:
+  `cargo verus verify -p kyubi-core --fwd-verus-args-to roots -- --no-cheating`,
+  14,813 verified, 0 errors, in 14 minutes 28 s.
+  `scripts/verus-api-check.py`: 0 findings. verusfmt 0.7.4: passed.
+  Clippy with the workspace's lints, on the module in a scratch crate:
+  no warning.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as verification.md names them under each
+  property, all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan of the
+  entry before stands as it is.
+
+- **Second check**: missing: the property test from the design, for
+  somebody who has not read the specification functions.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: none beyond the entry before. The prover found no
+  clause that is wrong. One reading is not among those listed: a hyphen
+  does not tie, so the letters of a command's options are words, and
+  `--force` and `-rf` outside code have `force` and `rf` checked.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 233 lists under *Not proved*, and
+  the shell's calls.
+
+- **Notes**: `words` goes through the text a fixed number of times, and
+  once more through each closed stretch, as far as it lies in the text.
+  So its time grows with the text and with the lengths of the closed
+  stretches together, which is more than the text only where many of
+  them overlap. That is no clause of the contract. Tried in a release
+  build with six repeated patterns, 64,000 characters took at most 0.5
+  ms and 640,000 at most 4 ms.
+
+### 2027-01-01, What of the network map is shown, verified
+
+- **Component and properties**:
+  [component 216](verification.md#216-what-of-the-network-map-is-shown),
+  MV-1 to MV-7, all proved.
+
+- **Kind**: core (`kyubi-core::map_view`).
+
+- **Versions**: Verus 0.2026.11.22.1ce6a59, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+
+- **Model and effort**: `claude-opus-5-6` in Claude Code, for the
+  specification and the proof. The roles were not split: functions over
+  lists of numbers without state.
+
+- **Size**: about 1,000 lines with comments; exec and proof lines were
+  not counted apart.
+
+- **Effort**: one session. The lemma that one tie more keeps the order
+  and the sums went through at first, and ran into the resource limit
+  once two functions that it does not use were added to the file. The
+  order is a lemma of its own now (`lemma_stays_sorted`), and the file
+  goes through under three seeds.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as section 216 lists them.
+
+- **Mutants**: 24 run against the text after the audit, all rejected.
+  Slips: an own account always leads on; a hidden node that is chosen is
+  shown; one step too many; a link leads back where it should not; a
+  link shows a hidden node; a step goes on from what the same step
+  found; five people are a line; a tie takes the last weight; a tie to
+  oneself; a sum that wraps; the last of equal chats; nothing chosen
+  shows nothing; the members of a chat not read; hidden chats are rooms;
+  a limit takes a chat away; choosing a hidden node keeps it hidden.
+  Misreadings in body and specification: an own account always leads on;
+  links lead one way; one person is a line; a tie counts one direction;
+  a space leaves its own members out; a limit takes a chat away; asking
+  to see a node narrows a map that shows everything; a larger chat with
+  more messages opens first.
+
+- **Second check**: partial; the unit tests of `filter.rs` and the view
+  tests. An independent property test is in [TODO.md](../TODO.md).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the verus-auditor (`claude-opus-5-6`), 2027-01-01,
+  which also ran the shell's `filter.rs` against the core. No finding in
+  what MV-1 to MV-5 said of their inputs; four in what the shell gave
+  them, all fixed. A chat whose person had no node, because people were
+  not drawn or a limit left them out, was neither line nor room; a
+  chosen chat that is a line showed nothing; the size of a chat was read
+  from who the map knows and not from its members; nodes were connected
+  through people who are not drawn. What the shell decided about that is
+  MV-6 and MV-7 now, and MV-5 prefers the chat of two. Left open: a
+  chosen person still falls to the people limits (`TODO.md`).
+
+### 2027-01-02, Whom a mention is to (MV-8), verified
+
+- **Component and properties**:
+  [component 216](verification.md#216-what-of-the-network-map-is-shown),
+  MV-8.
+
+- **Kind**: core (`kyubi-core::map_view`).
+
+- **Versions**: Verus 0.2026.11.22.1ce6a59, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+
+- **Model and effort**: `claude-opus-5-6` in Claude Code, for the
+  specification and the body: one comparison with a number.
+
+- **Effort**: went through at once; the file under two more seeds.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Mutants**: 3, all rejected: a limit one lower, one higher, and a
+  strict comparison.
+
+- **Second check**: the index's test `a_call_to_everybody_is_to_nobody`
+  has a message on either side of the limit.
+
+- **Human help**: none.
+
+### 2027-01-02, Where an arrow key goes on the map (MV-9), verified
+
+- **Component and properties**:
+  [component 216](verification.md#216-what-of-the-network-map-is-shown),
+  MV-9.
+
+- **Kind**: core (`kyubi-core::map_view`).
+
+- **Versions**: Verus 0.2026.11.22.1ce6a59, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+
+- **Model and effort**: `claude-opus-5-6` in Claude Code, for the
+  specification and the proof.
+
+- **Effort**: one pass. The first try failed on the types of negative
+  numbers in `lemma_mv9_in_values` alone. The file goes through under
+  two more seeds.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Mutants**: 10, all rejected. Slips: the last of equal nodes; what is
+  aside counted once; nodes of every way; the node itself; up as down; a
+  distance aside below 0; the farthest. Misreadings in body and
+  specification: a narrower cone, which leaves nodes out of reach; what
+  is aside counted once; up and down swapped.
+
+- **Second check**: the view test `arrows_go_to_the_nearest_node`.
+
+- **Human help**: none.
+
+### 2027-01-02, Everybody chosen in the network map is kept (NM-8 for D1298, and MV-10), verified
+
+- **Component and properties**:
+  [component 183](verification.md#183-the-profile-network-map), NM-8,
+  and
+  [component 216](verification.md#216-what-of-the-network-map-is-shown),
+  MV-10.
+
+- **Kind**: core (`kyubi-core::network_map`, `kyubi-core::map_view`).
+
+- **Versions**: Verus 0.2026.11.22.1ce6a59, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+
+- **Model and effort**: `claude-opus-5-6` in Claude Code, for the
+  specification and the proof, in one session and without a frozen
+  specification of its own before the proof.
+
+- **Effort**: the kept person became a list, so the filter is no longer
+  `Copy` and every specification function takes its view
+  (`FilterModel`). A direct clause says that a kept person is before
+  fewer others than are kept (`lemma_fewer_than_kept_before`). After the
+  audit one try failed: that two lists with the same people among the
+  candidates rank alike needed each set compared element by element.
+  Both modules in one crate: 347 verified, 0 errors, with
+  `--no-cheating`.
+
+- **Exec bugs a failed proof exposed**: none. The audit found B1658.
+
+- **Spec review**: the `verus-auditor` (`claude-opus-5-6`), which wrote
+  neither. One `WRONG`: a person both chosen and selected made room for
+  two, as the shell counted the list; the core counts the different
+  people now. Three `WEAK`, each repaired: `build_graph` counted repeats
+  in the limit; two kept people ranked by number alone met every
+  statement in values, which now have the busier one with the higher
+  number; and nothing said that a kept person who isn't on the map
+  changes nothing beside one who is (`lemma_nm8_kept_as_a_set`). A
+  `NOTE`: people who aren't on the map raise the limits too; D1298 says
+  so now.
+
+- **Mutants**: 3 misreadings, each in body and specification, all
+  rejected: the kept last; only the first of the list kept; of two kept
+  the one with the lower number first, whatever they wrote.
+
+- **Second check**: the property test of `network_map_properties.rs`
+  with several kept in any order, and the view test
+  `the_limits_leave_out_nobody_who_is_chosen`.
+
+- **Human help**: none.
+
 ### 2027-01-01, The profile network map (NM-8 and NM-9 for D1273, frozen spec)
 
 - **Component and properties**:
@@ -93904,6 +94511,107 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Notes**: none.
 
+### 2027-01-02, No brace in a value of an SVG, not verified
+
+- **Component and properties**:
+  [232. SVG files the user sends](verification.md#232-svg-files-the-user-sends),
+  SG-4 extended, and with it what SG-2 and SG-5 ask of a value, in
+  `kyubi-core::attachment::svg`, proved before in the entry
+  [SVG files the user sends, verified](#2027-01-02-svg-files-the-user-sends-verified).
+  Frozen with the body as it was proved before, which fails the new
+  contract. SG-1, SG-3, SG-6, SG-7 and SG-8 are as they were.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, the same subagent as before (Claude Code harness,
+  cloud container), at a reasoning-effort setting of 8. No switch of
+  model; no subagent was started.
+- **Size**: two conjuncts in `spec_inside`, two in
+  `names_nothing_outside`, six values of SG-4, two of SG-5 and one of
+  SG-3, and what the lemmas need for them: 85 lines added and 24 taken
+  out. No exec line.
+- **Effort**: one run of the module, four minutes: 79 verified and one
+  error, `stays_inside`, as it has to be. All lemmas on the
+  specification are proved.
+- **Exec bugs a failed proof exposed**: none. The fault was one of the
+  specification, which the proof could not see: `stays_inside` let
+  `rgb(1} .zqseed{stroke:url(#a)` through as SG-4 said it should.
+- **Second statements**: `names_nothing_outside`, by every place of a
+  value; `lemma_sg4_by_places`; `lemma_sg4_values_in_values`, with the
+  value the test found and each brace alone; and
+  `lemma_sg5_properties_in_values`, the same value as a `fill`. That
+  `href` is as it was: `lemma_sg3_references_in_values`, with `#a{b}`.
+- **Mutants**: planned, none run, numbered on from the first entry.
+  Misreadings, applied to `spec_inside` and the body together: (39)
+  SG-4, `{` is let through: `names_nothing_outside`, and `{` and
+  `rgb(1{#a)`; (40) SG-4, `}` is let through: the same, and `}` and
+  `url(#a) }`; (41) SG-4, a brace inside quotes does not count: the
+  same, and `'a} .zqseed{'`. A slip: (42) in `stays_inside` the braces
+  are looked for only where nothing is awaited.
+- **Second check**: this is what found the gap: `kyubi-media`'s
+  `tests/svg_seeds.rs`, `an_open_parenthesis_takes_no_selector_along`,
+  by neither Verus role (D77). It fails until the body is changed.
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: neither the specifier, the auditor nor the prover saw
+  that a value as `simplecss` gives it need not end where its rule does;
+  SG-4 was read as a rule on addresses alone. Checked now against the
+  source of `simplecss` 0.2.2 (`consume_term`, `consume_string`,
+  `consume_rule_set`), and by running it on 18 sheets in a program
+  outside the tree, not committed. Between closed rules every way runs
+  over a `}`. Three ways stay open that show no brace in the value and
+  that the core cannot see; section 232 says them under *Not proved*,
+  and they are an item of `TODO.md`, for the shell. Not audited again.
+  The owner has not read the top-level statements.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: the body of `stays_inside` against the new
+  contract, the verus-prover's.
+- **Notes**: for the prover. Two lines do it, tried on a copy outside
+  the tree: 80 verified, 0 errors. In the body of `stays_inside`, the
+  two braces beside the backslash in the `if` that gives `false`; in
+  `read_to`, the first conjunct says of every place read that it is no
+  backslash and no brace. No hint is needed.
+
+### 2027-01-02, No brace in a value of an SVG, verified
+
+- **Component and properties**:
+  [232. SVG files the user sends](verification.md#232-svg-files-the-user-sends),
+  SG-4, and with it SG-2 and SG-5, against the spec frozen in the commit
+  "Refuse braces in the values of an SVG (component 232)" (the entry
+  above). Proved: the contract of `stays_inside`, and so the whole
+  component again. No specification function, `requires` or `ensures`
+  was changed.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: `claude-opus-5-6`, the session that builds D1375
+  itself (Claude Code harness, cloud container), at a reasoning-effort
+  setting of 8, which has written no specification. No switch of model.
+- **Size**: one exec line and one line of an invariant changed, as the
+  specifier's notes say.
+- **Effort**: one run of the gate, `just verus kyubi-core`, after master
+  was merged: 15,188 verified, 0 errors, at the first run. No `rlimit`
+  is raised.
+- **Exec bugs a failed proof exposed**: none.
+- **Second statements**: as in the entry above; all proved.
+- **Mutants**: (39) to (42) of the entry above are planned and not run
+  (D84), with those of the first entry an open item of `TODO.md`.
+- **Second check**: `kyubi-media`'s `tests/svg_kept.rs` and
+  `tests/svg_seeds.rs` pass. The test that found the gap is now
+  `a_broken_sheet_lets_no_selector_out`, with seven sheets more.
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: as in the entry above.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: nothing of the component. The ways by which a
+  selector gets into a value without a brace are closed in the shell,
+  which reads the sheet a second time (`Sheet` in `kyubi-media`'s
+  `svg::sheet` module), by tests alone.
+- **Notes**: none.
+
 ### 2026-12-23, Recently run commands, the mutation pass (D84), not verified
 
 - **Component and properties**:
@@ -94458,6 +95166,210 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Notes**: the specifier's hint, an `assert` with an `exists`, did not
   carry the proof in either of the two forms above.
+
+### 2027-01-02, Changing a room's addresses, not verified
+
+- **Component and properties**:
+  [210. Changing a room's addresses](verification.md#210-changing-a-rooms-addresses),
+  AD-1 to AD-11, in the new module `kyubi-core::addresses`, for
+  [D1265](architecture.md#decision-records). Specified and not proved.
+  The two exec functions have stub bodies: `step` asks about nothing,
+  and every address that is added is to be listed.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: specification only, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds the shell
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8. No switch of model.
+
+- **Size**: `addresses.rs` has 1,819 lines: six types of plain data and
+  three ghost ones, two exec functions, 24 specification functions and
+  39 lemmas. No body of the exec functions is written.
+
+- **Effort**: one session. The spec was written against the `verus`
+  binary on the module alone, under 5 s a run, and then in the crate
+  (`cargo verus focus -p kyubi-core -- --verify-only-module addresses`):
+  48 verified and 2 errors, which are the two stubs, each failing its
+  contract. Every lemma went through at its first complete run. Failed
+  runs on the way: a name bound by `matches` in an `if` of a proof, and
+  a trigger over a literal list. The whole crate's gate was not run.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: AD-1: `lemma_ad1_what_is_made`. AD-2:
+  `lemma_ad2_the_main_one`. AD-3: `lemma_ad3_who_is_listed`,
+  `lemma_ad3_the_order_stays`. AD-4:
+  `lemma_ad4_when_the_event_is_written`. AD-5:
+  `lemma_ad5_what_is_freed`. AD-1 to AD-5 also:
+  `lemma_one_wish_in_values`, `lemma_several_wishes_in_values`,
+  `lemma_ad7_what_nobody_touched`. AD-6: the literal clause of `step`,
+  `lemma_ad6_when_the_user_is_asked`. AD-7 to AD-9 are relational and
+  lemmas themselves. AD-10: the literal clauses of `stands_when_added`,
+  `lemma_ad10_without_a_main_one`. AD-11: the signatures.
+
+- **Mutants**: planned for the independent pass. The specifier applied
+  each misreading to the spec functions, since there are no bodies yet,
+  one in each run, and each made a lemma fail, named here:
+  1. AD-1, `spec_goes`: an address that is only to be not listed isn't
+     made; or one of another server is; or one that leads here already
+     is. `lemma_ad1_what_is_made`.
+  2. AD-2, `spec_new_main`: the first that is to be the main one is.
+     `lemma_several_wishes_in_values`.
+  3. AD-2, `spec_main_then`: the main address stays though the user
+     wants something else of it; or goes though they did not touch it.
+     `lemma_ad2_the_main_one`, `lemma_one_wish_in_values`.
+  4. AD-2, `spec_stands`: of several that are to be the main one only
+     the last comes into the event. `lemma_ad3_who_is_listed`.
+  5. AD-2, `spec_main_now`: of several main ones held the last counts.
+     `lemma_main_now`.
+  6. AD-3, `spec_stay_with_main`: the old main address is not listed; or
+     is though it is to be gone. `lemma_one_wish_in_values`.
+  7. AD-3, `spec_leaves`: an address leaves the list when it becomes the
+     main one; or one that is to be not listed stays.
+     `lemma_ad3_who_is_listed`.
+  8. AD-3, `spec_goes`: a new main address is put into the list too.
+     `lemma_one_wish_in_values`.
+  9. AD-3, `spec_stay`: the list is turned round.
+     `lemma_one_wish_in_values`.
+  10. AD-4, `spec_plan`: the event is always written; or only where the
+      main address changes. `lemma_ad4_when_the_event_is_written`.
+  11. AD-5, `spec_goes`: what is to be not listed is freed; or what
+      leads nowhere; or what is another server's.
+      `lemma_ad5_what_is_freed`.
+  12. AD-6, `spec_agreed`: one yes is enough for all.
+      `lemma_ad6_when_the_user_is_asked`.
+  13. All, `spec_word`: the first word on an address counts.
+      `lemma_word`.
+
+  Slips of the bodies, one for each property: an address that is wanted
+  twice is made twice; the search for the main address starts at the
+  front; the old main address is put before the list; the event is
+  compared by its list alone; an address is freed that is main and was
+  to be gone before it was wanted again; only what was not agreed to is
+  named in the question; an address the user did not touch is taken for
+  *gone*; the list is built from `held` without leaving out what it has
+  twice; `own` is read from the first entry; `stands_when_added` looks
+  at what is held alone.
+
+- **Second check**: missing: the row "Changing a room's addresses" in
+  verification.md's *Property tests in the shell*, an item in
+  [TODO.md](../TODO.md).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D1265 alone; there
+  is no shell code for it yet. Not audited yet (D89). On the high-stakes
+  list with AD-5 and AD-6; the owner has not read its top-level
+  statements.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the two bodies, the verus-prover's, and what the
+  shell supplies, listed in the section.
+
+- **Notes**: for the prover. `lemma_ad6_when_the_user_is_asked` and
+  `lemma_ad10_without_a_main_one` give the literal clauses of the two
+  contracts from their first ones. The specification functions count
+  from the end, or over the first `n` entries, so that a loop from the
+  front carries `spec_gather(.., i)` and
+  `spec_listed_now(held.take(i))`; the lists are those of one helper, by
+  `Part`. `PartialEq` of a `Vec` says nothing in Verus without a lemma,
+  so the two lists are best compared place by place.
+
+### 2027-01-02, Changing a room's addresses, verified
+
+- **Component and properties**:
+  [210. Changing a room's addresses](verification.md#210-changing-a-rooms-addresses),
+  AD-1 to AD-11, in `kyubi-core::addresses`: the two bodies, `step` and
+  `stands_when_added`, against the specification frozen in `f2246af6`
+  (entry "Changing a room's addresses, not verified"). All eleven
+  proved. No clause, specification function or lemma changed.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as its
+  entry says. The proof, `claude-opus-5-6`, as the verus-prover, a
+  subagent of the session that builds the shell (Claude Code harness,
+  cloud container), at a reasoning-effort setting of 8. Nothing went
+  back to the specifier and no other model took over.
+
+- **Size**: 280 exec lines, types and signatures included, and 1,612
+  proof lines (spec, lemmas, clauses, invariants and hints), ratio 5.8;
+  non-blank lines without comments, counted by a script. Nearly all of
+  the proof lines are the specifier's. New are 15 private functions, one
+  for each specification function that `step` needs, a private enum that
+  names a `Part` outside the specification, and one private
+  specification function between the two.
+
+- **Effort**: one session. The bodies are plain loops that carry the
+  specification function over the first entries, and they verified at
+  their first complete run. Runs of Verus in the container:
+  - The `verus` binary on the module alone, as a crate of its own, under
+    5 s each. The first stopped before any proof: a function was called
+    `has`, and `!has(` is read as Verus's operator `!has`. Renamed, 76
+    verified, 0 errors; the same after two `if`s were put into one each.
+  - Eleven more of the same, each without one `assert`, `proof` block or
+    lemma call of the bodies. Each failed, so all of them stay.
+  - The same with `--no-cheating`: 76 verified, 0 errors.
+  - `cargo verus focus -p kyubi-core -- --verify-only-module addresses`,
+    3 min 14 s with the build: 76 verified, 0 errors.
+  - `just verus kyubi-core` (`--no-cheating`, the whole crate) was
+    stopped after 9 min 50 s, before it gave a result. So the crate's
+    gate has not been run on these bodies.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as in the specifier's entry.
+
+- **Mutants**: planned, not run by the prover (D84). The plan is in the
+  specifier's entry, and the independent pass is still owed.
+
+- **Second check**: missing: the row "Changing a room's addresses" in
+  verification.md's *Property tests in the shell*, an item in
+  [TODO.md](../TODO.md).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: a fresh verus-auditor audited the frozen spec on
+  2027-01-02 (D89). It found no contradiction and had three doubts, all
+  kept as specified:
+  1. An old main address that the directory no longer knows is listed
+     when another takes over, and a homeserver may refuse that event.
+     Kept: the homeserver's answer is shown, and the user can take the
+     address away. For an address of another server nobody here knows
+     whether it leads to the room.
+  2. *Not listed* makes an address of the account's homeserver that the
+     directory does not hold. Kept: it is meant for a new one, and the
+     page offers it only for an address that is new or held.
+  3. Wishes are read as a net result. Kept: the page draws what `step`
+     says, so it shows the same.
+
+  The prover noticed no gap. On the high-stakes list with AD-5 and AD-6;
+  the owner has not read its top-level statements.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what the shell supplies and what section 210
+  lists under *Not proved*.
+
+- **Notes**: as the specifier's entry says, the two lists are compared
+  place by place, since `PartialEq` of a `Vec` says nothing in Verus
+  without a lemma.
 
 ### 2027-01-02, No video stands before a slow card (VP-17, VP-25, VP-29), verified
 

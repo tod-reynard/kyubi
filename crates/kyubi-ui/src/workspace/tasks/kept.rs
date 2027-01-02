@@ -306,8 +306,12 @@ impl Workspace {
             | What::Broadcast { .. }
             | What::Save { .. }
             | What::Images(_)
+            | What::Watched(_)
+            | What::Waits(_)
             | What::Members
             | What::Fetch(_)
+            // The send queue keeps it.
+            | What::Upload(_)
             // The account keeps this itself, and goes on by itself.
             | What::Ahead { .. } => {
                 return None;

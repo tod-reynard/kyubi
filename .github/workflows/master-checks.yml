@@ -1,0 +1,55 @@
+# SPDX-FileCopyrightText: 2026 The Kyubi contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Starts master's slow checks (D1179): ci-windows, ci-e2e, codeql and
+# release-check, one at a time, each at most every four hours and only if
+# master changed what it checks since its last good run. scripts/start_checks.py
+# decides; what the checks find is in `just attention`.
+#
+# They had schedules of their own (D1177), on which GitHub started none of them.
+#
+# A `workflow_run` workflow is read from master, and so is the script it runs.
+# Actions are pinned by commit SHA; each comment names the tag the SHA was
+# read from.
+name: master-checks
+
+on:
+  # A landing. start_checks.py leaves out the same paths.
+  push:
+    branches: [master]
+    paths-ignore: ["docs/**", "*.md", ".agents/**", ".claude/**"]
+  # The end of a check, for the next one; and the end of kani, which runs each
+  # night, for what landed last the day before.
+  workflow_run:
+    workflows: [ci-windows, ci-e2e, codeql, release-check, kani]
+    types: [completed]
+    branches: [master]
+  workflow_dispatch:
+
+permissions: {}
+
+# One decides at a time.
+concurrency:
+  group: master-checks
+  cancel-in-progress: false
+
+jobs:
+  start:
+    # A pull request from a fork's branch of the same name is not master.
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.event != 'pull_request'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      # To read the runs there were, and to start one.
+      actions: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The newest master, and its history without old files.
+          ref: master
+          fetch-depth: 0
+          filter: blob:none
+      - run: python3 scripts/start_checks.py
+        env:
+          GH_TOKEN: ${{ github.token }}

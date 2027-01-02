@@ -29,6 +29,7 @@ use std::time::Duration;
 
 use kyubi_core::attachment::saved_name;
 use kyubi_core::egress::{MediaKind, PreviewFetch, PreviewFile};
+use kyubi_core::media_limits::MediaLimits;
 use kyubi_core::received::{
     FileRefusal, FileUse, ReceivedImage, WholeFetch, image_fetch, image_kept,
 };
@@ -488,6 +489,12 @@ impl Downloads {
                 Err(NotDecoded::Unavailable) => PreviewAnswer::Failed,
             }
         });
+    }
+
+    /// How large a file shown in `room` may be (D1202), and an SVG drawn for
+    /// it; `None` for a room that isn't known.
+    pub async fn limits(&self, room: RoomKey) -> Option<MediaLimits> {
+        self.loader.gate.limits(room).await
     }
 
     /// Runs `work` until it answers or `done` has nobody waiting.

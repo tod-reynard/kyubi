@@ -1085,6 +1085,7 @@ impl Run {
                 | EditKind::EncryptState
                 | EditKind::Listed
                 | EditKind::Levels
+                | EditKind::Addresses
                 | EditKind::Servers => {}
             }
             contents.insert(kind, held.unwrap_or_default());
