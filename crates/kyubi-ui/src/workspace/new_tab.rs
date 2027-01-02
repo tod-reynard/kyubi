@@ -26,6 +26,7 @@ use gpui_base::input::{Input, InputAccessibility, InputEvent, InputState};
 use kyubi_core::layout::{ContextKey, NodeView, OpenKind, PanelFacts, PanelId, Region};
 use kyubi_matrix::account::rows::RoomKey;
 
+use super::page_turns::AskedBy;
 use super::switcher::{Destination, Places, room_title};
 use super::{CLEAR_FILTER, PanelKind, Workspace};
 use crate::a11y::{self, Pressable as _};
@@ -370,7 +371,7 @@ impl Workspace {
         let made = self.edited_in_place(panel, window, cx, |l| l.open_in_place(panel, facts));
         if made.is_some() {
             if let Offer::Room(account, room) = offer {
-                self.ask_timeline(account, room, cx);
+                self.ask_timeline_by(account, room, AskedBy::Press, cx);
             }
             // A settings editor's state exists from its opening, as
             // `open_settings` makes it.

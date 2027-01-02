@@ -473,6 +473,9 @@ impl Kyubi {
                 claims: kyubi_matrix::account::filter::TimelineClaims::none(),
             })
             .expect("the actor takes commands");
+        self.handle
+            .command(Command::FetchTimelines)
+            .expect("the actor takes commands");
         room
     }
 

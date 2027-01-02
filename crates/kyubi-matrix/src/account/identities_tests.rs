@@ -19,7 +19,7 @@ use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::ruma::{RoomId, UserId, device_id, room_id};
 use matrix_sdk::test_utils::mocks::MatrixMockServer;
 use matrix_sdk::test_utils::wiremock::matchers::{method, path_regex};
-use matrix_sdk::test_utils::wiremock::{Mock, ResponseTemplate};
+use matrix_sdk::test_utils::wiremock::{Mock, Request, ResponseTemplate};
 use matrix_sdk::{Client, Room};
 use matrix_sdk_test::event_factory::EventFactory;
 use matrix_sdk_test::{InvitedRoomBuilder, JoinedRoomBuilder};
@@ -699,8 +699,50 @@ async fn a_member_the_sdk_never_told_of_is_read() {
         Err(HeldBack::IdentityBroken)
     );
     forget(&rig);
+    rig.identities.shown(&rig.room);
+    let _seen = rig.about_bob(IdentityChange::Broken, true).await;
+    forget(&rig);
     rig.identities.opened(&rig.room);
     let _seen = rig.about_bob(IdentityChange::Broken, true).await;
+}
+
+/// A room that is shown before its account's turn asks for none of its
+/// members, though somebody is warned of (D333, B1452).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_room_shown_before_its_turn_asks_for_no_members() {
+    let pair = Pair::new(true).await;
+    pair.verify().await;
+    let mut rig = pair.start(SendTo::AllDevices);
+    rig.quiet().await;
+    pair.bob_resets().await;
+    let _seen = rig.about_bob(IdentityChange::Broken, true).await;
+
+    let coffee = room_id!("!coffee:hs.test");
+    let own = pair.alice.user_id().expect("signed in");
+    let f = EventFactory::new().room(coffee).sender(own);
+    let room = JoinedRoomBuilder::new(coffee)
+        .add_state_event(f.member(own))
+        .add_state_event(f.room_encryption());
+    pair.server.sync_room(&pair.alice, room).await;
+    let asked = async || {
+        let requests = pair.server.server().received_requests().await;
+        let requests = requests.unwrap_or_default();
+        let members =
+            |r: &&Request| r.url.path().contains("coffee") && r.url.path().ends_with("/members");
+        requests.iter().filter(members).count()
+    };
+    let room = pair.alice.get_room(coffee).expect("Alice is in it");
+    rig.identities.shown(&room);
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(asked().await, 0);
+    rig.identities.opened(&room);
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while asked().await == 0 {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("its turn came");
 }
 
 /// The members of a room, which the homeserver gives slowly, are asked for

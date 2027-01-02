@@ -231,6 +231,8 @@ enum Look {
     Moved,
     /// A room that was opened, whose notice the window wants.
     Opened(Room),
+    /// The same, before the homeserver may be asked about it.
+    Shown(Room),
     /// A room whose members or encryption changed.
     Room(Room),
     /// The alert about the account's own identity.
@@ -324,9 +326,15 @@ impl Identities {
         let _asked = self.look.send(look);
     }
 
-    /// Has the window told what `room`, which was just opened, says.
+    /// Has the window told what `room`, which was just opened, says. Its
+    /// members are asked for where somebody is warned of.
     pub(crate) fn opened(&self, room: &Room) {
         self.ask(Look::Opened(room.clone()));
+    }
+
+    /// As [`Self::opened`], from what the account's store has alone.
+    pub(crate) fn shown(&self, room: &Room) {
+        self.ask(Look::Shown(room.clone()));
     }
 
     /// Has `room` looked at again, whose members were loaded.
@@ -961,6 +969,11 @@ impl Watch {
             }
             Look::Moved => due.moved = true,
             Look::Own => due.own = true,
+            Look::Shown(room) => {
+                let key = self.identities.keys.room(room.room_id());
+                self.identities.state().rooms.entry(key).or_default();
+                due.rooms.insert(key, room);
+            }
             Look::Opened(room) => {
                 let ids = &self.identities;
                 let key = ids.keys.room(room.room_id());

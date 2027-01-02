@@ -1331,7 +1331,7 @@ impl Workspace {
                 match outcome {
                     Ok(Ok(room)) if here => {
                         this.status = None;
-                        this.show_room(account, room, window, cx);
+                        this.show_room_later(account, room, window, cx);
                     }
                     Ok(Ok(_)) if create => {
                         this.status = Some("The direct chat was started".into());

@@ -180,6 +180,8 @@ async fn a_room_from_the_last_run_is_answered_for_as_it_is_now() {
         let claims = TimelineClaims::none();
         let open = Command::OpenTimeline { room, claims };
         handle.command(open).expect("the actor runs");
+        let fetch = Command::FetchTimelines;
+        handle.command(fetch).expect("the actor runs");
         let (done, mut answer) = receipt_reply();
         let asked = Command::Unread(UnreadCommand::Receipt { room, done });
         handle.command(asked).expect("the actor runs");

@@ -530,6 +530,9 @@ impl Account {
                 claims: kyubi_matrix::account::filter::TimelineClaims::none(),
             })
             .expect("the actor takes commands");
+        self.handle
+            .command(Command::FetchTimelines)
+            .expect("the actor takes commands");
     }
 
     /// The one direct room the account is in.

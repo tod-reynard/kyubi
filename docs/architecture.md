@@ -8092,9 +8092,9 @@ frames asked at once (bug B55).
 `fan_out_schedule` stays for an action whose accounts are known
 beforehand.
 
-Built on 2026-12-23 (`kyubi-ui`'s `workspace/page_turns.rs`). The first
-screen of a timeline that opens is not among these requests: its actor
-loads it at once (bug B472, open).
+Built on 2026-12-23 (`kyubi-ui`'s `workspace/page_turns.rs`). What an
+opening or closing timeline needs of the homeserver joined the queue the
+same day ([D333](#decision-records)).
 
 Reason: the frame is GPUI's unit and says nothing about what the user
 did, and only something that remembers the turns can keep a distance
@@ -8104,6 +8104,65 @@ Not chosen: collecting the requests of a gesture until it ends and then
 making one fan-out, which leaves blank rows for as long as the user
 drags and needs a rule for when a gesture ends; and a timer for each
 account alone, which spreads the requests and rules nothing out.
+
+### D333. Opening and closing a room asks nothing; what it needs is one request that takes a turn (proposed)
+
+A layout that is opened, gone back to or reset opens and closes rooms of
+several accounts in one instant. Each opening loaded a first screen and
+the members, and each opening and closing changed the room
+subscriptions, which starts the account's sync request anew. So two
+homeservers heard from kyubi in the same moment, always, and not only
+where the store lacked rows (bugs B472, B681).
+
+- **Opening** builds the timeline from the account's store, and
+  **closing** ends it. The newest rows that are here show at once,
+  twenty at most, however long the account waits for its turn. The SDK
+  shows stored rows beyond those only in the call that may also ask the
+  homeserver, so they wait. The one exception: the SDK asks the
+  homeserver whether a room is encrypted when it does not know, so such
+  a room, one that is only just joined, opens at the account's turn.
+  What else reads a room's members as it opens, the warnings about
+  changed identities and the notes of history to share, waits for that
+  turn too.
+- **One command for an account**, `Command::FetchTimelines`, asks for
+  all that its timelines still lack: first screens, members, the votes
+  of the polls their stored rows show, and the room subscriptions. With
+  nothing changed it asks nothing.
+- **When it goes** is [D332](#decision-records)'s queue, held by the
+  workspace. The handler of a key press or a click that opens a room
+  sends it at once. Every other opening and every closing takes the
+  account's turn. A room whose send queue the SDK keeps locked opens
+  once that is free (D794): where the account's turn came first, its
+  homeserver is asked as it opens.
+- **A timeline built again** counts as one that opened. A setting that
+  turns the threads module on or off has every account build its open
+  timelines again in one moment, and their first screens take turns too
+  (B685). So do the votes of polls where the polls module is turned on
+  (B1454).
+- **Who goes first**: the account of the focused panel, then those with
+  a room on screen. A saved layout names rooms, and each account says
+  which of its rooms they are. The focused panel's account goes as soon
+  as it has said so; the others wait until all have, for half a second
+  at most.
+- **What it costs.** With three accounts in a layout, the third waits
+  two to ten seconds for rows the store does not hold, and as long for
+  the names of members it does not know. New messages come meanwhile, as
+  they do for a room that is not open. A closed room stays subscribed
+  until its account's turn, so its homeserver sends a little more than
+  is shown.
+- **Not covered yet**: a layout's thread panels, thread lists, member
+  lists, message panels and space browsers still ask when they open, and
+  avatars and previews that are not here are loaded within a second of
+  the rows that show them (`TODO.md`, "Requests of a workspace that pass
+  no queue of turns").
+
+Reason: only the actor knows what is missing, and only the workspace
+knows which accounts one action moved. Splitting the two keeps the rows
+that are here from waiting for a turn, which delaying the opening itself
+would do.
+
+Built on 2026-12-23, and fitted on 2027-01-01 to what rooms had come to
+ask for as they open.
 
 ### D335. A landing run takes twelve features at most (proposed)
 
