@@ -23612,7 +23612,9 @@ and on how the account stands to it:
 - **Any other** opens its preview (D730): what the homeserver says of
   it, whether anyone can read it, and the button that the room allows,
   to join or to ask to join. Only this press asks a server about the
-  room, and only that button joins it.
+  room, and only that button joins it. The preview opens only for who is
+  still where they pressed: whoever wrote, or went on to another
+  message, before the homeserver answered keeps their place (D730).
 
 A server, an address, a pattern and a room on a ban list are named and
 open nothing (**proposed**): a ban list names rooms to keep away from
@@ -23645,6 +23647,9 @@ so.
   not encrypted, and the kinds that always stay readable, such as
   members, roles and a space's rooms. A mark that nobody can act on says
   nothing.
+- **Open timelines follow.** Once the account learns that the room's
+  state is encrypted, the lines that are there already get their
+  shields.
 - **A folded line has the worst of its changes' shields**
   (**proposed**): the red one if any has it. Opened, each line has its
   own.

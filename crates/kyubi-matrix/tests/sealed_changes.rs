@@ -247,10 +247,26 @@ async fn a_change_says_whether_its_kind_is_encrypted_there() {
             ("m.space.child".to_owned(), false),
             ("m.room.name".to_owned(), true),
         ];
-        account.until(|account| guarded(account).len() >= 3).await;
+        account
+            .until(|account| guarded(account).len() >= expected.len())
+            .await;
         account.settle().await;
         let found = guarded(&account);
         assert!(found.ends_with(&expected), "{folder}: {found:?}");
+        if !sealed {
+            // Once the room's state is encrypted, the rows that are there
+            // say so too.
+            let on = json!({
+                "algorithm": "m.megolm.v1.aes-sha2",
+                "io.element.msc4362.encrypt_state_events": true,
+            });
+            let on = plain("$on:hs.test", 13, "m.room.encryption", "", on);
+            server.tell_room(&json!({ "required_state": [on.clone()], "timeline": [on] }));
+            let topic = ("m.room.topic".to_owned(), true);
+            account
+                .until(|account| guarded(account).contains(&topic))
+                .await;
+        }
         account.stop().await;
     }
 }

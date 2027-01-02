@@ -99,6 +99,11 @@ pub(super) struct ChangesUi {
 const KEPT: usize = 64;
 
 impl ChangesUi {
+    /// Forgets what the previews of account `index` told.
+    pub(super) fn forget_account(&mut self, index: usize) {
+        self.learnt.retain(|(account, _), _| *account != index);
+    }
+
     /// Moves the open rows of (`account`, `room`) to the keys `carried`
     /// names for them.
     pub(super) fn carry(&mut self, account: usize, room: RoomKey, carried: &HashMap<u64, u64>) {
@@ -574,9 +579,12 @@ impl Workspace {
         };
         let lock = |row| row_notes::placed(self.row_notes(p, Reader::Eye, row, false)).lock;
         let lock = match place {
-            // A closed run stands for all in it: for the worst of them.
+            // A closed run stands for all in it: for the worst of them. What
+            // else lies between them has no line.
             Place::Closed { last, .. } => {
-                let mut all = rows.iter().take(last + 1).skip(ix).filter_map(lock);
+                let run = rows.iter().take(last + 1).skip(ix);
+                let run = run.filter(|row| matches!(row.content, RowContent::Change(_)));
+                let mut all = run.filter_map(lock);
                 all.clone().find(Note::is_broken).or_else(|| all.next())
             }
             _ => lock(row),
@@ -614,7 +622,10 @@ impl Workspace {
                     .group(group)
                     .relative()
                     .w_full()
-                    .px(scaled(10.))
+                    .pl(scaled(10.))
+                    // Free for a shield, so that the times stand in one
+                    // column with those of messages.
+                    .pr(scaled(10. + row_notes::LOCK_APART))
                     .py(spaced(2.))
                     .flex()
                     .flex_row()

@@ -51,8 +51,8 @@ const HIDDEN: &str = "an identifier";
 pub(super) struct Called {
     /// Its name, on one line; never empty.
     pub(super) name: String,
-    /// Whether it is a space.
-    pub(super) space: bool,
+    /// Whether it is a space, where the account knows that.
+    pub(super) space: Option<bool>,
 }
 
 /// What the panel's account calls a room that a change names; `None` for one
@@ -140,7 +140,7 @@ impl Said {
     ) -> &mut Self {
         let from = self.drawn.len();
         self.say(called.map_or(unknown, |called| &called.name));
-        let space = called.map_or(space, |called| called.space);
+        let space = called.and_then(|called| called.space).unwrap_or(space);
         self.named.push(Named {
             range: from..self.drawn.len(),
             kind: if space { Kind::Space } else { Kind::Room },
@@ -253,7 +253,10 @@ fn and_others(n: usize) -> String {
 fn places(said: &mut Said, these: &[RoomNamed], space: bool, rooms: Rooms<'_>) {
     let known: Vec<(&RoomNamed, Option<Called>)> =
         these.iter().map(|one| (one, rooms(one.room))).collect();
-    let is_space = |called: &Option<Called>| called.as_ref().map_or(space, |called| called.space);
+    let is_space = |called: &Option<Called>| {
+        let known = called.as_ref().and_then(|called| called.space);
+        known.unwrap_or(space)
+    };
     let spaces = known.iter().filter(|(_, called)| is_space(called)).count();
     let all_known = known.iter().all(|(_, called)| called.is_some());
     // No one word is right for rooms and spaces together.
@@ -1453,6 +1456,7 @@ mod tests {
             _ => return None,
         };
         let name = name.to_owned();
+        let space = Some(space);
         Some(Called { name, space })
     }
 
@@ -1759,11 +1763,11 @@ mod tests {
             .collect();
         assert_eq!(texts[texts.len() - 2..], ["Ben", "Cem"]);
         // A run's line names them too, each thing once.
-        let sent: Vec<_> = [1, 2, 9, 1]
+        let sent: Vec<_> = [1, 2, 7, 9, 1]
             .map(|key| sent("m.space.child", link_to(key, LinkDeed::Added)))
             .into();
         let run = run_line(sent.iter().map(|(row, change)| (row, change)), &rooms);
-        assert_eq!(run.label, "Ann added Tea, House and 1 other to the space");
+        assert_eq!(run.label, "Ann added Tea, House and 2 others to the space");
         assert_eq!(
             named(&run),
             [

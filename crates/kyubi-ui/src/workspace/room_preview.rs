@@ -37,7 +37,7 @@ use kyubi_matrix::account::knocking::Place;
 use kyubi_matrix::account::room_preview::{
     Found, PreviewCommand, PreviewError, PreviewOf, PreviewOutcome, PreviewState, RoomAbout,
 };
-use kyubi_matrix::account::rows::{Membership, RoomKey};
+use kyubi_matrix::account::rows::{Membership, RoomKey, RowKey};
 use kyubi_matrix::account::spaces::{self, JoinRule};
 use tokio::sync::oneshot;
 
@@ -204,6 +204,9 @@ pub(super) struct Asked {
     from: From,
     /// Where the user was.
     at: AskedAt,
+    /// For a name in a change, the rest of it: the composer, the keys and the
+    /// message that was selected.
+    stand: Option<(Stand, Option<RowKey>)>,
 }
 
 /// Where a preview was asked for.
@@ -417,12 +420,16 @@ impl Workspace {
         if let From::Dialog(id) = from {
             self.set_dialog_waiting(id, true);
         }
+        let panel = self.layout.focused_panel();
+        let stand =
+            (from == From::Named).then(|| (self.stand(panel, window, cx), self.chosen_in(panel)));
         self.preview_asked = Some(Asked {
             number,
             account,
             of,
             from,
-            at: self.asked_at(self.layout.focused_panel()),
+            at: self.asked_at(panel),
+            stand,
         });
         cx.spawn_in(window, async move |this, cx| {
             let outcome = answer.await.unwrap_or(Err(PreviewError::Closed));
@@ -505,7 +512,7 @@ impl Workspace {
             self.set_dialog_waiting(id, false);
         }
         let shown = self.still_shows(asked.at.at, cx);
-        if !shown || !self.preview_awaited(&asked, cx) {
+        if !shown || !self.preview_awaited(&asked, window, cx) {
             self.close_preview(account, number);
             if shown {
                 self.notice =
@@ -542,13 +549,17 @@ impl Workspace {
     /// are where they asked, nothing else has the keys, and what is chosen
     /// there is the same room. Focus moves only on what the user does (D11),
     /// and the next key may be the one that joins.
-    fn preview_awaited(&mut self, asked: &Asked, cx: &gpui::App) -> bool {
-        // A line that names a room stays as it is, and nothing has to be
-        // chosen for it.
-        let same = asked.from == From::Named
-            || self.preview_target(cx).is_ok_and(|(account, of, from)| {
+    fn preview_awaited(&mut self, asked: &Asked, window: &Window, cx: &gpui::App) -> bool {
+        // A line that names a room stands beside a composer: the keys stay
+        // with who went on to write or to another message.
+        let same = match &asked.stand {
+            Some((stand, chosen)) => {
+                self.stands(stand, window, cx) && self.chosen_in(asked.at.at.panel) == *chosen
+            }
+            None => self.preview_target(cx).is_ok_and(|(account, of, from)| {
                 account == asked.account && of == asked.of && from == asked.from
-            });
+            }),
+        };
         // The dialog that asked has the keys, and gives them up for this.
         let dialog = self
             .navigator
@@ -559,6 +570,11 @@ impl Workspace {
             self.navigator.create = dialog;
         }
         there
+    }
+
+    /// The message that is selected in `panel`.
+    fn chosen_in(&self, panel: PanelId) -> Option<RowKey> {
+        self.selected_row_in(self.message_panel(panel)?)
     }
 
     /// Whether `account` lists `room` as a space.

@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex};
 
 use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext};
 use kyubi_core::event_lines::LinkDeed;
+use kyubi_core::inbox::removal::How;
 use kyubi_core::room_preview::Says;
 use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, ActorGone, Command};
 use kyubi_matrix::account::changes::{PinNamed, RoomNamed, What};
@@ -31,6 +32,7 @@ use super::super::rich_rows::actions::OpenLink;
 use super::super::room_info::actions as info;
 use super::super::{PanelKind, Workspace};
 use super::changes::{done, draw, keys};
+use super::inbox::put_out::out;
 use super::room_preview::{entry, list};
 use super::row_notes::shielded;
 use super::source::{shown_by, status};
@@ -268,6 +270,58 @@ fn an_unknown_space_opens_a_preview(cx: &mut TestAppContext) {
     );
 }
 
+/// A preview that comes late takes the keys from nobody who went on: its
+/// next key could be the one that joins.
+#[gpui::test]
+fn a_late_preview_leaves_who_went_on_alone(cx: &mut TestAppContext) {
+    let (workspace, cx, asked) = window(cx, vec![put(6, FAR)]);
+    for went_on in ["a", "shift-g k k"] {
+        keys(cx, "escape");
+        click(cx, ".row.6.link.1");
+        let (_, _, done) = {
+            let mut asked = asked.lock().expect("ok");
+            asked.previews.pop().expect("a preview is asked for")
+        };
+        keys(cx, went_on);
+        let found = Found {
+            room: FAR,
+            joined: false,
+        };
+        done.send(Ok(found)).expect("somebody waits");
+        cx.run_until_parked();
+        assert_eq!(
+            focused(&workspace, cx),
+            PanelKind::Timeline(0, HERE),
+            "after {went_on}"
+        );
+    }
+}
+
+/// A space that the account was put out of goes by its name, as a space, and
+/// one of a ban that names none is unknown, not called by the words that stand
+/// for a name.
+#[gpui::test]
+fn what_one_was_put_out_of_is_named_as_it_was(cx: &mut TestAppContext) {
+    let (workspace, cx, _) = window(cx, vec![put(6, FAR), put(7, RoomKey(8))]);
+    let mut space = out(FAR.0, How::Banned, None, None);
+    space.room.space = true;
+    space.room.name = "Harbour".to_owned();
+    let mut nameless = out(8, How::Banned, None, None);
+    (nameless.named, nameless.quiet) = (false, true);
+    workspace.update(cx, |ws, _| {
+        let model = ws.accounts.first_mut().expect("an account");
+        model.out = vec![space, nameless];
+    });
+    assert_eq!(
+        text(&workspace, cx, 6),
+        "P1 put the room in the space Harbour"
+    );
+    assert_eq!(
+        text(&workspace, cx, 7),
+        "P1 put the room in an unknown space"
+    );
+}
+
 /// A person opens as a link to them does, and a pinned message as a link to
 /// it, by a press and by the action that the keys and `kyubi-ctl` have.
 #[gpui::test]
@@ -400,6 +454,16 @@ fn only_a_change_that_should_be_encrypted_has_a_shield(cx: &mut TestAppContext) 
         acct: AcctId::new_random(),
         asked: Arc::default(),
     });
+    // What has no line between them gives the run nothing.
+    let mut undrawn = clear(9, true);
+    undrawn.content = RowContent::Other;
+    let rows = vec![clear(4, false), undrawn, clear(5, false)];
+    let (workspace, cx, panel) = shown_by(cx, Arc::clone(&handle) as _, rows);
+    list(&workspace, cx, rooms());
+    draw(cx);
+    let id = format!("row-{panel}-4-shield");
+    assert!(cx.debug_bounds(id.leak()).is_none());
+
     let rows = vec![clear(6, false), clear(7, true), clear(8, false)];
     let (workspace, cx, panel) = shown_by(cx, handle, rows);
     list(&workspace, cx, rooms());

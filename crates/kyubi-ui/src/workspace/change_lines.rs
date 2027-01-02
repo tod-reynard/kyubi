@@ -105,17 +105,28 @@ pub(super) struct NameSpot<'a> {
 }
 
 impl Workspace {
-    /// What `account` calls `room`, as far as it knows it: by its rooms, or
-    /// by a preview it was shown. It asks nobody.
+    /// What `account` calls `room`, as far as it knows it: by its rooms and
+    /// those it was put out of, by a preview it was shown, or by a room that
+    /// has just left its list. It asks nobody.
     pub(super) fn called(&self, account: usize, room: RoomKey) -> Option<Called> {
         let model = self.accounts.get(account)?;
         let listed = model.rooms.iter().find(|entry| entry.room == room);
-        let name = plain_name(&model.room_name(room));
-        if name.is_empty() {
-            return self.changes.learnt.get(&(account, room)).cloned();
-        }
-        let space = listed.is_some_and(|entry| entry.space);
-        Some(Called { name, space })
+        // One without a name has words in its place, which are no name.
+        let out = model.out.iter().filter(|out| out.named);
+        let out = out.map(|out| &out.room).find(|entry| entry.room == room);
+        let called = |name: &str, space| {
+            let name = plain_name(name);
+            (!name.is_empty()).then_some(Called { name, space })
+        };
+        listed
+            .or(out)
+            .and_then(|entry| called(&entry.name, Some(entry.space)))
+            .or_else(|| self.changes.learnt.get(&(account, room)).cloned())
+            .or_else(|| {
+                let mut gone = model.gone.iter();
+                let (_, name, _) = gone.find(|(gone, ..)| *gone == room)?;
+                called(name, None)
+            })
     }
 
     /// Keeps what the preview of `room` said that it is called.
@@ -131,7 +142,7 @@ impl Workspace {
         if learnt.len() >= KEPT && !learnt.contains_key(&(account, room)) {
             learnt.clear();
         }
-        let space = about.space;
+        let space = Some(about.space);
         learnt.insert((account, room), Called { name, space });
     }
 
