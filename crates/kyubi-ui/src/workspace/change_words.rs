@@ -21,7 +21,8 @@ use kyubi_core::changes::{Deed as Counted, told};
 use kyubi_core::event_lines::{LinkDeed, Named as Kind};
 use kyubi_core::ids::{MatrixUri, UserId};
 use kyubi_matrix::account::changes::{
-    Change, Deed, Deleter, Difference, Entry, Levels, Listed, PinNamed, RoomNamed, Swap, Was, What,
+    CameWent, Change, Deed, Deleter, Difference, Entry, Levels, Listed, PinNamed, RoomNamed, Swap,
+    Was, What,
 };
 use kyubi_matrix::account::members::{Power, Role as MemberRole};
 use kyubi_matrix::account::rows::{Person, RoomKey, TimelineRow};
@@ -678,7 +679,7 @@ fn access(
 }
 
 /// Says which addresses came and went, the main one first.
-fn addresses(said: &mut Said, main: &Swap, others: Option<&(Vec<Arc<str>>, Vec<Arc<str>>)>) {
+fn addresses(said: &mut Said, main: &Swap, others: Option<&CameWent<Arc<str>>>) {
     const ADDRESSES: &str = "m.room.canonical_alias";
     let stays = match (&main.before, &main.after) {
         (Was::Set(old), Some(new)) => old == new,

@@ -497,11 +497,10 @@ impl Workspace {
         self.show_card(CardOf::Links, cx, |this, panel, row, cx| {
             match this.named_in(panel.raw(), row, cx) {
                 Some(named) if named.is_empty() => Err("The selected line names nothing to open"),
-                Some(_) => Ok(()),
                 None if this.links_of(panel.raw(), row).is_empty() => {
                     Err("The selected message has no links")
                 }
-                None => Ok(()),
+                _ => Ok(()),
             }
         });
     }

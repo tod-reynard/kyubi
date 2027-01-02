@@ -145,6 +145,9 @@ pub struct Levels {
     pub everyone: (i64, i64),
 }
 
+/// What came into a list, and what went out of it.
+pub type CameWent<T> = (Vec<T>, Vec<T>);
+
 /// A room or a space that a change names. Its ID and its link are to draw and
 /// to follow only (D92).
 #[derive(Clone, PartialEq, Eq)]
@@ -251,7 +254,7 @@ pub enum What {
         rooms: Vec<RoomNamed>,
         /// Those of them that are new, and those that are none any more, where
         /// the homeserver sent what was before.
-        differ: Option<(Vec<RoomNamed>, Vec<RoomNamed>)>,
+        differ: Option<CameWent<RoomNamed>>,
     },
     /// The addresses.
     Addresses {
@@ -259,7 +262,7 @@ pub enum What {
         main: Swap,
         /// The others that came and went, where the homeserver sent what was
         /// before.
-        others: Option<(Vec<Arc<str>>, Vec<Arc<str>>)>,
+        others: Option<CameWent<Arc<str>>>,
     },
     /// Whether the room has a picture now.
     Picture(bool),
@@ -267,10 +270,10 @@ pub enum What {
     Levels(Levels),
     /// The pinned messages: those that were pinned and those unpinned, where
     /// the homeserver sent what was before.
-    Pins(Option<(Vec<PinNamed>, Vec<PinNamed>)>),
+    Pins(Option<CameWent<PinNamed>>),
     /// The servers: which entries of the ban list came and went, where the
     /// homeserver sent what was before.
-    Servers(Option<(Vec<Arc<str>>, Vec<Arc<str>>)>),
+    Servers(Option<CameWent<Arc<str>>>),
     /// A room of a space, or a space of a room.
     Link {
         /// Which one; `None` where the event names no valid room.
@@ -493,12 +496,13 @@ impl Change {
             }
         };
         match &mut self.what {
-            What::Member { who, .. } | What::Profile { who, .. } => name(who),
-            What::Levels(levels) => levels.people.iter_mut().for_each(|p| name(&mut p.of)),
-            What::Rule {
+            What::Member { who, .. }
+            | What::Profile { who, .. }
+            | What::Rule {
                 about: Listed::Person(who),
                 ..
             } => name(who),
+            What::Levels(levels) => levels.people.iter_mut().for_each(|p| name(&mut p.of)),
             What::Message {
                 by: Deleter::Other(by),
                 ..
@@ -683,7 +687,7 @@ impl Contents {
 
     /// The entries of the list `key` names that came and that went, each in
     /// its order there; nothing where nobody said what was before.
-    fn came_and_went(&self, key: &str) -> Option<(Vec<Arc<str>>, Vec<Arc<str>>)> {
+    fn came_and_went(&self, key: &str) -> Option<CameWent<Arc<str>>> {
         let of = |content: &Value| texts(content.get(key));
         Some(apart(&of(self.before.as_ref()?), &of(&self.after)))
     }

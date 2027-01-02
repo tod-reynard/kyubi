@@ -105,7 +105,7 @@ use crate::settings::SettingsGlobal;
 use crate::settings_editor;
 use crate::snapshot::RichSnap;
 use crate::syntax::{self, Syntax};
-use crate::theme::{OUTLINE, TEXT, Tokens, fonts, scaled, spaced};
+use crate::theme::{MARK, OUTLINE, TEXT, Tokens, fonts, scaled, spaced};
 
 pub(super) mod document;
 mod topic_text;
@@ -1862,7 +1862,7 @@ pub(super) fn tips_over(
                         .w(place.size.width)
                         .h(place.size.height)
                         .when_some(underline, |d, colour| {
-                            d.hover(|d| d.border_b_1().border_color(colour))
+                            d.hover(|d| d.border_b(MARK).border_color(colour))
                         })
                         .when_some(under, |d, under| {
                             d.on_hover(move |inside, _, cx| {

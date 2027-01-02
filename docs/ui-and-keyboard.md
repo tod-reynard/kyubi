@@ -9547,17 +9547,18 @@ mark, swatch or bar the muted text colour, and a fallback avatar its
 initials in muted ink on a plain raised tile; no element takes a colour
 from an account's place (D140), and the room title bar's accent off is
 the muted text colour too. The member list's avatars, no element of
-D116, have obeyed D499's switch since. The head of the room tree shows
-the space's avatar. Since 2026-12-21 (D127) neither rail rings its
-chosen account or space; the dot of an account that has a panel open
-takes its identity colour too, and the account's tooltip says what the
-dot means, and a space's unread dot its space's (D128); since 2026-12-22
-a room's dot in the room list follows the same rule (D451), and since
-2026-12-23 mentions are a number in the highlight colour on the rail
-too, no larger dot (D501), and a room's tab has the marks of its row, by
-the same switch (D505). While the centre is split, the focused group's
-frame, one solid pixel (D141), takes the colour of the room its active
-tab shows, or the accent where it shows none
+D116, have obeyed D499's switch since. The names in the lines of a
+room's changes have a setting of three values, not a switch (D1407). The
+head of the room tree shows the space's avatar. Since 2026-12-21 (D127)
+neither rail rings its chosen account or space; the dot of an account
+that has a panel open takes its identity colour too, and the account's
+tooltip says what the dot means, and a space's unread dot its space's
+(D128); since 2026-12-22 a room's dot in the room list follows the same
+rule (D451), and since 2026-12-23 mentions are a number in the highlight
+colour on the rail too, no larger dot (D501), and a room's tab has the
+marks of its row, by the same switch (D505). While the centre is split,
+the focused group's frame, one solid pixel (D141), takes the colour of
+the room its active tab shows, or the accent where it shows none
 (`interface.panels.focus_mark`, `room` by default; `accent` or a neutral
 grey instead, D117; or no frame, with `dim` or `off`, D493, D414), mixed
 40% into the theme's `border` (D141). Round avatars, a person's, carry

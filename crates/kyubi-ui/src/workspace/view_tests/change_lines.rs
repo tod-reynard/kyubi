@@ -6,7 +6,7 @@
 //! the setting says so, a press or the keys open what it is, with the account
 //! of its panel, and nothing is asked about a room before that.
 
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext};
 use kyubi_core::event_lines::LinkDeed;
@@ -67,7 +67,7 @@ impl AccountHandle for Keeping {
     }
 
     fn command(&self, command: Command) -> Result<(), ActorGone> {
-        let mut asked = self.asked.lock().expect("nobody panicked");
+        let mut asked = self.asked.lock().unwrap_or_else(PoisonError::into_inner);
         match command {
             Command::Links(LinkCommand::Person { href, .. }) => {
                 asked.said.push(format!("person {href}"));
@@ -208,7 +208,7 @@ fn an_invitation_opens_its_page(cx: &mut TestAppContext) {
     );
     click(cx, ".row.6.link.1");
     assert_eq!(focused(&workspace, cx), PanelKind::Timeline(0, INVITED));
-    assert!(said(&asked).is_empty());
+    assert_eq!(said(&asked), [""; 0]);
 }
 
 /// A space that the account knows nothing of is said to be unknown, and no

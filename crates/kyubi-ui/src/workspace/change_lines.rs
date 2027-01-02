@@ -18,6 +18,7 @@
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
+use std::sync::Arc;
 
 use eyeball_im::Vector;
 use gpui::prelude::*;
@@ -198,7 +199,7 @@ impl Workspace {
     pub(super) fn named_at(&self, found: PanelRow, cx: &App) -> Option<Vec<LineLink>> {
         let mut all = self.links_at(found, cx)?;
         let mut seen = HashSet::new();
-        all.retain(|link| seen.insert(link.named.href.clone()));
+        all.retain(|link| seen.insert(Arc::clone(&link.named.href)));
         Some(all)
     }
 

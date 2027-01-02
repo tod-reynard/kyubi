@@ -260,16 +260,15 @@ impl TurnsOn {
     /// Waits until `room`, the one it follows, has encrypted state where it
     /// had none.
     pub(super) async fn came(&mut self, room: &RoomId) {
-        while !self.known {
-            self.known = self.keys.sealed_state().once_on(room);
-            if self.known {
-                return;
-            }
+        if self.known {
+            return std::future::pending().await;
+        }
+        while !self.keys.sealed_state().once_on(room) {
             if self.on.changed().await.is_err() {
-                break;
+                return std::future::pending().await;
             }
         }
-        std::future::pending().await
+        self.known = true;
     }
 }
 
