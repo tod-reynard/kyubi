@@ -144,9 +144,11 @@ impl Workspace {
                 if let Ok(snapshot) = answer
                     && this.network_map_is_looked_at()
                 {
-                    this.network_map.snapshots.insert(index, (window, snapshot));
-                    this.network_map_graph_told(Told::Asked, cx);
-                    cx.notify();
+                    // Most readings of a busy account find what is known.
+                    if this.take_network_snapshot(index, window, snapshot) {
+                        this.network_map_graph_told(Told::Asked, cx);
+                        cx.notify();
+                    }
                 }
                 this.network_map_told(index, Told::Ended, cx);
             });
