@@ -58,7 +58,10 @@
 //! settings editor: which settings it lists under a query, and which scope a
 //! setting is set in ([`settings_search`]). For a copy of a message's text:
 //! which parts of the stretch are copied as text, and which stand for a
-//! masked spoiler ([`copied`]).
+//! masked spoiler ([`copied`]), whether HTML goes beside it, and how the lists
+//! and quotes around its parts nest there ([`formatted_copy`]). For a paste
+//! into the composer: whether it is put in as Markdown or as plain text, and
+//! with how many line ends around it ([`rich_paste`]).
 //! For Vim keys: what a key means in the composer's modes, what a command
 //! does to a text, its caret and the registers, and the counts outside text
 //! ([`vim`]).
@@ -402,6 +405,8 @@ pub mod emoji_search;
 
 pub mod exposure;
 
+pub mod formatted_copy;
+
 pub mod gate;
 
 pub mod history_ahead;
@@ -543,6 +548,8 @@ pub mod replied;
 pub mod reruns;
 
 pub mod rich_line;
+
+pub mod rich_paste;
 
 pub mod rich_text;
 

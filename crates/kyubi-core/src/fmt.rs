@@ -7321,6 +7321,76 @@ impl fmt::Debug for crate::copied::Piece {
     }
 }
 
+// A paste (PM-1 to PM-5) and the shape of a formatted copy (FC-1 to FC-12):
+// flags, counts and places, no text.
+debug_variants!(crate::rich_paste::PutIn { Markdown, Text });
+debug_variants!(crate::formatted_copy::CopyShape {
+    Plain,
+    Inline,
+    Blocks
+});
+
+impl fmt::Debug for crate::rich_paste::PasteInto {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PasteInto")
+            .field("plain", &self.plain)
+            .field("composer", &self.composer)
+            .field("markdown", &self.markdown)
+            .field("command", &self.command)
+            .field("code", &self.code)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::rich_paste::Found {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Nothing => f.write_str("Nothing"),
+            Self::Refused => f.write_str("Refused"),
+            Self::Read {
+                formatted,
+                faithful,
+            } => f
+                .debug_struct("Read")
+                .field("formatted", formatted)
+                .field("faithful", faithful)
+                .finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::rich_paste::Beside {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Beside")
+            .field("text", &self.text)
+            .field("ends", &self.ends)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::formatted_copy::PartFacts {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PartFacts")
+            .field("bare", &self.bare)
+            .field("marked", &self.marked)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::formatted_copy::Step {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Open { part, level } => f
+                .debug_struct("Open")
+                .field("part", part)
+                .field("level", level)
+                .finish(),
+            Self::Part { part } => f.debug_struct("Part").field("part", part).finish(),
+            Self::Close => f.write_str("Close"),
+        }
+    }
+}
+
 // The command language (CL-1 to CL-22). A table is the command's own; an
 // offset into the draft, a place in the table or in the mentions and a name of
 // a mistake say nothing of the text.
