@@ -90330,3 +90330,110 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Upgrade breakage**: none yet.
 - **Left unverified**: what section 225 lists under "Not proved".
 - **Notes**: none.
+
+### 2026-12-25, Timeline filter (a list given again is not a list cut short), not verified
+
+- **Component and properties**: EF-12 of
+  [30. Timeline filter](verification.md#30-timeline-filter), new, for
+  bug B687 of the [bug ledger](bug-ledger.md): `asks_for_first_screen`.
+  Specified and frozen with a stub body. Proved: the two lemmas of
+  EF-12. Not proved: the function. EF-10 and `refills_first_screen` are
+  unchanged.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent (Claude Code harness, cloud container), at
+  a reasoning-effort setting of 8. No switch of model; no subagent was
+  started. Prover: not yet.
+
+- **Size**: `timeline.rs` alone: one specification function, one exec
+  function, a stub, and two lemmas, one of them with four hints.
+
+- **Effort**: one session. Verus ran in the session's own container, as
+  the launching session asked, and not on CI. The module `timeline`: 41
+  verified, 1 error, the stub, which fails both its clauses. At the
+  first run `lemma_ef12_first_screens_in_values` failed too, for want of
+  the hints that name the diff which replaces the list. With the body
+  written in the tree and taken out again: 42 verified, 0 errors. Clippy
+  of `kyubi-core` with warnings denied and `scripts/verus-api-check.py`
+  (802 files, 0 findings) pass.
+
+- **Exec bugs a failed proof exposed**: none; B687 was found by a test.
+
+- **Second statements**: EF-12, the second clause of
+  `asks_for_first_screen`, `lemma_ef12_first_screens_in_values` and
+  `lemma_ef12_the_count_decides_for_a_replaced_list`.
+
+- **Mutants**: planned for the independent mutation pass (D84). The
+  specifier ran the first three misreadings and the first slip, and
+  Verus rejected each. Misreadings, applied to
+  `spec_asks_for_first_screen` and the body together: (1) at most
+  `screen` rows, not fewer: the clause, the values at 30 and the other
+  lemma's last clause; (2) the count alone, whether or not the list was
+  replaced: the clause, the values of a push in a short list and the
+  other lemma's first clause; (3) a reset alone in its batch let off, as
+  a reader's that fell behind: the clause, the value at 29 and the other
+  lemma; (4) a replaced list or a short one, `||` for `&&`: the clause
+  and the values. Slips, the body alone: (5) EF-10's answer without the
+  count; (6) `rows` and `screen` exchanged; (7) the first diff looked at
+  alone. That the shell counts before the batch and not after it is no
+  mutant of the core: a test of the actor has to catch it.
+
+- **Second check**: none yet: the row "Timeline filter" of
+  verification.md's "Property tests in the shell" says so, and the
+  `TODO.md` item "A list given again is not a list cut short" asks for
+  it.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against B687, the `TODO.md`
+  item, D333, the actor's `Forward::run` and `refill`, the two callers
+  of EF-10 in `kyubi-ui`, and the locked sources of eyeball-im,
+  eyeball-im-util, matrix-sdk and matrix-sdk-ui. A body that always
+  answers `false`, or always `true`, fails. Not yet audited by the
+  verus-auditor (D89).
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the body, the verus-prover's, and what section 30
+  lists for EF-12 under *Not proved*.
+
+- **Notes**: the function has no caller yet; `Forward` asks EF-10 until
+  it is proved. The specifier found that a timeline which waits for its
+  account's turn (D333) still asks too early when its list is replaced.
+  The launching session, `claude-opus-5-6`, added `fetched` to the
+  frozen text for it the same day, before the audit: in the
+  specification function, both clauses, two values and two clauses of
+  the other lemma. One mutant more: (8) `fetched` left out: the literal
+  clause, the values and that lemma's last clause.
+
+### 2026-12-25, Timeline filter (EF-12), the audit, not verified
+
+- **Component and properties**: EF-12 of
+  [30. Timeline filter](verification.md#30-timeline-filter), as frozen
+  in the entry above. No line of the specification changes.
+
+- **Who read it**: the verus-auditor (D89), a separate agent, after
+  `fetched` was added and before any proof.
+
+- **Findings**: nothing wrong, and three doubts. (1) A list cut before
+  the account's turn stays short until the turn: meant so, and section
+  30 and D333 say it now. (2) `rows` counts rows a panel draws nothing
+  of, such as changes of membership: kept, since the panel's own watch
+  pages (component 36), and section 30 says it. (3) Between `fetched`
+  and the SDK's first answer a reader that falls behind can still ask
+  for one page too many: kept, and section 30 says it.
+
+- **Since then**: the text was put on 2027-01-02's master, where nothing
+  of `kyubi-core::timeline` had changed beside it. Only comments were
+  edited.
+
+- **Human help**: none.
