@@ -12,10 +12,11 @@
 //! ended as an `Answer`. One request is out at a time, and each is
 //! answered exactly once, also when it could not be sent (IR-8).
 //!
-//! matrix-sdk's `Recovery::reset_identity()` is not called: it deletes the
-//! key backup before the server has taken the new keys. Here the backup is
-//! deleted by `delete_backup` alone, which the core asks for only after
-//! the server took them (IR-4).
+//! matrix-sdk's `Recovery::reset_identity()` is not called. Up to 0.20 it
+//! deleted the key backup before the server had taken the new keys; 0.21
+//! deletes it after, as Kyubi does. But it makes all its calls in one go,
+//! where here the core decides each (IR-4), a run can be stopped while the
+//! server waits for the user, and a step that failed can be tried again.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -551,7 +552,9 @@ async fn offer_again(client: &Client, asked: &Asked, given: Given, auth: AuthDat
         return CheckAnswer::Failed;
     }
     let end = match asked.handle.auth(auth).await {
-        Ok(()) => CheckEnd::Done,
+        // `false` is a wait that was stopped. Neither answer says that the
+        // server took the keys: the store does (IR-13).
+        Ok(true | false) => CheckEnd::Done,
         Err(Error::Timeout) => CheckEnd::TimedOut,
         Err(e) if e.as_uiaa_response().is_some_and(|i| i.auth_error.is_some()) => CheckEnd::Refused,
         Err(_) => CheckEnd::Failed,

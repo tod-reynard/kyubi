@@ -378,7 +378,12 @@ fn read_until(mut stream: &UnixStream, most: usize, end: Instant) -> io::Result<
         if left.is_zero() {
             return Err(io::ErrorKind::TimedOut.into());
         }
-        stream.set_read_timeout(Some(left))?;
+        match stream.set_read_timeout(Some(left)) {
+            // macOS refuses it once neither end writes any more. What has
+            // come is still there to be read, and no read waits then.
+            Err(e) if cfg!(target_os = "macos") && e.kind() == io::ErrorKind::InvalidInput => {}
+            set => set?,
+        }
         match stream.read(&mut part) {
             Ok(0) => return Ok(given),
             Ok(n) => given.extend_from_slice(part.get(..n).unwrap_or_default()),

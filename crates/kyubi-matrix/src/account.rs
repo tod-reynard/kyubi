@@ -859,6 +859,10 @@ fn store_locks() -> CrossProcessLockConfig {
 /// `sqlite_store_with_config_and_cache_path` does (matrix-sdk 0.20.1,
 /// `client/builder/mod.rs`, `build_store_config`), but that the message
 /// index stands between the event cache and its store.
+///
+/// A database from before matrix-sdk 0.21 never gives the disk space of what
+/// is deleted back. `convert_to_incremental_auto_vacuum` would write it once
+/// more for that, and is left off: it can lose the database (D1171).
 async fn open_stores(
     spec: &ClientSpec<'_>,
     databases: databases::Held,

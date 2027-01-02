@@ -24,7 +24,7 @@ use super::super::row_actions::Act;
 use super::drafts::{ROOM, Window, push, quote};
 use super::message_edit::own;
 use super::rich::status;
-use super::{click, feed, message_row};
+use super::{BELL, click, feed, message_row};
 use crate::a11y::Pressables;
 use crate::accounts::composer;
 
@@ -42,7 +42,7 @@ impl Window<'_> {
     }
 
     /// Answers row `row` as *Reply* does, in the panel with the focus.
-    fn choose(&mut self, row: u64) {
+    pub(super) fn choose(&mut self, row: u64) {
         self.workspace.update_in(self.cx, |ws, window, cx| {
             let panel = ws.layout.focused_panel().raw();
             ws.timeline_ui.entry(panel).or_default().selected = Some(RowKey(row));
@@ -51,7 +51,7 @@ impl Window<'_> {
         self.cx.run_until_parked();
     }
 
-    fn press(&mut self, keys: &str) {
+    pub(super) fn press(&mut self, keys: &str) {
         self.cx.simulate_keystrokes(keys);
         self.cx.run_until_parked();
     }
@@ -121,7 +121,7 @@ fn the_bell_belongs_to_the_reply(cx: &mut TestAppContext) {
         notify: false,
     };
     assert_eq!(w.stored(), [(ROOM, Some(silent.clone()))]);
-    w.press("alt-i");
+    w.press(BELL);
     assert_eq!(w.bell(first), Some("notifies"));
     w.rest();
     let notify = Draft {
@@ -167,7 +167,7 @@ fn a_new_reply_starts_as_the_setting_says(cx: &mut TestAppContext) {
 fn there_is_no_bell_where_it_would_mean_nothing(cx: &mut TestAppContext) {
     let (mut w, panel) = room(cx);
     w.typed("a");
-    w.press("alt-i");
+    w.press(BELL);
     let refused = |w: &mut Window<'_>| status(&w.workspace, w.cx).expect("a reason");
     assert_eq!(
         refused(&mut w),
@@ -175,8 +175,8 @@ fn there_is_no_bell_where_it_would_mean_nothing(cx: &mut TestAppContext) {
     );
     w.choose(6);
     assert_eq!(w.bell(panel), None);
-    assert_eq!(w.buttons(), ["cancel"]);
-    w.press("alt-i");
+    assert_eq!(w.buttons(), ["message", "cancel"]);
+    w.press(BELL);
     assert_eq!(
         refused(&mut w),
         "Refused: a reply to your own message notifies nobody"
@@ -186,7 +186,7 @@ fn there_is_no_bell_where_it_would_mean_nothing(cx: &mut TestAppContext) {
     });
     w.cx.run_until_parked();
     w.typed("b");
-    w.press("alt-i");
+    w.press(BELL);
     assert_eq!(
         refused(&mut w),
         "Refused: you are not replying to a message"
@@ -209,7 +209,7 @@ fn a_stored_reply_keeps_its_bell(cx: &mut TestAppContext) {
     feed(&w.workspace, w.cx, push(&[3]));
     assert_eq!(w.bell(panel), None);
     w.typed("!");
-    w.press("alt-i");
+    w.press(BELL);
     assert_eq!(
         status(&w.workspace, w.cx).as_deref(),
         Some("Refused: whose message you are replying to is not known")
@@ -218,19 +218,19 @@ fn a_stored_reply_keeps_its_bell(cx: &mut TestAppContext) {
     w.asked().found = Some(quote(QuoteShown::Own, None));
     feed(&w.workspace, w.cx, push(&[2]));
     assert_eq!(w.bell(panel), Some("silent"));
-    assert_eq!(w.buttons(), ["bell", "cancel"]);
+    assert_eq!(w.buttons(), ["message", "bell", "cancel"]);
     w.rest();
     let mut changed = Draft {
         text: "yes!".into(),
         ..stored
     };
     assert_eq!(w.stored(), [(ROOM, Some(changed.clone()))]);
-    w.press("alt-i");
+    w.press(BELL);
     assert_eq!(w.bell(panel), Some("notifies"));
     w.rest();
     changed.notify = true;
     assert_eq!(w.stored(), [(ROOM, Some(changed))]);
-    w.press("alt-i");
+    w.press(BELL);
 
     // Its timeline loads the message.
     w.asked().found = Some(FoundReply::Row(RowKey(1)));
@@ -272,7 +272,7 @@ fn a_reply_on_its_way_keeps_its_bell(cx: &mut TestAppContext) {
     assert_eq!(w.asked().notify, [true]);
     cancel(&mut w);
     w.typed("");
-    w.press("alt-i");
+    w.press(BELL);
     assert_eq!(status(&w.workspace, w.cx).as_deref(), refused);
     assert_eq!(w.bell(panel), Some("notifies"));
 }
@@ -339,7 +339,7 @@ fn the_cross_ends_the_reply(cx: &mut TestAppContext) {
     let (mut w, panel) = room(cx);
     w.typed("yes");
     w.choose(5);
-    assert_eq!(w.buttons(), ["bell", "cancel"]);
+    assert_eq!(w.buttons(), ["message", "bell", "cancel"]);
     click(w.cx, &format!("{}.reply.cancel", panel.raw()));
     assert_eq!((w.reply_to(panel), w.bell(panel)), (None, None));
     assert_eq!(w.buttons(), [""; 0]);

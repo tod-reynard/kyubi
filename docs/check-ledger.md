@@ -11735,6 +11735,120 @@ Backfilled on 2026-12-19 (issue 2).
   room waits for.
 - **Model**: Claude Opus 5.6 in T3 Code.
 
+### 2027-01-01, `the_settings_editor_follows_the_zoom` holds that a zoom key writes to the profile, wrong check
+
+- **Check**: a view test of `kyubi-ui`, on a cloud thread's machine.
+- **Change under test**: the zoom keys change the zoom where it is set
+  (D1311).
+- **What failed**: no reset button was drawn on the zoom's row.
+- **Cause**: the editor opens on the profile's values, and the test
+  relied on the keys having written one there. They now write the
+  application's.
+- **Bug**: none.
+- **Follow-up**: this entry's commit gives the profile a zoom of its
+  own.
+- **Model**: Claude Opus 5.6 in a Claude cloud thread.
+
+### 2027-01-01, `a_notch_goes_as_far_as_in_a_browser` with the wheel's way taken from the window's text size, wrong change
+
+- **Check**: a view test of `kyubi-ui`, on a cloud thread's machine.
+- **Change under test**: the wheel scrolls further with everything that
+  makes the text larger and not with the zoom alone (D1310).
+- **What failed**: 100 pixels at a zoom of 150 %, not 150.
+- **Cause**: the change read `Window::rem_size`, which gpui-component's
+  `Root` sets in the app. A view test draws without a `Root`.
+- **Bug**: none; the change had not been committed.
+- **Follow-up**: this entry's commit reads the theme's text size, which
+  `Root` takes too.
+- **Model**: Claude Opus 5.6 in a Claude cloud thread.
+
+### 2027-01-01, the test of the HTTP/2 pings did not compile, slip
+
+- **Check**: type check of the tests of `kyubi-net`, run in a cloud
+  thread.
+- **Change under test**: the pings of D1170.
+- **What failed**: "no method named `start_paused` found for struct
+  `tokio::runtime::Builder`".
+- **Cause**: `start_paused` needs tokio's feature `test-util`, which
+  `kyubi-net` did not ask for. `kyubi-matrix` has it through matrix-sdk.
+- **Bug**: none.
+- **Follow-up**: the feature, for the tests alone.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-01, the tests of the HTTP/2 pings built clients of their own, slip
+
+- **Check**: `clippy` and the inventory test of `check.yml`, run
+  53207147761, and the `mock` tier in a cloud thread.
+- **Change under test**: the pings of D1170.
+- **What failed**: `constructors_appear_only_at_sanctioned_sites` and
+  clippy's `disallowed_methods` named `kyubi-net`'s `pings.rs`.
+- **Cause**: the tests called `reqwest::Client::builder` there.
+- **Bug**: none; no shipped code did.
+- **Follow-up**: the tests take their builder from `lib.rs`, the one
+  file that may name it. The function is listed as a site of the tests;
+  the first repair forgot that, and
+  `every_lint_exception_is_a_sanctioned_site` failed.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-31, the nightly macOS run got no machine, environment
+
+- **Check**: `ci-macos.yml`, nightly, run 52897759137.
+- **Change under test**: `master` of that night.
+- **What failed**: both jobs ended without a step: GitHub had no macOS
+  runner for them.
+- **Cause**: GitHub's capacity. It says nothing of the code.
+- **Bug**: none.
+- **Follow-up**: none.
+- **Model**: none.
+
+### 2027-01-01, `ci-macos` does not build, slip
+
+- **Check**: `ci-macos.yml`, nightly, run 53085537865, clippy and test.
+- **Change under test**: `master` of that night.
+- **What failed**: clippy's `default_constructed_unit_structs` for
+  `Place::default()` in `kyubi-ui`'s `taskbar.rs`, and two fields of
+  `Wants` in `kyubi`'s `links.rs` that are never read. Warnings are
+  errors there.
+- **Cause**: both are so on macOS alone, where the taskbar's place holds
+  nothing and no pass registers link types yet. No other job builds for
+  macOS.
+- **Bug**: none.
+- **Follow-up**: mended in this entry's commit.
+- **Model**: not known.
+
+### 2027-01-01, 106 tests on macOS, wrong check and bug
+
+- **Check**: `ci-macos.yml` started by hand, run 53201570077, job
+  164749686165, with warnings allowed: 106 of 5,891 tests failed.
+- **Change under test**: the two slips above, mended. No macOS run had
+  got as far as the tests since the repository was made anew.
+- **What failed**: 95 tests of `kyubi-ui`, 10 of `kyubi-platform` and
+  one of `kyubi`.
+- **Cause**: most tests of `kyubi-ui` press `ctrl-` where the binding is
+  `secondary-`, which is Command there, or expect keys and a corner of
+  the window that macOS has otherwise. One test of `kyubi-platform` is
+  about desktop entries, which macOS has not. The others found five
+  bugs.
+- **Bug**: B1540, B1541, B1542, B1543, B1544.
+- **Follow-up**: this entry's commit. The tests press `secondary-`, and
+  [gpui.md](implementation/gpui.md#testing) says so.
+- **Model**: several.
+
+### 2027-01-01, the shortcut of app-install has no name, real bug
+
+- **Check**: a run of `menu_entry` of `scripts/app-install.py` on
+  `on-ci.yml`, Windows, run 53207155157, and a look at the shortcut's
+  `System.AppUserModel.ID`.
+- **Change under test**: the entry in the menu of the taskbar's icon
+  (D1341).
+- **What failed**: the ID was empty. The run itself passed.
+- **Cause**: PowerShell takes a script on its standard input line by
+  line, and the call after the C# text was never made.
+- **Bug**: B1702.
+- **Follow-up**: the script is given whole. Run 53210211604 reads
+  `Kyubi` from the shortcut and from `Get-StartApps`.
+- **Model**: Claude Opus 5.6.
+
 ### 2027-01-01, opening an inbox entry whose message has no line, bug
 
 - **Check**: the view test
@@ -11916,3 +12030,79 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: the row names the function alone.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-01, the first rule for a room's number was one short in a random world, slip
+
+- **Check**: `every_number_agrees_with_the_inbox`, a new property test
+  of `kyubi-ui`, in a cloud thread.
+- **Change under test**: one rule for a room's number (D1240).
+- **What failed**: world 4. A room set to mentions had a mention that
+  was counted and not heard, and a message with a keyword that was heard
+  and is in no count of mentions. The number was 1 in place of 2, and 2
+  in place of 3 with one in a thread.
+- **Cause**: the core took the larger of what is counted and of all that
+  was heard, as if both held the same messages. Verus had proved that.
+- **Bug**: none, since it never landed.
+- **Follow-up**: mentions are compared with mentions, and what no count
+  holds comes on top (HN-2). The values of `lemma_hn2` have such a room.
+- **Model**: Claude Opus 5.6.
+
+### 2027-01-01, six tests held the old numbers, slip
+
+- **Check**: the tests of `kyubi-ui`, in a cloud thread: five failed
+  among those of the inbox, the marks, quiet hours and the taskbar, and
+  one in the run of all.
+- **Change under test**: the same.
+- **What failed**: `a_mute_ends_by_itself`, three tests of the taskbar's
+  icon and `what_waited_before_the_start_is_looked_for`. Each had
+  messages arrive that no count held, and expected the count alone; one
+  took a room for read whose count fell to 0 without a receipt. The
+  sixth, `the_default_layout_is_pinned`, pins the snapshot, in which the
+  account rail has two new fields.
+- **Cause**: the change itself.
+- **Bug**: none.
+- **Follow-up**: the tests expect the messages that arrived too, and
+  give the receipt that the homeserver would send.
+- **Model**: Claude Opus 5.6.
+
+### 2027-01-01, `a_cold_store_answers_once_its_room_list_is_complete`, wrong check
+
+- **Check**: integration test of `kyubi-matrix`, in a cloud thread's own
+  container while two other builds ran, twice in a row.
+- **Change under test**: the servers that links name (D1320), which the
+  test doesn't reach.
+- **What failed**: "asked before any answer", 1 where 0 was expected.
+- **Cause**: the test's server counts a request when it arrives, and
+  holds the answer back for half a second. On a busy machine the first
+  request arrives before the test asks its question.
+- **Bug**: none.
+- **Follow-up**: this entry's commit lets one request have arrived.
+- **Model**: not known for the test.
+
+### 2027-01-01, `each_account_keeps_to_ipv4_by_its_own_setting`, environment
+
+- **Check**: integration test of `kyubi-matrix`, in the same run.
+- **Change under test**: the same, which the test doesn't reach.
+- **What failed**: "the loopback address is there", address family not
+  supported.
+- **Cause**: the cloud container has no IPv6.
+- **Bug**: none.
+- **Follow-up**: none; CI runs the test.
+- **Model**: not known for the test.
+
+### 2027-01-01, an import nobody uses, and a field that gave way to nothing, slip
+
+- **Check**: clippy in `ci-macos.yml`, run 53212904135, job
+  164785687997; and
+  `zoom_tests::the_bars_field_covers_nothing_in_a_narrow_window`, in the
+  thread's own test run.
+- **Change under test**: the repair of the 106 tests above, and of
+  B1544.
+- **What failed**: `vim.rs` imported `MAC` and did not use it. And the
+  window bar's field was 10 px wide in a window of 320 px, where the
+  test wants 60.
+- **Cause**: clippy had not been run again after the last edits, and
+  only the test of the docks' buttons after the first repair of the bar.
+- **Bug**: none; neither reached `master`.
+- **Follow-up**: both mended.
+- **Model**: Claude Opus 5.6.

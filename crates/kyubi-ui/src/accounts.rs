@@ -22,8 +22,8 @@ use std::sync::Arc;
 
 use eyeball_im::{Vector, VectorDiff};
 use gpui::{Action, actions};
-use kyubi_core::levels::RoomLevel;
 use kyubi_core::levels::everyone::{RoomMentions, own_mentions};
+use kyubi_core::levels::{Level, RoomLevel};
 use kyubi_core::room_tree::SpaceChildren;
 use kyubi_core::timeline_list::{ListCall, ListDiff, list_call};
 use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, AccountState, Tab, diff_kind};
@@ -41,6 +41,7 @@ use kyubi_matrix::storage::AcctId;
 use schemars::JsonSchema;
 use serde::Deserialize;
 
+use crate::heard::HeardNotes;
 use crate::workspace::plain_room_name;
 
 /// The account manager `kyubi` hands the UI at startup, as a GPUI global.
@@ -347,6 +348,9 @@ pub mod composer {
             /// Have the reply that is being written notify the person it
             /// answers, or not: the bell on the reply (D695).
             ToggleReplyBell,
+            /// Go to the message that the reply being written answers
+            /// (D1251). One the room has not loaded opens in an event panel.
+            GoToReplied,
             /// Answer no message any more, and keep what was written.
             CancelReply,
             /// Pick an emoji for the composer from the emoji picker.
@@ -827,6 +831,11 @@ pub struct AccountModel {
     pub ordinary_everyone: HashSet<RoomKey>,
     /// Whether the account is muted by its own level (D504).
     pub muted_by_level: bool,
+    /// The rooms that its push rules mute, which stands in for a room's level
+    /// until the account has reported it (D500).
+    pub silenced: HashSet<RoomKey>,
+    /// What it has heard that notifies, for its rooms' numbers (D1240).
+    pub heard: HeardNotes,
     /// The homeserver it was added on, for the automation endpoint's
     /// fixture-session check.
     pub homeserver: String,
@@ -971,6 +980,13 @@ impl AccountModel {
     /// drawn in the monospace face (D123); `None` while it is the label.
     pub fn drawn_id(&self) -> Option<&str> {
         (self.user_id.is_some() || self.own_profile.is_some()).then(|| self.drawn_name())
+    }
+
+    /// How much a room notifies, or none until the account has reported it: by
+    /// then a room that the push rules mute is known to (D500).
+    pub fn level(&self, room: RoomKey) -> Option<Level> {
+        let told = self.levels.get(&room).map(|known| known.level);
+        told.or_else(|| self.silenced.contains(&room).then_some(Level::Mute))
     }
 
     /// What a message to everyone in a room counts as (D506): a mention until
@@ -1154,6 +1170,7 @@ impl AccountModel {
             | AccountEvent::Answered(_)
             // And a search's results and what a room is to their views.
             | AccountEvent::Search(_)
+            // And where the fetching of old messages stands to its task.
             | AccountEvent::History(_)
             | AccountEvent::RoomInfo(_)
             | AccountEvent::Person(_)
