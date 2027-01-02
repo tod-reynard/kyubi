@@ -591,7 +591,7 @@ impl Workspace {
 
     /// The image `want` names of `account`, or none, having asked for it.
     pub(super) fn avatar_image(&self, account: usize, want: AvatarWant) -> Option<Rc<Picture>> {
-        self.avatars.image(account, want)
+        self.avatars.image(account, want, self.frames)
     }
 
     fn face_image(&self, account: usize, room: Option<RoomKey>, face: Face) -> Option<Rc<Picture>> {
