@@ -194,7 +194,7 @@ pub closed spec fn spec_above(one: Power, other: Power) -> bool {
 
 /// MO-4. Whether a power reaches the level a room asks for: a creator's
 /// always, and a number from that level on.
-pub closed spec fn spec_reaches(own: Power, needed: i64) -> bool {
+pub open(crate) spec fn spec_reaches(own: Power, needed: i64) -> bool {
     match own {
         Power::Creator => true,
         Power::Level(level) => level >= needed,
@@ -513,7 +513,7 @@ impl View for ActStep {
 }
 
 /// Whether a power reaches the level a room asks for, as `spec_reaches`.
-fn reaches(own: Power, needed: i64) -> (reached: bool)
+pub(crate) fn reaches(own: Power, needed: i64) -> (reached: bool)
     ensures
         reached == spec_reaches(own, needed),
 {

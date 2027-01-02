@@ -70,6 +70,7 @@ use kyubi_matrix::account::facts::{RoomFactsData, ServerFactsData};
 use kyubi_matrix::account::filter::TimelineClaims;
 use kyubi_matrix::account::read_only::READ_ONLY;
 use kyubi_matrix::account::room_settings::{LookupFor, RoomSettingValues};
+use kyubi_matrix::account::room_upgrade::Linked;
 use kyubi_matrix::account::rows::{RoomKey, RowThread, TimelineRow};
 use kyubi_matrix::account::send_as::MARKDOWN;
 use kyubi_matrix::account::services::ServiceStart;
@@ -849,6 +850,12 @@ impl FeatureState {
             unsupported_read(room),
             account_unsupported_read(acct, cx),
         )
+    }
+
+    /// Where a watched room leads: the one that replaced it, and the one it
+    /// replaced (D1266).
+    pub fn linked(&self, index: usize, room: RoomKey) -> Option<&Linked> {
+        Some(&self.accounts.get(index)?.rooms.get(&room)?.linked)
     }
 
     /// `messages.media.animated_images` for a room, as its actor resolved it for a

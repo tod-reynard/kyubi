@@ -225,10 +225,12 @@ const fn moderation(command: &ModerationCommand) -> Pace<'_> {
         | ModerationCommand::FindArrivals { stop, .. }
         | ModerationCommand::DeleteMessages { stop, .. }
         | ModerationCommand::Edit { stop, .. }
+        | ModerationCommand::Upgrade { stop, .. }
         | ModerationCommand::EditSeveral { stop, .. } => Pace::Job(stop),
         // A question waits for the first, and somebody for the others.
         ModerationCommand::Plan { .. }
         | ModerationCommand::Own { .. }
+        | ModerationCommand::LookUpgrade { .. }
         | ModerationCommand::ResendState { .. }
         // Each asks the homeserver what the store lacks of a room.
         | ModerationCommand::Follow { .. }

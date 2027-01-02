@@ -418,6 +418,8 @@ fn asks(command: &Command) -> Asks<'_> {
             | ModerationCommand::Plan { .. }
             | ModerationCommand::CleanPicture { .. }
             | ModerationCommand::Edit { .. }
+            | ModerationCommand::LookUpgrade { .. }
+            | ModerationCommand::Upgrade { .. }
             | ModerationCommand::ResendState { .. }
             | ModerationCommand::FindMessages { .. }
             | ModerationCommand::FindArrivals { .. }

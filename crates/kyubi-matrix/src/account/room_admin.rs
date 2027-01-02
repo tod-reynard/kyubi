@@ -62,6 +62,7 @@ use super::read_only::ReadOnly;
 use super::resend_state::{ResendOutcome, Why, resend};
 use super::room_addresses::{self, AddressRefusal, Addresses, AddressesEdit, Unmade};
 use super::room_picture::{self, NewPicture};
+use super::room_upgrade::{self, VersionLine};
 use super::rows::{Keys, RoomKey};
 use super::state_writes::{Seals, StateError, encrypts_state, would_leave};
 use super::topic::{self, Topic};
@@ -302,6 +303,9 @@ pub enum EditKind {
     Levels,
     /// The server access list.
     Servers,
+    /// The version. No edit changes it: another room takes this one's place
+    /// (`room_upgrade.rs`).
+    Upgrade,
 }
 
 impl EditKind {
@@ -320,6 +324,7 @@ impl EditKind {
             Self::Listed => "listed",
             Self::Levels => "levels",
             Self::Servers => "servers",
+            Self::Upgrade => "upgrade",
         }
     }
 
@@ -337,6 +342,7 @@ impl EditKind {
             Self::Listed | Self::Addresses => StateEventType::RoomCanonicalAlias,
             Self::Levels => StateEventType::RoomPowerLevels,
             Self::Servers => StateEventType::RoomServerAcl,
+            Self::Upgrade => StateEventType::RoomTombstone,
         }
     }
 }
@@ -516,6 +522,8 @@ pub struct RoomAdmin {
     pub sealed: Option<StateMarks>,
     /// Whether its state is encrypted.
     pub state_encrypted: bool,
+    /// Its version, and whether it can be upgraded.
+    pub version: VersionLine,
     /// What the core's edits compare with.
     pub now: RoomNow,
     /// Whether it is in the homeserver's public list; `None` where the
@@ -1016,6 +1024,7 @@ async fn read(client: &Client, keys: &Keys, room: &Room) -> Result<Box<RoomAdmin
             .map(|(addresses, _)| addresses),
         sealed: keys.sealed_state().marks(room.room_id()),
         state_encrypted: known_on(keys, room),
+        version: room_upgrade::version_line(client, keys, room, &standing).await,
         now: now(room, public.unwrap_or(false)),
         listed: public,
         joins: joins_of(room),

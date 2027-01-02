@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 99;
+pub const PROTOCOL_VERSION: u32 = 100;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -1334,7 +1334,9 @@ pub enum PanelModel {
         selected: usize,
         /// How many changes wait to be saved.
         changes: usize,
-        /// How far a save is: `checking`, `asked` or `saving`.
+        /// How far a save is: `checking`, `asked` or `saving`. Or how far an
+        /// upgrade of the room is: `upgrade_looking`, `upgrade_asked` or
+        /// `upgrade_running`.
         saving: Option<String>,
         /// What the question before a save warns of, each by its name.
         questions: Vec<String>,

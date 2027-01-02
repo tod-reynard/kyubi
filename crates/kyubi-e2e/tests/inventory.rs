@@ -936,7 +936,7 @@ const STEERED: [(&str, usize, &str); 7] = [
 
 /// What the interface runs without a line in Tasks, and why: `unlisted` of
 /// `job.rs`, by which a feature could go past the list.
-const UNLISTED: [(&str, usize, &str); 5] = [
+const UNLISTED: [(&str, usize, &str); 6] = [
     (
         "crates/kyubi-ui/src/workspace/deleting.rs",
         1,
@@ -961,6 +961,11 @@ const UNLISTED: [(&str, usize, &str); 5] = [
         "crates/kyubi-ui/src/workspace/room_commands.rs",
         2,
         "what a command would change, for its question, and one room's change",
+    ),
+    (
+        "crates/kyubi-ui/src/workspace/upgrade.rs",
+        1,
+        "what an upgrade of a room would mean, for its question",
     ),
 ];
 

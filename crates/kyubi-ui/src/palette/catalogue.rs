@@ -2025,6 +2025,24 @@ pub(crate) const ROWS: &[Row] = &[
     one(
         ROOM,
         IN_MANAGE,
+        "manage::Upgrade",
+        "Upgrade the room to a newer version",
+    ),
+    one(
+        ROOM,
+        ANYWHERE,
+        "timeline::GoToNewRoom",
+        "Go to the room that replaced this one",
+    ),
+    one(
+        ROOM,
+        ANYWHERE,
+        "timeline::GoToOldRoom",
+        "Go to the room that this one replaced",
+    ),
+    one(
+        ROOM,
+        IN_MANAGE,
         "manage::Refresh",
         "Read the room's settings again",
     ),

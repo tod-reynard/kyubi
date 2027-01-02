@@ -243,10 +243,10 @@ fn a_copy_keeps_its_formatting_unless_asked_for_plain(cx: &mut TestAppContext) {
     let html = "<p>alpha <strong>beta</strong> gamma</p><ul><li>one</li><li>two</li></ul>";
     drag(cx, start, point(last.right() - px(1.), last.center().y));
     for (keys, kept) in [
-        ("ctrl-c", Some(html)),
-        ("ctrl-shift-c", None),
-        ("i ctrl-c", Some(html)),
-        ("ctrl-shift-c", None),
+        ("secondary-c", Some(html)),
+        ("secondary-shift-c", None),
+        ("i secondary-c", Some(html)),
+        ("secondary-shift-c", None),
     ] {
         cx.simulate_keystrokes(keys);
         settle(cx);
@@ -260,7 +260,7 @@ fn a_copy_keeps_its_formatting_unless_asked_for_plain(cx: &mut TestAppContext) {
     clicks(cx, start, 1);
     assert_eq!(selected_text(cx), "");
     let html = "alpha <strong>beta</strong> gamma";
-    for (keys, kept) in [("y", Some(html)), ("ctrl-shift-c", None)] {
+    for (keys, kept) in [("y", Some(html)), ("secondary-shift-c", None)] {
         cx.simulate_keystrokes(keys);
         settle(cx);
         assert_eq!(clipboard(cx), "alpha beta gamma", "{keys}");

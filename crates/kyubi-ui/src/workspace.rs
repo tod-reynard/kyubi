@@ -482,6 +482,7 @@ mod trust_mark;
 mod typed_in;
 mod typing;
 mod unread;
+mod upgrade;
 mod verification;
 #[cfg(test)]
 mod window_tests;
@@ -591,6 +592,7 @@ pub use threads::actions as thread_select_actions;
 pub use topic::actions as topic_actions;
 pub use tor_circuit::CircuitSnap;
 pub use unsent::actions as unsent_actions;
+pub use upgrade::{actions as upgrade_actions, ways as upgrade_ways};
 pub use user_files::actions as user_files_actions;
 pub use verification::actions as verification_actions;
 pub use vim::actions as vim_actions;
@@ -4253,6 +4255,9 @@ impl Workspace {
                     ],
                     panel.raw(),
                 ),
+                PanelKind::Manage(..) if self.manage.upgrade_asks(panel.raw()) => {
+                    "Manage manage_asking manage_upgrading"
+                }
                 PanelKind::Manage(..) if self.manage.asking(panel.raw()) => "Manage manage_asking",
                 PanelKind::Manage(..) if self.manage.busy(panel.raw()) => "Manage manage_saving",
                 PanelKind::Manage(..) => "Manage",
@@ -6933,6 +6938,7 @@ impl Render for Workspace {
             .map(|d| share_history::on_actions(d, cx))
             .map(|d| share_ahead::on_actions(d, cx))
             .map(|d| manage::on_actions(d, cx))
+            .map(|d| upgrade::on_actions(d, cx))
             .map(|d| several::on_actions(d, cx))
             .map(|d| members::on_acts(d, cx))
             .on_action(cx.listener(|this, _: &invites::actions::OpenSpace, w, cx| {

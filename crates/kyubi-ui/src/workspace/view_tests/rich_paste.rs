@@ -77,12 +77,12 @@ fn keys(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, keys: &str) -
 fn formatted_text_is_pasted_as_markdown(cx: &mut TestAppContext) {
     let (workspace, cx) = writing(cx);
     leave(cx, LIST);
-    assert_eq!(keys(&workspace, cx, "ctrl-v"), "- one\n- **two**");
-    assert_eq!(keys(&workspace, cx, "ctrl-z"), "", "one step to undo");
-    assert_eq!(keys(&workspace, cx, "ctrl-shift-v"), "one\ntwo");
+    assert_eq!(keys(&workspace, cx, "secondary-v"), "- one\n- **two**");
+    assert_eq!(keys(&workspace, cx, "secondary-z"), "", "one step to undo");
+    assert_eq!(keys(&workspace, cx, "secondary-shift-v"), "one\ntwo");
     type_around(&workspace, cx, "", "");
     assert_eq!(
-        keys(&workspace, cx, "ctrl-v"),
+        keys(&workspace, cx, "secondary-v"),
         "- one\n- **two**",
         "the next paste is not plain"
     );
@@ -95,19 +95,22 @@ fn blocks_are_set_apart(cx: &mut TestAppContext) {
     let (workspace, cx) = writing(cx);
     type_around(&workspace, cx, "a ", " word");
     leave(cx, WORD);
-    assert_eq!(keys(&workspace, cx, "ctrl-v"), "a **bold** word");
+    assert_eq!(keys(&workspace, cx, "secondary-v"), "a **bold** word");
     type_around(&workspace, cx, "above", "below");
     leave(cx, LIST);
     assert_eq!(
-        keys(&workspace, cx, "ctrl-v"),
+        keys(&workspace, cx, "secondary-v"),
         "above\n\n- one\n- **two**\n\nbelow"
     );
     type_around(&workspace, cx, "above\n", "\n\nbelow");
     assert_eq!(
-        keys(&workspace, cx, "ctrl-v"),
+        keys(&workspace, cx, "secondary-v"),
         "above\n\n- one\n- **two**\n\nbelow"
     );
-    assert_eq!(keys(&workspace, cx, "ctrl-a ctrl-v"), "- one\n- **two**");
+    assert_eq!(
+        keys(&workspace, cx, "secondary-a secondary-v"),
+        "- one\n- **two**"
+    );
 }
 
 /// Where Markdown would not be read, and where nothing is formatted, the
@@ -122,16 +125,20 @@ fn elsewhere_the_plain_text_is_pasted(cx: &mut TestAppContext) {
         ("/me ", "", "/me bold"),
     ] {
         type_around(&workspace, cx, before, after);
-        assert_eq!(keys(&workspace, cx, "ctrl-v"), pasted);
+        assert_eq!(keys(&workspace, cx, "secondary-v"), pasted);
     }
     type_around(&workspace, cx, "", "");
     leave(cx, ("2 * 3", "<span style=\"color: red\">2 * 3</span>"));
-    assert_eq!(keys(&workspace, cx, "ctrl-v"), "2 * 3");
+    assert_eq!(keys(&workspace, cx, "secondary-v"), "2 * 3");
 
     type_around(&workspace, cx, "", "");
     leave(cx, WORD);
     set(&workspace, cx, 0, (MARKDOWN, json!(false)));
-    assert_eq!(keys(&workspace, cx, "ctrl-v"), "bold", "Markdown is off");
+    assert_eq!(
+        keys(&workspace, cx, "secondary-v"),
+        "bold",
+        "Markdown is off"
+    );
 }
 
 /// The HTML counts only for the text it was copied with.
@@ -140,7 +147,7 @@ fn html_of_another_copy_is_not_pasted(cx: &mut TestAppContext) {
     let (workspace, cx) = writing(cx);
     leave(cx, WORD);
     cx.write_to_clipboard(ClipboardItem::new_string("newer".to_owned()));
-    assert_eq!(keys(&workspace, cx, "ctrl-v"), "newer");
+    assert_eq!(keys(&workspace, cx, "secondary-v"), "newer");
 }
 
 /// `composer::PastePlain` from outside every field goes into the composer

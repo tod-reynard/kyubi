@@ -95642,6 +95642,287 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   sound comes or the file jumps; and that the process gives sound half a
   second ahead.
 
+### 2027-01-02, Upgrading a room, not verified
+
+- **Component and properties**:
+  [244. Upgrading a room](verification.md#244-upgrading-a-room), UP-1 to
+  UP-12, in the new module `kyubi-core::room_upgrade`, for
+  [D1266](architecture.md#decision-records). Specified and not proved.
+  The six exec functions have stub bodies: nothing is offered, every
+  wish is refused, nobody is invited, every space is done and the line
+  is empty. The three accessors of the permit are written.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: specification only, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds the shell
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8. No switch of model.
+
+- **Size**: `room_upgrade.rs` has 2,118 lines: six exec functions, 43
+  specification functions, the views among them, and 31 lemmas.
+
+- **Effort**: one session. The spec was written against the `verus`
+  binary on the module with stand-ins for what it imports, about 10 s a
+  run, and then in the crate
+  (`cargo verus focus -p kyubi-core -- --verify-only-module room_upgrade`,
+  3 min 50 s with the build): 47 verified and 6 errors, which are the
+  six stubs, each failing its contract. Failed runs on the way:
+  - Three runs that never ended, with Verus itself busy and no solver.
+    An example that built seven records with `..question`, inside a
+    closure and a block of `let`s, was the first cause, and
+    `by (compute_only)` on a name bound by a `let` of a tuple the
+    second. A specification function for the example, and the literal in
+    the assertion, ended both.
+  - One lemma in values that needed to be told which places the list
+    has.
+
+  That every literal clause of the contracts follows from their first
+  ones was proved in a copy, for `offers`, `creators_offer`,
+  `upgrade_step` and `line`. So no contract contradicts itself there.
+  The whole crate's gate was not run.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: UP-1: `lemma_up1_what_is_offered`,
+  `lemma_up1_newer_by_the_digits`, `lemma_up1_numbers_in_values`. UP-2:
+  `lemma_up2_what_comes_first`, `lemma_up2_one_list`. UP-3:
+  `lemma_up3_the_chosen_one`. UP-1 to UP-3 also:
+  `lemma_up3_a_numbered_room_in_values`,
+  `lemma_up3_a_named_room_in_values`, the literal clauses of `offers`.
+  UP-4: `lemma_up4_who_can_be_a_creator`, `lemma_up4_in_values`. UP-5:
+  `lemma_up5_why_it_is_refused`. UP-6: `lemma_up6_what_is_asked`,
+  `lemma_up6_in_values`. UP-7: `lemma_up7_which_yes_counts`,
+  `lemma_up6_in_values`. UP-5 to UP-7 also: the literal clauses of
+  `upgrade_step`. UP-8: `lemma_up8_what_a_permit_stands_for`. UP-9: the
+  literal clauses of `invite_at_first`. UP-10:
+  `lemma_up10_never_takes_both_out`, `lemma_up10_the_way_of_a_room`.
+  UP-11: `lemma_up11_the_line_keeps_its_word`, `lemma_up11_in_values`.
+  UP-12: the signatures.
+
+- **Mutants**: planned for the independent pass. The specifier applied
+  each misreading to the specification functions, since there are no
+  bodies yet, one in each run, and each of the 39 made a lemma fail. One
+  of those that did is named:
+  1. UP-1, `spec_newer`: the room's own number counts as newer; an
+     unfinished name is offered; the room's own name is; an unfinished
+     number isn't; nothing is where one of the two is a name.
+     `lemma_up1_what_is_offered`.
+  2. UP-1, `spec_number`: "09" is a number.
+     `lemma_up1_numbers_in_values`.
+  3. UP-1, `spec_offered`: an unknown version is offered; or one that
+     stands twice, twice. `lemma_up1_what_is_offered`.
+  4. UP-2, `spec_before`, `spec_part`: the oldest is first; unfinished
+     numbers stand among the finished; names come before numbers.
+     `lemma_up2_what_comes_first`.
+  5. UP-3, `spec_chosen`: an unfinished default is chosen; or one that
+     is not offered; or the first of the list whatever it is; the
+     default is ignored. `lemma_up3_the_chosen_one`.
+  6. UP-4, `spec_can_create`: the account itself; a creator only if they
+     are in the room; somebody with the level who left; somebody with
+     the level beside the creators. `lemma_up4_who_can_be_a_creator`.
+  7. UP-4, `spec_creators`, `spec_with`: also in a version without such
+     power; somebody twice. `lemma_up4_in_values`.
+  8. UP-5, `spec_upgrade_step`, `spec_wanted`: the level before the
+     replaced room; any version the homeserver has.
+     `lemma_up5_why_it_is_refused`. `spec_outsider`: the last one is
+     named. `lemma_outsider`.
+  9. UP-6, `spec_question`, `spec_shut`: the invitation is spoken of
+     where nobody else is there; not under a rule for members of other
+     rooms; *unfinished* turned round; the old version's creators
+     instead of the new one's. `lemma_up6_what_is_asked`.
+  10. UP-6, `spec_upgrade_step`: no question where nobody else is there
+      and nobody gets unlimited power. `lemma_up7_which_yes_counts`.
+  11. UP-7, `spec_answered`: another number asks again; nobody may
+      become somebody; a yes for another room, for another account or to
+      other creators counts. `lemma_up7_which_yes_counts`.
+  12. UP-10, `spec_place_step`: out before in; also where the account
+      may not; in where the old one isn't.
+      `lemma_up10_never_takes_both_out`.
+  13. UP-11, `spec_line`: "Bring the others along" takes the level.
+      `lemma_up11_in_values`. "Upgrade" in a replaced room.
+      `lemma_up11_the_line_keeps_its_word`.
+
+  Slips of the bodies, one for each property: the length of a name is
+  compared before its first digit is looked at, so that "012" is above
+  "13"; two places are swapped in the sort though they are equal in
+  part; `chosen` is a place in `places` and not in `available`; a person
+  is looked for among `people` and not among those offered; the first
+  outsider is looked for from the end; `shut` is set where `others` is
+  0; the creators of the question are those of the wish with
+  repetitions; only the lengths of the two versions are compared; the
+  permit holds the wish's creators with repetitions; `invite_at_first`
+  forgets `Restricted`; `place_step` looks at `may` first; `line` looks
+  at `newer` before the level.
+
+- **Second check**: missing: the row "Upgrading a room" in
+  verification.md's *Property tests in the shell*, an item in
+  [TODO.md](../TODO.md).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D1266 alone; there
+  is no shell code for it yet. In one reading it departs from the letter
+  of D1266: a change of the number of others alone does not ask again.
+  Not audited yet (D89). On the high-stakes list with UP-1, UP-4 to UP-8
+  and UP-10; the owner has not read its top-level statements.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the six bodies, the verus-prover's, and what the
+  shell supplies, listed in the section.
+
+- **Notes**: for the prover. In `moderation`, `reaches` is `pub(crate)`
+  now and `spec_reaches` is `pub open(crate)`, so that the level is
+  compared in one place; that module verifies as before. In this one,
+  `lemma_number_fits` bounds a version's number, `lemma_value` does it
+  digit by digit. `spec_before` breaks a tie by the place, so it orders
+  any two places and an insertion sort needs nothing about equal
+  numbers. `lemma_up5_why_it_is_refused`, `lemma_up6_what_is_asked`,
+  `lemma_up1_what_is_offered` and `lemma_each_once` give the literal
+  clauses of `upgrade_step` from its first one.
+
+### 2027-01-02, Upgrading a room, verified
+
+- **Component and properties**:
+  [244. Upgrading a room](verification.md#244-upgrading-a-room), UP-1 to
+  UP-12, in `kyubi-core::room_upgrade`: the six bodies, `offers`,
+  `creators_offer`, `upgrade_step`, `invite_at_first`, `place_step` and
+  `line`, against the specification frozen in `c51855a1` (entry
+  "Upgrading a room, not verified"). All twelve proved. No clause,
+  specification function or lemma of it changed.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as its
+  entry says. The proof, `claude-opus-5-6`, as the verus-prover, a
+  subagent of the session that builds the shell (Claude Code harness,
+  cloud container), at a reasoning-effort setting of 8. Nothing went
+  back to the specifier and no other model took over.
+
+- **Size**: 459 exec lines, types and signatures included, and 1,709
+  proof lines (spec, lemmas, clauses, invariants and hints), ratio 3.7;
+  non-blank lines without comments and without the unit tests, counted
+  by a script. Most of the proof lines are the specifier's. New are 20
+  private functions, nearly each for one specification function, and one
+  private lemma, `lemma_put_in`: a place put in before the first one
+  that is not shown before it keeps the list in order.
+
+- **Effort**: one session. Runs of Verus in the container:
+  - The `verus` binary on the module, with stand-ins for what it
+    imports, about 4 s each. The first stopped before any proof, since
+    `u8::is_ascii_digit` has no specification. The second had 86
+    verified and 2 errors: the loops of `first` and `outsider` return
+    from inside, where what a lemma said before the loop is not known.
+    With the lemma called at the return, 88 verified, 0 errors.
+  - The same without one hint at a time, for each `assert`, `proof`
+    block and lemma call of the new code. Some ten were not needed and
+    are gone.
+  - Clippy then asked for other forms: two nested `if`s as one with a
+    `let` in its condition, which Verus refuses, so both became a
+    `match` with a guard. 88 verified, 0 errors, also with
+    `--no-cheating`.
+  - `cargo verus focus -p kyubi-core -- --verify-only-module room_upgrade`:
+    84 verified, 0 errors, 3 min 47 s with the build; the same of
+    `moderation`, 92 verified, 0 errors, 3 min 54 s.
+  - The whole crate's gate (`cargo verus verify -p kyubi-core` with
+    `--no-cheating` and `--check-toolchain`, as `just verus` runs it):
+    15,665 verified, 0 errors, 19 min 17 s, the first part of it with
+    other runs beside it.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as in the specifier's entry.
+
+- **Mutants**: planned, not run by the prover (D84). The plan is in the
+  specifier's entry, and the independent pass is still owed.
+
+- **Second check**: missing: the row "Upgrading a room" in
+  verification.md's *Property tests in the shell*, an item in
+  [TODO.md](../TODO.md). The prover wrote eight unit tests in values
+  after reading the specification, so they are not that check.
+
+- **Human help**: none.
+
+- **Unsupported features met**: `let` in a condition beside another
+  (written as a `match` with a guard), and `u8::is_ascii_digit` (written
+  with `checked_sub`).
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the audit of the frozen spec (D89) is under way and
+  its findings are not in yet. The prover noticed no gap. On the
+  high-stakes list with UP-1, UP-4 to UP-8 and UP-10; the owner has not
+  read its top-level statements.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what the shell supplies and what section 244
+  lists under *Not proved*.
+
+- **Notes**: the unit tests stood in `kyubi-core` itself at first. They
+  are in `kyubi-matrix`'s `tests/room_upgrade_props.rs` now, since the
+  core holds no tests.
+
+### 2027-01-02, Upgrading a room, audited
+
+- **Component and properties**:
+  [244. Upgrading a room](verification.md#244-upgrading-a-room), UP-1 to
+  UP-12, as frozen in `c51855a1` and proved (the two entries before).
+
+- **Kind**: core (`kyubi-core`). Nothing was verified anew: no clause,
+  specification function or body changed.
+
+- **Versions**: as in the entry before.
+
+- **Model and effort**: the audit (D89), `claude-opus-5-6`, as the
+  verus-auditor, a subagent of the session that builds the shell (Claude
+  Code harness, cloud container), at a reasoning-effort setting of 8. It
+  had written neither the specification nor the proof.
+
+- **Findings**: no input gives a permit without a yes to what would be
+  asked then. What was to be settled, and how:
+  - The section did not say what is asked of the core while the room's
+    own version is not known. It says so now, and the shell does not ask
+    for an upgrade then.
+  - A change of the number of others alone asks nothing again, against
+    the letter of D1266. The record says so now, with its reason.
+  - "They need an invitation" is also said where members of certain
+    rooms can join or people can ask to. D1266 says now that only a rule
+    that lets in anybody is enough.
+  - A version that is a name has no order. What is offered then is in
+    D1266 now, as proposed.
+  - A member who marks the room as replaced can name any other, and the
+    others could be invited there. The shell takes a room for the new
+    one only if it names the old one as its predecessor.
+  - One yes could give two permits if it were handed in twice. The shell
+    sends the request once, without the client's own retries, and after
+    a lost answer it reads the old room's mark instead of sending again.
+  - Two more are readings that the section has already.
+
+- **Second check**: `kyubi-matrix`'s `tests/room_upgrade_props.rs`,
+  written 2027-01-02 by the author of the shell, who had read the
+  module, so only partly independent. It passes on the proved bodies. Of
+  27 single mistakes in the bodies, each put in by a script in a crate
+  outside the tree, it found 26. The last one, a yes that counts for
+  another account, is found since a case was added for it.
+
+- **Human help**: none.
+
+- **Left unverified**: as in the entry before. The independent mutation
+  pass of the specification (D84), a property test by somebody who has
+  not read the module, and the owner's reading are owed.
+
 ### 2027-01-02, Post-quantum sessions, not verified
 
 - **Component and properties**: 240, `kyubi-core::pq_session`, PQ-1 to

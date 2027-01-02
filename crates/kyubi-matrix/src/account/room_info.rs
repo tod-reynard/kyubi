@@ -36,6 +36,7 @@ use super::backup_rooms::BackupParts;
 use super::encrypted_state::{ENCRYPTED, StateMarks, known_on, room_name};
 use super::faces;
 use super::members::{self, Power, Role};
+use super::room_upgrade::{self, Linked};
 use super::rows::{Keys, RoomKey};
 use super::spaces::JoinRule;
 use super::topic::{self, Topic};
@@ -119,6 +120,8 @@ pub struct RoomDetails {
     pub sealed: Option<StateMarks>,
     /// Where its keys go from this device.
     pub room_keys: Told,
+    /// The room that replaced it, and the one it replaced (D1266).
+    pub linked: Linked,
 }
 
 impl std::fmt::Debug for RoomDetails {
@@ -328,6 +331,7 @@ async fn read(keys: &Keys, room: &Room, topic: &mut topic::Held) -> RoomDetails 
         version: room.version().map(|version| version.to_string()),
         sealed: keys.sealed_state().marks(room.room_id()),
         room_keys: Told::Unknown,
+        linked: room_upgrade::linked(keys, room).await,
     }
 }
 

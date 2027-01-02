@@ -24353,7 +24353,11 @@ How the stack is read (proposed):
   inside the system and takes no signal is reported as such.
 - The functions' names come from the build's symbols, which are beside
   the program that `just app-install` installs. A package without them
-  still gives file and offset.
+  still gives file and offset. On macOS they name the functions of
+  kyubi's own crates without their modules (a CI run of 2027-01-02); the
+  source file and line beside each say which one is meant. In the
+  system's libraries the name there is that of the nearest exported
+  function, which may be another one.
 
 Not in it: what is no panic and ends the process at once, such as an
 access violation or a full stack
@@ -24868,6 +24872,88 @@ to the room, so the order of the requests matters.
 Which requests follow from what was chosen and what is held is a choice
 over plain data, so the core makes it
 ([component 210](verification.md#210-changing-a-rooms-addresses)).
+
+### D1266. A room is upgraded from "Manage room", and the old one leads to the new one (accepted; the choices listed as proposed are proposed)
+
+2027-01-02. A room keeps the version it was made with, and with it that
+version's rules. A newer one takes a new room: the homeserver makes it,
+copies the most important settings, moves the addresses of its own
+server and marks the old room as replaced
+(`POST /rooms/{roomId}/upgrade`, `m.room.tombstone`,
+[v1.19](https://spec.matrix.org/v1.19/client-server-api/#room-upgrades),
+read 2027-01-02). Kyubi could not ask for that, and a room that somebody
+else had upgraded looked like any other: nothing said that the talk goes
+on elsewhere.
+
+- **A replaced room says so above its composer**, with a button to the
+  new room. It opens the room, or asks before the account joins it, as a
+  link to it does (D710). The server asked for the way in is the one of
+  whoever replaced the room, since an ID may name no server any more. A
+  room that replaced another has the way back in "About this room".
+  Kyubi never joins the new room by itself: a member could mark a room
+  as replaced by any other one.
+- **"Manage room" has a line with the room's version**, and "Upgrade"
+  beside it. Offered are the versions that the account's homeserver says
+  it has, that Kyubi knows, and that are newer than the room's. The one
+  the homeserver recommends is chosen at first, and without one the
+  newest finished one. Versions the homeserver calls unstable come last
+  and are marked. A version that is a name and no number has no order:
+  as a new version it is offered if it is finished, and a room of such a
+  version is offered every other finished one (**proposed**).
+- **Who may**: whoever may send `m.room.tombstone` there.
+- **It always asks, and says what this room's upgrade means**: it can't
+  be undone; nobody but this account is in the new room at first; unless
+  the rule to join lets in anybody, the others may need an invitation,
+  also where members of certain rooms can join or people can ask to,
+  since that need not be all of them; what was written so far stays in
+  the old room, and where it is encrypted nobody reads it from the new
+  one; and in a version that gives the creators of a room unlimited
+  power (12 and later), this account becomes one, which nobody can take
+  away. What was agreed to is compared with the room as it is when the
+  request goes out. If anything of it has changed, it asks again, but
+  not for the number of the others alone, as long as there are some: in
+  a large room it changes by the minute.
+- **The question has three choices**, and each says how many it is
+  about:
+  - **Invite the others.** On unless anybody can join (**proposed**).
+    Everybody who is in the old room is invited, one after the other,
+    under the rules of every invitation. Who is there is read again
+    right before, and somebody who left it since the question, or was
+    put out, is not invited.
+  - **Put it in the old room's place in its spaces.** On. Only in spaces
+    whose list this account may change. The new room is put in before
+    the old one is taken out, so a stop in between leaves both. It gets
+    the old one's place in the order and its mark as suggested, and
+    names the space as its own if the old one did and the account may
+    say so there.
+  - **Creators.** Where both versions have creators with unlimited
+    power, the other creators stay creators: on, since the homeserver
+    doesn't carry them over by itself. Where only the new one has, the
+    others who may upgrade the room can be made creators: off, since it
+    can't be taken back.
+- **It is one task** in the list of tasks (D1360), and can be paused and
+  stopped between its requests: the upgrade first, then the spaces, then
+  the invitations. The upgrade itself goes out once. Where its answer is
+  lost, Kyubi looks for two minutes whether the old room was marked as
+  replaced, and goes on only if the room named there names the old one
+  as well and this account as its creator: somebody else can have marked
+  the old room meanwhile.
+- **What was left undone can be done later.** In a replaced room whose
+  successor the account is in, "Manage room" offers "Bring the others
+  along" in the place of "Upgrade": the same question with the first two
+  choices, also where another client or person made the new room. The
+  new room has to name the old one as the one it replaced: who marks a
+  room as replaced can name any other, and nobody is invited to that.
+  The question names the new room, and if another one has taken its
+  place by the time of the yes, nothing is done.
+- **Not done yet**: taking over what Kyubi keeps for the old room
+  (notification level, its own settings), which the design promises as
+  an offer.
+
+Which versions are offered, whether the account may, what the question
+says and when it has to be asked again are choices over plain data, so
+the core makes them
+([component 244](verification.md#244-upgrading-a-room)).
 
 ### D1280. The network map's layout is computed in the background, and a closed map holds nothing (accepted)
 

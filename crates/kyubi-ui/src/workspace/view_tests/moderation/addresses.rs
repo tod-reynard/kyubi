@@ -134,6 +134,8 @@ fn addresses_work_by_mouse(cx: &mut TestAppContext) {
         press(cx, "enter secondary-a backspace escape");
     }
     let old = managed(&workspace, cx).first("address.") + 2;
+    // It may be below the fold.
+    select(cx, old);
     let at = drawn(cx, "kyubi.panel.manage.", &format!("address.{old}.value.0"));
     click(cx, at);
     let now = lines(&[("listed", true), ("listed", false), ("main", true)]);

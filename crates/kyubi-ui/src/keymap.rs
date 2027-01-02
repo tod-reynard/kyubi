@@ -1887,11 +1887,13 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     {
         use crate::workspace::manage_actions as manage;
         use crate::workspace::tasks_actions as tasks;
+        use crate::workspace::upgrade_actions as upgrade;
         const LINES: &str = "Manage && !Input && !manage_asking && !manage_saving \
                              && !link_asking";
         const OPEN: &str = "Manage && !manage_asking && !manage_saving";
         const ASKING: &str = "Manage && manage_asking && !Input";
         const SAVING: &str = "Manage && manage_saving && !Input";
+        const UPGRADING: &str = "Manage && manage_upgrading && !Input";
         const TOPIC: &str = "ManageTopic > Input";
         const ADDRESS: &str = "ManageAddress > Input";
         const ENTRY: &str = "ManageEntry > Input";
@@ -1918,6 +1920,17 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare("shift-u", manage::Discard, LINES),
             bare("r", manage::Refresh, LINES),
             bare("s", manage::ResendState, LINES),
+            bare("v", upgrade::Upgrade, LINES),
+            bare("l", upgrade::NextVersion, UPGRADING),
+            all("right", upgrade::NextVersion, UPGRADING),
+            bare("h", upgrade::PrevVersion, UPGRADING),
+            all("left", upgrade::PrevVersion, UPGRADING),
+            bare("c", upgrade::ToggleCreators, UPGRADING),
+            all("alt-c", upgrade::ToggleCreators, UPGRADING),
+            bare("i", upgrade::ToggleInvite, UPGRADING),
+            all("alt-i", upgrade::ToggleInvite, UPGRADING),
+            bare("s", upgrade::ToggleSpaces, UPGRADING),
+            all("alt-s", upgrade::ToggleSpaces, UPGRADING),
             all("secondary-s", manage::Save, OPEN),
             bare("y", manage::Confirm, ASKING),
             all("secondary-enter", manage::Confirm, ASKING),

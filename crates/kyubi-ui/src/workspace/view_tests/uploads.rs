@@ -146,7 +146,7 @@ fn an_upload_is_cancelled_from_its_row(cx: &mut TestAppContext) {
     let mut w = Shown::new(cx);
     w.says(7, 1, UploadStands::Going);
     w.wait(6);
-    w.cx.simulate_keystrokes("ctrl-shift-b");
+    w.cx.simulate_keystrokes("secondary-shift-b");
     w.cx.run_until_parked();
     let (id, _) = w.first();
     click(w.cx, &format!(".task.{id}.cancel"));

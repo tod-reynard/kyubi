@@ -1,0 +1,11 @@
+# SPDX-FileCopyrightText: 2027 The Kyubi contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# cargo-nextest's configuration for this workspace. nextest reads only the one
+# of the workspace it runs in, and refuses a profile that isn't there, so the
+# profiles of ../.config/nextest.toml that `just test` is run with stand here
+# too.
+
+# One failure does not hide the next (ci-windows.yml, ci-macos.yml).
+[profile.every-failure]
+fail-fast = false

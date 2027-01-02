@@ -141,8 +141,9 @@ How the rails are arranged (component 162) is `rail_order`'s.
 VPN exits (component 234) are `vpn_exits`'s.
 
 The settings of several rooms (component 175) are `several_rooms`'s.
-Cleaning up after a wave of spam (component 209) is `cleanup`'s, and
-changing a room's addresses (component 210) is `addresses`'s.
+Cleaning up after a wave of spam (component 209) is `cleanup`'s,
+changing a room's addresses (component 210) is `addresses`'s, and
+upgrading a room (component 244) is `room_upgrade`'s.
 
 Verification reaches as far as Verus can express and is never narrowed
 to save effort
@@ -422,6 +423,7 @@ From
   209).
 - **`AD-`** is the prefix of changing a room's addresses (component
   210).
+- **`UP-`** is the prefix of upgrading a room (component 244).
 - **`CH-`** is the prefix of the rooms a space lists (component 248,
   module `space_list`).
 - **`TQ-`** is the prefix of an account's line (component 229, module
@@ -2310,6 +2312,11 @@ newcomer.
 
 Component 210 (changing a room's addresses) is on it too: AD-5, which
 address is given up for good, and AD-6, when the user is asked first.
+
+Component 244 (upgrading a room) is on it too: UP-1, which versions a
+room can get, UP-4, who can be given power that nobody can take away,
+UP-5 to UP-8, when the request goes out that cannot be undone, and
+UP-10, that no space loses a room on the way.
 
 ### Checking a spec by mutating it
 

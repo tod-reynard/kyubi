@@ -3325,6 +3325,8 @@ struct OpenTimeline {
     /// Whether the account's turn to ask for its first screen has come
     /// (D333). Its forwarding task reads it, and asks for none before.
     fetched: Arc<AtomicBool>,
+    /// Held by what loads page after page until a message shows.
+    seeking: Seeking,
 }
 
 struct Actor {
@@ -6522,6 +6524,7 @@ impl Actor {
         let typists = Arc::new(Typists::new(room, self.events.clone()));
         let roots = self.threads.roots();
         let fetched = Arc::new(AtomicBool::new(false));
+        let seeking = Seeking::default();
         let forward = Forward {
             room,
             room_id,
@@ -6542,6 +6545,7 @@ impl Actor {
             fills: std::sync::Mutex::default(),
             carried: std::sync::Mutex::default(),
             fetched: Arc::clone(&fetched),
+            seeking: Arc::clone(&seeking),
         };
         // Also where it is built again, which may show other polls.
         self.polls.watch().wait(&forward.room_id);
@@ -6561,6 +6565,7 @@ impl Actor {
                 typists,
                 known,
                 fetched,
+                seeking,
             },
         );
         self.sharing.opened(room);
@@ -6666,7 +6671,8 @@ impl Actor {
             // Before the request, so that a cut which comes meanwhile is
             // filled again (EF-12).
             open.fetched.store(true, Ordering::Release);
-            let filled = self.fill_first(room, opened);
+            let seeking = Arc::clone(&open.seeking);
+            let filled = self.fill_first(room, opened, seeking);
             let _in_time = tokio::time::timeout_at(until, filled).await;
         }
     }
@@ -6675,7 +6681,12 @@ impl Actor {
     /// beside the commands; the answer ends with it. Where that brought
     /// nothing to show, more is loaded after it, and no command waits for
     /// that.
-    fn fill_first(&mut self, room: RoomKey, opened: Arc<Timeline>) -> oneshot::Receiver<()> {
+    fn fill_first(
+        &mut self,
+        room: RoomKey,
+        opened: Arc<Timeline>,
+        seeking: Seeking,
+    ) -> oneshot::Receiver<()> {
         let (filled, fills) = oneshot::channel();
         let busy = self.busy.raise();
         let load = self.loads.begin(WaitsFor::Messages, room);
@@ -6687,7 +6698,7 @@ impl Actor {
             let empty = Arc::downgrade(&opened);
             drop(opened);
             if older {
-                fill_while_empty(room, empty).await;
+                fill_while_empty(room, empty, &seeking).await;
             }
         });
         fills
@@ -8498,7 +8509,12 @@ struct Forward {
     /// Whether the account's turn to ask for the first screen has come
     /// (D333), as its [`OpenTimeline`] says.
     fetched: Arc<AtomicBool>,
+    /// As in its [`OpenTimeline`].
+    seeking: Seeking,
 }
+
+/// Lets one at a time load pages of a timeline until a message shows.
+type Seeking = Arc<tokio::sync::Mutex<()>>;
 
 /// How many events opening a timeline paginates back, to fill the first
 /// screen; the same fill runs again after the SDK resets the list.
@@ -8530,7 +8546,17 @@ fn show_a_message<'i>(items: impl IntoIterator<Item = &'i Arc<TimelineItem>>) ->
 /// out, such as the replies of a busy thread, and a panel without a row asks
 /// for no older ones (TL-11), so it would wait until somebody wrote
 /// something (B709). Ends when a page fails, or once the room is closed.
-async fn fill_while_empty(room: RoomKey, timeline: std::sync::Weak<Timeline>) {
+///
+/// The SDK often clears the list of a room that is being opened, and then
+/// the opening and the refill both come here. Each would take the other's
+/// pages for none and ask for more than it takes (B1446), so the second
+/// waits for the first and then finds a message, or goes on.
+async fn fill_while_empty(
+    room: RoomKey,
+    timeline: std::sync::Weak<Timeline>,
+    seeking: &tokio::sync::Mutex<()>,
+) {
+    let _alone = seeking.lock().await;
     while let Some(open) = timeline.upgrade() {
         let (items, mut changes) = open.subscribe().await;
         if show_a_message(&items) {
@@ -8614,13 +8640,14 @@ impl Forward {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         while fills.try_join_next().is_some() {}
         let load = self.loads.begin(WaitsFor::Messages, room);
+        let seeking = Arc::clone(&self.seeking);
         fills.spawn(
             async move {
                 let _load = load;
                 if fill(room, &timeline).await {
                     let empty = Arc::downgrade(&timeline);
                     drop(timeline);
-                    fill_while_empty(room, empty).await;
+                    fill_while_empty(room, empty, &seeking).await;
                 }
             }
             .in_current_span(),

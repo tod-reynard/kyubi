@@ -127,7 +127,9 @@
 //! the wrong account: what an account may do where it is read-only, and when a
 //! paste asks first ([`wrong_account`]). For administrators and moderators:
 //! what an account may do to a person in a room or to the room itself, which
-//! steps ask first, and what a server access list lets in ([`moderation`]). For
+//! steps ask first, and what a server access list lets in ([`moderation`]); and
+//! to which version a room can be upgraded, what is asked before that, and how
+//! the new room takes the old one's place ([`room_upgrade`]). For
 //! the profiles: which one launch activates, which are active, shown and
 //! stopping, and the delays that keep them apart ([`profiles`]). For the quick
 //! switcher and the new-tab panel: which places a query lists, and in which
@@ -624,6 +626,8 @@ pub mod room_preview;
 pub mod room_sidebar;
 
 pub mod room_tree;
+
+pub mod room_upgrade;
 
 pub mod same_file;
 

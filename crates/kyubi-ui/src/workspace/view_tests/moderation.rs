@@ -7,6 +7,7 @@
 //! only once the user agreed to what was asked.
 
 mod addresses;
+mod upgrade;
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
@@ -18,8 +19,10 @@ use kyubi_core::layout::OpenKind;
 use kyubi_core::membership::JoinRule;
 use kyubi_core::moderation::{self, Act, ActQuestion, History, Own, Refusal, RoomNow, Warning};
 use kyubi_core::room_tree::SpaceChildren;
+use kyubi_core::room_upgrade;
 use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command};
 use kyubi_matrix::account::attachments::PictureError;
+use kyubi_matrix::account::links::LinkCommand;
 use kyubi_matrix::account::members::{
     Member, MembersCommand, MembersEvent, Membership, Power, Rest, Role,
 };
@@ -34,6 +37,7 @@ use kyubi_matrix::account::room_admin::{
     RoomEvent, Servers,
 };
 use kyubi_matrix::account::room_picture::NewPicture;
+use kyubi_matrix::account::room_upgrade::{Linked, Look, Upgrade, UpgradeAnswer, VersionLine};
 use kyubi_matrix::account::rows::{RoomKey, UserKey};
 use kyubi_matrix::account::topic::Topic;
 use kyubi_matrix::reason::Reason;
@@ -76,6 +80,15 @@ pub(super) struct Heard {
     held: Vec<(Stop, Channel)>,
     /// Whether a member's changed identity holds back what is encrypted.
     identity: bool,
+    /// What an upgrade is found to mean, or nothing where it can't be read.
+    look: Option<fn() -> Look>,
+    looked: usize,
+    /// The upgrades the user agreed to.
+    upgraded: Vec<Upgrade>,
+    /// Whether the room is found changed the next time it is to be upgraded.
+    changed: bool,
+    /// The links opened, and whether the user was asked first.
+    opened: Vec<(String, bool)>,
 }
 
 /// What an answer that was held back would go through.
@@ -103,6 +116,12 @@ impl AccountHandle for Moderating {
                 heard.reread.push(room.0);
                 return Ok(());
             }
+            Command::Links(LinkCommand::Open {
+                href, confirmed, ..
+            }) => {
+                heard.opened.push((href, confirmed));
+                return Ok(());
+            }
             _ => return Ok(()),
         };
         if heard.hold {
@@ -113,6 +132,14 @@ impl AccountHandle for Moderating {
                     return Ok(());
                 }
                 ModerationCommand::Edit { stop, answers, .. } => {
+                    heard.held.push((stop, Box::new(answers)));
+                    return Ok(());
+                }
+                ModerationCommand::LookUpgrade { stop, done, .. } => {
+                    heard.held.push((stop, Box::new(done)));
+                    return Ok(());
+                }
+                ModerationCommand::Upgrade { stop, answers, .. } => {
                     heard.held.push((stop, Box::new(answers)));
                     return Ok(());
                 }
@@ -179,6 +206,19 @@ impl AccountHandle for Moderating {
             ModerationCommand::CleanPicture { bytes, done } => {
                 let _sent = done.send(a_cleaned_picture(self.acct, bytes));
             }
+            ModerationCommand::LookUpgrade { done, .. } => {
+                heard.looked += 1;
+                let look = heard.look.map(|look| Box::new(look()));
+                let _sent = done.send(look.ok_or(Failure::Unreadable));
+            }
+            ModerationCommand::Upgrade {
+                upgrade, answers, ..
+            } => {
+                for (at, answer) in upgraded(&upgrade, std::mem::take(&mut heard.changed)) {
+                    let _sent = answers.send((at, answer));
+                }
+                heard.upgraded.push(upgrade);
+            }
             ModerationCommand::Own { .. }
             | ModerationCommand::FindArrivals { .. }
             | ModerationCommand::FindMessages { .. }
@@ -194,6 +234,25 @@ impl AccountHandle for Moderating {
     fn busy(&self) -> usize {
         0
     }
+}
+
+/// What the actor answers to an upgrade, step by step: person 4 can't be
+/// invited, and nothing is done where the room is found `changed`.
+fn upgraded(upgrade: &Upgrade, changed: bool) -> Vec<(usize, UpgradeAnswer)> {
+    if changed {
+        return vec![(0, UpgradeAnswer::Changed)];
+    }
+    let new = upgrade.agreed.iter();
+    let new = new.map(|_| UpgradeAnswer::Replaced(RoomKey(9)));
+    let placed = upgrade.spaces.iter().map(|_| UpgradeAnswer::Placed);
+    let invited = upgrade.people.iter().map(|user| {
+        UpgradeAnswer::Invited(if *user == UserKey(4) {
+            Answer::Failed(Failure::Refused)
+        } else {
+            Answer::Done
+        })
+    });
+    new.chain(placed).chain(invited).enumerate().collect()
 }
 
 /// `bytes` as the account cleans them for a room's picture.
@@ -782,6 +841,16 @@ pub(super) fn room(own: i64) -> RoomAdmin {
             server: "home.example.org".to_owned(),
             all: Vec::new(),
         }),
+        version: VersionLine {
+            version: Some("10".to_owned()),
+            recommended: Some("12".to_owned()),
+            line: if own < 100 {
+                room_upgrade::Line::Nothing(room_upgrade::Why::Level(100))
+            } else {
+                room_upgrade::Line::Upgrade
+            },
+            linked: Linked::default(),
+        },
         joins: vec![JoinRule::Invite, JoinRule::Knock, JoinRule::Public],
         let_in: Vec::new(),
         levels: Levels {

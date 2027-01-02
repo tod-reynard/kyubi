@@ -31,6 +31,7 @@ use super::manage::{
 use super::navigator_view::id_text;
 use super::questions::Answer;
 use super::timeline_view::click_all;
+use super::upgrade;
 use super::{Workspace, id_draw};
 use crate::a11y::{self, Pressable as _};
 use crate::assets::Icon;
@@ -74,6 +75,7 @@ fn line_label(line: &Line, space: bool) -> String {
         Line::Topic => "Topic".to_owned(),
         Line::Encrypt => "Encrypt messages".to_owned(),
         Line::EncryptState => "Encrypt the name and topic too".to_owned(),
+        Line::Version => "Version".to_owned(),
         Line::Join => "Who can join".to_owned(),
         Line::History if space => "Who can see the space's rooms".to_owned(),
         Line::History => "Who can read earlier messages".to_owned(),
@@ -426,21 +428,29 @@ impl Workspace {
         let id = format!("{base}.{}", line.id(at));
         let selected = state.selected == at;
         let changed = self.line_changed(p, line, cx);
-        let open = admin.refuses(room, line.kind()).is_none() && state.saving.is_none();
+        let open = !state.is_busy()
+            && (*line == Line::Version || admin.refuses(room, line.kind()).is_none());
         let label = line_label(line, admin.space);
         let (value, control) = self.render_value(p, &id, state, admin, open, (at, line), cx);
         // Who could change it, where the section does not say so for all.
-        let who = section_lock(admin, room, line.section())
-            .is_none()
-            .then(|| locked(admin, room, line.kind()))
-            .flatten()
-            .map(|who| {
-                div()
-                    .debug_selector(|| format!("manage-who-{at}"))
-                    .text_size(scaled(11.5))
-                    .text_color(t.text_muted)
-                    .child(who)
-            });
+        let who = match line {
+            // One more level than the rest takes, and not the only reason.
+            Line::Version => upgrade::offered(admin).err().map(|why| {
+                let what = if admin.space { "space" } else { "room" };
+                format!("This {what} cannot be upgraded here: {why}.")
+            }),
+            _ => section_lock(admin, room, line.section())
+                .is_none()
+                .then(|| locked(admin, room, line.kind()))
+                .flatten(),
+        };
+        let who = who.map(|who| {
+            div()
+                .debug_selector(|| format!("manage-who-{at}"))
+                .text_size(scaled(11.5))
+                .text_color(t.text_muted)
+                .child(who)
+        });
         let spoken = [
             Some(label.as_str()),
             Some(value.as_str()),
@@ -751,7 +761,7 @@ impl Workspace {
             Line::EncryptState => {
                 let on = admin.state_encrypted || state.draft.encrypt_state;
                 let (value, mut controls) = toggle("On", on, admin.state_encrypted);
-                if admin.state_encrypted && state.saving.is_none() {
+                if admin.state_encrypted && !state.is_busy() {
                     controls.push(self.text_button(
                         p,
                         format!("{id}.resend"),
@@ -762,6 +772,7 @@ impl Workspace {
                 }
                 (value, controls)
             }
+            Line::Version => self.render_version(p, id, admin, open),
             Line::Listed => toggle(
                 "On",
                 state.draft.listed.or(admin.listed).unwrap_or(false),
@@ -788,7 +799,7 @@ impl Workspace {
                 if !open {
                     // While a question is open the list stays as tall as it
                     // was, so that nothing under it moves.
-                    let shown = if level.is_none() && state.saving.is_some() {
+                    let shown = if level.is_none() && state.is_busy() {
                         self.render_choice(p, id, at, &values, Choice::Shown)
                     } else {
                         words(value.clone())
@@ -1120,7 +1131,7 @@ impl Workspace {
     ) -> Option<AnyElement> {
         let t = &self.tokens;
         let count = self.manage_count(p, cx);
-        if count == 0 && state.saving.is_none() && state.problems.is_empty() {
+        if count == 0 && !state.is_busy() && state.problems.is_empty() {
             return None;
         }
         let asked = state.saving.as_ref().filter(|s| s.stage == Stage::Asked);
@@ -1143,7 +1154,15 @@ impl Workspace {
         let cancel =
             |label: &'static str| Answer::plain("cancel", label.to_owned(), actions::Cancel);
         let answers = |answers| self.answers(p, base, answers, &[]);
+        let space = self
+            .admin_of(state.at().0, state.at().1)
+            .is_some_and(|admin| admin.space);
+        let upgrade = state
+            .upgrading
+            .iter()
+            .flat_map(|upgrading| self.render_upgrade(p, base, space, upgrading));
         let bar = match state.saving.as_ref() {
+            None if state.upgrading.is_some() => None,
             None if count > 0 => Some(bar.child(said(counted(count, "change", "changes"))).child(
                 answers(vec![
                     Answer::strong("save", "Save".to_owned(), actions::Save),
@@ -1196,6 +1215,7 @@ impl Workspace {
                 .flex_col()
                 .gap(scaled(7.))
                 .children(problems)
+                .children(upgrade)
                 .children(asked.map(|saving| self.render_manage_question(p, base, saving)))
                 .children(bar)
                 .into_any_element(),

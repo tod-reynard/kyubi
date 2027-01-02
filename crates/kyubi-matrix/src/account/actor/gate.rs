@@ -27,6 +27,7 @@ use crate::account::crypto::Incoming;
 use crate::account::facts::{self, SendType, ServerFactsData};
 use crate::account::levels::{LevelWatch, Levels};
 use crate::account::room_settings::{self, RoomInputs, RoomSettingValues, RoomSettingsLookups};
+use crate::account::room_upgrade;
 use crate::account::rows::Keys;
 use crate::account::rows::RoomKey;
 use crate::account::services::{ServiceCtx, ServiceStart};
@@ -329,6 +330,7 @@ impl Actor {
             return;
         };
         let events = self.events.clone();
+        let keys = self.keys.clone();
         let lookups = self
             .gate
             .lookups
@@ -349,7 +351,8 @@ impl Actor {
                 let mut last = None;
                 let mut settings = lookups;
                 loop {
-                    let read = facts::room_facts(&sdk_room, &send).await;
+                    let mut read = facts::room_facts(&sdk_room, &send).await;
+                    read.linked = room_upgrade::linked(&keys, &sdk_room).await;
                     if last.as_ref() != Some(&read) {
                         let sent = events.send(AccountEvent::RoomFacts {
                             room,
