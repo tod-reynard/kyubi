@@ -126,6 +126,12 @@ fn window(
     }
     window.draw();
     assert_eq!(window.counts(), vec![0; count], "far from the start");
+    // Opening the rooms asked each account's homeserver too.
+    window
+        .cx
+        .executor()
+        .advance_clock(Duration::from_millis(6_000));
+    window.cx.run_until_parked();
     window
 }
 
@@ -429,7 +435,7 @@ fn without_randomness_nothing_is_sent(cx: &mut TestAppContext) {
     });
     assert_eq!(
         said.as_deref(),
-        Some("No randomness to space the accounts' requests for older messages")
+        Some("No randomness to space the accounts' requests for messages")
     );
     // The requests ended as failures and are not waited for: with randomness
     // back, a press asks.

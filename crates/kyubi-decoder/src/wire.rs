@@ -23,7 +23,6 @@ use std::io::{self, Read, Write};
 use std::time::Duration;
 
 use image::RgbaImage;
-use kyubi_core::decoding::drawing::DRAWING_LIMIT_MS;
 use kyubi_core::decoding::{Bound, MOST_CLEAN_BYTES, PROTOCOL, ProcessReport, Request};
 use kyubi_media::animation::Which;
 use kyubi_platform::Reach;
@@ -109,13 +108,14 @@ impl Wanted {
     }
 
     /// How long it may take, from being handed over to the last byte of the
-    /// answer. The largest fonts, with 65,535 glyphs, take about a second.
+    /// answer; none for a drawing, whose request says it. The largest fonts,
+    /// with 65,535 glyphs, take about a second.
     #[must_use]
-    pub const fn limit(self) -> Duration {
+    pub const fn limit(self) -> Option<Duration> {
         match self {
-            Self::Picture(kind, _) => kind.limit(),
-            Self::Drawing(..) => Duration::from_millis(DRAWING_LIMIT_MS),
-            Self::Font(_) => Duration::from_secs(8),
+            Self::Picture(kind, _) => Some(kind.limit()),
+            Self::Drawing(..) => None,
+            Self::Font(_) => Some(Duration::from_secs(8)),
         }
     }
 

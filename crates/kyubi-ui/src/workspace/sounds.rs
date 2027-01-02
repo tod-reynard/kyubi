@@ -220,7 +220,7 @@ impl Workspace {
         let Some(page) = self.media.sound.as_mut().and_then(|s| s.page.as_mut()) else {
             return false;
         };
-        let news = page.look(window);
+        let news = page.look(window, cx);
         let (moves, failed) = (page.moves(), page.failed());
         if let Some(why) = failed {
             let gone = self.media.sound.take();

@@ -54,7 +54,7 @@ impl Dir {
             format: FileFormat::Toml,
         };
         let change = [Change::Setting(PICTURE, Some(json!(path)))];
-        save_theme(&self.0, "mine", new, &change).map(|_| ())
+        save_theme(&self.0, "mine", new, &change, &[]).map(|_| ())
     }
 
     fn images(&self) -> Vec<String> {

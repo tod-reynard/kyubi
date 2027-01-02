@@ -1070,8 +1070,12 @@ impl History {
 
     /// A room's timeline opened.
     pub(super) fn opened(&self, room: RoomKey) {
-        self.ahead.tell(AheadNote::Opened(room));
         self.note(Note::Opened(room));
+    }
+
+    /// The homeserver may be asked about a room whose timeline is open.
+    pub(super) fn may_ask(&self, room: RoomKey) {
+        self.ahead.tell(AheadNote::Opened(room));
     }
 
     /// A room's timeline closed.
