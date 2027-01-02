@@ -180,9 +180,9 @@ fn clean(inventory: &Inventory) -> bool {
 
 /// W6: a TIFF file, which `image` itself recognises, has no entry on the
 /// allow-list, is never decoded by any of kyubi's four decoders, and is
-/// refused, with or without the strip setting.
+/// asked about (Q186), with or without the strip setting.
 #[test]
-fn a_tiff_file_is_refused_and_never_decoded() {
+fn a_tiff_file_is_asked_about_and_never_decoded() {
     let tiff = tiff_fixture();
     assert_eq!(
         image::guess_format(&tiff).ok(),
@@ -192,7 +192,10 @@ fn a_tiff_file_is_refused_and_never_decoded() {
     assert!(sniffed.mime.is_none());
     assert!(matches!(sniffed.stem, Stem::File));
     assert!(ImageFormat::of(sniffed.mime).is_none());
-    assert!(!inventory(sniffed.mime, &tiff).parse_ok);
+    assert_eq!(
+        kinds(&inventory(sniffed.mime, &tiff)),
+        [FindingKind::Unknown]
+    );
     for format in [
         ImageFormat::Jpeg,
         ImageFormat::Png,
@@ -206,7 +209,7 @@ fn a_tiff_file_is_refused_and_never_decoded() {
     }
     for strip in [true, false] {
         let (_, outcome) = process(&tiff, &settings(strip, false)).expect("an answer");
-        assert!(matches!(outcome, Outcome::Refused { .. }));
+        assert!(matches!(outcome, Outcome::Ask { .. }));
     }
 }
 
@@ -742,16 +745,32 @@ fn a_video_comes_out_with_its_pictures_alone() {
     }
 }
 
-/// Plain text has nothing to find and is sent as it is; `WebM`, for which
-/// kyubi has no parser, is refused (Q186).
+/// Plain text has nothing to find and is sent as it is. A `WebM` video and a
+/// type kyubi does not know, for which it has no parser, are asked about
+/// whole, and refused where the setting says so (Q186).
 #[test]
-fn text_is_as_is_and_webm_is_refused() {
+fn text_is_as_is_and_what_has_no_parser_is_asked_about() {
     let (_, text) = process(b"a line of text\n", &settings(true, false)).expect("an answer");
     assert!(matches!(text, Outcome::AsIs { .. }));
     let webm = b"\x1a\x45\xdf\xa3\x9f\x42\x82\x84webm\x42\x87\x81\x04";
-    let (sniffed, outcome) = process(webm, &settings(true, false)).expect("an answer");
-    assert!(matches!(sniffed.mime, Some(MimeKey::Webm)));
-    assert!(matches!(outcome, Outcome::Refused { .. }));
+    let strange = b"\x07\x00\x01 no type that kyubi knows";
+    for (bytes, mime) in [(&webm[..], Some(MimeKey::Webm)), (&strange[..], None)] {
+        for strip in [true, false] {
+            let asks = settings(strip, false);
+            let (sniffed, outcome) = process(bytes, &asks).expect("an answer");
+            assert!(sniffed.mime == mime);
+            let Outcome::Ask { inventory, .. } = outcome else {
+                panic!("it is asked about");
+            };
+            assert_eq!(kinds(&inventory), [FindingKind::Unknown]);
+            let refuses = Settings {
+                unstrippable: Unstrippable::Refuse,
+                ..asks
+            };
+            let (_, outcome) = process(bytes, &refuses).expect("an answer");
+            assert!(matches!(outcome, Outcome::Refused { .. }));
+        }
+    }
 }
 
 /// A PDF's Info dictionary names its author and the software, and a ZIP

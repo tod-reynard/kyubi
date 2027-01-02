@@ -2324,11 +2324,10 @@ What M6 built is under Done. What is left of the rules in
     own room holds the rule. Pass the target row's context, or document
     `SendFacts.relation` as what it is given.
   - HS17-4: `kyubi-matrix`'s `account/attachments.rs` says Q141 "asks
-    the owner", and `kyubi-media`'s `inventory.rs` calls Q186 open; both
-    were answered on 2026-12-12. HS17-5: `kyubi-media`'s
-    `sniff::stem_of`, which decides what an item is sent as, is a
-    decision over plain data in the shell (D15), the one Q335 (f) turns
-    on.
+    the owner", which was answered on 2026-12-12. HS17-5:
+    `kyubi-media`'s `sniff::stem_of`, which decides what an item is sent
+    as, is a decision over plain data in the shell (D15), the one Q335
+    (f) turns on.
   - HS19-6: D26's record in architecture.md lacks the subject of "They"
     ("... is a `kyubi-core` decision. the file-backed fixture credential
     store ..."), as written on 2026-11-29. An accepted record is
@@ -3163,7 +3162,7 @@ What M6 built is under Done. What is left of the rules in
       [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)
       says so.
 
-- [ ] The owner's answers to Q138, Q140, Q161, Q162, Q179, Q186 and Q187
+- [ ] The owner's answers to Q138, Q140, Q161, Q162, Q179 and Q187
   ([D80](docs/architecture.md#decision-records)). The core's part is
   proved, saved names are cleaned and a poll asks again when sync
   returns. Left:

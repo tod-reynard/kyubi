@@ -1318,7 +1318,8 @@ document in brackets at the end of an entry is the one that raised it.
   of kind `Unknown`, which the user may confirm under `ask` and which
   `refuse` refuses. A parser that ran and failed is still a failed
   parse, refused under either value (Q141). A change in `kyubi-media`;
-  AT-6 is unchanged ([D80](architecture.md#decision-records)).
+  AT-6 is unchanged ([D80](architecture.md#decision-records)). Built
+  2027-01-02; until then such a file was refused.
 
 - **Q187. Is every part a keep list drops a finding?** For a JPEG, PNG,
   WebP or GIF image, `kyubi-media` lists as a finding every part a strip
