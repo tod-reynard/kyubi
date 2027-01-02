@@ -242,6 +242,10 @@ const VIEWER: &str = "MediaViewer && !Input && !link_asking";
 /// The same while it shows a text file, whose rows are bound after the others.
 const VIEWED_TEXT: &str = "MediaViewer && text_file && !Input && !link_asking";
 
+/// The same while it shows the drawing that a file is, whose text is a press
+/// away (D1376).
+const VIEWED_DRAWING: &str = "MediaViewer && drawn_file && !Input && !link_asking";
+
 /// The same while it shows a video.
 const VIEWED_VIDEO: &str = "MediaViewer && video && !Input && !link_asking";
 
@@ -2586,6 +2590,8 @@ fn media_rows(timeline: &'static str, event: &'static str) -> Vec<Row> {
         standard("secondary-shift-c", viewer::CopyText, VIEWED_TEXT),
         // As VS Code has it.
         standard("secondary-shift-v", viewer::ToggleSource, VIEWED_TEXT),
+        bare("m", viewer::ToggleSource, VIEWED_DRAWING),
+        standard("secondary-shift-v", viewer::ToggleSource, VIEWED_DRAWING),
         // A video fills the window, and takes the keys that video players have
         // (D851). The files beside it are a `shift` away.
         // In the `vim` preset `space` leads, so there is the key mpv has too

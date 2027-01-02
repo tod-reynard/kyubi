@@ -161,8 +161,8 @@ pub struct Review {
     /// A small picture of the bytes to upload, when kyubi decodes them: of
     /// an animation, one still picture.
     pub picture: Option<Arc<PreviewPixels>>,
-    /// Of an SVG, whether some of its text may not be drawn.
-    pub missing_text: bool,
+    /// What an SVG is sent as; none of any other file.
+    pub svg: Option<SvgReview>,
     /// The MIME type the upload declares.
     pub mime_type: &'static str,
     /// Whether original quality was asked for: the panel's toggle, or the
@@ -177,6 +177,26 @@ pub struct Review {
     pub drawn: Option<Drawn>,
     /// The item itself, for sending it to several rooms.
     pub reviewed: Reviewed,
+}
+
+/// How an SVG the user attached is sent (D1375).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SvgReview {
+    /// What goes.
+    pub goes: SvgGoes,
+    /// Whether some of its text may not be drawn.
+    pub missing_text: bool,
+}
+
+/// What of an SVG is sent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SvgGoes {
+    /// A picture of it.
+    Picture,
+    /// The SVG, with a small picture beside it.
+    Itself,
+    /// The SVG as a file: no picture could be made of it.
+    File,
 }
 
 impl Review {
@@ -656,7 +676,8 @@ pub(super) async fn prepare(
     let Attachment { bytes, name } = attachment;
     let original_quality = settings.original_quality;
     let own = pictures.turn_to_send().await.ok_or(PrepareError::Stopped)?;
-    let (bytes, pixels, missing_text) = drawn_apart(pictures, bytes, &settings).await;
+    let (bytes, pixels, svg) = drawn_apart(pictures, bytes, &settings).await;
+    let is_drawn = pixels.is_some();
     let (bytes, pixels) = if settings.strip && pixels.is_none() {
         decoded_apart(pictures, bytes).await
     } else {
@@ -677,6 +698,14 @@ pub(super) async fn prepare(
     .map_err(|_stopped| PrepareError::Stopped)??;
     let prepared = reviewed.item();
     let drawn = Drawn::draw();
+    let svg = svg.map(|missing_text| SvgReview {
+        goes: match prepared.thumbnail() {
+            _ if !is_drawn => SvgGoes::File,
+            Some(_) => SvgGoes::Itself,
+            None => SvgGoes::Picture,
+        },
+        missing_text,
+    });
     let review = Review {
         original_quality,
         room: resolved,
@@ -689,7 +718,7 @@ pub(super) async fn prepare(
         dimensions: prepared.dimensions(),
         animated: prepared.animated(),
         picture,
-        missing_text,
+        svg,
         mime_type: prepared.mime_type(),
         drawn,
         reviewed: reviewed.clone(),
@@ -721,13 +750,13 @@ async fn decoded_apart(pictures: &Pictures, bytes: Vec<u8>) -> (Vec<u8>, Option<
 const SMALL_SIDE: u32 = 800;
 
 /// `bytes` and, of an SVG, a drawing of what is sent of it, at the size it is
-/// sent in, from the confined process (D1375), with whether some of its text
-/// may be missing. None where it is no SVG, or can't be drawn.
+/// sent in, from the confined process (D1375): no drawing where there is none
+/// to make. Last, of an SVG alone, whether some of its text may be missing.
 async fn drawn_apart(
     pictures: &Pictures,
     bytes: Vec<u8>,
     settings: &Settings,
-) -> (Vec<u8>, Option<Pixels>, bool) {
+) -> (Vec<u8>, Option<Pixels>, Option<bool>) {
     let strip = settings.strip;
     let bytes = Arc::new(bytes);
     let read = Arc::clone(&bytes);
@@ -737,24 +766,24 @@ async fn drawn_apart(
     let file = file.await.ok().flatten();
     let bytes = Arc::unwrap_or_clone(bytes);
     let Some(file) = file else {
-        return (bytes, None, false);
+        return (bytes, None, None);
     };
     // Its own size is known once it was drawn.
     let Ok(mut drawing) = pictures.own_drawing(SMALL_SIDE, Arc::clone(&file)).await else {
-        return (bytes, None, false);
+        return (bytes, None, Some(false));
     };
     if strip && !settings.original_quality {
         let side = svg_picture_side(drawing.says.own_side, settings.max_dimension);
         drawing = match pictures.own_drawing(side, file).await {
             Ok(drawing) => drawing,
-            Err(_) => return (bytes, None, false),
+            Err(_) => return (bytes, None, Some(false)),
         };
     }
     let pixels = Pixels {
         image: drawing.image,
         own_side: Some(drawing.says.own_side),
     };
-    (bytes, Some(pixels), drawing.says.missing_text)
+    (bytes, Some(pixels), Some(drawing.says.missing_text))
 }
 
 /// A small picture made of the bytes `prepared` uploads, so the review panel

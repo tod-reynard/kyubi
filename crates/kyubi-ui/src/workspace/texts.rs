@@ -253,14 +253,19 @@ impl Workspace {
         cx.notify();
     }
 
-    /// What `row`'s card shows of its text, for the snapshot; `None` for a row
-    /// whose file does not claim to be text.
+    /// What `row`'s card shows of its text in panel `p`, for the snapshot;
+    /// `None` for a row whose file does not claim to be text, and for one whose
+    /// drawing stands in its place (D1376).
     pub(super) fn text_state(
         &self,
+        p: u64,
         (account, room): (usize, RoomKey),
         row: &TimelineRow,
     ) -> Option<&'static str> {
-        let file = file_of(row).filter(|file| claims_text(file))?.file;
+        let file = file_of(row)
+            .filter(|file| claims_text(file))
+            .filter(|file| self.file_text_stands(p, (account, room), row.key, file))?
+            .file;
         let answer = self.texts.answers.get(&(account, room, file));
         Some(answer.map_or(Shown::Loading.name(), |(shown, _)| shown.name()))
     }

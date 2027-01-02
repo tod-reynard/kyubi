@@ -94,6 +94,7 @@ pub(super) fn file_row(key: u64, name: &str, kind: FileKind) -> TimelineRow {
             length: None,
             captioned: false,
             text: kyubi_core::text_file::TextClaim::Nothing,
+            drawing: None,
         });
         source.image = (kind == FileKind::Image).then_some(RowImage {
             preview: PreviewKey(key),

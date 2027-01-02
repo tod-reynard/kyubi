@@ -408,6 +408,7 @@ fn review_of(name: &str, given: &[u8], original_quality: Option<bool>) -> (Revie
         dimensions: None,
         animated: false,
         picture: None,
+        svg: None,
         mime_type: "",
         original_quality: original_quality == Some(true),
         room: RoomAttachments::DEFAULTS,

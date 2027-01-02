@@ -18,6 +18,7 @@ use std::time::Duration;
 use kyubi_core::animation::{ImageKind, MoveFacts, PicturePart};
 use kyubi_core::attachment::{Naming, Unstrippable, Upload, UploadDest, attachment_permit};
 use kyubi_core::egress::NetworkPolicy;
+use kyubi_core::text_file::TextClaim;
 use kyubi_decoder::Palette;
 use kyubi_decoder::film::{Answer, Which};
 use kyubi_matrix::account::actor::AccountEvent;
@@ -1166,4 +1167,82 @@ async fn an_animation_of_too_many_pixels_does_not_play() {
         .await;
     let answer = account.play(&bare(plain("moving")), GIF, true).await;
     assert!(matches!(answer, PlayAnswer::TooLarge), "{answer:?}");
+}
+
+/// A file that was sent as one and claims to be an SVG, by its type or by its
+/// name, has a preview that fetches the file itself under the room's media
+/// settings, and is a text besides (D1376). No other file has one.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_that_claims_to_be_an_svg_is_drawn() {
+    let mut account = Account::new("never").await;
+    account
+        .server
+        .mock_room_state_encryption()
+        .plain()
+        .mount()
+        .await;
+    let room = account.client.get_room(joined()).expect("it is joined");
+    let timeline = TimelineBuilder::new(&room)
+        .build()
+        .await
+        .expect("a timeline");
+    let file = |name: &str, mime: Value, id: &str| -> Raw<AnySyncTimelineEvent> {
+        let event = json!({
+            "type": "m.room.message",
+            "event_id": id,
+            "sender": "@alice:example.org",
+            "origin_server_ts": 1_797_152_730_250_u64,
+            "content": {
+                "msgtype": "m.file",
+                "body": name,
+                "url": "mxc://example.org/svg",
+                "info": {
+                    "size": SVG.len(), "mimetype": mime,
+                    "thumbnail_url": "mxc://example.org/small",
+                },
+            },
+        });
+        Raw::new(&event).expect("it serialises").cast_unchecked()
+    };
+    account
+        .server
+        .sync_room(
+            &account.client,
+            JoinedRoomBuilder::new(joined())
+                .add_timeline_event(file("a.SVG", Value::Null, "$a:example.org"))
+                .add_timeline_event(file("b", json!("image/svg+xml"), "$b:example.org"))
+                .add_timeline_event(file("c.txt", json!("text/plain"), "$c:example.org")),
+        )
+        .await;
+    let at = account.keys.room(joined());
+    let mut files = Vec::new();
+    for _ in 0..200 {
+        let items = timeline.items().await;
+        let rows = items
+            .iter()
+            .map(|item| row(&account.keys, at, 0, item, None));
+        files = rows
+            .filter_map(|row| row.source?.file.clone())
+            .collect::<Vec<_>>();
+        if files.len() == 3 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    let claims = files.iter().map(|file| file.drawing.is_some());
+    assert_eq!(claims.collect::<Vec<_>>(), [true, true, false]);
+    assert!(files.iter().all(|file| file.text != TextClaim::Nothing));
+
+    account.serves(format!("{DOWNLOADS}/svg"), SVG.into()).await;
+    let preview = files[0].drawing.expect("it claims to be one");
+    let held = account.load_key(preview, false).await;
+    assert_eq!(held, PreviewAnswer::Held);
+    assert_eq!(account.asked().await, Vec::<String>::new());
+    assert!(is_drawn(&account.load_key(preview, true).await));
+    let asked = [format!("{DOWNLOADS}/svg")];
+    assert_eq!(
+        account.asked().await,
+        asked,
+        "never the sender's small picture"
+    );
 }

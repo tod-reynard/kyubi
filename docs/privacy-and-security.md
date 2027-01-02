@@ -2140,6 +2140,16 @@ Row 46 also covers, since 2026-12-22, what the event declares about an
 attachment: its size and, of a picture, its width and height, measured
 from the bytes uploaded ([D290](architecture.md#decision-records)).
 
+Row 46 also covers, since 2027-01-02, the small picture that goes with
+an SVG sent at original quality
+([D1375](architecture.md#decision-records)): a second upload right
+before the SVG's, encrypted with a key of its own in an encrypted room,
+and named in the event's `info` with its size, width and height. To the
+homeserver two uploads of such sizes say that a picture with a thumbnail
+was sent. An SVG declares the size it gives itself. Row 3's fetch of an
+image's preview covers the file of an `m.file` that claims to be an SVG
+([D1376](architecture.md#decision-records)).
+
 Row 46 also covers, since 2026-12-23, a file sent to several rooms
 ([D232](architecture.md#decision-records)). Each room has its own upload
 through its own account's client and under its own permit, with a key of
@@ -3082,6 +3092,31 @@ of any other image: nothing the file said reaches the output, nor do the
 other pictures in it, such as a map of depths, and the re-parse still
 runs. A file that moves or can't be decoded is not converted. The review
 panel then lists what was found in it and offers to send it as it is.
+
+**SVG** ([D1375](architecture.md#decision-records), built 2027-01-02).
+An SVG is a text, and holds more about its author than a photo does:
+Inkscape writes the path the file was last exported to, with the user's
+name in it, Illustrator its version and the document's history, and both
+name layers as the user did. It can also name files and addresses, which
+a browser fetches.
+
+- By default the confined process draws it
+  ([D930](architecture.md#decision-records)), and the pixels are sent as
+  a lossless WebP on white. Nothing else of the file is.
+- At original quality the SVG is sent after it has been written anew
+  from what the core's lists keep: the elements, attributes and style
+  properties that resvg draws (component 232, SG-1 to SG-8). Metadata,
+  titles, comments, scripts, `foreignObject`, animation, style sheets,
+  classes, event handlers and what editors keep for themselves go; an
+  `id` stays only where something kept refers to it; an address stays
+  only where it points into the file; an embedded picture is cleaned as
+  a file of its own. The result is read again by the same rules, and
+  what they would not keep is a finding.
+- What is not drawn can stay then: a hidden layer, what lies outside the
+  edge or under another shape. So can the names of fonts. The review
+  says that the SVG itself is sent.
+- A small WebP of it goes along as its thumbnail, encrypted where the
+  room is.
 
 The fixed quantization tables of kyubi's encoder mark images as sent
 from kyubi, as Signal's and Element's re-encoders do (inferred). That is

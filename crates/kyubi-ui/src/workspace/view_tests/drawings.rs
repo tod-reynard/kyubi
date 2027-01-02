@@ -3,7 +3,8 @@
 
 //! View tests of drawings in messages (`drawings.rs`, D932, D933): a code
 //! block tagged `svg` is asked for and drawn, its code is a press away, the
-//! settings and a spoiler hold it back, and it follows the theme.
+//! settings and a spoiler hold it back, and it follows the theme. An SVG that
+//! was sent as a file does the same under its card (D1376).
 
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -17,6 +18,7 @@ use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, ActorGone, Comma
 use kyubi_matrix::account::drawings::{CodeWant, DrawnAs};
 use kyubi_matrix::account::previews::{PreviewAnswer, PreviewKey, PreviewPixels, PreviewWant};
 use kyubi_matrix::account::rows::{RoomKey, RowImage, RowKey, TimelineRow};
+use kyubi_matrix::account::texts::{NoText, WholeText};
 use kyubi_matrix::storage::AcctId;
 use tokio::sync::oneshot;
 
@@ -26,6 +28,7 @@ use super::super::media::actions::Open;
 use super::super::media_viewer::actions as viewer;
 use super::super::rich_rows::actions::ToggleSpoilers;
 use super::rich::{draw, html_row, rich, shown_with, status};
+use super::text_files::{Whole, file_row};
 use crate::snapshot::{ModelSnap, ViewerSnap};
 
 /// Two drawings that say so to themselves.
@@ -38,6 +41,10 @@ struct Asked {
     codes: Vec<CodeWant>,
     previews: Vec<PreviewWant>,
     viewed: Vec<(String, Palette, oneshot::Sender<PreviewAnswer>)>,
+    /// The cards that want the beginning of their file's text.
+    heads: usize,
+    /// The files the viewer wants the text of.
+    texts: Vec<Whole>,
 }
 
 struct Holding {
@@ -60,6 +67,11 @@ impl AccountHandle for Holding {
                 palette,
                 done,
             } => asked.viewed.push((text.0.to_string(), palette, done)),
+            Command::ViewImage { palette, done, .. } => {
+                asked.viewed.push(("a file".to_owned(), palette, done));
+            }
+            Command::PreviewTexts { wants } => asked.heads += wants.len(),
+            Command::ViewText { done, .. } => asked.texts.push(done),
             _ => {}
         }
         Ok(())
@@ -111,6 +123,16 @@ fn svg_image(key: u64, size: (u32, u32)) -> TimelineRow {
             kind: ImageKind::Other,
             drawing: true,
         });
+    }
+    row
+}
+
+/// A message with the file `fox.svg`, sent as a file.
+fn svg_file(key: u64) -> TimelineRow {
+    let mut row = file_row(key, "fox.svg");
+    let source = row.source.as_mut().and_then(Arc::get_mut);
+    if let Some(file) = source.and_then(|source| source.file.as_mut()) {
+        file.drawing = Some(PREVIEW);
     }
     row
 }
@@ -188,6 +210,40 @@ impl Room<'_> {
 
     fn keys(&mut self, keys: &str) {
         self.cx.simulate_keystrokes(keys);
+        self.settle();
+    }
+
+    /// What was asked for of the previews since this was last called: whether
+    /// each was the reader's own wish.
+    fn previews(&self) -> Vec<bool> {
+        let mut asked = self.asked.lock().unwrap_or_else(PoisonError::into_inner);
+        let asked = std::mem::take(&mut asked.previews);
+        asked.iter().map(|want| want.clicked).collect()
+    }
+
+    /// How many cards have asked for the beginning of their text.
+    fn heads(&self) -> usize {
+        self.asked
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .heads
+    }
+
+    /// What row 5's file shows: its drawing, and its text.
+    fn file(&mut self) -> (Option<&'static str>, Option<&'static str>) {
+        rich(&self.workspace, self.cx, 5).map_or_default(|rich| (rich.image, rich.text))
+    }
+
+    /// Whether `name` of row 5's file is in the frame.
+    fn sees_file(&mut self, name: &str) -> bool {
+        let name = format!("{name}-{}-5-file", self.panel);
+        self.cx.debug_bounds(name.leak()).is_some()
+    }
+
+    fn click_file(&mut self, name: &str) {
+        let name = format!("{name}-{}-5-file", self.panel);
+        let at = self.cx.debug_bounds(name.leak()).expect("it is drawn");
+        self.cx.simulate_click(at.center(), Modifiers::default());
         self.settle();
     }
 
@@ -350,7 +406,7 @@ fn the_key_shows_the_code_and_the_drawings_again(cx: &mut TestAppContext) {
     assert_eq!(room.states(5), ["code", "code"]);
     assert_eq!(room.states(6), Vec::<&str>::new());
     for (row, drawing, why) in [
-        (6, None, "Refused: the message has no drawing in its text"),
+        (6, None, "Refused: the message has no drawing"),
         (5, Some(2), "Refused: the message has no such drawing"),
     ] {
         let panel = Some(room.panel);
@@ -358,6 +414,7 @@ fn the_key_shows_the_code_and_the_drawings_again(cx: &mut TestAppContext) {
             panel,
             row: Some(row),
             drawing,
+            file: false,
         });
         assert_eq!(status(&room.workspace, room.cx).as_deref(), Some(why));
     }
@@ -758,4 +815,120 @@ fn a_drawing_shrinks_with_its_message(cx: &mut TestAppContext) {
             );
         }
     }
+}
+
+/// A file that claims to be an SVG is drawn under its card, and its text is
+/// asked for only once the reader wants that in its place (D1376). The key does
+/// the same as the button.
+#[gpui::test]
+fn an_svg_sent_as_a_file_is_drawn_and_its_text_is_a_press_away(cx: &mut TestAppContext) {
+    let mut room = room(cx, vec![svg_file(5)]);
+    assert_eq!(room.previews(), [false]);
+    assert_eq!(room.file(), (Some("loading"), None));
+    assert!(room.sees_file("drawing"), "the tile");
+
+    room.answer(PREVIEW, drawn(drawing(300, 150)));
+    assert_eq!(room.file(), (Some("shown"), None));
+    assert!(room.sees_file("drawing"));
+    assert_eq!(room.heads(), 0, "its text is not asked for");
+
+    room.click_file("drawing-code");
+    assert_eq!(room.file(), (Some("shown"), Some("loading")));
+    assert!(!room.sees_file("drawing"));
+    assert_eq!(room.heads(), 1);
+    room.keys("g z");
+    assert_eq!(room.file(), (Some("shown"), None));
+    assert!(room.sees_file("drawing"));
+    room.keys("g z");
+    assert!(!room.sees_file("drawing"));
+    assert_eq!(room.previews(), [false; 0], "nothing was asked for again");
+}
+
+/// Where the drawing is held back or fails its text stands, and a press draws
+/// it as the reader's own wish. One that is too large says so, and no press
+/// fetches it again.
+#[gpui::test]
+fn an_svg_file_that_is_not_drawn_is_text(cx: &mut TestAppContext) {
+    let mut room = room(cx, vec![svg_file(5)]);
+    room.previews();
+    for (answer, state) in [
+        (PreviewAnswer::Held, "held"),
+        (PreviewAnswer::Failed, "failed"),
+        (PreviewAnswer::Refused, "failed"),
+    ] {
+        room.answer(PREVIEW, answer);
+        assert_eq!(room.file(), (Some(state), Some("loading")));
+        assert!(!room.sees_file("drawing"));
+        room.click_file("drawing-code");
+        assert_eq!(room.previews(), [true]);
+        assert_eq!(room.file(), (Some("loading"), None));
+    }
+    room.answer(PREVIEW, PreviewAnswer::TooLarge);
+    assert_eq!(room.file(), (Some("too_large"), Some("loading")));
+    assert!(!room.sees_file("drawing-code"));
+    room.keys("g z");
+    let said = status(&room.workspace, room.cx);
+    assert_eq!(said.as_deref(), Some("Refused: the file can't be drawn"));
+    assert_eq!(room.previews(), [false; 0]);
+}
+
+/// A file that is called an SVG and is another picture shows that, in the
+/// place a picture has.
+#[gpui::test]
+fn another_picture_called_an_svg_is_shown(cx: &mut TestAppContext) {
+    let mut room = room(cx, vec![svg_file(5)]);
+    let pixels = PreviewPixels {
+        width: 40,
+        height: 20,
+        rgba: vec![128; 3200],
+        moves: None,
+    };
+    room.answer(PREVIEW, PreviewAnswer::Loaded(pixels));
+    assert_eq!(room.file(), (Some("shown"), None));
+    let name = format!("drawing-{}-5-file", room.panel);
+    let bounds = room.cx.debug_bounds(name.leak()).expect("the picture");
+    let ratio = bounds.size.width / bounds.size.height;
+    assert!((ratio - 2.).abs() < 0.05, "{bounds:?}");
+}
+
+/// The viewer opens the file as its card stands, and `m` goes between the
+/// drawing and the text. It is one file among the others all the while.
+#[gpui::test]
+fn the_viewer_shows_an_svg_files_drawing_and_its_text(cx: &mut TestAppContext) {
+    let mut room = room(cx, vec![svg_file(5), file_row(6, "fox.rs")]);
+    room.answer(PREVIEW, drawn(drawing(300, 150)));
+    room.keys("o");
+    let (what, _, done) = room.viewed().expect("the whole drawing is asked for");
+    assert_eq!(what, "a file");
+    assert!(done.send(drawn(drawing(300, 150))).is_ok());
+    room.settle();
+    let state = |room: &mut Room<'_>| {
+        let viewer = room.viewer().expect("it is open");
+        assert_eq!(
+            (viewer.row, viewer.nth, viewer.count),
+            (Some(5), Some(1), 2)
+        );
+        (viewer.image, viewer.text)
+    };
+    assert_eq!(state(&mut room), ("shown", None));
+
+    let text = |room: &Room<'_>| {
+        let mut asked = room.asked.lock().unwrap_or_else(PoisonError::into_inner);
+        asked.texts.pop().expect("its text is asked for")
+    };
+    room.keys("m");
+    assert_eq!(state(&mut room), ("loading", None));
+    let done = text(&room);
+    assert!(done.send(Ok(WholeText(Arc::from(FOX)))).is_ok());
+    room.settle();
+    assert_eq!(state(&mut room), ("shown", Some("text")));
+    room.keys("m");
+    assert!(room.viewed().is_some(), "the drawing again");
+
+    // The card shows the text, and so does the viewer.
+    room.keys("escape g z o");
+    let done = text(&room);
+    assert!(done.send(Err(NoText::Failed)).is_ok());
+    room.settle();
+    assert_eq!(state(&mut room), ("failed", None));
 }

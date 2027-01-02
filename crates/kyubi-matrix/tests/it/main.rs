@@ -237,6 +237,8 @@ mod still_tried;
 mod storage;
 #[path = "../streams.rs"]
 mod streams;
+#[path = "../svg_files.rs"]
+mod svg_files;
 #[path = "../sweep_properties.rs"]
 mod sweep_properties;
 #[path = "../sync_restart.rs"]

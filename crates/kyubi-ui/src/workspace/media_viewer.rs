@@ -325,6 +325,9 @@ enum What {
     /// A file, and whether it is a text file, and one of Markdown, by what its
     /// sender says; nothing for an image.
     File(FileKey, TextClaim),
+    /// A file that claims to be a drawing (D1376), and whether its text is
+    /// looked at in the drawing's place.
+    Drawn(FileKey, bool),
     /// A video.
     Video(FileKey),
     /// The drawing at a place among those in the message's text, of the code
@@ -354,7 +357,8 @@ impl At {
     fn text(self) -> TextClaim {
         match self.what {
             What::File(_, text) => text,
-            What::Video(_) | What::Drawing(..) => TextClaim::Nothing,
+            What::Drawn(_, true) => TextClaim::Text,
+            What::Drawn(_, false) | What::Video(_) | What::Drawing(..) => TextClaim::Nothing,
         }
     }
 
@@ -364,8 +368,34 @@ impl At {
 
     const fn file(self) -> Option<FileKey> {
         match self.what {
-            What::File(file, _) | What::Video(file) => Some(file),
+            What::File(file, _) | What::Drawn(file, _) | What::Video(file) => Some(file),
             What::Drawing(..) => None,
+        }
+    }
+
+    /// Whether it is `other`, whether or not both are looked at as a drawing or
+    /// both as its text.
+    fn is_same(self, other: Self) -> bool {
+        self.with_text(false) == other.with_text(false)
+    }
+
+    /// The same, looked at as the text it is with `text`, or as what that
+    /// draws. Nothing but a file that is drawn has both.
+    const fn with_text(self, text: bool) -> Self {
+        match self.what {
+            What::Drawn(file, _) => Self {
+                row: self.row,
+                what: What::Drawn(file, text),
+            },
+            _ => self,
+        }
+    }
+
+    /// Of a file that is drawn, whether its text is looked at.
+    const fn reads_drawing(self) -> Option<bool> {
+        match self.what {
+            What::Drawn(_, text) => Some(text),
+            _ => None,
         }
     }
 }
@@ -455,6 +485,8 @@ fn file_at(row: &TimelineRow) -> Option<At> {
         row: Some(row.key),
         what: if file.kind == FileKind::Video {
             What::Video(file.file)
+        } else if file.drawing.is_some() {
+            What::Drawn(file.file, false)
         } else {
             What::File(file.file, text)
         },
@@ -492,7 +524,7 @@ impl Workspace {
             let wanted = |at: &At| match (drawing, at.what) {
                 (None, _) => true,
                 (Some(wanted), What::Drawing(nth, _)) => nth == wanted,
-                (Some(_), What::File(..) | What::Video(_)) => false,
+                (Some(_), What::File(..) | What::Drawn(..) | What::Video(_)) => false,
             };
             Some(((account, room), all.into_iter().find(wanted)?))
         });
@@ -595,8 +627,8 @@ impl Workspace {
             model.handle.command(view).ok()
         };
         let file = match at.what {
-            What::File(file, TextClaim::Nothing) => file,
-            What::File(file, _) => {
+            What::File(file, TextClaim::Nothing) | What::Drawn(file, false) => file,
+            What::File(file, _) | What::Drawn(file, true) => {
                 let (done, answer) = oneshot::channel();
                 return Asked::Text(ask(Command::ViewText { file, room, done }).map(|()| answer));
             }
@@ -654,7 +686,11 @@ impl Workspace {
                 row: Some(row.key),
                 what: What::Drawing(drawn.drawing.nth, drawn.drawing.key),
             });
-        file_at(row).into_iter().chain(drawings).collect()
+        // A file that is drawn opens as its card stands (D1376).
+        let as_text = file_of(row)
+            .is_some_and(|file| self.file_opens_as_text(panel.raw(), place, row.key, file));
+        let file = file_at(row).map(|at| at.with_text(as_text));
+        file.into_iter().chain(drawings).collect()
     }
 
     /// The images, text files, videos and drawings `panel` has loaded, in the
@@ -682,14 +718,14 @@ impl Workspace {
     /// at either end, or `at` is not among them any more.
     fn image_beside(&self, panel: PanelId, at: At, step: Step) -> Option<At> {
         let images = self.images(panel, at.row);
-        let place = images.iter().position(|image| *image == at)?;
+        let place = images.iter().position(|image| image.is_same(at))?;
         let (place, count) = (
             u32::try_from(place).ok()?,
             u32::try_from(images.len()).ok()?,
         );
         let next = move_selection(Some(place), count, step)?;
         let next = *images.get(usize::try_from(next).ok()?)?;
-        (next != at).then_some(next)
+        (!next.is_same(at)).then_some(next)
     }
 
     /// What there is to say of the image at `at` in `panel` now.
@@ -701,7 +737,7 @@ impl Workspace {
         let row = rows.iter().find(|r| r.key == row)?;
         let images = self.images(panel, at.row);
         let file = match at.what {
-            What::File(..) | What::Video(_) => {
+            What::File(..) | What::Drawn(..) | What::Video(_) => {
                 let file = file_of(row)?;
                 let caption = match &row.content {
                     RowContent::Message { body, .. } if file.captioned => {
@@ -713,7 +749,7 @@ impl Workspace {
                 Told {
                     name: Arc::clone(&file.name),
                     caption,
-                    preview: image.map(|image| image.preview),
+                    preview: image.map(|image| image.preview).or(file.drawing),
                     declared: image.and_then(|image| image.size),
                 }
             }
@@ -728,7 +764,7 @@ impl Workspace {
         // a video's own picture.
         let image = match at.what {
             What::File(..) => row.source.as_deref()?.image,
-            What::Video(_) | What::Drawing(..) => None,
+            What::Drawn(..) | What::Video(_) | What::Drawing(..) => None,
         };
         let scene = image
             .filter(|image| {
@@ -759,7 +795,7 @@ impl Workspace {
             time: row.time,
             name: file.name.to_string(),
             caption,
-            nth: images.iter().position(|image| *image == at)? + 1,
+            nth: images.iter().position(|image| image.is_same(at))? + 1,
             count: images.len(),
             preview: preview.and_then(|place| self.preview_picture(place)),
             preview_on_white,
@@ -828,7 +864,7 @@ impl Workspace {
             },
             nth: images
                 .iter()
-                .position(|at| *at == viewer.at)
+                .position(|at| at.is_same(viewer.at))
                 .map(|at| at + 1),
             count: images.len(),
         })
@@ -1307,7 +1343,7 @@ impl MediaViewer {
         ws.accounts.get(account).is_none_or(|m| m.removed)
             || row.is_some_and(|row| {
                 let there = ws.viewed_at(self.panel, self.place, row, true);
-                !there.contains(&self.at)
+                !there.iter().any(|at| at.is_same(self.at))
             })
     }
 
@@ -1365,6 +1401,25 @@ impl MediaViewer {
         });
         if let Ok(Some((next, answer))) = next {
             self.show(next, answer, window, cx);
+            self.tell(cx);
+        }
+    }
+
+    /// `media_viewer::ToggleSource`: shows the source of a document or the
+    /// document again, or the text of a file that is drawn or its drawing
+    /// (D1376).
+    fn toggle_source(&mut self, window: &Window, cx: &mut Context<'_, Self>) {
+        if let Some(text) = self.at.reads_drawing() {
+            let (panel, place, at) = (self.panel, self.place, self.at.with_text(!text));
+            let asked = self
+                .workspace
+                .update(cx, |ws, _| ws.ask_whole(panel, place, at));
+            if let Ok(answer) = asked {
+                self.show(at, answer, window, cx);
+                self.tell(cx);
+            }
+        } else if let Some(page) = self.shown.page_mut() {
+            page.toggle_source();
             self.tell(cx);
         }
     }
@@ -2052,6 +2107,20 @@ impl MediaViewer {
                 .children(toggle)
                 .child(small(Icon::Copy, "copy_text", "Copy all of the text", copy))
         });
+        // A file that is drawn has both, whichever is looked at (D1376).
+        let of_drawing = self.at.reads_drawing().map(|text| {
+            let (which, label) = if text {
+                (Icon::Eye, "Show the drawing")
+            } else {
+                (Icon::Source, "Show the text")
+            };
+            small(
+                which,
+                "toggle_source",
+                label,
+                Box::new(actions::ToggleSource),
+            )
+        });
         div()
             .flex_none()
             .flex()
@@ -2066,6 +2135,7 @@ impl MediaViewer {
             .children(of_message)
             .children(count.map(muted))
             .children(play)
+            .children(of_drawing)
             .children(of_text)
             .children(sizes)
             .children(save)
@@ -2235,6 +2305,9 @@ impl Render for MediaViewer {
         if self.at.is_text() {
             context.add("text_file");
         }
+        if self.at.reads_drawing() == Some(false) {
+            context.add("drawn_file");
+        }
         if self.at.is_video() {
             context.add("video");
         }
@@ -2356,11 +2429,8 @@ impl Render for MediaViewer {
             .on_action(cx.listener(|this, _: &gpui_base::input::Copy, w, cx| {
                 this.copy_selected(w, cx);
             }))
-            .on_action(cx.listener(|this, _: &actions::ToggleSource, _, cx| {
-                if let Some(page) = this.shown.page_mut() {
-                    page.toggle_source();
-                    this.tell(cx);
-                }
+            .on_action(cx.listener(|this, _: &actions::ToggleSource, w, cx| {
+                this.toggle_source(w, cx);
             }))
             .on_action(cx.listener(|this, link: &actions::OpenLink, w, cx| {
                 this.open_link(link, w, cx);

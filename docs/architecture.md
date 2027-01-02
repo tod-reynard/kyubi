@@ -19888,7 +19888,7 @@ gives its author away. Kyubi draws the SVG pictures that others send
 - **What counts as one.** A file the user attaches, or forwards, that is
   well-formed XML and whose root is `svg`. Its name decides nothing. A
   compressed one is not looked into. A file that somebody sent is never
-  read for this: whether that is drawn stays with D931.
+  read for this: whether that is drawn stays with D931 and D1376.
 - **By default a picture of it is sent**, drawn by the decoding process
   under the rules for every SVG ([D930](#decision-records)) and then
   written as every picture is that is written anew
@@ -19906,9 +19906,14 @@ gives its author away. Kyubi draws the SVG pictures that others send
   `metadata`, titles and descriptions, comments, scripts, what Inkscape
   and Illustrator keep for themselves, HTML in a `foreignObject`, and
   animation. So the picture in the review, which is drawn from the
-  cleaned file, shows what the file shows. A name inside the file (`id`,
-  `class`) stays only where the file refers to it, since drawing
+  cleaned file, shows what the file shows. A name inside the file (`id`)
+  stays only where something that is kept refers to it, since drawing
   programs make them of the names of layers.
+- **No style sheet is sent.** What its rules say is written into the
+  `style` of each element they fit, in the order resvg would apply them,
+  and the sheet and every `class` go. At-rules go unread, `@media` among
+  them, so a drawing that had colours for a dark theme keeps those for a
+  light one.
 - **It names nothing outside itself.** A reference stays when it points
   into the file. An embedded JPEG, PNG, GIF or WebP stays and is cleaned
   as a file of its own. Every other address goes, and with it paths on
@@ -19917,6 +19922,9 @@ gives its author away. Kyubi draws the SVG pictures that others send
   the list would not keep is a finding, as for every file (AT-6). With
   `privacy.attachments.strip` off the SVG goes as it is, once the user
   has confirmed what was found.
+- **Words that stay** are the text that is drawn, the names of fonts,
+  the names a filter gives its steps and the languages a part is for. A
+  font's name can say which program or system wrote the file.
 - **Parts that are not drawn can stay** at original quality: a hidden
   layer, something outside the edge, and the coordinates under a shape
   that covers them. The review says so. That is how a stripped PNG keeps
@@ -19929,11 +19937,16 @@ gives its author away. Kyubi draws the SVG pictures that others send
   always as a lossless WebP, since JPEG blurs lines and letters.
 - **One that cannot be drawn goes as a file**, cleaned: too large, too
   slow, or refused by the decoding process. The review says so.
+- **One that cannot be read is never taken for clean.** Its bytes say
+  that it is an SVG, but it is larger than 8 MiB, its entities would
+  make it longer than 64 MiB, its style sheet asks for more than 20
+  million steps, or it is not well-formed. Then the parse has failed,
+  and nothing is sent (Q141).
 - **Read in the main process**, by `roxmltree` and `simplecss`, which
   resvg brings along: it is the user's own file, as for every metadata
   step ([D850](#decision-records)). A forwarded one is somebody else's.
-  Both are safe Rust without a picture decoder, and only 8 MiB are read
-  (**proposed**).
+  Both are safe Rust without a picture decoder, and the bounds above
+  hold for both (**proposed**).
 
 The core decides what is kept and how large the picture is
 ([verification.md](verification.md), component 232).
@@ -19960,9 +19973,12 @@ take no SVG for a picture.
   "Show text", and under the text "Show drawing": the same control, key
   and action as for a code block (`timeline::ToggleDrawing`, D932). What
   could not be drawn, or waits for a click, shows its text where that
-  may load, with the button that draws it.
-- **In the viewer** it opens as the drawing. `m` goes between it and the
-  text, as in a Markdown file ([D571](#decision-records)).
+  may load, with the button that draws it. Its text is fetched only once
+  it is to be shown. One that is another picture, whatever it is called,
+  is shown as that.
+- **In the viewer** it opens as the drawing, or as its text where that
+  is what the card was asked for or the drawing failed. `m` goes between
+  the two, as in a Markdown file ([D571](#decision-records)).
 
 Reason: whoever gets a diagram wants to see it, and whoever wants the
 source still has it.

@@ -355,6 +355,7 @@ pub(super) fn file(key: u64, name: &str, caption: Option<&str>, html: Option<&st
             length: None,
             captioned: caption.is_some(),
             text: kyubi_core::text_file::text_claim(name, ""),
+            drawing: None,
         });
     }
     row

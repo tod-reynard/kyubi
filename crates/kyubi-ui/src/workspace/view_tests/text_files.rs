@@ -78,6 +78,7 @@ pub(in crate::workspace) fn file_row(key: u64, name: &str) -> TimelineRow {
             length: None,
             captioned: false,
             text: text_claim(name, ""),
+            drawing: None,
         });
     }
     row

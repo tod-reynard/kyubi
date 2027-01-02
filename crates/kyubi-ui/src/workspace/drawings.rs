@@ -12,6 +12,10 @@
 //! DS-9 and DS-10): here they are only carried out. Whether the reader asked
 //! for the code is each panel's own.
 //!
+//! An SVG that was sent as a file is shown the same way, with its text in place
+//! of the code (D1376); `media.rs` draws its card, and what came of it is kept
+//! as an image's preview is.
+//!
 //! What the SVG of an image message and such a block have in common is here
 //! too: the white ground, the edge of one that goes on below, and the words
 //! about text that is not drawn.
@@ -32,19 +36,29 @@ use kyubi_core::layout::PanelId;
 use kyubi_decoder::Palette;
 use kyubi_matrix::account::drawings::DrawnAs;
 use kyubi_matrix::account::previews::PreviewKey;
-use kyubi_matrix::account::rows::{RoomKey, RowKey, TimelineRow};
+use kyubi_matrix::account::rows::{RoomKey, RowFile, RowKey, TimelineRow};
 
 use super::Workspace;
 use super::focused_row::PanelRow;
 use super::key_tip::Words;
+use super::media::file_of;
 use super::previews::Place;
 use crate::a11y::Pressable as _;
+use crate::device_px::preview_size;
 use crate::picture::{Cut, pictured_later};
 use crate::theme::{RADIUS_CONTROL, Tokens, scaled, to_rgb};
 
 /// The tile of a drawing that is waited for, in design pixels. Its size is not
 /// known yet, and it is mostly there in less than a tenth of a second.
 const TILE: (f32, f32) = (320., 120.);
+
+/// The longest a file that turns out to be another picture than an SVG is
+/// drawn on either side, in design pixels.
+const MOST: f32 = 320.;
+
+/// The place of a message's file among its drawings (D1376). None in its text
+/// has it.
+const FILE: usize = usize::MAX;
 
 pub mod actions {
     //! The drawings' action, as the keymap and the palette name it.
@@ -59,8 +73,9 @@ pub mod actions {
 
     /// Show the code of a message's drawings, or the drawings again; draw one
     /// that the room's media settings hold back; or try again to draw one that
-    /// could not be drawn (D932). With no arguments, all those of the selected
-    /// message.
+    /// could not be drawn (D932). An SVG that was sent as a file is one of
+    /// them, and its text is its code (D1376). With no arguments, all those of
+    /// the selected message.
     #[derive(Clone, PartialEq, Eq, Debug, Default, Deserialize, JsonSchema, Action)]
     #[action(namespace = timeline)]
     pub struct ToggleDrawing {
@@ -72,10 +87,13 @@ pub mod actions {
         /// absent.
         #[serde(default)]
         pub row: Option<u64>,
-        /// The drawing's place among the message's, from 0, in document
-        /// order; all of them when absent.
+        /// The drawing's place among those in the message's text, from 0, in
+        /// document order; all of them, and the message's file, when absent.
         #[serde(default)]
         pub drawing: Option<usize>,
+        /// Only the message's file.
+        #[serde(default)]
+        pub file: bool,
     }
 }
 
@@ -107,8 +125,16 @@ pub(super) struct Drawn {
     pub(super) facts: BlockFacts,
 }
 
+/// What a press is for.
+pub(super) enum Of {
+    /// A code block.
+    Code(CodeDrawing),
+    /// The message's file, by what its preview is kept under.
+    File(PreviewKey),
+}
+
 /// What a press leaves of each drawing that it is for.
-type Presses = Vec<(CodeDrawing, Pressed)>;
+type Presses = Vec<(Of, Pressed)>;
 
 /// Where a drawing stands: in panel `p`, whose view is named `view`, in the
 /// row `key` of a room of an account.
@@ -140,14 +166,31 @@ pub(super) fn palette(t: &Tokens, mode: ThemeMode) -> Palette {
     }
 }
 
-/// What the control under a block says; none where there is nothing to press.
-const fn offer_words(offer: Offer) -> Option<&'static str> {
+/// What the control under a block says, or under a `file`; none where there is
+/// nothing to press.
+const fn offer_words(offer: Offer, file: bool) -> Option<&'static str> {
     match offer {
         Offer::Nothing => None,
+        Offer::ShowCode if file => Some("Show text"),
         Offer::ShowCode => Some("Show code"),
         Offer::ShowDrawing | Offer::Draw => Some("Show drawing"),
         Offer::DrawAgain => Some("Could not be drawn. Try again"),
     }
+}
+
+/// What is said under the text of a file that no press has drawn.
+fn never_drawn(shown: &str) -> Option<&'static str> {
+    match shown {
+        "too_large" => Some("Too large to be drawn"),
+        "updated" => Some("Kyubi was updated. Start it again to see this drawing"),
+        _ => None,
+    }
+}
+
+/// How the `nth` drawing in a message's text, or else its file, is named in an
+/// element's name.
+fn which(nth: Option<usize>) -> String {
+    nth.map_or_else(|| "file".to_owned(), |nth| nth.to_string())
 }
 
 /// A block's name in a snapshot.
@@ -193,10 +236,26 @@ impl Workspace {
 
     /// What is said beside a drawing whose text may not all be drawn.
     pub(super) fn drawing_misses_text(&self) -> Div {
+        self.quiet_note("Some text may be missing")
+    }
+
+    /// Small words beside a drawing.
+    fn quiet_note(&self, words: &'static str) -> Div {
         div()
             .text_size(scaled(12.))
             .text_color(self.tokens.text_muted)
-            .child("Some text may be missing")
+            .child(words)
+    }
+
+    /// What stands under a drawing: its `offer`, and whether it `misses` text.
+    fn drawing_foot(&self, offer: Option<AnyElement>, misses: bool) -> Div {
+        div()
+            .flex()
+            .flex_row()
+            .flex_wrap()
+            .gap(scaled(10.))
+            .children(offer)
+            .when(misses, |d| d.child(self.drawing_misses_text()))
     }
 
     /// Whether panel `p` shows the code of drawing `nth` of row `key`.
@@ -204,6 +263,92 @@ impl Workspace {
         self.timeline_ui
             .get(&p)
             .is_some_and(|ui| ui.codes.contains(&(key, nth)))
+    }
+
+    /// What the core goes by for the `file` of row `key` that panel `p` shows,
+    /// and what its preview is kept under; none for one that does not claim to
+    /// be a drawing (D1376).
+    pub(super) fn file_drawing(
+        &self,
+        p: u64,
+        (account, room): (usize, RoomKey),
+        key: RowKey,
+        file: &RowFile,
+    ) -> Option<(PreviewKey, BlockFacts)> {
+        let preview = file.drawing?;
+        let facts = BlockFacts {
+            masked: false,
+            state: self.previews.code_state((account, room, preview)),
+            code_asked: self.code_asked(p, key, FILE),
+        };
+        Some((preview, facts))
+    }
+
+    /// Whether the text of the `file` of row `key` stands in panel `p`: that of
+    /// any file but one whose drawing stands in its place.
+    pub(super) fn file_text_stands(
+        &self,
+        p: u64,
+        place: (usize, RoomKey),
+        key: RowKey,
+        file: &RowFile,
+    ) -> bool {
+        self.file_drawing(p, place, key, file)
+            .is_none_or(|(_, facts)| block_shown(facts).stands == Stands::Code)
+    }
+
+    /// Whether the media viewer opens the drawn `file` of row `key` from panel
+    /// `p` on its text: where the reader asked for that, and where it could not
+    /// be drawn, since opening it would run its file again.
+    pub(super) fn file_opens_as_text(
+        &self,
+        p: u64,
+        place: (usize, RoomKey),
+        key: RowKey,
+        file: &RowFile,
+    ) -> bool {
+        self.file_drawing(p, place, key, file)
+            .is_some_and(|(_, facts)| facts.code_asked || facts.state == BlockState::Failed)
+    }
+
+    /// What stands under the card of a `file` that claims to be a drawing, asked
+    /// for if it has to be: the drawing or a tile in its place, unless its text
+    /// stands in the card, and what the core offers (D1376). None for any other
+    /// file.
+    pub(super) fn render_file_drawing(&self, at: Where, file: &RowFile) -> Option<Div> {
+        let (account, room) = at.place;
+        let (preview, facts) = self.file_drawing(at.p, at.place, at.key, file)?;
+        let place = (account, room, preview);
+        // It is asked for even where its text stands, as a block is.
+        let _shown = self.previews.draw(place, self.frames);
+        let shown = block_shown(facts);
+        let stands = shown.stands == Stands::Drawing;
+        let drawn = self.previews.drawn_as(place);
+        let misses = stands && drawn.is_some_and(|drawn| drawn.missing_text);
+        let never = never_drawn(self.previews.peek(place));
+        let offer = offer_words(shown.offer, true)
+            .filter(|_| never.is_none())
+            .map(|words| self.render_drawing_offer(at, None, words));
+        let never = never.map(|words| self.quiet_note(words).into_any_element());
+        let drawing = stands.then(|| {
+            // A column, across which it is stretched.
+            div()
+                .w_full()
+                .flex()
+                .flex_col()
+                .child(self.render_drawing(at, place, None))
+        });
+        Some(
+            div()
+                .w_full()
+                .flex()
+                .flex_col()
+                .items_start()
+                .gap(scaled(4.))
+                .min_w_0()
+                .children(drawing)
+                .child(self.drawing_foot(offer.or(never), misses)),
+        )
     }
 
     /// What the core goes by for `drawing` in `at`.
@@ -245,8 +390,8 @@ impl Workspace {
                 .previews
                 .drawn_as(place)
                 .is_some_and(|drawn| drawn.missing_text);
-        let offer =
-            offer_words(shown.offer).map(|words| self.render_drawing_offer(at, drawing, words));
+        let offer = offer_words(shown.offer, false)
+            .map(|words| self.render_drawing_offer(at, Some(drawing.nth), words));
         div()
             .flex()
             .flex_col()
@@ -259,40 +404,36 @@ impl Workspace {
                     .w_full()
                     .flex()
                     .flex_col()
-                    .child(self.render_drawing(at, place, drawing.nth))
+                    .child(self.render_drawing(at, place, Some(drawing.nth)))
                     .into_any_element(),
                 // As wide as it would be without the control under it.
                 Stands::Code => div().w_full().min_w_0().child(code()).into_any_element(),
             })
             .when(offer.is_some() || misses, |d| {
-                d.child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .flex_wrap()
-                        .gap(scaled(10.))
-                        .children(offer)
-                        .when(misses, |d| d.child(self.drawing_misses_text())),
-                )
+                d.child(self.drawing_foot(offer, misses))
             })
     }
 
-    /// The drawing at `place`, the `nth` of its message, or the tile in its
-    /// place.
-    fn render_drawing(&self, at: Where, place: Place, nth: usize) -> AnyElement {
+    /// The drawing at `place`, the `nth` in the text of its message or else the
+    /// message's file, or the tile in its place.
+    fn render_drawing(&self, at: Where, place: Place, nth: Option<usize>) -> AnyElement {
         let t = &self.tokens;
         let Where { view, p, key, .. } = at;
-        let id = format!("kyubi.panel.{view}.{p}.row.{}.drawing.{nth}", key.0);
-        let name = format!("drawing-{p}-{}-{nth}", key.0);
+        let which = which(nth);
+        let id = format!("kyubi.panel.{view}.{p}.row.{}.drawing.{which}", key.0);
+        let name = format!("drawing-{p}-{}-{which}", key.0);
         let picture = self.preview_picture(place);
         let drawn = self.previews.drawn_as(place);
-        let size = drawn.and_then(|drawn| drawn.place).map_or(TILE, |place| {
+        let size = match (drawn.and_then(|drawn| drawn.place), &picture) {
             #[expect(
                 clippy::cast_precision_loss,
                 reason = "at most 600 logical pixels (DS-13)"
             )]
-            (place.width as f32, place.height as f32)
-        });
+            (Some(place), _) => (place.width as f32, place.height as f32),
+            // A file that is another picture, whatever it is called.
+            (None, Some(picture)) => preview_size(None, Some(picture.dimensions()), MOST),
+            (None, None) => TILE,
+        };
         let frame = div()
             .id(SharedString::from(name.clone()))
             .debug_selector(move || name)
@@ -305,7 +446,7 @@ impl Workspace {
             .flex_none()
             .aspect_ratio(size.0 / size.1)
             .rounded(RADIUS_CONTROL);
-        let (Some(picture), Some(drawn)) = (picture, drawn) else {
+        let Some(picture) = picture else {
             return frame
                 .aria_label("Drawing, loading")
                 .accessibility_id(id)
@@ -317,11 +458,12 @@ impl Workspace {
         let open = super::media::actions::Open {
             panel: Some(p),
             row: Some(key.0),
-            drawing: Some(nth),
+            drawing: nth,
         };
+        let on_white = drawn.is_some_and(|drawn| self.drawing_on_white(drawn));
         frame
             .aria_label("Drawing")
-            .when(self.drawing_on_white(drawn), |d| d.bg(gpui::white()))
+            .when(on_white, |d| d.bg(gpui::white()))
             .cursor_pointer()
             .pressable(id, move |_, window: &mut Window, cx: &mut App| {
                 // The click is the drawing's, and not the row's too.
@@ -329,26 +471,30 @@ impl Workspace {
                 window.dispatch_action(Box::new(open.clone()), cx);
             })
             .child(pictured_later(picture, Cut::Rounded(RADIUS_CONTROL)).size_full())
-            .when(drawn.cut, |d| d.child(self.drawing_goes_on()))
+            .when(drawn.is_some_and(|drawn| drawn.cut), |d| {
+                d.child(self.drawing_goes_on())
+            })
             .into_any_element()
     }
 
-    /// The control under a block, which says `words`.
+    /// The control under block `nth` or else under the message's file, which
+    /// says `words`.
     fn render_drawing_offer(
         &self,
         at: Where,
-        drawing: &CodeDrawing,
+        nth: Option<usize>,
         words: &'static str,
     ) -> AnyElement {
         let t = &self.tokens;
         let Where { view, p, key, .. } = at;
-        let nth = drawing.nth;
         let toggle = actions::ToggleDrawing {
             panel: Some(p),
             row: Some(key.0),
-            drawing: Some(nth),
+            drawing: nth,
+            file: nth.is_none(),
         };
-        let name = format!("drawing-code-{p}-{}-{nth}", key.0);
+        let which = which(nth);
+        let name = format!("drawing-code-{p}-{}-{which}", key.0);
         let hover = t.text;
         div()
             .id(SharedString::from(name.clone()))
@@ -356,7 +502,7 @@ impl Workspace {
             .role(Role::Button)
             .aria_label(words)
             .pressable(
-                format!("kyubi.panel.{view}.{p}.row.{}.drawing.{nth}.code", key.0),
+                format!("kyubi.panel.{view}.{p}.row.{}.drawing.{which}.code", key.0),
                 move |_, window: &mut Window, cx: &mut App| {
                     cx.stop_propagation();
                     window.dispatch_action(Box::new(toggle.clone()), cx);
@@ -427,17 +573,29 @@ impl Workspace {
                 let (account, room) = (found.at.account, found.at.room);
                 let pooled = self.row_at(found).and_then(|row| row.pooled_html.as_ref());
                 let pooled = pooled.map(Arc::downgrade);
-                for (drawing, pressed) in presses {
+                for (of, pressed) in presses {
+                    let nth = match &of {
+                        Of::Code(drawing) => drawing.nth,
+                        Of::File(_) => FILE,
+                    };
                     let codes = &mut self.timeline_ui.entry(found.at.panel).or_default().codes;
                     if pressed.code_asked {
-                        codes.insert((found.row, drawing.nth));
+                        codes.insert((found.row, nth));
                     } else {
-                        codes.remove(&(found.row, drawing.nth));
+                        codes.remove(&(found.row, nth));
                     }
-                    if pressed.draws {
-                        let place = (account, room, drawing.key);
-                        self.previews
-                            .press_code(place, &drawing.text, pooled.clone());
+                    if !pressed.draws {
+                        continue;
+                    }
+                    match of {
+                        Of::Code(drawing) => {
+                            let place = (account, room, drawing.key);
+                            self.previews
+                                .press_code(place, &drawing.text, pooled.clone());
+                        }
+                        Of::File(preview) => {
+                            self.previews.insist((account, room, preview));
+                        }
                     }
                 }
                 // What is drawn for one panel is drawn for all.
@@ -457,15 +615,28 @@ impl Workspace {
         &self,
         action: &actions::ToggleDrawing,
     ) -> Result<(PanelRow, Presses), &'static str> {
-        const NONE: &str = "Refused: the message has no drawing in its text";
+        const NONE: &str = "Refused: the message has no drawing";
         let found = self.message_row(action.panel, action.row)?;
         let row = self.row_at(found).ok_or(NONE)?;
         let place = (found.at.account, found.at.room);
         let all = self.row_drawings(found.at.panel, place, row, true);
-        if all.is_empty() {
+        let file =
+            file_of(row).and_then(|file| self.file_drawing(found.at.panel, place, found.row, file));
+        let never = file
+            .and_then(|(preview, _)| never_drawn(self.previews.peek((place.0, place.1, preview))))
+            .is_some();
+        if never && (action.file || all.is_empty()) {
+            return Err("Refused: the file can't be drawn");
+        }
+        let file = file.filter(|_| !never && action.drawing.is_none());
+        if action.file {
+            let (preview, facts) = file.ok_or("Refused: the message's file is no drawing")?;
+            return Ok((found, vec![(Of::File(preview), pressed(facts))]));
+        }
+        if all.is_empty() && file.is_none() {
             return Err(NONE);
         }
-        if all.iter().all(|drawn| drawn.facts.masked) {
+        if file.is_none() && all.iter().all(|drawn| drawn.facts.masked) {
             return Err("Refused: a spoiler hides the drawing until it is revealed");
         }
         let presses = if let Some(nth) = action.drawing {
@@ -476,15 +647,20 @@ impl Workspace {
             if drawn.facts.masked {
                 return Err("Refused: a spoiler hides the drawing until it is revealed");
             }
-            vec![(drawn.drawing, pressed(drawn.facts))]
+            vec![(Of::Code(drawn.drawing), pressed(drawn.facts))]
         } else {
-            let facts: Vec<BlockFacts> = all.iter().map(|drawn| drawn.facts).collect();
+            let each = all
+                .into_iter()
+                .map(|drawn| (Of::Code(drawn.drawing), drawn.facts));
+            let file = file.map(|(preview, facts)| (Of::File(preview), facts));
+            let each: Vec<(Of, BlockFacts)> = each.chain(file).collect();
+            let facts: Vec<BlockFacts> = each.iter().map(|(_, facts)| *facts).collect();
             let press = key_press(&facts);
             if press == KeyPress::Nothing {
                 return Err("Refused: there is nothing to change about the drawing");
             }
-            let each = all.into_iter();
-            each.map(|drawn| (drawn.drawing, pressed_by_key(drawn.facts, press)))
+            each.into_iter()
+                .map(|(of, facts)| (of, pressed_by_key(facts, press)))
                 .collect()
         };
         Ok((found, presses))
