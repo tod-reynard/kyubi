@@ -24,20 +24,26 @@ fn read(text: &str) -> kyubi_settings::read::ReadFile {
 
 #[test]
 fn bare_yaml_1_1_booleans_are_strings() {
-    let read = read("log:\n  filter: on\ncomposer.send_key: yes\nprivacy.typing.send: true\n");
+    let read = read(
+        "advanced.logs:\n  filter: on\nwriting.composer.send_key: yes\nprivacy.activity.typing_notices: true\n",
+    );
     let top = read.top().expect("top");
-    assert_eq!(top.get("log.filter"), Some(&json!("on")));
-    assert_eq!(top.get("composer.send_key"), Some(&json!("yes")));
-    assert_eq!(top.get("privacy.typing.send"), Some(&json!(true)));
+    assert_eq!(top.get("advanced.logs.filter"), Some(&json!("on")));
+    assert_eq!(top.get("writing.composer.send_key"), Some(&json!("yes")));
+    assert_eq!(
+        top.get("privacy.activity.typing_notices"),
+        Some(&json!(true))
+    );
 }
 
 #[test]
 fn flat_nested_and_dotted_map_keys_read_as_in_the_other_formats() {
-    let text = "privacy:\n  typing.send: true\nrooms:\n  \"!r:example.org\":\n    timeline.event_visibility:\n      m.room.member: hidden\n";
+    let text = "privacy:\n  activity.typing_notices: true\nrooms:\n  \"!r:example.org\":\n    messages.timeline.event_visibility:\n      m.room.member: hidden\n";
     let read = read(text);
     assert!(read.diagnostics.is_empty(), "{:?}", read.diagnostics);
     assert_eq!(
-        read.top().and_then(|t| t.get("privacy.typing.send")),
+        read.top()
+            .and_then(|t| t.get("privacy.activity.typing_notices")),
         Some(&json!(true))
     );
     let room = Section {
@@ -47,23 +53,31 @@ fn flat_nested_and_dotted_map_keys_read_as_in_the_other_formats() {
     assert_eq!(
         read.sections
             .get(&room)
-            .and_then(|s| s.get("timeline.event_visibility")),
+            .and_then(|s| s.get("messages.timeline.event_visibility")),
         Some(&json!({ "m.room.member": "hidden" }))
     );
 }
 
 #[test]
 fn anchors_aliases_and_merge_keys_are_read() {
-    let text = "base: &b\n  send_key: ctrl-enter\ncomposer:\n  <<: *b\nprivacy.typing.send: &no false\nnotifications.enabled: *no\n";
+    let text = "base: &b\n  send_key: ctrl-enter\nwriting.composer:\n  <<: *b\nprivacy.activity.typing_notices: &no false\nnotifications.messages.enabled: *no\n";
     let read = read(text);
     let top = read.top().expect("top");
-    assert_eq!(top.get("composer.send_key"), Some(&json!("ctrl-enter")));
-    assert_eq!(top.get("notifications.enabled"), Some(&json!(false)));
+    assert_eq!(
+        top.get("writing.composer.send_key"),
+        Some(&json!("ctrl-enter"))
+    );
+    assert_eq!(
+        top.get("notifications.messages.enabled"),
+        Some(&json!(false))
+    );
 }
 
 #[test]
 fn a_duplicate_key_and_a_key_without_value_are_diagnosed() {
-    let read = read("log.filter: info\nlog:\n  filter: warn\nappearance.mode:\n");
+    let read = read(
+        "advanced.logs.filter: info\nadvanced.logs:\n  filter: warn\nappearance.colours.mode:\n",
+    );
     let mut codes: Vec<&str> = read.diagnostics.iter().map(|d| d.code).collect();
     codes.sort_unstable();
     assert_eq!(codes, ["duplicate", "duplicate", "null"]);
@@ -71,7 +85,7 @@ fn a_duplicate_key_and_a_key_without_value_are_diagnosed() {
 
 #[test]
 fn only_the_first_document_is_read_and_the_rest_is_reported() {
-    let text = "log.filter: info\n---\nlog.filter: debug\n";
+    let text = "advanced.logs.filter: info\n---\nadvanced.logs.filter: debug\n";
     let parsed = kyubi_settings::yaml::parse(text).expect("parses");
     let entries = parsed.root.entries().expect("mapping");
     assert!(
@@ -80,27 +94,30 @@ fn only_the_first_document_is_read_and_the_rest_is_reported() {
     let further = parsed.further_documents.expect("reported");
     assert!(
         text.get(further.range.start..)
-            .is_some_and(|t| t.starts_with("log.filter: debug"))
+            .is_some_and(|t| t.starts_with("advanced.logs.filter: debug"))
     );
 }
 
 #[test]
 fn a_syntax_error_has_a_position() {
-    let text = "log:\n  filter: [unclosed\n";
+    let text = "advanced.logs:\n  filter: [unclosed\n";
     let error = kyubi_settings::yaml::parse(text).expect_err("does not parse");
     assert!(error.range.start > 0, "{error:?}");
 }
 
 #[test]
 fn spans_are_bytes_after_a_bom_and_non_ascii() {
-    let text = "\u{feff}accounts.marker_tag: \"狐\"\nlog.filter: info\n";
+    let text = "\u{feff}accounts.names.tag: \"狐\"\nadvanced.logs.filter: info\n";
     let parsed = kyubi_settings::yaml::parse(text).expect("parses");
     let second = parsed
         .root
         .entries()
         .and_then(|e| e.get(1))
         .expect("two entries");
-    assert_eq!(text.get(second.key_span.clone()), Some("log.filter"));
+    assert_eq!(
+        text.get(second.key_span.clone()),
+        Some("advanced.logs.filter")
+    );
 }
 
 fn sequence(items: &[&str]) -> YamlValue {

@@ -3,7 +3,7 @@
 
 //! The order and the rows of the navigator's list
 //! ([D175](../../../../docs/architecture.md#decision-records)): the
-//! settings `navigator.sort` and `navigator.rows` of the browsed account,
+//! settings `interface.navigator.sort` and `interface.navigator.rows` of the browsed account,
 //! the actions that change them, and the line under a room's name.
 //!
 //! What each order means, which comes after which and which file a change
@@ -100,7 +100,7 @@ pub(super) fn rows_name(rows: RoomRows) -> &'static str {
 }
 
 /// The key of the setting for the order.
-pub(super) const SORT: &str = "navigator.sort";
+pub(super) const SORT: &str = "interface.navigator.sort";
 
 /// Said when a change of the order or the rows is saved and does not show.
 const OVERRULED: &str = "is saved, but a policy or a narrower setting still decides it";
@@ -580,10 +580,10 @@ impl Workspace {
     /// `navigator::SetRows`.
     pub(super) fn set_nav_row_style(&mut self, rows: RoomRows, cx: &mut Context<'_, Self>) {
         let wanted = |style: &Navigator| style.rows == rows;
-        let (in_account, in_profile) = self.nav_style_set_in("navigator.rows", cx);
+        let (in_account, in_profile) = self.nav_style_set_in("interface.navigator.rows", cx);
         let scope = write_scope(in_account, in_profile);
         self.write_nav_style(
-            ("navigator.rows", Value::from(rows_name(rows))),
+            ("interface.navigator.rows", Value::from(rows_name(rows))),
             scope,
             &wanted,
             cx,
@@ -594,7 +594,7 @@ impl Workspace {
     pub(super) fn toggle_follow(&mut self, cx: &mut Context<'_, Self>) {
         let on = !self.nav_style().follow_open_room;
         let wanted = |style: &Navigator| style.follow_open_room == on;
-        let set = ("navigator.follow_open_room", Value::from(on));
+        let set = ("interface.navigator.follow_open_room", Value::from(on));
         self.write_nav_style(set, WriteScope::Profile, &wanted, cx);
     }
 

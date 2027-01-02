@@ -28,7 +28,7 @@ use crate::write::{Edit, Target, WriteError, read_text, write_atomic};
 /// The setting that holds the groups of profiles that never run together.
 const APART: &str = "privacy.timing.apart";
 /// The setting that names the profile Kyubi starts with.
-const START_PROFILE: &str = "application.start_profile";
+const START_PROFILE: &str = "general.start.profile";
 
 fn failed(step: &'static str) -> impl FnOnce(io::Error) -> WriteError {
     move |source| WriteError::Io { step, source }

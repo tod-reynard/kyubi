@@ -57,7 +57,7 @@ impl AccountHandle for Quiet {
     }
 }
 
-/// A settings store over an empty user file, with `network.require_tor`
+/// A settings store over an empty user file, with `network.tor.required`
 /// as `require_tor`, and the test's account registered under `policy`.
 pub(super) fn settings(
     cx: &mut TestAppContext,
@@ -70,7 +70,7 @@ pub(super) fn settings(
     let _clean = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("the config directory");
     let file = if require_tor {
-        "{ \"network.require_tor\": true }"
+        "{ \"network.tor.required\": true }"
     } else {
         "{}"
     };

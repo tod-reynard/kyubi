@@ -528,7 +528,7 @@ impl FrameStep {
 }
 
 /// Decides what a run does with its log file. `to_file` is
-/// `privacy.logs.to_file` as it is in force, `key` whether the shell has the
+/// `advanced.logs.to_file` as it is in force, `key` whether the shell has the
 /// key that log files are sealed with, `open` whether a file of this run is
 /// open, and `ending` whether the run is ending; once it is, it stays so. After
 /// `Begin` and `Close` the shell asks again.

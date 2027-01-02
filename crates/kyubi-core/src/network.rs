@@ -212,7 +212,7 @@ pub closed spec fn spec_proxy_scheme_accepted(policy: NetworkPolicy, scheme: Seq
 }
 
 /// NP-2, NP-4, NP-5. The policies an account may have: only `tor` and
-/// `tor-external` for an onion homeserver or when `network.require_tor` is
+/// `tor-external` for an onion homeserver or when `network.tor.required` is
 /// on, and never `tor` on Tails or Whonix.
 pub closed spec fn spec_allowed_policies(
     host: Seq<u8>,
@@ -234,7 +234,7 @@ pub closed spec fn policy_in(set: PolicySet, policy: NetworkPolicy) -> bool {
 }
 
 /// NP-5. What onboarding preselects: `tor-external` on Tails and Whonix;
-/// elsewhere the resolved `network.default_policy` when it is among the
+/// elsewhere the resolved `network.connections.default_policy` when it is among the
 /// allowed policies, and `tor` when it is not.
 pub closed spec fn spec_preselection(
     env: Environment,
@@ -467,7 +467,7 @@ pub struct PolicyRefusals {
     /// NP-3. The policy is `tor-external` or `proxy` and it does not accept
     /// the proxy URL's scheme.
     pub proxy_scheme: bool,
-    /// NP-4. `network.require_tor` is on and the policy is `direct` or
+    /// NP-4. `network.tor.required` is on and the policy is `direct` or
     /// `proxy`.
     pub require_tor: bool,
     /// NP-5. The policy is `tor` on Tails or Whonix.
@@ -768,10 +768,10 @@ pub(crate) fn is_on_harness(homeserver: &UrlParts, harness: &[UrlParts]) -> (r: 
 /// proxy URL are accepted and whether it may have its network policy. It also
 /// says which policies the account may have and what onboarding preselects.
 /// `proxy` is the proxy URL of a `tor-external` or `proxy` account,
-/// `require_tor` the resolved `network.require_tor`, `env` the system the
+/// `require_tor` the resolved `network.tor.required`, `env` the system the
 /// markers classify as, `detect_environment` the resolved
 /// `network.tor.detect_environment`, `default_policy` the resolved
-/// `network.default_policy`, and `harness` the harness homeservers, empty
+/// `network.connections.default_policy`, and `harness` the harness homeservers, empty
 /// outside a development build under a data-root override with a harness
 /// file.
 ///
@@ -1590,7 +1590,7 @@ pub proof fn lemma_np3_socks5_and_socks4_never_accepted(policy: NetworkPolicy, s
     // Both are six bytes long; `http`, `https` and `socks5h` are not.
 }
 
-/// NP-4. Require Tor: with `network.require_tor` on, an account whose policy
+/// NP-4. Require Tor: with `network.tor.required` on, an account whose policy
 /// is `direct` or `proxy` may not start, and only `tor` and `tor-external`
 /// are offered.
 pub proof fn lemma_np4_require_tor_refuses_direct_and_proxy(
@@ -1612,7 +1612,7 @@ pub proof fn lemma_np4_require_tor_refuses_direct_and_proxy(
 {
 }
 
-/// NP-4 and EG-7 agree: with `network.require_tor` on, a `direct` or `proxy`
+/// NP-4 and EG-7 agree: with `network.tor.required` on, a `direct` or `proxy`
 /// account may not start, and no request of such an account is allowed to
 /// leave, whatever the other settings say.
 pub proof fn lemma_np4_matches_eg7(
@@ -1689,7 +1689,7 @@ pub proof fn lemma_np5_tails_and_whonix_refuse_tor(
 /// NP-5. The preselection is always an allowed policy. Off Tails and Whonix
 /// it is the default policy exactly when that is allowed, and `tor`
 /// otherwise, which happens only for a `proxy` or `direct` default with an
-/// onion homeserver or `network.require_tor`. So an account that takes the
+/// onion homeserver or `network.tor.required`. So an account that takes the
 /// preselected policy is refused by none of the rules on policies (NP-2,
 /// NP-4, NP-5).
 pub proof fn lemma_np5_preselection_is_an_allowed_policy(
@@ -1745,7 +1745,7 @@ pub proof fn lemma_np5_preselection_is_an_allowed_policy(
 }
 
 /// NP-5. What the preselection depends on: the environment, the default
-/// policy, `network.require_tor` and whether the homeserver's host ends in
+/// policy, `network.tor.required` and whether the homeserver's host ends in
 /// `.onion`, and nothing else. The account's own policy, its proxy URL and
 /// the harness list play no part, and neither does the set of allowed
 /// policies.
@@ -1959,7 +1959,7 @@ pub proof fn lemma_np7_refusal_lists_every_failed_rule(
 
 /// NP-7. The decision refuses nothing else: a `direct` account with an
 /// accepted homeserver that is not an onion address starts unless
-/// `network.require_tor` is on, whatever the environment and the proxy URL.
+/// `network.tor.required` is on, whatever the environment and the proxy URL.
 pub proof fn lemma_np7_direct_account_starts(
     homeserver: UrlModel,
     proxy: Option<UrlModel>,

@@ -28,8 +28,8 @@ use crate::actor_timelines::client_and_writer;
 
 /// How long one awaited step may take before the test fails.
 const STEP: Duration = Duration::from_secs(20);
-const SHARE: &str = "navigator.share_space_order";
-const PLACE: &str = "navigator.space_place";
+const SHARE: &str = "interface.navigator.share_space_order";
+const PLACE: &str = "interface.navigator.space_place";
 const ORDER_EVENT: &str = "org.matrix.msc3230.space_order";
 
 /// A settings store that keeps a space's own values, and whether the order is
@@ -591,8 +591,16 @@ async fn spaces_are_pinned_and_taken_off() {
     f.pin(sub, false).await;
     f.pin(elm, true).await;
     assert_eq!((f.names(), f.outside.len()), (vec!["Ash", "Elm", "Oak"], 0));
-    assert!(f.store.own(&id("Elm"), "navigator.space_tab").is_none());
-    assert!(f.store.own(&id("Sub"), "navigator.space_tab").is_none());
+    assert!(
+        f.store
+            .own(&id("Elm"), "interface.navigator.space_tab")
+            .is_none()
+    );
+    assert!(
+        f.store
+            .own(&id("Sub"), "interface.navigator.space_tab")
+            .is_none()
+    );
     assert_eq!(f.orders.sent(), []);
 
     // A pinned subspace is moved here alone.

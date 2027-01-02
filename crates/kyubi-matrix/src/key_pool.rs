@@ -17,7 +17,7 @@
 //!   the core's `ActorRecord` of each one's actor, which `ActorRecord::step`
 //!   keeps for every seat taken, rejected token and stop (KS-39), and whose
 //!   `state()` builds its `PoolMember` (KS-36); whether each account's
-//!   room-key stream is live; what reading `key_pool.enabled` gave for each
+//!   room-key stream is live; what reading `security.key_pool.enabled` gave for each
 //!   profile (`pool_enabled`, KS-34); and the rows the pool took, each with
 //!   the core's `OwnRecord` of what the account's own client last answered
 //!   for it (KS-44). It rebuilds the core's facts for every question, since
@@ -57,7 +57,7 @@
 //!   gives the account a permit changes, every own row is named, and on a
 //!   lag `retry_all` names the rows to ask it for (KS-31). The reads one
 //!   change starts for several accounts go out one account at a time, by
-//!   the core's `fan_out_schedule` (D11). Every read of `key_pool.enabled`
+//!   the core's `fan_out_schedule` (D11). Every read of `security.key_pool.enabled`
 //!   goes through `pool_switch`, and when the pool turns on, the rows
 //!   `turned_on_targets` names are asked again of all their candidates
 //!   (KS-38).
@@ -67,7 +67,7 @@
 //!   `rows_kept_at_stop` names are all that stay of the rows the pool took
 //!   (KS-40).
 //!
-//! The asker also carries out `encryption.backup_download =
+//! The asker also carries out `security.encryption.backup_download =
 //! once-and-per-message` (KS-42, D391, D773): at each sight of an
 //! undecryptable row of the account's own, `SessionFetch::row_seen` says
 //! whether the key of its session is fetched from the account's own backup
@@ -138,7 +138,7 @@ fn core_acct(acct: AcctId) -> policy::AcctId {
     policy::AcctId::new(acct.as_u128())
 }
 
-/// The core's form of `encryption.receive_from`.
+/// The core's form of `security.encryption.receive_from`.
 fn core_receive_from(r: ReceiveFrom) -> policy::ReceiveFrom {
     match r {
         ReceiveFrom::CrossSigned => policy::ReceiveFrom::CrossSigned,
@@ -383,7 +383,7 @@ enum Held {
         content: PooledContent,
         shield: Shield,
     },
-    /// `by` decrypted it, but the requester's `encryption.receive_from`
+    /// `by` decrypted it, but the requester's `security.encryption.receive_from`
     /// hides it (KS-22).
     Hidden { by: AcctId },
 }
@@ -497,7 +497,7 @@ impl Member {
 #[derive(Default)]
 struct Inner {
     members: Vec<Member>,
-    /// What reading `key_pool.enabled` last gave for each profile.
+    /// What reading `security.key_pool.enabled` last gave for each profile.
     enabled: HashMap<String, policy::EnabledRead>,
     rows: Vec<Row>,
 }
@@ -516,7 +516,7 @@ impl Inner {
     }
 
     /// Whether the pool is on for `profile`: the core's `pool_enabled` of
-    /// what reading `key_pool.enabled` last gave, `Unresolved` until the
+    /// what reading `security.key_pool.enabled` last gave, `Unresolved` until the
     /// caller has said (KS-34).
     fn enabled_for(&self, profile: &str) -> bool {
         policy::pool_enabled(
@@ -900,7 +900,7 @@ fn core_keys(keys: &[(OwnedRoomId, String)]) -> Vec<policy::ReceivedKey> {
 }
 
 /// The key pool of one process: every registered account, the profiles'
-/// `key_pool.enabled`, and the rows that wait for a key. Cheap to clone;
+/// `security.key_pool.enabled`, and the rows that wait for a key. Cheap to clone;
 /// all clones are one pool.
 #[derive(Clone, Default)]
 pub struct KeyPool {
@@ -942,7 +942,7 @@ pub(crate) struct SeatTasks {
 }
 
 impl KeyPool {
-    /// An empty pool, with `key_pool.enabled` off for every profile until
+    /// An empty pool, with `security.key_pool.enabled` off for every profile until
     /// [`KeyPool::set_enabled`] says otherwise.
     #[must_use]
     pub fn new() -> Self {
@@ -1037,7 +1037,7 @@ impl KeyPool {
         });
     }
 
-    /// Records what reading `key_pool.enabled` for `profile` gave, and does
+    /// Records what reading `security.key_pool.enabled` for `profile` gave, and does
     /// what the core's `pool_switch` of the last read and this one says
     /// (KS-38): when the pool turns off, every result the core no longer
     /// keeps is dropped at once; when it turns on, the same check runs,
@@ -1100,7 +1100,7 @@ impl KeyPool {
         self.lock().enabled_for(profile)
     }
 
-    /// The `encryption.receive_from` `acct`'s client was built with, while
+    /// The `security.encryption.receive_from` `acct`'s client was built with, while
     /// its actor holds a seat in the pool; `None` before it takes one and
     /// after it leaves.
     #[must_use]
@@ -1160,7 +1160,7 @@ impl KeyPool {
     }
 
     /// Takes a running account's actor into the pool, with the
-    /// `encryption.receive_from` its client was built with and whether
+    /// `security.encryption.receive_from` its client was built with and whether
     /// subscribing its room-key stream gave a stream (`keys_live`).
     pub(crate) fn attach(
         &self,

@@ -14,7 +14,7 @@
 //! but those five the shell reads the facts, which is I/O: the
 //! DACL through `kyubi-platform`, a directory's mode bits on Unix
 //! ([`mode_acceptable`], ST-11 and ST-12), whether a harness file exists, the
-//! `privacy.at_rest.key_storage` setting, whether a keyring store opens, the
+//! `security.lock.key_storage` setting, whether a keyring store opens, the
 //! numbers and orders in the account registry, whether the state key and the
 //! registry file are there, and whether the store refused a session as too
 //! large. For the passphrase it reads whether the root holds a `keys.enc`, the
@@ -460,7 +460,7 @@ pub struct Ace {
     pub trustee: Trustee,
 }
 
-/// The resolved `privacy.at_rest.key_storage` setting.
+/// The resolved `security.lock.key_storage` setting.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum KeyStorage {
     /// `keyring`: the OS keyring, with the passphrase where none opens.
@@ -724,7 +724,7 @@ pub fn acl_acceptable(protected: bool, dacl_present: bool, aces: &[Ace]) -> (r: 
 /// Decides which store holds kyubi's secrets. `build` is the build kind,
 /// `root` the source [`crate::dirs::choose_root`] chose, `harness_file` says
 /// whether that root holds a harness file, `setting` is the resolved
-/// `privacy.at_rest.key_storage`, `keyring_opens` says whether a keyring store
+/// `security.lock.key_storage`, `keyring_opens` says whether a keyring store
 /// can be opened, and `keys_file` whether the root holds a `keys.enc`.
 ///
 /// ST-3: the store is `FixtureFile` exactly in a development build, under a
@@ -1193,7 +1193,7 @@ pub fn folder_step(owner: FolderOwner, others: OthersMay, keeps_rights: bool, me
 
 /// Decides which storage a start goes by: what the shell passes to
 /// [`choose_secret_store`] as the setting. `setting` is the resolved
-/// `privacy.at_rest.key_storage`, `registry_exists` says whether the root holds
+/// `security.lock.key_storage`, `registry_exists` says whether the root holds
 /// the account registry, and `keys_file` whether it holds a `keys.enc`; what is
 /// said of the two at [`passphrase_start`] holds here.
 ///

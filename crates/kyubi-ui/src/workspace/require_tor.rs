@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! `network.require_tor` turned on while accounts run
+//! `network.tor.required` turned on while accounts run
 //! ([privacy-and-security.md, Network policies](../../../../docs/privacy-and-security.md#network-policies)).
 //!
 //! The account manager refuses an account that would start against the
@@ -27,9 +27,9 @@ use super::{AccountsGlobal, TOR_REQUIRED, Workspace};
 use crate::settings::SettingsGlobal;
 
 /// What the status line says when running accounts were stopped because
-/// `network.require_tor` was turned on. It names no account.
+/// `network.tor.required` was turned on. It names no account.
 pub(super) const TOR_DISCONNECTED: &str =
-    "Disconnected: network.require_tor is on, and accounts that do not use Tor may not connect";
+    "Disconnected: network.tor.required is on, and accounts that do not use Tor may not connect";
 
 /// What stopping an account in `state` for the setting takes.
 enum Stopping {
@@ -57,7 +57,7 @@ fn stopping(state: AccountState) -> Stopping {
     }
 }
 
-/// `network.require_tor` as it resolves for `profile`; none when it cannot
+/// `network.tor.required` as it resolves for `profile`; none when it cannot
 /// be read. Without a settings store it is off.
 fn setting(profile: &str, cx: &App) -> Option<bool> {
     let Some(settings) = cx.try_global::<SettingsGlobal>() else {
@@ -66,9 +66,9 @@ fn setting(profile: &str, cx: &App) -> Option<bool> {
     settings
         .0
         .stack(&kyubi_settings::store::Context::Window { profile })
-        .and_then(|stack| stack.group::<kyubi_settings::groups::Network>())
+        .and_then(|stack| stack.group::<kyubi_settings::groups::Tor>())
         .ok()
-        .map(|group| group.require_tor)
+        .map(|group| group.required)
 }
 
 /// Whether a login into `profile` is refused unless it uses Tor. A setting
@@ -84,7 +84,7 @@ pub(super) fn observe(cx: &mut Context<'_, Workspace>) -> Subscription {
 }
 
 impl Workspace {
-    /// Stops every running account `network.require_tor` refuses now, and
+    /// Stops every running account `network.tor.required` refuses now, and
     /// every login under way that it refuses. An account whose setting
     /// cannot be read goes on: the last answer stands (D322).
     pub(super) fn stop_accounts_without_tor(&mut self, cx: &mut Context<'_, Self>) {

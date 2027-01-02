@@ -344,7 +344,7 @@ async fn a_reply_that_is_newest_keeps_no_count() {
     );
 }
 
-/// `privacy.receipts.send` makes them public, but a thread's stays
+/// `privacy.activity.read_receipts` makes them public, but a thread's stays
 /// private where a `[thread]` block says so, and all do in a read-only room,
 /// or where nobody can say whether it is one (WA-2).
 #[tokio::test(flavor = "multi_thread")]

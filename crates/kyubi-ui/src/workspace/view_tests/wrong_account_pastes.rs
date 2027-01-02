@@ -82,7 +82,7 @@ impl Who {
     }
 }
 
-/// What reading `composer.paste_check` can give.
+/// What reading `writing.composer.paste_check` can give.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Read {
     OtherAccount,

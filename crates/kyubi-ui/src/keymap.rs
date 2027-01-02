@@ -423,6 +423,9 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     const SET_SEARCH: &str = "SettingsSearch > Input";
     const TL: &str = "Timeline && !Input";
     const COMPLETING: &str = "(Composer && completing) > Input";
+    // Where `enter` starts a new line, the field's own binding does it
+    // (D1193).
+    const SENDS: &str = "(Composer && (completing || !enter_breaks)) > Input";
     // While the card of who reacted, or of the emoji, is open and no dialog
     // is.
     const REACTED: &str = "(Timeline || ThreadPanel) && reactions_open && !Input";
@@ -786,11 +789,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         bare("s", navigator::OpenBelow, NAV),
         bare("i", accounts::FocusComposer, TL),
         bare("a", accounts::FocusComposer, TL),
-        all(
-            "enter",
-            accounts::composer::Send::default(),
-            "Composer > Input",
-        ),
+        all("enter", accounts::composer::Send::default(), SENDS),
         all(
             "secondary-enter",
             accounts::composer::Send { secondary: true },
@@ -2123,6 +2122,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare("shift-f", manager::ForgetAccount, AM),
             bare("c", account::Connection::default(), AM),
             bare("t", account::NewTorCircuit::default(), AM),
+            bare("i", account::ToggleCircuitAddresses, AM),
             bare("p", account::Pause::default(), AM),
             bare("shift-p", account::Resume::default(), AM),
             bare("d", account::Devices::default(), AM),
@@ -2203,6 +2203,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         all("pagedown", settings_editor::NextSection, SET_ROWS),
         bare("{", settings_editor::PrevSection, SET_ROWS),
         all("pageup", settings_editor::PrevSection, SET_ROWS),
+        bare("z", settings_editor::FoldArea, SET_ROWS),
+        bare("shift-z", settings_editor::FoldAreas, SET_ROWS),
         bare("]", settings_editor::NextTarget, SET_ROWS),
         all("right", settings_editor::NextTarget, SET_ROWS),
         bare("[", settings_editor::PrevTarget, SET_ROWS),
@@ -2420,6 +2422,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare("e", theme::Edit, ROWS),
             bare("x", theme::Reset, ROWS),
             all("delete", theme::Reset, ROWS),
+            bare("t", theme::ChooseTheme, ROWS),
             bare("f", theme::Fix, ROWS),
             bare("u", theme::UndoAll, ROWS),
             bare("p", theme::PointAt, ROWS),

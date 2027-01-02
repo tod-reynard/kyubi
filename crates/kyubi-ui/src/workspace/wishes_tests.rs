@@ -67,7 +67,7 @@ fn everything_grows_with_the_system_s_text(cx: &mut TestAppContext) {
         let bar = cx.debug_bounds("status-bar").expect("it is drawn");
         cx.update(|window, _| (window.rem_size(), bar.size.height))
     };
-    let (ws, cx) = window(r#"{ "appearance.zoom": 80 }"#, cx);
+    let (ws, cx) = window(r#"{ "appearance.size.zoom": 80 }"#, cx);
     says(SystemWindow::default(), cx);
     let (text, bar) = drawn(cx);
     assert_eq!(text, px(16. * 0.8));
@@ -110,7 +110,7 @@ fn less_transparency_counts_as_it_is_asked(cx: &mut TestAppContext) {
     }
     let config = Config::new(&[(
         "default",
-        r#"{ "appearance.theme": "sample", "appearance.accessibility.reduce_transparency": "off" }"#,
+        r#"{ "appearance.colours.theme": "sample", "appearance.accessibility.reduce_transparency": "off" }"#,
     )]);
     let theme = "name = \"Sample\"\n[window]\neffect = \"blur\"\n";
     config.write("themes/sample/theme.toml", theme);

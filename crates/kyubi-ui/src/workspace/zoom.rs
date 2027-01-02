@@ -3,7 +3,7 @@
 
 //! The interface zoom (D170, D1311): `app::ZoomIn`, `app::ZoomOut` and
 //! `app::ResetZoom` ask the core what to write and where (`zoom_write`,
-//! component 220): `appearance.zoom` in the application's file, or in the
+//! component 220): `appearance.size.zoom` in the application's file, or in the
 //! profile that sets one. `apply_appearance` reads it back and draws
 //! everything at it. It is not the zoom of a tab group
 //! (`tab_group::ToggleZoom`).
@@ -19,7 +19,7 @@ use super::status::StatusLine;
 use crate::settings::SettingsGlobal;
 
 /// The setting's key.
-const ZOOM: &str = "appearance.zoom";
+const ZOOM: &str = "appearance.size.zoom";
 
 impl Workspace {
     /// The profile that sets the zoom in force, if any does: the window's or
