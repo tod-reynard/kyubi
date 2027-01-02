@@ -3196,6 +3196,9 @@ struct OpenTimeline {
     /// Whether the account's turn to ask for its first screen has come
     /// (D333). Its forwarding task reads it, and asks for none before.
     fetched: Arc<AtomicBool>,
+    /// The first screens on their way, which that task waits for before it
+    /// asks for another.
+    filling: Filling,
 }
 
 struct Actor {
@@ -6160,6 +6163,7 @@ impl Actor {
         let typists = Arc::new(Typists::new(room, self.events.clone()));
         let roots = self.threads.roots();
         let fetched = Arc::new(AtomicBool::new(false));
+        let filling = Filling::new();
         let forward = Forward {
             room,
             room_id,
@@ -6180,6 +6184,7 @@ impl Actor {
             fills: std::sync::Mutex::default(),
             carried: std::sync::Mutex::default(),
             fetched: Arc::clone(&fetched),
+            filling: filling.clone(),
         };
         // Also where it is built again, which may show other polls.
         self.polls.watch().wait(&forward.room_id);
@@ -6199,6 +6204,7 @@ impl Actor {
                 typists,
                 known,
                 fetched,
+                filling,
             },
         );
         self.sharing.opened(room);
@@ -6304,7 +6310,8 @@ impl Actor {
             // Before the request, so that a cut which comes meanwhile is
             // filled again (EF-12).
             open.fetched.store(true, Ordering::Release);
-            let filled = self.fill_first(room, opened);
+            let on_its_way = open.filling.begin();
+            let filled = self.fill_first(room, opened, on_its_way);
             let _in_time = tokio::time::timeout_at(until, filled).await;
         }
     }
@@ -6313,20 +6320,28 @@ impl Actor {
     /// beside the commands; the answer ends with it. Where that brought
     /// nothing to show, more is loaded after it, and no command waits for
     /// that.
-    fn fill_first(&mut self, room: RoomKey, opened: Arc<Timeline>) -> oneshot::Receiver<()> {
+    fn fill_first(
+        &mut self,
+        room: RoomKey,
+        opened: Arc<Timeline>,
+        on_its_way: OnItsWay,
+    ) -> oneshot::Receiver<()> {
         let (filled, fills) = oneshot::channel();
         let busy = self.busy.raise();
         let load = self.loads.begin();
         self.beside(async move {
-            let _load = load;
             let older = fill(room, &opened).await;
             drop(busy);
             let _heard = filled.send(());
             let empty = Arc::downgrade(&opened);
             drop(opened);
-            if older {
-                fill_while_empty(room, empty).await;
-            }
+            let more = async move {
+                let _load = load;
+                if older {
+                    fill_while_empty(room, empty).await;
+                }
+            };
+            tokio::join!(more, on_its_way.shows());
         });
         fills
     }
@@ -7929,6 +7944,8 @@ struct Forward {
     /// Whether the account's turn to ask for the first screen has come
     /// (D333), as its [`OpenTimeline`] says.
     fetched: Arc<AtomicBool>,
+    /// The first screens on their way, its opening's among them.
+    filling: Filling,
 }
 
 /// How many events opening a timeline paginates back, to fill the first
@@ -7950,6 +7967,50 @@ pub(super) async fn goes_first(filled: oneshot::Receiver<()>) {
 /// How long a loaded page may take to reach the timeline, which the SDK
 /// brings it to on a task of its own.
 const PAGE_SHOWS: Duration = Duration::from_millis(250);
+
+/// How long the rows of a first screen may take to reach the timeline, before
+/// a list that was replaced meanwhile counts as short. Nobody waits for it, so
+/// it is longer than [`PAGE_SHOWS`].
+const SCREEN_SHOWS: Duration = Duration::from_secs(1);
+
+/// The first screens of one timeline that are on their way.
+#[derive(Clone)]
+struct Filling(Arc<watch::Sender<usize>>);
+
+impl Filling {
+    fn new() -> Self {
+        Self(Arc::new(watch::Sender::new(0)))
+    }
+
+    /// One is on its way, until [`OnItsWay::shows`] or a drop.
+    fn begin(&self) -> OnItsWay {
+        self.0.send_modify(|count| *count += 1);
+        OnItsWay(self.clone())
+    }
+
+    /// Whether none is on its way.
+    fn is_over(&self) -> bool {
+        *self.0.borrow() == 0
+    }
+}
+
+/// A first screen on its way.
+struct OnItsWay(Filling);
+
+impl OnItsWay {
+    /// The page has come. Its rows reach the timeline on a task of the SDK's.
+    async fn shows(self) {
+        tokio::time::sleep(SCREEN_SHOWS).await;
+    }
+}
+
+impl Drop for OnItsWay {
+    fn drop(&mut self) {
+        self.0
+            .0
+            .send_modify(|count| *count = count.saturating_sub(1));
+    }
+}
 
 /// Whether a message is among `items`, which hold day dividers too.
 fn show_a_message<'i>(items: impl IntoIterator<Item = &'i Arc<TimelineItem>>) -> bool {
@@ -8045,17 +8106,44 @@ impl Forward {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         while fills.try_join_next().is_some() {}
         let load = self.loads.begin();
+        let on_its_way = self.filling.begin();
         fills.spawn(
             async move {
-                let _load = load;
-                if fill(room, &timeline).await {
-                    let empty = Arc::downgrade(&timeline);
-                    drop(timeline);
-                    fill_while_empty(room, empty).await;
-                }
+                let older = fill(room, &timeline).await;
+                let empty = Arc::downgrade(&timeline);
+                drop(timeline);
+                let more = async move {
+                    let _load = load;
+                    if older {
+                        fill_while_empty(room, empty).await;
+                    }
+                };
+                tokio::join!(more, on_its_way.shows());
             }
             .in_current_span(),
         );
+    }
+
+    /// Asks for the first screen again where the core says so of the diffs of
+    /// `unjudged`, which left `rows` rows, once none is on its way (EF-12).
+    /// A busy account takes the diffs in late, so the answer has to stand for
+    /// the rows the timeline has by now as well.
+    async fn refill_if_short(&self, unjudged: &mut Vec<DiffKind>, rows: usize) {
+        if !self.filling.is_over() {
+            return;
+        }
+        let fetched = self.fetched.load(Ordering::Acquire);
+        let short =
+            |rows| asks_for_first_screen(unjudged, rows, usize::from(FIRST_SCREEN), fetched);
+        if short(rows)
+            && let Some(timeline) = self.timeline.upgrade()
+        {
+            let now = timeline.items().await.len();
+            if short(now) {
+                self.refill(now);
+            }
+        }
+        unjudged.clear();
     }
 
     /// Converts an item with what the pool holds for it; whether the item
@@ -8239,11 +8327,19 @@ impl Forward {
         // Whether the account is still in the room.
         let mut membership = Some(self.sdk_room.subscribe_info().map(|info| info.state()));
         let mut stream = std::pin::pin!(stream);
+        // The diffs since a first screen was last on its way. What they did
+        // to the list is judged once that is here, as one batch: a reader
+        // that falls behind meanwhile is given the rows of before.
+        let mut unjudged: Vec<DiffKind> = Vec::new();
+        let mut filling = self.filling.0.subscribe();
         loop {
             tokio::select! {
+                _ = filling.changed(), if !unjudged.is_empty() => {
+                    self.refill_if_short(&mut unjudged, mirror.len()).await;
+                }
                 diffs = stream.next() => {
                     let Some(diffs) = diffs else { break };
-                    let kinds: Vec<DiffKind> = diffs.iter().map(diff_kind).collect();
+                    unjudged.extend(diffs.iter().map(diff_kind));
                     let items = || diffs.iter().flat_map(|diff| diff_values(diff));
                     self.mention_marks.learn(&self.sdk_room, items()).await;
                     self.sealed_changes.learn(&self.sdk_room, items()).await;
@@ -8260,11 +8356,7 @@ impl Forward {
                     if !self.send(out) {
                         break;
                     }
-                    let fetched = self.fetched.load(Ordering::Acquire);
-                    let screen = usize::from(FIRST_SCREEN);
-                    if asks_for_first_screen(&kinds, mirror.len(), screen, fetched) {
-                        self.refill(mirror.len());
-                    }
+                    self.refill_if_short(&mut unjudged, mirror.len()).await;
                     if !self.refresh_roots(&mirror, &mut shown, false).await
                         || !self.name_readers(&mirror, &mut shown).await
                     {

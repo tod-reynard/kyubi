@@ -21810,10 +21810,13 @@ where the design is silent:
 - A list cut before that turn therefore stays short until the turn, a
   few seconds with several accounts (D11): asking at once would tell two
   homeservers of one action, which is what D333 is for.
-- Between `fetched` and the SDK's own answer to the first page there is
-  a moment in which a list given again still holds only the twenty rows
-  the SDK shows of a list just built. A reader that falls behind in that
-  moment asks for one page more than is needed.
+- Until the SDK's own answer to the first page is there, a list given
+  again still holds only the twenty rows the SDK shows of a list just
+  built. So while a first screen is on its way, and for a second after
+  it came, the account judges nothing: it then asks about all diffs
+  since as one batch. And since a busy account takes the diffs in late,
+  the answer has to be yes for the rows the SDK's list has at that
+  moment as well. A test on a loaded machine showed both (2027-01-02).
 
 Second statements (D77): `lemma_ef1_a_read_entry_decides_nothing` states
 G-1's two tables, each in both orders, as literal cases for EF-1, EF-2,
@@ -21851,19 +21854,21 @@ account actor gives each diff the `DiffKind` of its variant's name, and
 that `kyubi-ui` takes a batch for a replaced list when
 `refills_first_screen` says so and only then. For EF-12, by which the
 actor pages back since 2027-01-02: that the actor passes its list's
-length after the batch's last diff, not before it, and `FIRST_SCREEN`,
-and pages back when the answer is yes and only then; that the list has
-not changed again when the page is asked for; and that `fetched` is said
-when `FetchTimelines` ([D333](architecture.md#decision-records)) reaches
-the timeline and not before. For EF-11: that `kyubi-ui` asks
-`rebuild_due` with the gates the open timeline's filter was built with,
-and with the same table `claim_set` read, and sends `OpenTimeline` with
-the new claim set exactly when it says so; that nothing but the filter
-reads a timeline's claim set, on which "no answer changed, so nothing to
-rebuild" rests; and term 1, which the core cannot see:
-`default_event_filter` keeps every state event, so a state type's claim
-changes no item, and `rebuild_due` still says a rebuild is due for it.
-That errs towards one rebuild too many, never one too few.
+length after the last diff it asks about, and then, where the answer is
+yes, the length of the SDK's list, and `FIRST_SCREEN`, and pages back
+when both answers are yes and only then; that it puts the question off
+while a first screen is on its way and asks it once that is over; and
+that `fetched` is said when `FetchTimelines`
+([D333](architecture.md#decision-records)) reaches the timeline and not
+before. For EF-11: that `kyubi-ui` asks `rebuild_due` with the gates the
+open timeline's filter was built with, and with the same table
+`claim_set` read, and sends `OpenTimeline` with the new claim set
+exactly when it says so; that nothing but the filter reads a timeline's
+claim set, on which "no answer changed, so nothing to rebuild" rests;
+and term 1, which the core cannot see: `default_event_filter` keeps
+every state event, so a state type's claim changes no item, and
+`rebuild_due` still says a rebuild is due for it. That errs towards one
+rebuild too many, never one too few.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
