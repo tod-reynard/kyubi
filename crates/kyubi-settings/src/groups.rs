@@ -2023,6 +2023,44 @@ impl Default for NetworkMap {
     }
 }
 
+/// # Tasks
+///
+/// What the list of background tasks shows (D1362). Each task is listed at
+/// once, once it takes long, or not at all; none of these changes what it
+/// does.
+#[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
+#[setting(group = "interface.tasks")]
+pub struct TaskList {
+    /// # List slow tasks after
+    /// How many seconds a task takes before it is listed (0 to 3600), where
+    /// it isn't listed from its start.
+    #[setting(max_scope = "profile", keywords = ["tasks", "background", "slow", "time", "progress", "delay"])]
+    pub list_after_seconds: Within<0, 3600, 5>,
+    /// # List bulk commands from
+    /// A command on this many people, rooms, settings or messages is listed
+    /// from its start (1 to 10000), and stays after its end until you clear
+    /// it. A smaller one is listed only if it takes long. One on several that
+    /// is not done for all of them is always listed.
+    #[setting(max_scope = "profile", keywords = ["tasks", "background", "bulk", "several", "rooms", "people"])]
+    pub list_bulk_from: Within<1, 10000, 2>,
+    /// # List marking as read from
+    /// The same for marking rooms as read, counted in rooms (1 to 10000).
+    #[setting(max_scope = "profile", keywords = ["tasks", "background", "bulk", "read", "unread", "rooms"])]
+    pub list_marked_read_from: Within<1, 10000, 20>,
+    /// # List saved files from
+    /// How many megabytes a file has that is listed while it is fetched to
+    /// be saved (0 to 100000). A smaller one is never listed, however long it
+    /// takes.
+    #[setting(max_scope = "profile", keywords = ["tasks", "background", "download", "save", "file", "size"])]
+    pub list_files_from_mb: Within<0, 100_000, 0>,
+    /// # Finished tasks to keep
+    /// How many finished tasks stay on the list until you clear them (0 to
+    /// 1000). Those that were not done for everything stay up to 50 at
+    /// least, and those that were cut off always.
+    #[setting(max_scope = "profile", keywords = ["tasks", "background", "finished", "ended", "done", "keep", "history"])]
+    pub keep_ended: Within<0, 1000, 50>,
+}
+
 /// The key that sends a message.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
