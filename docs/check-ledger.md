@@ -11776,3 +11776,33 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: the test sorts the names, and passed 30 times in a row.
 - **Model**: Claude Opus 5.6 in a Claude project.
+
+### 2027-01-01, `a_faded_element_asks_the_theme` on the map's drawing, slip
+
+- **Check**: the unit test of that name in `kyubi-ui`, in a cloud
+  container, as part of the crate's whole suite.
+- **Change under test**: the network map's drawing in passes (D1280,
+  D1281).
+- **What failed**: "`workspace/network_map/draw.rs` fades an element in
+  every theme".
+- **Cause**: the test reads the source for `t.fade(`, and the drawing,
+  now a struct's methods, says `self.t.fade(`. What it draws was right.
+- **Bug**: none.
+- **Follow-up**: the drawing names the theme `t` where it fades. The
+  map's own tests, which ran after each step, don't read the source.
+- **Model**: Claude Opus 5.6 in a Claude project.
+
+### 2027-01-02, `a_faded_element_asks_the_theme` on lines between people, slip
+
+- **Check**: the same unit test, in a cloud container, as part of the
+  crate's whole suite.
+- **Change under test**: direct chats as lines between people (D1291).
+- **What failed**: "`workspace/network_map/draw.rs` fades an element in
+  every theme".
+- **Cause**: the test also takes a colour whose name ends in `d` for an
+  element, and the line's is `text_muted`. Lines have their own
+  strengths in high contrast, so what it draws was right.
+- **Bug**: none.
+- **Follow-up**: the colour has a name of its own where the line is
+  drawn.
+- **Model**: Claude Opus 5.6 in a Claude project.

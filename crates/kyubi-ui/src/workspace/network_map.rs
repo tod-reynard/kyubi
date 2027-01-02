@@ -333,7 +333,7 @@ pub(super) struct NetworkMapUi {
     builds: Reruns,
     build_task: Option<Task<()>>,
     anim_task: Option<Task<()>>,
-    pub(super) build_generation: u64,
+    build_generation: u64,
 }
 
 impl NetworkMapUi {
