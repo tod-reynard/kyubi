@@ -438,6 +438,7 @@ impl Workspace {
             .collect();
         let live: Vec<u64> = shown.iter().map(|at| at.panel.raw()).collect();
         self.drafts.seen.retain(|panel, _| live.contains(panel));
+        self.quotes.answered.retain(|panel, _| live.contains(panel));
         let places: Vec<Place> = shown.iter().map(|at| place_of(*at)).collect();
         self.drafts.unconfirm(&places);
         for at in shown {
@@ -489,6 +490,7 @@ impl Workspace {
                 self.drafts.seen.insert(panel, seen);
             }
             self.find_answered(at, cx);
+            self.read_answered(at, cx);
         }
     }
 
