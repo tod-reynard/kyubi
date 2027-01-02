@@ -4,6 +4,7 @@
 //! What the core is told of the themes, and what is made of its answer
 //! (D880, D881, D885).
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use gpui::AssetSource as _;
@@ -12,8 +13,10 @@ use kyubi_core::rich_text::Rgb;
 use kyubi_core::theme::{Need, meets};
 use kyubi_settings::Setting as _;
 use kyubi_settings::groups::{AppearanceCustom, AppearanceFrom, PartFrom};
-use kyubi_settings::theme::{SchemeKind, Token};
+use kyubi_settings::schema::FileFormat;
+use kyubi_settings::theme::{Colour, NewTheme, Part, SchemeKind, Taken, Token, save_theme};
 
+use super::draft::Draft;
 use super::library::{KYUBI, Library, Wish, bundled};
 use super::{Look, Mark, Tokens, drawn, to_rgb};
 use crate::assets::{Assets, Icon};
@@ -170,9 +173,13 @@ fn a_value_comes_from_the_first_that_has_it() {
         dark: serde_json::from_value(serde_json::json!({ "hover": "#040404" })).expect("a scheme"),
         ..AppearanceCustom::default()
     };
+    let from = AppearanceFrom {
+        dark_colours: PartFrom::try_from("other".to_owned()).expect("a theme"),
+        ..AppearanceFrom::default()
+    };
     let mixed = Wish {
         theme: "one",
-        from: [None, Some("other")],
+        from: Some(&from),
         custom: Some(&custom),
         draft: None,
     };
@@ -414,7 +421,11 @@ fn a_theme_brings_icons() {
     config.draw("other", "no-such-icon", 6);
     let library = Library::read(&config.0, None);
     let lengths = |theme: &str, from: &AppearanceFrom| -> Vec<(Icon, String)> {
-        let found = library.icons(theme, from);
+        let wish = Wish {
+            from: Some(from),
+            ..Wish::only(theme)
+        };
+        let found = library.icons(&wish);
         let length = |svg: String| svg.split("4h ").nth(1)?.chars().next().map(String::from);
         let found = found.into_iter();
         found
@@ -456,7 +467,7 @@ fn a_theme_brings_icons() {
         (path, String::from_utf8(svg.into_owned()).expect("a text"))
     };
     let (bundled, _) = load(Icon::Search);
-    crate::assets::set_theme_icons(&library.icons("mine", &own));
+    crate::assets::set_theme_icons(&library.icons(&Wish::only("mine")));
     let (path, svg) = load(Icon::Search);
     assert_ne!(path, bundled);
     assert!(
@@ -479,5 +490,198 @@ fn every_part_can_be_taken_from_any_theme_in_a_list() {
             meta.key
         );
         assert_eq!(choices.len(), 1 + bundled().listed().len(), "{}", meta.key);
+    }
+}
+
+/// What `wish` gives: the settings, and every colour of both ordinary looks.
+fn looks(
+    library: &Library,
+    wish: &Wish<'_>,
+) -> (BTreeMap<&'static str, serde_json::Value>, Vec<u32>) {
+    let (settings, _) = library.settings(wish);
+    let colours = [LIGHT, DARK].into_iter().flat_map(|look| {
+        let (colours, _) = library.colours(wish, look);
+        let all = Token::ALL.iter();
+        let all = all.map(move |token| super::rgb_hex(colours.of(*token)));
+        all.collect::<Vec<_>>()
+    });
+    (settings, colours.collect())
+}
+
+/// A theme takes parts from others by itself (D1210): what it sets wins over
+/// what it takes, and that over the rest of what it extends; it undoes what
+/// the theme it extends takes with an empty text; the user's own setting
+/// wins over both; and a take that can't be followed is told.
+#[test]
+fn a_theme_takes_parts_from_others() {
+    let config = Config::with(
+        "takes",
+        &[
+            (
+                "mine",
+                "name = \"Mine\"\nextends = \"base\"\n[dark]\naccent = \"#010101\"\n[from]\ndark_colours = \"other\"\nshape = \"\"\n",
+            ),
+            (
+                "base",
+                "name = \"Base\"\n[dark]\naccent = \"#020202\"\nlink = \"#020202\"\nhover = \"#020202\"\n[light]\nlink = \"#020203\"\n[from]\nshape = \"other\"\nfonts = \"gone\"\n",
+            ),
+            (
+                "other",
+                "name = \"Other\"\n[dark]\naccent = \"#030303\"\nlink = \"#030303\"\n[light]\nlink = \"#030304\"\n[shape]\ncorners = 21\n[from]\ndark_colours = \"mine\"\n",
+            ),
+        ],
+    );
+    let library = Library::read(&config.0, None);
+    let mine = Wish::only("mine");
+    let dark = |wish: &Wish<'_>, token| colour(&library, wish, DARK, token);
+    assert_eq!(dark(&mine, Token::Accent), 0x01_0101);
+    assert_eq!(dark(&mine, Token::Link), 0x03_0303);
+    assert_eq!(dark(&mine, Token::Hover), 0x02_0202);
+    assert_eq!(colour(&library, &mine, LIGHT, Token::Link), 0x02_0203);
+    let corners = |wish: &Wish<'_>| {
+        let (settings, _) = library.settings(wish);
+        settings.get("appearance.shape.corners").cloned()
+    };
+    assert_eq!(corners(&mine), None);
+    assert_eq!(corners(&Wish::only("base")), Some(21.into()));
+
+    let from = |taken: &str, id: &str| -> AppearanceFrom {
+        let id = PartFrom::try_from(id.to_owned()).expect("a theme");
+        match taken {
+            "shape" => AppearanceFrom {
+                shape: id,
+                ..AppearanceFrom::default()
+            },
+            _ => AppearanceFrom {
+                dark_colours: id,
+                ..AppearanceFrom::default()
+            },
+        }
+    };
+    let users = from("shape", "other");
+    let users = Wish {
+        from: Some(&users),
+        ..Wish::only("mine")
+    };
+    assert_eq!(corners(&users), Some(21.into()));
+
+    let told = |faults: Vec<super::library::Fault>| -> Vec<String> {
+        faults.into_iter().map(|fault| fault.0).collect()
+    };
+    assert_eq!(
+        told(library.colours(&mine, DARK).1),
+        ["The theme Other takes the dark colours from mine, which leads back to it"]
+    );
+    assert_eq!(
+        told(library.settings(&mine).1),
+        ["The theme Base takes the fonts from gone, and there is no such theme"]
+    );
+}
+
+/// Kyubi's own theme has every value, so a part that is taken from it has
+/// none of the chosen theme's (B1574).
+#[test]
+fn a_part_taken_from_kyubis_own_is_kyubis() {
+    let config = Config::with("kyubis", &[]);
+    let library = Library::read(&config.0, None);
+    let kyubis = || PartFrom::try_from(KYUBI.to_owned()).expect("a theme");
+    let from = AppearanceFrom {
+        light_colours: kyubis(),
+        dark_colours: kyubis(),
+        shape: kyubis(),
+        fonts: kyubis(),
+        icons: kyubis(),
+        window: kyubis(),
+    };
+    for kept in library.listed() {
+        let wish = Wish {
+            from: Some(&from),
+            ..Wish::only(&kept.id)
+        };
+        let (taken, own) = (looks(&library, &wish), looks(&library, &Wish::only(KYUBI)));
+        assert_eq!(taken, own, "{}", kept.id);
+        for look in [LIGHT, DARK] {
+            let strong = Look {
+                high_contrast: true,
+                ..look
+            };
+            let link = |wish: &Wish<'_>| colour(&library, wish, strong, Token::Link);
+            assert_eq!(link(&wish), link(&Wish::only(KYUBI)), "{}", kept.id);
+        }
+    }
+}
+
+/// What the theme editor draws for a part taken from another theme is what
+/// the saved theme gives, whoever that other one is, in the chosen theme's
+/// own file, in a copy of a built-in one and in a new theme (D1210).
+#[test]
+fn a_take_looks_the_same_once_it_is_saved() {
+    let themes = [
+        (
+            "mine",
+            "name = \"Mine\"\nextends = \"nord\"\n[dark]\naccent = \"#010101\"\nlink = \"#010101\"\nidentity = [\"#010101\"]\n[shape]\ncorners = 30\nlines = 3\n[from]\ndark_colours = \"dracula\"\n",
+        ),
+        (
+            "child",
+            "name = \"Child\"\nextends = \"mine\"\n[dark]\nlink = \"#020202\"\n[shape]\nlines = 5\n",
+        ),
+        (
+            "back",
+            "name = \"Back\"\n[dark]\nlink = \"#030303\"\n[from]\ndark_colours = \"mine\"\nshape = \"mine\"\n",
+        ),
+    ];
+    let corners = "appearance.shape.corners";
+    for (chosen, name) in [
+        ("mine", None),
+        ("mine", Some("New")),
+        ("child", None),
+        ("nord", None),
+        ("nord", Some("New")),
+    ] {
+        for other in [
+            "",
+            KYUBI,
+            "floating-cards",
+            "gruvbox",
+            "mine",
+            "child",
+            "back",
+        ] {
+            if other == chosen {
+                continue;
+            }
+            let config = Config::with("same", &themes);
+            let library = Library::read(&config.0, None);
+            let mut draft = Draft::default();
+            let takes = [Taken::DarkColours, Taken::Of(Part::Shape)];
+            for taken in takes {
+                draft.set_take(taken, Some(other.to_owned()));
+            }
+            draft.set_colour(SchemeKind::Dark, Token::Accent, Some(Colour([9, 9, 9])));
+            draft.set(corners, Some(17.into()));
+            let mut drawn = looks(&library, &Wish::only(chosen).with_draft(&draft));
+
+            let takes = takes.map(|taken| (taken, other.to_owned()));
+            let mut changes = library.taking(chosen, name.is_some(), &takes, &draft);
+            changes.extend(draft.changes());
+            let new = NewTheme {
+                name: name.unwrap_or("Copy"),
+                extends: Some(chosen),
+                format: FileFormat::Toml,
+            };
+            let id = if name.is_some() { "new" } else { chosen };
+            save_theme(&config.0, id, new, &changes).expect("saved");
+            let library = Library::read(&config.0, None);
+            let (mut settings, mut colours) = looks(&library, &Wish::only(id));
+            let what = format!("{other} in {chosen} as {id}");
+            // What is changed one by one lies over both.
+            assert_eq!(settings.remove(corners), Some(17.into()), "{what}");
+            drawn.0.remove(corners);
+            let accent = Token::ALL.iter().position(|token| *token == Token::Accent);
+            let accent = Token::ALL.len() + accent.expect("a token");
+            assert_eq!(colours[accent], 0x09_0909, "{what}");
+            colours[accent] = drawn.1[accent];
+            assert_eq!((settings, colours), drawn, "{what}");
+        }
     }
 }

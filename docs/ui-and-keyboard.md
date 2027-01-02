@@ -2423,14 +2423,19 @@ beside the theme in the settings, the new-tab panel and, with Vim keys,
   of all themes, each with its colours, where one is found by typing.
   Choosing there is saved at once.
 - **Five tabs** hold the values: Colours, Shape, Text, Icons and Window.
-  The first line of each says which theme the part comes from.
+  The first line of each says which theme the part is taken from, and
+  choosing another there is a change like any other: drawn at once, and
+  written into the theme you chose when it is saved
+  ([D1210](architecture.md#decision-records)).
 - **A colour** opens into three sliders, for lightness, colourfulness
   and hue, and a field for its text. Below stands its lowest contrast
   and the one it needs. "Fix it" makes it readable with the least change
   (D883).
 - **Every change is drawn at once** and is in no file. The foot counts
-  the changes and says where saving puts them: in a copy of the user's
-  own for a theme that comes with Kyubi. "Undo all" drops them.
+  the changes and says where saving puts them: in the chosen theme, or
+  in a copy of the user's own where that one comes with Kyubi. "Undo
+  all" drops them. A part that only the user's settings take from
+  another theme is named there, and saving puts that into the theme too.
 - **Nothing moves when a value changes.** The button at a value's end
   that takes its change back has its place there before it is drawn, and
   the foot's buttons are faint while there is nothing to save, never
@@ -8931,6 +8936,7 @@ bundled theme is used in its place. The file has:
 | `[light]`, `[dark]`, `[light_high_contrast]`, `[dark_high_contrast]` | The tokens below for each scheme, and `identity`, 1 to 24 colours for people, rooms and spaces |
 | `[identity]` | How the identity colours grow into more: `grow`, `lightness_band`, `chroma_band`, `gap`, in OKLab |
 | `[shape]` | `corners`, `panel_corners`, `round_people`, `spacing`, `gaps`, `message_cards`, `message_gaps`, `lines`, `focus_line`, `shadows`, `panel_shadows`, `raised`, `focus_mark`, as the settings `appearance.shape.*` and `appearance.focus_mark` have them |
+| `[from]` | `light_colours`, `dark_colours`, `shape`, `fonts`, `icons`, `window`, each the ID of a theme that gives what this one leaves out of that part, before the theme it extends does; `""` takes the part from nobody, whatever that one says ([D1210](architecture.md#decision-records)) |
 | `[fonts]` | `interface`, `messages` and `code`, each the name of a folder in the theme's `fonts/`, or of a font on the system; `messages` is `interface`, the interface's own, where it is left out |
 | `[icons]` | `lines`, the thickness of the icons in percent, and `emoji`, the emoji style |
 | `[window]` | `effect`, `opacity`, `navigator_opacity`, `messages_opacity`, `cards_opacity`, `overlays_opacity`, `keep_readable`, `in_high_contrast`, `system_accent`, `grain`, `picture`, `picture_fit`, as the settings `appearance.window.*` have them |
@@ -8957,7 +8963,8 @@ what that extends, then Kyubi's own. So the light colours of one theme
 go with the dark ones of another. What a theme gives of shape, fonts and
 icons takes the place of a setting's default, so the user's own setting
 wins over it, and `appearance.from.shape`, `.fonts`, `.icons` and
-`.window` take each from another theme (D886).
+`.window` take each from another theme (D886). A theme says the same for
+itself in `[from]`, and takes along what the other theme takes (D1210).
 
 **A see-through window (D884, D1000, D1008).** `effect` is `solid`,
 `wallpaper` (Mica on Windows 11), `blur`, `glass` (a blur until Kyubi

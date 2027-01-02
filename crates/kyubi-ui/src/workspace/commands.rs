@@ -405,15 +405,12 @@ impl Workspace {
         );
         needs(self.privacy_account().is_some(), &["privacy::Check"]);
         needs(self.theme_can_fix(), &["theme_editor::Fix"]);
-        needs(self.theme_can_reset(cx), &["theme_editor::Reset"]);
+        needs(self.theme_can_reset(), &["theme_editor::Reset"]);
         needs(
-            self.theme_unsaved() > 0,
-            &[
-                "theme_editor::UndoAll",
-                "theme_editor::Save",
-                "theme_editor::SaveAsNew",
-            ],
+            self.theme_can_save(cx),
+            &["theme_editor::Save", "theme_editor::SaveAsNew"],
         );
+        needs(self.theme_unsaved() > 0, &["theme_editor::UndoAll"]);
         needs(self.theme_shown_own(cx), &["theme_editor::PutAside"]);
         needs(
             self.privacy_account()

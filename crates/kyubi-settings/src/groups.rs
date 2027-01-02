@@ -16,7 +16,7 @@ use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Serialize};
 
 use crate::shape::AUTO;
-use crate::theme::Scheme;
+use crate::theme::{Part, Scheme, Taken};
 use crate::{SafeOrder, Setting};
 
 /// # Logging
@@ -497,6 +497,23 @@ pub struct AppearanceFrom {
     /// colour are used where you set none. Empty for the chosen theme's.
     #[setting(max_scope = "profile", keywords = ["theme", "mix", "window", "transparency", "mica", "blur", "grain"])]
     pub window: PartFrom,
+}
+
+impl AppearanceFrom {
+    /// The theme that the user takes `taken` from, or `None` for what the
+    /// chosen one says.
+    #[must_use]
+    pub fn theme(&self, taken: Taken) -> Option<&str> {
+        let from = match taken {
+            Taken::LightColours => &self.light_colours,
+            Taken::DarkColours => &self.dark_colours,
+            Taken::Of(Part::Shape) => &self.shape,
+            Taken::Of(Part::Fonts) => &self.fonts,
+            Taken::Of(Part::Icons) => &self.icons,
+            Taken::Of(Part::Window) => &self.window,
+        };
+        from.theme()
+    }
 }
 
 /// The name of a font family: one visible line of up to 64 characters.

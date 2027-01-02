@@ -9,8 +9,8 @@ use std::path::{Path, PathBuf};
 use serde_json::Value;
 
 use super::{
-    Colour, Given, PICTURE, ReadTheme, SchemeKind, THEMES_DIR, Token, picture, read_theme,
-    theme_file, valid_theme_id,
+    Colour, FROM, Given, IDENTITY, PICTURE, ReadTheme, SchemeKind, THEMES_DIR, Taken, Token,
+    picture, read_theme, theme_file, valid_theme_id,
 };
 use crate::edit::{EditError, EditOp, plan_at};
 use crate::here::theme_stays;
@@ -25,8 +25,13 @@ const ASIDE_DIR: &str = ".aside";
 pub enum Change {
     /// A colour of a scheme.
     Colour(SchemeKind, Token, Option<Colour>),
+    /// The identity colours of a scheme, which can only be left out here.
+    NoIdentity(SchemeKind),
     /// A setting that the theme gives (D886), by its key.
     Setting(&'static str, Option<Value>),
+    /// The id of the theme that a part is taken from, empty for nobody
+    /// (D1210).
+    From(Taken, Option<String>),
 }
 
 /// A theme that has no file yet.
@@ -73,6 +78,8 @@ pub enum SaveError {
 fn path(change: &Change) -> Result<[&'static str; 2], SaveError> {
     match change {
         Change::Colour(kind, token, _) => Ok([kind.name(), token.name()]),
+        Change::NoIdentity(kind) => Ok([kind.name(), IDENTITY]),
+        Change::From(taken, _) => Ok([FROM, taken.name()]),
         Change::Setting(key, _) => Given::ALL
             .iter()
             .find(|given| given.key == *key)
@@ -85,7 +92,7 @@ fn path(change: &Change) -> Result<[&'static str; 2], SaveError> {
 fn former_names(change: &Change) -> impl Iterator<Item = &'static str> {
     let given = match change {
         Change::Setting(key, _) => Given::ALL.iter().find(|given| given.key == *key),
-        Change::Colour(..) => None,
+        Change::Colour(..) | Change::NoIdentity(_) | Change::From(..) => None,
     };
     given.into_iter().flat_map(Given::former_names)
 }
@@ -124,6 +131,17 @@ pub fn changed(text: &str, format: FileFormat, changes: &[Change]) -> Result<Str
                     None => scheme.colours.remove(token),
                 };
                 colour.map(|colour| Value::String(colour.to_string()))
+            }
+            Change::NoIdentity(kind) => {
+                wanted.schemes.entry(*kind).or_default().identity = None;
+                None
+            }
+            Change::From(taken, id) => {
+                match id {
+                    Some(id) => wanted.from.insert(*taken, id.clone()),
+                    None => wanted.from.remove(taken),
+                };
+                id.clone().map(Value::String)
             }
             Change::Setting(key, value) => {
                 match value {

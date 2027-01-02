@@ -11,7 +11,8 @@ use schemars::{JsonSchema, Schema, SchemaGenerator};
 use serde_json::{Map, Value, json};
 
 use super::{
-    Given, IDENTITY, MAX_DESCRIPTION, MAX_IDENTITY, MAX_NAME, Part, Scheme, SchemeKind, Token,
+    FROM, Given, IDENTITY, MAX_DESCRIPTION, MAX_IDENTITY, MAX_NAME, Part, Scheme, SchemeKind,
+    Taken, Token,
 };
 use crate::schema::{enum_descriptions, plain_text};
 
@@ -90,6 +91,32 @@ fn part(part: Part) -> Value {
     })
 }
 
+/// The table that names the themes that parts are taken from (D1210).
+fn from() -> Value {
+    let parts: Map<String, Value> = Taken::ALL
+        .into_iter()
+        .map(|taken| {
+            let about = format!(
+                "The folder of the theme that gives {} where this one doesn't. \
+                 Empty for none, also where a theme that this one extends names one.",
+                taken.words()
+            );
+            let schema = json!({
+                "type": "string",
+                "pattern": "^([a-z0-9][a-z0-9_-]{0,31})?$",
+                "description": about,
+            });
+            (taken.name().to_owned(), schema)
+        })
+        .collect();
+    json!({
+        "type": "object",
+        "description": "Parts that are taken from other themes. What this theme sets itself wins.",
+        "properties": parts,
+        "additionalProperties": false,
+    })
+}
+
 /// The schema of a theme file.
 #[must_use]
 pub fn theme_schema() -> Value {
@@ -145,6 +172,7 @@ pub fn theme_schema() -> Value {
             }
             properties.insert(kind.name().to_owned(), schema);
         }
+        properties.insert(FROM.to_owned(), from());
         for each in Part::ALL {
             properties.insert(each.name().to_owned(), part(each));
         }
