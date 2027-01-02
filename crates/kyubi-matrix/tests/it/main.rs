@@ -207,6 +207,8 @@ mod readers;
 mod receipt_goes_rules;
 #[path = "../receipts.rs"]
 mod receipts;
+#[path = "../recovery_apart.rs"]
+mod recovery_apart;
 #[path = "../removal.rs"]
 mod removal;
 #[path = "../removal_effects.rs"]

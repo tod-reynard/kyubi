@@ -6330,7 +6330,7 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       their spikes and candidate decisions close).
 
 - [ ] The background tasks view: what is left
-      ([D680 to D682, D1360 to D1367](docs/architecture.md#decision-records),
+      ([D680 to D682, D1360 to D1368](docs/architecture.md#decision-records),
       [ui-and-keyboard.md](docs/ui-and-keyboard.md#tasks); the
       [plan](docs/plans/tasks-system.md)). *Problem:* some slow work is
       not in Tasks, so nobody sees how far it is or can stop it.
@@ -6339,10 +6339,6 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       way to run a job, the settings of what is listed, and two checks
       for what goes past it. *Left:*
 
-      - the keys that are fetched once a recovery key was typed in, and
-        the upload of the key backup after a sign-in, which the SDK does
-        by itself; and the actor carries out no other command of its
-        account while recovery is set up or a key is checked;
       - a file that is fetched for a new copy of it, which only its
         review shows (`copy_instead`);
       - `Command::pace` (D1364), which is written and lands by itself.

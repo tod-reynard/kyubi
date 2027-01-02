@@ -4,7 +4,8 @@
 //! Slow work that somebody else carries out and tells of, among the tasks
 //! ([D1366](../../../../../docs/architecture.md#decision-records)): an
 //! account that is removed, Kyubi's own Tor that starts, the keys that the
-//! setting up of recovery saves, and the check of an account's older photos.
+//! setting up of recovery saves or a recovery key brings back, and the check
+//! of an account's older photos.
 //! Only the last can be cancelled.
 //!
 //! Each is one step. It is listed once it is slow, and a failure is said
@@ -38,6 +39,8 @@ pub(in crate::workspace) enum Own {
     Tor,
     /// The account sets up recovery, which saves its room keys.
     Recovery,
+    /// The account fetches the room keys a recovery key opens.
+    Keys,
     /// The account checks its older photos (D584).
     Photos,
 }
@@ -47,7 +50,7 @@ impl Watched {
     /// the images of a room, and the check, which fetches too, like a file.
     pub(super) const fn kind(&self) -> Kind {
         match self.of {
-            Own::Removal(_) | Own::Tor | Own::Recovery => Kind::Images,
+            Own::Removal(_) | Own::Tor | Own::Recovery | Own::Keys => Kind::Images,
             Own::Photos => Kind::Save,
         }
     }
@@ -58,6 +61,7 @@ impl Watched {
             Own::Removal(_) => "removal",
             Own::Tor => "tor",
             Own::Recovery => "recovery",
+            Own::Keys => "keys",
             Own::Photos => "photos",
         }
     }
@@ -68,6 +72,7 @@ impl Watched {
             Own::Removal(name) => format!("Remove the account {name}"),
             Own::Tor => "Start Tor".to_owned(),
             Own::Recovery => "Set up recovery".to_owned(),
+            Own::Keys => "Fetch the keys of your messages".to_owned(),
             Own::Photos => "Check your older photos".to_owned(),
         }
     }

@@ -42,7 +42,6 @@ use kyubi_core::timeline::{DiffKind, asks_for_first_screen, refills_first_screen
 use kyubi_decoder::{Decoder, Palette};
 use matrix_sdk::config::RequestConfig;
 use matrix_sdk::encryption::identities::RequestVerificationError;
-use matrix_sdk::encryption::recovery::EnableProgress;
 use matrix_sdk::encryption::verification::{SasVerification, VerificationRequest};
 use matrix_sdk::event_handler::EventHandlerHandle;
 use matrix_sdk::room::reply::{Reply, ReplyError};
@@ -66,7 +65,7 @@ use matrix_sdk_ui::timeline::{
     EventTimelineItem, Timeline, TimelineBuilder, TimelineFocus, TimelineItem,
     TimelineReadReceiptTracking,
 };
-use secrecy::{ExposeSecret as _, SecretString};
+use secrecy::SecretString;
 use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio::task::{JoinHandle, JoinSet};
 use tracing::Instrument as _;
@@ -149,6 +148,7 @@ use super::read_only::{self, ReadOnly};
 use super::readers::{MemberChanges, ReadBy, next_members, person_in};
 use super::receipts::{ReceiptCommand, Receipts, Receiving};
 use super::received;
+use super::recovering;
 use super::removal::KeyLossFacts;
 use super::reporting::{self, ReportCommand};
 use super::requests::{self, Answered, Requests, RoomRequests};
@@ -3128,6 +3128,7 @@ pub async fn start_prepared(
             sync,
             sync_rests: None,
             settled,
+            recovering: recovering::Work::default(),
             keys,
             acct,
             naming: device::Turns::default(),
@@ -3295,6 +3296,8 @@ struct Actor {
     sync_rests: Option<bool>,
     /// The end of what the SDK does for the account's encryption at a start.
     settled: crypto::Settled,
+    /// The work on its recovery (D1368).
+    recovering: recovering::Work,
     keys: Keys,
     /// The account, for the core's permits on a device's name.
     acct: AcctId,
@@ -3751,6 +3754,15 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
         let Some(command) = actor.put_off_opening(command).await else {
             continue;
         };
+        let flows = &actor.flows;
+        let of_own_device = |flow| {
+            flows
+                .get(&flow)
+                .is_some_and(|held| held.request.is_self_verification())
+        };
+        let Some(command) = actor.recovering.holds(command, of_own_device) else {
+            continue;
+        };
         // A read-only room or account refuses here what others would see
         // (D350). Counted as busy until the command is carried out, so the
         // idle signal does not fall in between.
@@ -4064,29 +4076,17 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 let _answered = done.send(logged("cancel_verification", result));
             }
             Command::EnableRecovery { done } => {
-                let _busy = actor.busy.raise();
-                let result = actor.enable_recovery().await;
-                log_events::ended!(
-                    result.is_ok(), info | warn,
-                    name: log_events::ACCOUNT_RECOVERY_ENABLED,
-                    ok = result.is_ok()
-                );
-                let _answered = done.send(result);
+                actor.work_on_recovery(recovering::Ask::SetUp(done));
             }
             Command::RenewRecoveryKey { done } => {
-                let _busy = actor.busy.raise();
-                let result = actor.renew_recovery_key().await;
-                let _answered = done.send(logged("renew_recovery_key", result));
+                actor.work_on_recovery(recovering::Ask::NewKey(done));
             }
             Command::ResetIdentity { by_user, done } => {
                 let result = actor.reset_move(by_user).await;
                 let _answered = done.send(logged("reset_identity", result));
             }
             Command::Recover { key, done } => {
-                let _busy = actor.busy.raise();
-                let result = actor.recover(&key).await;
-                actor.own_keys(OwnKeysInput::Read).await;
-                let _answered = done.send(logged("recover", result));
+                actor.work_on_recovery(recovering::Ask::UseKey(key, done));
             }
             Command::SendReply {
                 send_as,
@@ -5189,6 +5189,9 @@ impl Actor {
                 let turn = self.reset.answer(answer);
                 self.reset_turn(turn).await;
             }
+            Incoming::RecoveryOver(ended, _busy) => {
+                self.recovery_over(ended.map(|ended| *ended)).await;
+            }
             Incoming::OwnKeysMoved => self.own_keys(OwnKeysInput::Read).await,
             Incoming::OwnKeysAnswered(number) => self.own_keys_answered(number).await,
             Incoming::ServerFacts(number, read) => self.server_facts_read(number, read),
@@ -5975,50 +5978,64 @@ impl Actor {
         self.reset.permits(crypto::recovery_status(recovery), act)
     }
 
-    /// Waits until the SDK's own work at the start has ended, unless `act` is
-    /// refused already, and asks again: that work changes the recovery state.
-    async fn may_begin(&mut self, act: RecoveryAct) -> Result<(), CryptoError> {
-        self.may_act(act)?;
-        self.settled.wait().await;
-        self.may_act(act)
-    }
-
-    async fn enable_recovery(&mut self) -> RecoveryOutcome {
-        self.may_begin(RecoveryAct::SetUp).await?;
-        let recovery = self.client.encryption().recovery();
-        let enable = recovery.enable().wait_for_backups_to_upload();
-        let mut progress = std::pin::pin!(enable.subscribe_to_progress());
-        let mut enable = std::pin::pin!(enable.into_future());
-        let enabled = loop {
-            tokio::select! {
-                enabled = &mut enable => break enabled,
-                // Of the rest the last one holds the recovery key.
-                Some(now) = progress.next() => {
-                    if let Ok(EnableProgress::BackingUp(counts)) = &now {
-                        let (saved, all) = (counts.backed_up, counts.total);
-                        let _gone = self.events.send(AccountEvent::KeysSaved { saved, all });
-                    }
-                }
-            }
+    /// Begins `ask` beside the commands (D1368), unless it is refused
+    /// already. What may not cross it waits, a reset of the identity
+    /// included, so where that stands holds until the end.
+    fn work_on_recovery(&mut self, ask: recovering::Ask) {
+        let act = match &ask {
+            recovering::Ask::SetUp(_) => RecoveryAct::SetUp,
+            recovering::Ask::NewKey(_) => RecoveryAct::NewKey,
+            recovering::Ask::UseKey(..) => RecoveryAct::UseKey,
         };
-        enabled
-            .map(crypto::recovery_key)
-            .map_err(CryptoError::at("recovery setup"))
+        let now = self.may_act(act);
+        let permits = self.reset.permits_later();
+        let mut settled = self.settled.clone();
+        let client = self.client.clone();
+        let events = self.events.clone();
+        let mut over = recovering::Over {
+            incoming: self.incoming.clone(),
+            ended: None,
+            busy: Some(self.busy.raise()),
+        };
+        self.recovering.begin();
+        self.start(async move {
+            // The SDK's own work at the start changes the recovery state, so
+            // it is waited for and the question asked again.
+            let may_begin = async {
+                now?;
+                settled.wait().await;
+                let recovery = client.encryption().recovery().state();
+                permits(crypto::recovery_status(recovery), act)
+            };
+            over.ended = Some(recovering::carry_out(&client, ask, may_begin, &events).await);
+            drop(over);
+        });
     }
 
-    /// Makes a new recovery key where recovery is set up and this device
-    /// holds every secret, which is what the SDK's `Enabled` says: secret
-    /// storage is written anew from the device's own secrets, and one that
-    /// is missing would be lost.
-    async fn renew_recovery_key(&mut self) -> RecoveryOutcome {
-        self.may_begin(RecoveryAct::NewKey).await?;
-        self.client
-            .encryption()
-            .recovery()
-            .reset_key()
-            .await
-            .map(crypto::recovery_key)
-            .map_err(CryptoError::at("new recovery key"))
+    /// Work on the account's recovery is over: answers it, and takes up what
+    /// waited for that.
+    async fn recovery_over(&mut self, ended: Option<recovering::Ended>) {
+        for command in self.recovering.over() {
+            let _taken = self.put_off.again.send(command);
+        }
+        match ended {
+            Some(recovering::Ended::SetUp(result, done)) => {
+                log_events::ended!(
+                    result.is_ok(), info | warn,
+                    name: log_events::ACCOUNT_RECOVERY_ENABLED,
+                    ok = result.is_ok()
+                );
+                let _answered = done.send(result);
+            }
+            Some(recovering::Ended::NewKey(result, done)) => {
+                let _answered = done.send(logged("renew_recovery_key", result));
+            }
+            Some(recovering::Ended::UseKey(result, done)) => {
+                self.own_keys(OwnKeysInput::Read).await;
+                let _answered = done.send(logged("recover", result));
+            }
+            None => {}
+        }
     }
 
     /// Takes the user's move in a reset of the account's identity.
@@ -6087,18 +6104,6 @@ impl Actor {
             );
             self.start(work);
         }
-    }
-
-    /// Recovers with the user's key. Under `OneShot` the SDK downloads the
-    /// whole backup inside this call (`Backups::maybe_enable_backups`).
-    async fn recover(&mut self, key: &SecretString) -> CryptoOutcome {
-        self.may_begin(RecoveryAct::UseKey).await?;
-        self.client
-            .encryption()
-            .recovery()
-            .recover(key.expose_secret())
-            .await
-            .map_err(CryptoError::at("recovery"))
     }
 
     /// As [`Self::look_at_sends`], for a room whose timeline was opened: its

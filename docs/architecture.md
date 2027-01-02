@@ -15548,6 +15548,32 @@ beyond the place where it was asked for, which the user may have left.
 Reason: it is the part that no check of the code can find (D1363), and
 the owner wants whatever takes time to be seen in Tasks.
 
+### D1368. An account goes on while its recovery is worked on (accepted)
+
+2027-01-02. The setting up of recovery saves every room key, and a
+recovery key that is typed in fetches the whole key backup. Both ran
+inside the account's own loop, so for the minutes they take the account
+opened no room and sent nothing. They run beside its commands now
+(`account/recovering.rs`), as does the making of a new recovery key.
+
+- **One at a time.** What must not cross them waits for their end, in
+  its order, as it did before: another of the three, a reset of the
+  account's identity, a verification with one of its own devices, a
+  sign-out, and the question what a removal would lose. Everything else
+  goes on.
+- **They wait rather than being refused.** A refusal would need words
+  and a second try, and the core's rule of what a reset allows (IR-17)
+  holds as it is: no reset begins meanwhile.
+- **A stop ends them**, as it did, and what waited is not answered.
+- **Tasks lists the fetching of the keys** like the setting up (D1366),
+  without a count, since matrix-sdk gives none.
+- **The upload of the backup after a sign-in isn't listed.** matrix-sdk
+  does it by itself in small parts for as long as the account runs, and
+  nobody waits for it.
+
+Reason: an account with many keys could not be used for minutes, and
+nothing said why.
+
 ### D690. A replied-to message that is not loaded is looked for (accepted as a feature; the choices listed as proposed are proposed)
 
 The owner asked on 2026-12-23 that Kyubi try harder to avoid "A message

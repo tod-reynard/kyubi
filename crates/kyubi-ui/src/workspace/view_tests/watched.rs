@@ -12,7 +12,7 @@ use std::time::Duration;
 use gpui::{Entity, TestAppContext, VisualTestContext};
 use kyubi_core::egress::NetworkPolicy;
 use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, ActorGone, Command};
-use kyubi_matrix::account::crypto::{CryptoError, RecoveryOutcome};
+use kyubi_matrix::account::crypto::{CryptoError, CryptoOutcome, RecoveryOutcome};
 use kyubi_matrix::account::rows::RoomKey;
 use kyubi_matrix::account::tor_service::TorStatus;
 use kyubi_matrix::account::waits::{WaitNow, WaitsFor};
@@ -23,13 +23,21 @@ use super::super::Workspace;
 use super::super::tasks::watched::Own;
 use super::super::verification::actions;
 use super::workspace_of;
+use crate::accounts;
 
 type Asked = Arc<Mutex<Option<oneshot::Sender<RecoveryOutcome>>>>;
+type Used = Arc<Mutex<Option<oneshot::Sender<CryptoOutcome>>>>;
 
-/// An account that sets up recovery once the test says so.
+/// An account that sets up recovery, or uses a recovery key, once the test
+/// says so.
 struct Slow {
     acct: AcctId,
     asked: Asked,
+    used: Used,
+}
+
+fn keep<T>(slot: &Mutex<Option<T>>, done: T) {
+    *slot.lock().expect("nobody panicked") = Some(done);
 }
 
 impl AccountHandle for Slow {
@@ -38,10 +46,14 @@ impl AccountHandle for Slow {
     }
 
     fn command(&self, command: Command) -> Result<(), ActorGone> {
-        if let Command::EnableRecovery { done } = command
-            && let Ok(mut asked) = self.asked.lock()
-        {
-            *asked = Some(done);
+        match command {
+            Command::EnableRecovery { done } => {
+                keep(&self.asked, done);
+            }
+            Command::Recover { done, .. } => {
+                keep(&self.used, done);
+            }
+            _ => {}
         }
         Ok(())
     }
@@ -54,20 +66,23 @@ impl AccountHandle for Slow {
 struct Shown<'a> {
     workspace: Entity<Workspace>,
     asked: Asked,
+    used: Used,
     cx: &'a mut VisualTestContext,
 }
 
 impl<'a> Shown<'a> {
     fn new(cx: &'a mut TestAppContext) -> Self {
-        let asked = Asked::default();
+        let (asked, used) = (Asked::default(), Used::default());
         let account = Slow {
             acct: AcctId::new_random(),
             asked: Arc::clone(&asked),
+            used: Arc::clone(&used),
         };
         let (workspace, cx) = workspace_of(cx, vec![Arc::new(account)]);
         Self {
             workspace,
             asked,
+            used,
             cx,
         }
     }
@@ -183,6 +198,35 @@ fn recovery_says_how_many_keys_are_saved(cx: &mut TestAppContext) {
     let listed = w.listed();
     assert!(listed[0].starts_with("recovery missed: Set up recovery: "));
     assert!(!listed[0].contains("saved"), "{listed:?}");
+}
+
+/// The keys that a recovery key opens are listed while they are fetched, once
+/// that is slow, and nothing of them where it was not.
+#[gpui::test]
+fn the_keys_a_recovery_key_opens_are_listed(cx: &mut TestAppContext) {
+    let mut w = Shown::new(cx);
+    let recover = |w: &mut Shown<'_>| {
+        w.workspace.update(w.cx, |ws, cx| {
+            let (account, key) = (1, "made up".to_owned());
+            ws.recover(&accounts::Recover { account, key }, cx);
+        });
+        let used = w.used.lock().expect("nobody panicked").take();
+        used.expect("it was asked")
+    };
+    let used = recover(&mut w);
+    w.wait(1);
+    assert_eq!(w.listed(), [""; 0], "not at once");
+    let _heard = used.send(Ok(()));
+    w.wait(6);
+    assert_eq!(w.listed(), [""; 0], "it was quick");
+
+    let used = recover(&mut w);
+    w.wait(6);
+    let line = "keys running: Fetch the keys of your messages: Loading for";
+    assert!(w.listed()[0].starts_with(line), "{:?}", w.listed());
+    let _heard = used.send(Ok(()));
+    w.wait(3);
+    assert_eq!(w.listed(), [""; 0], "gone soon after it is done");
 }
 
 /// The removal of an account is listed by the account's name, and stays when

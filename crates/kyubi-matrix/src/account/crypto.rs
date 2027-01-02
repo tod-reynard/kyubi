@@ -470,6 +470,12 @@ pub(super) enum Incoming {
     Ended(FlowKey),
     /// A call of the account's identity reset ended.
     Reset(super::identity_reset::Answer),
+    /// Work on the account's recovery is over, and how it ended unless it
+    /// broke off.
+    RecoveryOver(
+        Option<Box<super::recovering::Ended>>,
+        Option<super::actor::BusyGuard>,
+    ),
     /// Something changed that says whether the account asks for its own keys
     /// again (D393).
     OwnKeysMoved,

@@ -105,6 +105,7 @@ pub mod read_only;
 mod readers;
 pub mod receipts;
 mod received;
+mod recovering;
 pub mod removal;
 pub mod reporting;
 pub mod requests;

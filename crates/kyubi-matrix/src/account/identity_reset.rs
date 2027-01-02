@@ -213,6 +213,18 @@ impl Reset {
         })
     }
 
+    /// [`Self::permits`], to be asked later, for work during which the reset
+    /// stays where it is.
+    pub(super) fn permits_later(
+        &self,
+    ) -> impl FnOnce(RecoveryStatus, RecoveryAct) -> Result<(), CryptoError> + Send + use<> {
+        let stays = Self {
+            stage: self.stage,
+            handle: None,
+        };
+        move |recovery, act| stays.permits(recovery, act)
+    }
+
     /// Takes a move of the user's. `verifying` is whether a verification
     /// between the account's own devices is going.
     pub(super) fn take(
@@ -227,8 +239,8 @@ impl Reset {
             return Err(CryptoError::NotAllowed);
         }
         let (input, password) = match by_user {
-            // Setting recovery up and using it run inside the actor's own
-            // loop, so none is going while this move is handled.
+            // A move waits while recovery is set up or used
+            // (`super::recovering`), so none is going while it is handled.
             ResetMove::Confirm => (
                 ResetInput::Confirm {
                     verifying,

@@ -2523,8 +2523,11 @@ bottom dock, and the button in the [status bar](#the-status-bar) or
 - **What nobody can stop** is listed once it is slow, without buttons
   ([D1366](architecture.md#decision-records)): an account that is
   removed, with the step it is at; Kyubi's own Tor that starts, with its
-  percentage, where an account of the window uses it; and the setting up
-  of recovery, with how many room keys are saved.
+  percentage, where an account of the window uses it; the setting up of
+  recovery, with how many room keys are saved; and the keys of older
+  messages that are fetched once a recovery key was typed in. The
+  account can be used meanwhile
+  ([D1368](architecture.md#decision-records)).
 - **What the user waits for on screen** is listed once it is slow, one
   line for all of a kind in an account: the messages of rooms that open
   or are read further back, a search in older messages, and a room that
