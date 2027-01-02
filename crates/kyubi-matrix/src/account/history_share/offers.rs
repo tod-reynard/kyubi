@@ -1405,9 +1405,9 @@ async fn download(reader: &Reader, file: &EncryptedFile) -> Result<Vec<u8>, Fetc
         kyubi_net::DownloadError::TooLong | kyubi_net::DownloadError::Status(404 | 410) => {
             FetchEnd::FailedForGood
         }
-        kyubi_net::DownloadError::Status(_) | kyubi_net::DownloadError::Failed => {
-            FetchEnd::FailedForNow
-        }
+        kyubi_net::DownloadError::Status(_)
+        | kyubi_net::DownloadError::NotReached
+        | kyubi_net::DownloadError::Failed => FetchEnd::FailedForNow,
     })
 }
 

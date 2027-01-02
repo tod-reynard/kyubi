@@ -205,6 +205,9 @@ fn refusal(why: NoRestart) -> &'static str {
         NoRestart::BadAddress => {
             "Refused: that is no address of a proxy, such as socks5h://127.0.0.1:9050"
         }
+        NoRestart::ExitTaken => {
+            "Refused: another account has that VPN exit, or that is not known. Pick another one"
+        }
         NoRestart::NoAccount => "Refused: the list of accounts could not be read",
         NoRestart::Held => {
             "Refused: the account's new connection could not be saved. Change its connection \

@@ -31,6 +31,7 @@ use super::account_manager::manager_actions as manager;
 use super::connection_form::ConnectionForm;
 use super::deed_dialog::{DeedDialog, Out};
 use super::devices_sheet::DevicesSheet;
+use super::exits::{NEEDS_THE_VPN, WHAT_IT_HIDES};
 use super::questions::Answer;
 use crate::theme::scaled;
 use crate::views::ViewKind;
@@ -71,6 +72,16 @@ pub mod actions {
     #[derive(Clone, Default, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
     #[action(namespace = account)]
     pub struct NewTorCircuit {
+        /// The account, as in `account::Edit`.
+        #[serde(default)]
+        pub account: Option<usize>,
+    }
+
+    /// Reconnect an account that has a VPN exit through another exit of the
+    /// same list, which no other account has.
+    #[derive(Clone, Default, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+    #[action(namespace = account)]
+    pub struct NewExit {
         /// The account, as in `account::Edit`.
         #[serde(default)]
         pub account: Option<usize>,
@@ -216,6 +227,9 @@ const fn connected_words(policy: NetworkPolicy) -> &'static str {
     }
 }
 
+/// How it is connected while it has an exit of its own (D1390).
+const THROUGH_AN_EXIT: &str = "Connected through a VPN exit of its own.";
+
 /// What the page says of new circuits (D542).
 const NEW_CIRCUIT: &str = "A new circuit reaches the homeserver from another Tor exit. The \
      homeserver still knows the account, and Tor keeps the relay it enters through.";
@@ -313,6 +327,7 @@ impl Workspace {
         if self.palette.is_some() {
             self.close_palette(window, cx);
         }
+        self.exits.open.remove(&panel);
         self.select_in_manager(panel, account);
         self.data_revision += 1;
         cx.notify();
@@ -491,7 +506,7 @@ impl Workspace {
 
     /// One section of the page: its heading, what it is about, and what can
     /// be done.
-    fn section(
+    pub(super) fn section(
         &self,
         base: &str,
         name: &'static str,
@@ -588,6 +603,19 @@ impl Workspace {
                 actions::NewTorCircuit::default(),
             ));
         }
+        let exit = self.exit_of(account, cx);
+        if exit.is_some() && !stopped {
+            answers.push(Answer::plain(
+                "new_exit",
+                "New exit".to_owned(),
+                actions::NewExit::default(),
+            ));
+        }
+        answers.push(Answer::plain(
+            "vpn_exits",
+            "VPN exits…".to_owned(),
+            super::exits_sheet::actions::Open,
+        ));
         let state = if self.reroutes.runs(account) {
             note("state", Role::Status, "Reconnecting…")
         } else if stopped {
@@ -596,9 +624,18 @@ impl Workspace {
             note("state", Role::Status, rests)
         } else if no_tor {
             note("state", Role::Alert, NO_TOR)
+        } else if exit.is_some() {
+            note("state", Role::Paragraph, THROUGH_AN_EXIT)
         } else {
             note("state", Role::Paragraph, connected_words(policy))
         };
+        let exit = exit.map(|mark| {
+            [
+                self.exit_line(&format!("{base}.connection"), &mark),
+                note("exit_hides", Role::Note, WHAT_IT_HIDES),
+                note("exit_needs_vpn", Role::Note, NEEDS_THE_VPN),
+            ]
+        });
         self.section(
             base,
             "connection",
@@ -609,6 +646,7 @@ impl Workspace {
                 .flex_col()
                 .gap(scaled(6.))
                 .child(state)
+                .children(exit.into_iter().flatten())
                 .children(circuits.then(|| note("circuit", Role::Note, NEW_CIRCUIT)))
                 .child(self.answers(p, base, answers, &[])),
         )

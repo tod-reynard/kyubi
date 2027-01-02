@@ -22,6 +22,7 @@ use kyubi_core::add_account::HopWarnings;
 use kyubi_core::egress::NetworkPolicy;
 use kyubi_matrix::account::advice::Offer;
 use kyubi_matrix::storage;
+use kyubi_matrix::storage::exits::{ExitMark, Seeker};
 
 use super::Workspace;
 use super::account_page::over_tor;
@@ -30,6 +31,7 @@ use super::add_account::{
     next_connection,
 };
 use super::add_account_view::{endpoint_label, hop_notes, route};
+use super::exits::FormExit;
 use super::questions::Answer;
 use crate::accounts::{AccountModel, AccountsGlobal, Text};
 
@@ -88,6 +90,8 @@ pub(super) struct ConnectionForm {
     filled: Option<String>,
     /// The address of a proxy.
     proxy: Entity<InputState>,
+    /// The VPN exit the address of a proxy was filled in with.
+    pub(super) exit: FormExit,
     /// Why nothing was changed at the last try.
     problem: Option<SharedString>,
     /// What is drawn follows what is typed.
@@ -95,8 +99,13 @@ pub(super) struct ConnectionForm {
 }
 
 impl ConnectionForm {
+    /// The connection chosen.
+    pub(super) const fn chosen(&self) -> NetworkPolicy {
+        self.chosen
+    }
+
     /// The field for the address `policy` connects through.
-    fn endpoint(&self, policy: NetworkPolicy) -> Option<&Entity<InputState>> {
+    pub(super) fn endpoint(&self, policy: NetworkPolicy) -> Option<&Entity<InputState>> {
         match policy {
             NetworkPolicy::TorExternal => Some(&self.socks),
             NetworkPolicy::Proxy => Some(&self.proxy),
@@ -110,7 +119,19 @@ impl ConnectionForm {
         Some(endpoint_typed(self.chosen, field, cx))
     }
 
+    /// The VPN exit the form says now.
+    fn exit(&self, cx: &gpui::App) -> Option<&ExitMark> {
+        if self.chosen != NetworkPolicy::Proxy {
+            return None;
+        }
+        self.exit.at(&self.address(cx)?)
+    }
+
     fn warnings(&self, cx: &gpui::App) -> Option<HopWarnings> {
+        // The way to a VPN's own exit lies inside the VPN.
+        if self.exit(cx).is_some() {
+            return None;
+        }
         let address = self.address(cx)?;
         let unchanged =
             self.chosen == NetworkPolicy::TorExternal && self.filled.as_ref() == Some(&address);
@@ -124,7 +145,9 @@ impl ConnectionForm {
         if address.as_ref().is_some_and(String::is_empty) {
             return Err(add_account::Problem::Endpoint.text().into());
         }
-        Ok(network(self.chosen, address.unwrap_or_default()))
+        Ok(self
+            .exit
+            .named(network(self.chosen, address.unwrap_or_default())))
     }
 
     #[cfg(test)]
@@ -151,6 +174,8 @@ pub struct ConnectionSnap {
     /// What the form warns of about that address: `resolves_name` and
     /// `clear_hop`.
     pub warnings: Vec<&'static str>,
+    /// Whether that address is a VPN exit picked from a list.
+    pub exit: bool,
     /// Whether the last try changed nothing.
     pub problem: bool,
 }
@@ -237,11 +262,12 @@ impl Workspace {
             "socks5h://proxy.example.org:1080",
             "proxy",
         );
+        let exit = FormExit::new(Seeker::Account(acct), network.as_ref());
         let (own, through) = match network {
             Some(storage::NetworkPolicy::TorExternal { external_socks }) => {
                 (Some(external_socks), None)
             }
-            Some(storage::NetworkPolicy::Proxy { url }) => (None, Some(url)),
+            Some(storage::NetworkPolicy::Proxy { url, .. }) => (None, Some(url)),
             Some(storage::NetworkPolicy::Direct | storage::NetworkPolicy::Tor) | None => {
                 (None, None)
             }
@@ -267,10 +293,12 @@ impl Workspace {
                 socks,
                 filled,
                 proxy,
+                exit,
                 problem: None,
                 _typed: typed,
             },
         );
+        self.read_exit_lists(window, cx);
         self.data_revision += 1;
         self.focus_connection(panel, window, cx);
         cx.notify();
@@ -278,7 +306,12 @@ impl Workspace {
 
     /// Puts the keys into the address the chosen connection asks for, or on
     /// the panel.
-    fn focus_connection(&mut self, panel: u64, window: &mut Window, cx: &mut Context<'_, Self>) {
+    pub(super) fn focus_connection(
+        &mut self,
+        panel: u64,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
         let field = self.account_page.connecting.get(&panel);
         let field = field.and_then(|form| form.endpoint(form.chosen));
         if let Some(field) = field {
@@ -323,7 +356,12 @@ impl Workspace {
                     .and_then(|to| self.reroute(account, Some(to), cx));
                 match done {
                     Ok(()) => {
-                        self.account_page.connecting.remove(&panel);
+                        let form = self.account_page.connecting.remove(&panel);
+                        if let Some(mut form) = form
+                            && form.chosen == NetworkPolicy::Proxy
+                        {
+                            form.exit.hand_over();
+                        }
                         self.sync_focus(window, cx);
                     }
                     Err(why) => {
@@ -359,7 +397,11 @@ impl Workspace {
                 text,
             )
         };
-        let way = note("route", Role::Paragraph, route(form.chosen).into());
+        // A VPN exit says more of itself than any proxy.
+        let way = form
+            .exit(cx)
+            .is_none()
+            .then(|| note("route", Role::Paragraph, route(form.chosen).into()));
         let warnings: Vec<AnyElement> = hop_notes(form.warnings(cx))
             .map(|(name, text)| note(name, Role::Alert, text.into()))
             .collect();
@@ -402,8 +444,17 @@ impl Workspace {
                 .children(form.endpoint(form.chosen).map(|field| {
                     self.add_field(endpoint_label(form.chosen), "AccountConnectionField", field)
                 }))
-                .child(way)
+                .children(way)
                 .children(warnings)
+                .children(
+                    (form.chosen == NetworkPolicy::Proxy)
+                        .then(|| {
+                            let address = form.address(cx).unwrap_or_default();
+                            self.render_exit_choice(p, &base, (&form.exit, &address))
+                        })
+                        .into_iter()
+                        .flatten(),
+                )
                 .children(change)
                 .children(problem)
                 .child(self.answers(p, &base, answers, &[]))
@@ -430,6 +481,7 @@ impl Workspace {
                 .endpoint(form.chosen)
                 .map(|field| field.read(cx).value().chars().count()),
             warnings: hop_notes(form.warnings(cx)).map(|(name, _)| name).collect(),
+            exit: form.exit(cx).is_some(),
             problem: form.problem.is_some(),
         })
     }

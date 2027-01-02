@@ -14,13 +14,16 @@
 //! the atomic rename of the sealed file, so two logins that finish at
 //! once never lose an entry.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use kyubi_core::storage::StateKeyAction;
+use kyubi_core::vpn_exits::{Moment, Rules, changes_itself};
 use zeroize::Zeroizing;
 
 use super::account_settings::{self, Locked};
+use super::exits::{Drawn, ExitSettings, ExitSource, Exits, KeptList, ListFacts, Seeker};
 use super::keys::StateKey;
 use super::registry::{NetworkPolicy, REGISTRY_FILE, Registry, RegistryEntry, RegistryError};
 use super::rooms::RoomsRead;
@@ -65,6 +68,13 @@ pub enum BookError {
     /// The account registry is there, and the key it is sealed under is not.
     #[error("the key of the account registry is not in the key storage")]
     NoKey,
+    /// The lists of VPN exits could not be read or written, or do not open
+    /// under the state key.
+    #[error("the lists of VPN exits could not be read or written")]
+    Exits(#[source] SealError),
+    /// Another account got the exit meanwhile (D1390).
+    #[error("another account has that VPN exit")]
+    ExitTaken,
     /// The lock was poisoned by a panic in another writer.
     #[error("the account registry lock was poisoned")]
     Poisoned,
@@ -79,11 +89,29 @@ pub struct Added {
     pub order: u32,
 }
 
+/// The lists of VPN exits, read when they are first needed.
+#[derive(Default)]
+struct KnownExits {
+    kept: Option<Exits>,
+    drawn: Drawn,
+}
+
+/// What became of the exits that change when a profile is activated.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Redrawn {
+    /// How many accounts got another exit.
+    pub changed: usize,
+    /// How many kept theirs, since there was no other.
+    pub kept: usize,
+}
+
 /// The state key and the registry of one data directory.
 pub struct AccountBook {
     data: PathBuf,
     key: StateKey,
     registry: Mutex<Registry>,
+    /// Locked while `registry` is, and after it.
+    exits: Mutex<KnownExits>,
     set_aside: Option<PathBuf>,
 }
 
@@ -145,6 +173,7 @@ impl AccountBook {
             data: data.to_owned(),
             key,
             registry: Mutex::new(registry),
+            exits: Mutex::default(),
             set_aside,
         })
     }
@@ -198,7 +227,8 @@ impl AccountBook {
     ///
     /// [`BookError::Exhausted`] when the core has no number or order left;
     /// otherwise when the registry cannot be written, in which case the
-    /// entry is not kept in memory either.
+    /// entry is not kept in memory either. [`BookError::ExitTaken`] when
+    /// another account has the exit `network` is.
     pub fn add(
         &self,
         acct: AcctId,
@@ -221,6 +251,7 @@ impl AccountBook {
         if number == 0 {
             return Err(BookError::Exhausted);
         }
+        self.take_exit(&registry, acct, &network)?;
         let label = format!("{LABEL_PREFIX}{number}");
         let mut next = registry.clone();
         next.accounts.push(RegistryEntry {
@@ -257,6 +288,8 @@ impl AccountBook {
         if !registry.accounts.iter().any(|e| e.acct == acct) {
             return Ok(());
         }
+        // Before the entry, without which this step counts as done.
+        self.leave_exits(acct)?;
         let mut next = registry.clone();
         next.accounts.retain(|e| e.acct != acct);
         next.save(&self.data, &self.key)
@@ -350,9 +383,18 @@ impl AccountBook {
     /// # Errors
     ///
     /// When the registry cannot be written, in which case the entry keeps
-    /// its connection in memory too.
+    /// its connection in memory too, and [`BookError::ExitTaken`] when
+    /// another account has the exit `network` is.
     pub fn set_network(&self, acct: AcctId, network: &NetworkPolicy) -> Result<bool, BookError> {
-        self.set(acct, |entry| entry.network = network.clone())
+        let mut registry = self
+            .registry
+            .lock()
+            .map_err(|_poison| BookError::Poisoned)?;
+        if !registry.accounts.iter().any(|entry| entry.acct == acct) {
+            return Ok(false);
+        }
+        self.take_exit(&registry, acct, network)?;
+        self.set_in(&mut registry, acct, |entry| entry.network = network.clone())
     }
 
     /// Moves `acct` to the place of `onto` among the accounts of its profile
@@ -440,6 +482,15 @@ impl AccountBook {
             .registry
             .lock()
             .map_err(|_poison| BookError::Poisoned)?;
+        self.set_in(&mut registry, acct, change)
+    }
+
+    fn set_in(
+        &self,
+        registry: &mut Registry,
+        acct: AcctId,
+        change: impl FnOnce(&mut RegistryEntry),
+    ) -> Result<bool, BookError> {
         let mut next = registry.clone();
         let Some(entry) = next.accounts.iter_mut().find(|e| e.acct == acct) else {
             return Ok(false);
@@ -449,6 +500,245 @@ impl AccountBook {
             .map_err(BookError::Registry)?;
         *registry = next;
         Ok(true)
+    }
+}
+
+/// The lists of VPN exits and who has which (D1390, D1391). Each call blocks:
+/// make it from `spawn_blocking`.
+impl AccountBook {
+    /// Runs `act` on the registry and the exits, both locked. The exits are
+    /// read first, if they were not yet.
+    fn with_exits<T>(
+        &self,
+        act: impl FnOnce(&mut Registry, &mut Exits, &mut Drawn) -> Result<T, BookError>,
+    ) -> Result<T, BookError> {
+        let mut registry = self
+            .registry
+            .lock()
+            .map_err(|_poison| BookError::Poisoned)?;
+        self.exits_beside(|exits, drawn| act(&mut registry, exits, drawn))
+    }
+
+    /// The same for one who holds the registry's lock.
+    fn exits_beside<T>(
+        &self,
+        act: impl FnOnce(&mut Exits, &mut Drawn) -> Result<T, BookError>,
+    ) -> Result<T, BookError> {
+        let mut known = self.exits.lock().map_err(|_poison| BookError::Poisoned)?;
+        let KnownExits { kept, drawn } = &mut *known;
+        let exits = match kept {
+            Some(exits) => exits,
+            None => kept.insert(Exits::load(&self.data, &self.key).map_err(BookError::Exits)?),
+        };
+        act(exits, drawn)
+    }
+
+    /// Writes `next` and puts it in the place of `exits`.
+    fn save_exits(&self, exits: &mut Exits, next: Exits) -> Result<(), BookError> {
+        next.save(&self.data, &self.key).map_err(BookError::Exits)?;
+        *exits = next;
+        Ok(())
+    }
+
+    /// Notes that `acct` is about to get the exit `network` is, if it is one,
+    /// unless another account has it by now (VX-4). It is written before the
+    /// registry, so that no exit an account had is forgotten.
+    fn take_exit(
+        &self,
+        registry: &Registry,
+        acct: AcctId,
+        network: &NetworkPolicy,
+    ) -> Result<(), BookError> {
+        if network.exit().is_none() {
+            return Ok(());
+        }
+        self.exits_beside(|exits, drawn| {
+            if !exits.free(registry, acct, network) {
+                return Err(BookError::ExitTaken);
+            }
+            let mut next = exits.clone();
+            if next.note(acct, network) {
+                self.save_exits(exits, next)?;
+            }
+            drawn.release(Seeker::Account(acct));
+            Ok(())
+        })
+    }
+
+    /// Whether `acct` may have the exit `network` is: no other account has
+    /// it. True for a connection that is none.
+    ///
+    /// # Errors
+    ///
+    /// When that is not known.
+    pub fn exit_is_free(&self, acct: AcctId, network: &NetworkPolicy) -> Result<bool, BookError> {
+        if network.exit().is_none() {
+            return Ok(true);
+        }
+        self.with_exits(|registry, exits, _drawn| Ok(exits.free(registry, acct, network)))
+    }
+
+    /// Takes the name of `acct`, which is being removed, off the exits it
+    /// had. A file that does not open names nobody to this installation.
+    fn leave_exits(&self, acct: AcctId) -> Result<(), BookError> {
+        let left = self.exits_beside(|exits, drawn| {
+            drawn.release(Seeker::Account(acct));
+            let mut next = exits.clone();
+            if next.removed(acct) {
+                self.save_exits(exits, next)?;
+            }
+            Ok(())
+        });
+        match left {
+            Err(BookError::Exits(SealError::Unreadable)) => Ok(()),
+            left => left,
+        }
+    }
+
+    /// What is known of each kept list.
+    ///
+    /// # Errors
+    ///
+    /// When they cannot be read.
+    pub fn exit_lists(&self) -> Result<Vec<ListFacts>, BookError> {
+        self.with_exits(|_registry, exits, _drawn| Ok(exits.facts()))
+    }
+
+    /// Keeps `list` in the place of the last one of its source. Lists that do
+    /// not open under the state key are given up for it.
+    ///
+    /// # Errors
+    ///
+    /// When it cannot be written; the last one stays.
+    pub fn keep_exits(&self, list: KeptList) -> Result<(), BookError> {
+        self.give_up_unreadable()?;
+        self.with_exits(|_registry, exits, _drawn| {
+            let mut next = exits.clone();
+            next.keep(list);
+            self.save_exits(exits, next)
+        })
+    }
+
+    /// Forgets the list of `source` and which of its exits were used. The
+    /// accounts that have one of them keep it.
+    ///
+    /// # Errors
+    ///
+    /// When that cannot be written; the list stays.
+    pub fn forget_exits(&self, source: ExitSource) -> Result<(), BookError> {
+        self.give_up_unreadable()?;
+        self.with_exits(|_registry, exits, _drawn| {
+            let mut next = exits.clone();
+            next.forget(source);
+            self.save_exits(exits, next)
+        })
+    }
+
+    /// Begins anew where the file is there and does not open. One that could
+    /// not be read at all is left alone.
+    fn give_up_unreadable(&self) -> Result<(), BookError> {
+        match self.exit_lists() {
+            Err(BookError::Exits(SealError::Unreadable)) => {
+                let mut known = self.exits.lock().map_err(|_poison| BookError::Poisoned)?;
+                known.kept = Some(Exits::default());
+                Ok(())
+            }
+            read => read.map(drop),
+        }
+    }
+
+    /// Draws an exit of `source`'s list for `seeker`, by `rules` and `seed`,
+    /// and holds it for them until an account has it, another is drawn for
+    /// them or [`Self::release_exit`]. None where no exit is left that they
+    /// may have.
+    ///
+    /// # Errors
+    ///
+    /// When the lists cannot be read: who has which exit is then not known.
+    pub fn draw_exit(
+        &self,
+        source: ExitSource,
+        seeker: Seeker,
+        rules: &Rules,
+        seed: u64,
+    ) -> Result<Option<NetworkPolicy>, BookError> {
+        self.with_exits(|registry, exits, drawn| {
+            let Some(exit) = exits.draw(source, seeker, registry, drawn, rules, seed) else {
+                return Ok(None);
+            };
+            let network = exit.policy(source);
+            drawn.hold(seeker, exit);
+            Ok(Some(network))
+        })
+    }
+
+    /// Holds no exit for `seeker` any more.
+    pub fn release_exit(&self, seeker: Seeker) {
+        if let Ok(mut known) = self.exits.lock() {
+            known.drawn.release(seeker);
+        }
+    }
+
+    /// Gives each account of `profile`, which is being activated, another
+    /// exit where its setting asks for that (VX-8), one after the other.
+    /// Where there is no other, it keeps the one it has. Takes a seed of
+    /// `seeds` for each that changes, and no other.
+    ///
+    /// # Errors
+    ///
+    /// When the lists cannot be read, or the registry or they cannot be
+    /// written: every account then keeps what it has.
+    pub fn redraw_exits<E>(
+        &self,
+        profile: &str,
+        settings: &HashMap<AcctId, ExitSettings>,
+        mut seeds: impl FnMut() -> Result<u64, E>,
+    ) -> Result<Redrawn, BookError> {
+        let changes = |entry: &RegistryEntry| {
+            let change = settings.get(&entry.acct)?;
+            let exit = entry.network.exit();
+            let asked = changes_itself(change.change, exit.is_some(), Moment::Activated);
+            (asked && entry.profile == profile).then_some((exit?.list, &change.rules))
+        };
+        let mut of_it = self.registry()?.accounts;
+        of_it.retain(|entry| changes(entry).is_some());
+        if of_it.is_empty() {
+            return Ok(Redrawn::default());
+        }
+        of_it.sort_by_key(|entry| entry.order);
+        self.with_exits(|registry, exits, drawn| {
+            let mut redrawn = Redrawn::default();
+            let mut next = registry.clone();
+            let mut noted = exits.clone();
+            for acct in of_it.iter().map(|entry| entry.acct) {
+                let Some(entry) = next.accounts.iter().find(|entry| entry.acct == acct) else {
+                    continue;
+                };
+                let Some((source, rules)) = changes(entry) else {
+                    continue;
+                };
+                let seeker = Seeker::Account(acct);
+                let exit = seeds()
+                    .ok()
+                    .and_then(|seed| noted.draw(source, seeker, &next, drawn, rules, seed));
+                let Some(network) = exit.map(|exit| exit.policy(source)) else {
+                    redrawn.kept += 1;
+                    continue;
+                };
+                noted.note(acct, &network);
+                if let Some(entry) = next.accounts.iter_mut().find(|entry| entry.acct == acct) {
+                    entry.network = network;
+                    redrawn.changed += 1;
+                }
+            }
+            if redrawn.changed > 0 {
+                self.save_exits(exits, noted)?;
+                next.save(&self.data, &self.key)
+                    .map_err(BookError::Registry)?;
+                *registry = next;
+            }
+            Ok(redrawn)
+        })
     }
 }
 

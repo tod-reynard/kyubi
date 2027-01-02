@@ -237,9 +237,7 @@ async fn build_client_refuses_a_tor_external_url_without_a_port() {
 async fn np4_build_client_reads_require_tor_from_its_setting() {
     let server = server().await;
     let account = Account::new("np4", &server.uri(), &[&server.uri()]);
-    let proxy = NetworkPolicy::Proxy {
-        url: server.uri().clone(),
-    };
+    let proxy = NetworkPolicy::proxy(server.uri().clone());
     for network in [&NetworkPolicy::Direct, &proxy] {
         for stage in [Stage::Onboarding, Stage::Account] {
             let spec = ClientSpec {

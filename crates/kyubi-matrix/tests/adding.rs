@@ -671,15 +671,11 @@ fn a_bad_proxy_and_a_missing_helper_send_nothing() {
     run(async {
         for (network, wanted) in [
             (
-                NetworkPolicy::Proxy {
-                    url: "ftp://127.0.0.1:8080".to_owned(),
-                },
+                NetworkPolicy::proxy("ftp://127.0.0.1:8080".to_owned()),
                 AddFailure::ProxyAddress,
             ),
             (
-                NetworkPolicy::Proxy {
-                    url: "no address".to_owned(),
-                },
+                NetworkPolicy::proxy("no address".to_owned()),
                 AddFailure::ProxyAddress,
             ),
             (
@@ -691,9 +687,7 @@ fn a_bad_proxy_and_a_missing_helper_send_nothing() {
             // Nothing listens there: whichever of the two is at fault, the
             // form must not blame the homeserver alone (B254).
             (
-                NetworkPolicy::Proxy {
-                    url: "http://127.0.0.1:9".to_owned(),
-                },
+                NetworkPolicy::proxy("http://127.0.0.1:9".to_owned()),
                 AddFailure::NotThrough,
             ),
             (NetworkPolicy::Tor, AddFailure::TorDown),
@@ -736,9 +730,7 @@ fn a_proxy_account_logs_in_and_syncs_through_its_proxy() {
             user: "example".to_owned(),
             how: password(),
             profile: DEFAULT_PROFILE.to_owned(),
-            network: NetworkPolicy::Proxy {
-                url: server.mock.uri(),
-            },
+            network: NetworkPolicy::proxy(server.mock.uri()),
         });
         let mut add = Added { temp, store, run };
         let started = add.end().await.expect("the account is added");

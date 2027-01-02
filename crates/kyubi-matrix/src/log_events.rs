@@ -231,6 +231,19 @@ pub const ACCOUNT_DATABASE_MOVED: &str = "account.database_moved";
 /// A profile was disconnected and its last account has ended (D134);
 /// `accounts` counts them.
 pub const PROFILE_STOPPED: &str = "profile.stopped";
+/// Accounts of a profile that was being activated were to get another VPN
+/// exit (D1390): `changed` counts those that did, and `kept` those that had
+/// none to change to; `ok` is false where nothing could be read or written.
+pub const EXITS_CHANGED: &str = "exits.changed";
+/// An exit was drawn for an account or a form; `list` is `mullvad`, `ivpn`
+/// or `own`, `found` says whether one was left, and `ok` whether the lists
+/// could be read.
+pub const EXITS_DRAWN: &str = "exits.drawn";
+/// A list of VPN exits was forgotten; `ok` says whether that was written.
+pub const EXITS_LIST_FORGOTTEN: &str = "exits.list_forgotten";
+/// The user fetched or loaded a list of VPN exits (D1391); `exits` counts
+/// the usable ones, and `reason` says why it was not taken, or is `none`.
+pub const EXITS_LIST_TAKEN: &str = "exits.list_taken";
 /// An invite was sent or failed; `history` says whether it shared history.
 pub const ACCOUNT_INVITE_SENT: &str = "account.invite_sent";
 /// Something kyubi asked the SDK or the homeserver for failed; `command`
@@ -1138,6 +1151,30 @@ pub const EVENTS: &[EventDecl] = &[
         name: PROFILE_STOPPED,
         level: "info",
         fields: &[("accounts", "number")],
+    },
+    EventDecl {
+        name: EXITS_CHANGED,
+        level: "info|warn",
+        fields: &[("changed", "number"), ("kept", "number"), ("ok", "boolean")],
+    },
+    EventDecl {
+        name: EXITS_DRAWN,
+        level: "info|warn",
+        fields: &[("list", "string"), ("found", "boolean"), ("ok", "boolean")],
+    },
+    EventDecl {
+        name: EXITS_LIST_FORGOTTEN,
+        level: "info|warn",
+        fields: &[("list", "string"), ("ok", "boolean")],
+    },
+    EventDecl {
+        name: EXITS_LIST_TAKEN,
+        level: "info|warn",
+        fields: &[
+            ("list", "string"),
+            ("exits", "number"),
+            ("reason", "string"),
+        ],
     },
     EventDecl {
         name: ACCOUNT_RESTORE_FAILED,

@@ -46,7 +46,8 @@ pub(crate) const AT_START: [&str; 4] = [
 ];
 
 /// The settings read when a profile is activated.
-pub(crate) const AT_ACTIVATION: [&str; 1] = ["privacy.timing.within_profile"];
+pub(crate) const AT_ACTIVATION: [&str; 2] =
+    ["network.vpn_exits.change", "privacy.timing.within_profile"];
 
 /// The settings an account's client is built with, beside those that feature
 /// modules name.

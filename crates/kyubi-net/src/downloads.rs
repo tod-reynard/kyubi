@@ -33,6 +33,10 @@ pub enum DownloadError {
     /// The server answered with this status instead of the file.
     #[error("the server answered with status {0}")]
     Status(u16),
+    /// Nothing answered where the client connects to: for a client with a
+    /// proxy, the proxy itself or what it was asked to reach.
+    #[error("no connection was made")]
+    NotReached,
     /// The request failed, or the connection ended within the file.
     #[error("the file could not be read")]
     Failed,
@@ -53,13 +57,39 @@ impl Downloads {
         token: &str,
         goes_on: impl Fn(u64) -> bool,
     ) -> Result<Vec<u8>, DownloadError> {
-        let mut answer = self
-            .inner
-            .get(url)
-            .bearer_auth(token)
-            .send()
+        Self::receive(self.inner.get(url).bearer_auth(token), goes_on)
             .await
-            .map_err(|_names_the_url| DownloadError::Failed)?;
+            .map_err(|error| match error {
+                DownloadError::NotReached => DownloadError::Failed,
+                error => error,
+            })
+    }
+
+    /// Reads the file at `url`, which asks for no token, as [`Self::read`]
+    /// does.
+    ///
+    /// # Errors
+    ///
+    /// [`DownloadError`], which names no address.
+    pub async fn read_public(
+        &self,
+        url: &str,
+        goes_on: impl Fn(u64) -> bool,
+    ) -> Result<Vec<u8>, DownloadError> {
+        Self::receive(self.inner.get(url), goes_on).await
+    }
+
+    async fn receive(
+        request: reqwest::RequestBuilder,
+        goes_on: impl Fn(u64) -> bool,
+    ) -> Result<Vec<u8>, DownloadError> {
+        let mut answer = request.send().await.map_err(|names_the_url| {
+            if names_the_url.is_connect() {
+                DownloadError::NotReached
+            } else {
+                DownloadError::Failed
+            }
+        })?;
         if !answer.status().is_success() {
             return Err(DownloadError::Status(answer.status().as_u16()));
         }

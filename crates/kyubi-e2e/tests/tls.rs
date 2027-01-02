@@ -467,9 +467,7 @@ async fn proxy_client_hello_matches_the_golden_fingerprint() {
         std::net::SocketAddr::from(([127, 0, 0, 1], port)),
     );
     let recorder = Recorder::start(allow).await.expect("recorder");
-    let network = NetworkPolicy::Proxy {
-        url: format!("socks5h://127.0.0.1:{}", recorder.port()),
-    };
+    let network = NetworkPolicy::proxy(format!("socks5h://127.0.0.1:{}", recorder.port()));
     connect(
         "proxy",
         "https://tls.test",

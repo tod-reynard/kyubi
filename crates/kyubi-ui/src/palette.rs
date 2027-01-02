@@ -235,6 +235,8 @@ pub struct Offer {
     pub accounts: Vec<(usize, Text)>,
     /// Those of them that can have a new Tor circuit.
     pub over_tor: Vec<usize>,
+    /// Those of them that have a VPN exit of their own.
+    pub with_exit: Vec<usize>,
     /// Those of them that can be paused.
     pub pausable: Vec<usize>,
     /// Those of them that rest, and can be connected.
@@ -329,6 +331,7 @@ impl Offer {
             places: Places::default(),
             accounts: Vec::new(),
             over_tor: Vec::new(),
+            with_exit: Vec::new(),
             pausable: Vec::new(),
             resting: Vec::new(),
             browsed: 0,

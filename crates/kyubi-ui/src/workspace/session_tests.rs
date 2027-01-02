@@ -2112,18 +2112,23 @@ impl Temp {
 
     /// Puts accounts in the registry, each in the profile named with it.
     pub(super) fn register(&self, accounts: &[(AcctId, &str)]) {
+        for (acct, profile) in accounts {
+            self.register_by(*acct, profile, registry::NetworkPolicy::Tor);
+        }
+    }
+
+    /// Puts an account in the registry that is connected by `network`.
+    pub(super) fn register_by(
+        &self,
+        acct: AcctId,
+        profile: &str,
+        network: registry::NetworkPolicy,
+    ) {
         let store = FileStore::new(&self.0.join("secrets")).expect("store");
         let book = AccountBook::open(&store, &self.0.join("data")).expect("book");
-        for (acct, profile) in accounts {
-            let _added = book
-                .add(
-                    *acct,
-                    "https://hs.test",
-                    registry::NetworkPolicy::Tor,
-                    profile,
-                )
-                .expect("the entry");
-        }
+        let _added = book
+            .add(acct, "https://hs.test", network, profile)
+            .expect("the entry");
     }
 
     /// The file the registry is kept in.

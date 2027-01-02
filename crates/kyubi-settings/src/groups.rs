@@ -3407,6 +3407,107 @@ pub struct NetworkDirect {
     pub ipv4_only: bool,
 }
 
+/// A country by its two letters, such as `SE`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct CountryCode(pub String);
+
+impl JsonSchema for CountryCode {
+    fn schema_name() -> Cow<'static, str> {
+        "CountryCode".into()
+    }
+
+    fn inline_schema() -> bool {
+        true
+    }
+
+    fn json_schema(_: &mut SchemaGenerator) -> Schema {
+        json_schema!({ "type": "string", "pattern": "^[A-Za-z]{2}$" })
+    }
+}
+
+/// Whether a VPN provider may be asked for its list of exits.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema, SafeOrder,
+)]
+#[serde(rename_all = "kebab-case")]
+pub enum ExitListFetch {
+    /// Never. A list can still be loaded from a file.
+    Never,
+    /// When you press the button for it, and through the VPN only.
+    #[default]
+    WhenAsked,
+}
+
+/// When an account gets another VPN exit.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema, SafeOrder,
+)]
+#[serde(rename_all = "kebab-case")]
+pub enum ExitChange {
+    /// When you ask for it. The homeserver sees one address until then.
+    #[default]
+    ByHand,
+    /// Also each time the account's profile connects.
+    WhenConnecting,
+}
+
+/// # VPN exits
+/// Mullvad and IVPN run a proxy on each of their servers, which answers
+/// inside their VPN only. With the VPN on, each account can leave by another
+/// server, so that homeservers do not see one address for all of them. The
+/// VPN provider can still see that all the accounts are yours.
+#[derive(Setting, Debug, Clone, PartialEq, Eq)]
+#[setting(group = "network.vpn_exits", order = 807)]
+pub struct VpnExits {
+    /// # Fetch lists of exits
+    /// Whether Kyubi may ask Mullvad or IVPN for the list of their exits. It
+    /// does so only when you press the button for it, and only through the
+    /// VPN itself. With `never` the button does nothing, and a list can
+    /// still be loaded from a file.
+    #[setting(max_scope = "profile", merge = "tighten-only", safe = "variants", tags = ["network", "privacy"], keywords = ["vpn", "mullvad", "ivpn", "proxy", "list", "download", "socks"])]
+    pub fetch_lists: ExitListFetch,
+
+    /// # When an account gets another exit
+    /// By hand, an account keeps its exit until you press "New exit". When
+    /// connecting, it also gets another one each time its profile connects.
+    /// An address that changes often stands out at the homeserver. An
+    /// account without a VPN exit never gets one by itself.
+    #[setting(max_scope = "account", safe = "variants", tags = ["network", "privacy"], keywords = ["vpn", "mullvad", "ivpn", "rotate", "change", "address", "new"])]
+    pub change: ExitChange,
+
+    /// # Countries to use
+    /// The countries an exit may stand in, by their two letters, such as
+    /// `SE`. Empty means any. This counts when an exit is picked; an exit
+    /// the account already has stays.
+    #[setting(max_scope = "account", identifies = false, tags = ["network", "privacy"], keywords = ["vpn", "mullvad", "ivpn", "country", "location", "only", "allow"])]
+    pub countries: Vec<CountryCode>,
+
+    /// # Countries to avoid
+    /// The countries no exit may stand in, by their two letters. This counts
+    /// before the countries to use.
+    #[setting(max_scope = "account", identifies = false, tags = ["network", "privacy"], keywords = ["vpn", "mullvad", "ivpn", "country", "location", "never", "exclude", "block"])]
+    pub avoid_countries: Vec<CountryCode>,
+
+    /// # Prefer a country of its own
+    /// Pick an exit in a country where no other account has one, as long as
+    /// there is such a country.
+    #[setting(max_scope = "account", tags = ["network", "privacy"], keywords = ["vpn", "mullvad", "ivpn", "country", "different", "spread"])]
+    pub different_countries: bool,
+}
+
+impl Default for VpnExits {
+    fn default() -> Self {
+        Self {
+            fetch_lists: ExitListFetch::default(),
+            change: ExitChange::default(),
+            countries: Vec::new(),
+            avoid_countries: Vec::new(),
+            different_countries: true,
+        }
+    }
+}
+
 /// # Tor
 #[derive(Setting, Debug, Clone, PartialEq, Eq)]
 #[setting(group = "network.tor", order = 810)]

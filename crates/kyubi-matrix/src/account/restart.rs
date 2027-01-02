@@ -53,6 +53,9 @@ pub enum NoRestart {
     Refused(RestartRefusal),
     /// The address of the proxy or of the SOCKS server is none.
     BadAddress,
+    /// Another account has the VPN exit by now (D1390), or it is not known
+    /// whether one has.
+    ExitTaken,
     /// The registry has no such account, or cannot be read.
     NoAccount,
     /// A change of its connection left it stopped (AE-3).
@@ -173,7 +176,7 @@ async fn stop(handle: &dyn AccountHandle) {
 fn address(network: &NetworkPolicy) -> Option<&str> {
     match network {
         NetworkPolicy::Direct | NetworkPolicy::Tor => None,
-        NetworkPolicy::Proxy { url } => Some(url),
+        NetworkPolicy::Proxy { url, .. } => Some(url),
         NetworkPolicy::TorExternal { external_socks } => Some(external_socks),
     }
 }
@@ -226,6 +229,12 @@ impl Manager {
         settings: ClientSettings,
         busy: bool,
     ) -> Result<bool, NoRestart> {
+        // Asked again when it is written; here nothing was stopped yet.
+        if let Some(to) = to
+            && !matches!(self.shared.book.exit_is_free(entry.acct, to), Ok(true))
+        {
+            return Err(NoRestart::ExitTaken);
+        }
         let with = to.unwrap_or(&entry.network);
         let homeserver =
             url_parts(&entry.homeserver, "homeserver").map_err(|_none| NoRestart::BadAddress)?;

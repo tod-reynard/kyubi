@@ -58,7 +58,9 @@ use kyubi_matrix::account::manager::{
 };
 use kyubi_matrix::account::tor_service::{TorService, TorStatus};
 use kyubi_matrix::storage;
+use kyubi_matrix::storage::exits::{ExitMark, Seeker};
 
+use super::exits::FormExit;
 use super::staged::InPlace as _;
 use super::status::StatusLine;
 use super::{AccountStart, Workspace, drain_events, link_opener, move_in, require_tor};
@@ -416,6 +418,8 @@ pub(super) struct AddForm {
     filled: Option<String>,
     /// The address of a proxy.
     proxy: Entity<InputState>,
+    /// The VPN exit that address was filled in with.
+    pub(super) exit: FormExit,
     /// The address the browser ended at.
     pub(super) answer: Entity<InputState>,
     /// The connection the user picked; until then the preselected one.
@@ -459,9 +463,17 @@ impl AddForm {
     }
 
     /// The address typed for `policy`.
-    fn endpoint_text(&self, policy: NetworkPolicy, cx: &gpui::App) -> String {
+    pub(super) fn endpoint_text(&self, policy: NetworkPolicy, cx: &gpui::App) -> String {
         self.endpoint(policy)
             .map_or_else(String::new, |field| endpoint_typed(policy, field, cx))
+    }
+
+    /// The VPN exit the form says while the connection is `policy`.
+    pub(super) fn exit(&self, policy: NetworkPolicy, cx: &gpui::App) -> Option<&ExitMark> {
+        if policy != NetworkPolicy::Proxy {
+            return None;
+        }
+        self.exit.at(&self.endpoint_text(policy, cx))
     }
 
     /// The homeserver as it is typed so far: its address, or the server the
@@ -488,7 +500,7 @@ impl AddForm {
         Ok(Target {
             homeserver,
             user,
-            network: network(policy, endpoint),
+            network: self.exit.named(network(policy, endpoint)),
         })
     }
 }
@@ -516,7 +528,7 @@ pub(super) fn network(policy: NetworkPolicy, endpoint: String) -> storage::Netwo
         NetworkPolicy::TorExternal => storage::NetworkPolicy::TorExternal {
             external_socks: endpoint,
         },
-        NetworkPolicy::Proxy => storage::NetworkPolicy::Proxy { url: endpoint },
+        NetworkPolicy::Proxy => storage::NetworkPolicy::proxy(endpoint),
     }
 }
 
@@ -560,6 +572,11 @@ impl AddForms {
         self.open.get_mut(&form.panel).filter(|f| f.id == form.id)
     }
 
+    /// The VPN exit of panel `panel`'s form, while it is open.
+    pub(super) fn exit_mut(&mut self, panel: u64) -> Option<&mut FormExit> {
+        self.open.get_mut(&panel).map(|form| &mut form.exit)
+    }
+
     /// How many logins wait for the user in the browser, not for a server.
     pub(super) fn waiting(&self) -> usize {
         self.open.values().filter(|f| f.page().is_some()).count()
@@ -586,6 +603,8 @@ pub struct AddSnap {
     /// What the form warns of about that address: `resolves_name` and
     /// `clear_hop`.
     pub warnings: Vec<&'static str>,
+    /// Whether that address is a VPN exit picked from a list.
+    pub exit: bool,
     /// Whether an account here is that user already: `here`, or `unknown`
     /// where an account's user cannot be read.
     pub signed_in: Option<&'static str>,
@@ -687,10 +706,12 @@ impl Workspace {
             self.close_palette(window, cx);
         }
         self.account_page.devices.remove(&panel);
+        self.exits.open.remove(&panel);
         if !self.adding.open.contains_key(&panel) {
             self.adding.opened += 1;
             let form = Self::new_add_form(self.adding.opened, panel, window, cx);
             self.adding.open.insert(panel, form);
+            self.read_exit_lists(window, cx);
         }
         self.focus_add_field(panel, window, cx);
         self.data_revision += 1;
@@ -751,6 +772,7 @@ impl Workspace {
             socks,
             filled,
             proxy,
+            exit: FormExit::new(Seeker::form(), None),
             answer,
             picked: None,
             sending: None,
@@ -828,6 +850,10 @@ impl Workspace {
         policy: NetworkPolicy,
         cx: &gpui::App,
     ) -> Option<HopWarnings> {
+        // The way to a VPN's own exit lies inside the VPN.
+        if form.exit(policy, cx).is_some() {
+            return None;
+        }
         let address = form.endpoint_text(policy, cx);
         let unchanged =
             policy == NetworkPolicy::TorExternal && form.filled.as_ref() == Some(&address);
@@ -863,7 +889,12 @@ impl Workspace {
     }
 
     /// Focuses the first field of panel `panel`'s form.
-    fn focus_add_field(&self, panel: u64, window: &mut Window, cx: &mut Context<'_, Self>) {
+    pub(super) fn focus_add_field(
+        &self,
+        panel: u64,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
         let Some(form) = self.adding.get(panel) else {
             return;
         };
@@ -1452,6 +1483,7 @@ impl Workspace {
                 .into_iter()
                 .filter_map(|(warned, name)| warned.then_some(name))
                 .collect(),
+            exit: form.exit(policy, cx).is_some(),
             signed_in: match self.signed_in_as(form, cx) {
                 Some(HeldAs::At(_)) => Some("here"),
                 Some(HeldAs::CannotTell) => Some("unknown"),
