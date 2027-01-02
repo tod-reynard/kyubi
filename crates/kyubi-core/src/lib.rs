@@ -220,6 +220,9 @@
 //!
 //! For a room's topic: which of the forms its event holds is shown ([`topic`]).
 //!
+//! For an account over Tor: the stops of the picture of a circuit, what its page
+//! says where there is none, and when the helper is asked ([`tor_circuit`]).
+//!
 //! For `/calculate` and `/convert`: which commas a sum may hold, which `in` is
 //! the inch, and where the amount of a conversion ends ([`sums`]).
 //!
@@ -625,6 +628,8 @@ pub mod timeline_list;
 pub mod timing;
 
 pub mod topic;
+
+pub mod tor_circuit;
 
 pub mod vim;
 

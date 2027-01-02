@@ -781,9 +781,11 @@ each affected account. A `blocked` reason links to the bridge settings
 | GUI to helper | `add_client {slot, user, pass, kind}` | Creates one `isolated_client()` and maps the credentials to it. `slot` is a random 64-bit ID. `kind` is `account`, `throwaway` or `per_destination`, one to one with `kyubi_socks::creds::SlotKind`. Only `per_destination` changes what the helper does: it pins the slot to the host named by its first `CONNECT` and refuses a `CONNECT` to any other host ([The SOCKS5 subset](#the-socks5-subset)). The other two are treated alike, and the kind travels so the helper never has to infer it (amended 2026-12-01; the first draft carried only a `per_destination` flag) |
 | GUI to helper | `remove_client {slot}` | Drops the mapping. Open streams of that slot are closed |
 | GUI to helper | `dormant {mode: "soft" or "normal"}` | Calls `TorClient::set_dormant` |
+| GUI to helper | `circuits {ask, slot}` | Which circuits the slot's open streams use ([D1351](architecture.md#decision-records)). `ask` is a number of the supervisor's that comes back with the answer |
 | GUI to helper | `shutdown`, or EOF on stdin | Exit cleanly. EOF covers a crashed GUI, so no helper is left orphaned |
 | helper to GUI | `listening {port, protocol}` | Ready to accept SOCKS connections |
 | helper to GUI | `bootstrap {frac, ready, blocked, text}` | Bootstrap progress |
+| helper to GUI | `circuits {ask, circuits}` | The answer: a list with the circuit of the newest stream first, each once. A circuit is the list of its hops in order: `{"kind": "relay", "addresses": [..]}`, `{"kind": "bridge"}` without an address, or `{"kind": "onion"}` for everything the onion service chose. An unknown slot has none |
 | helper to GUI | `error {kind, text}` | A recoverable error, for example a pluggable transport that will not start. `kind` is one of `protocol`, `configure`, `create`, `bootstrap`, `add_client` and `remove_client`; `text` names no host, credential or slot |
 
 The pin of a `per_destination` slot is a second barrier behind the

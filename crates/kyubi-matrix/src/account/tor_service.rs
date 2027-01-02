@@ -22,7 +22,7 @@ use std::time::Duration;
 use kyubi_core::egress::NetworkPolicy;
 use kyubi_core::network::helper_needed;
 use kyubi_net::RandomError;
-pub use kyubi_net::tor::TorStatus;
+pub use kyubi_net::tor::{CircuitAsker, Hop, TorStatus};
 use kyubi_net::tor::{HelperCommand, Supervisor, TorConfig, TorDirs, TorLease};
 use tokio::sync::watch;
 

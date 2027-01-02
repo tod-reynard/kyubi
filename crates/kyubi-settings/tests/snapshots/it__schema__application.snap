@@ -3946,6 +3946,41 @@ expression: s
         ]
       }
     },
+    "privacy.tor_circuit": {
+      "description": "What an account's page shows of the relays in its Tor circuit without\na press. A press on a hidden IP address shows the addresses until the\nwindow loses the focus. The relay an account enters Tor through stays\nthe same for months, so its address on two screenshots can tie them\ntogether. Nothing is asked over the network for it.",
+      "type": "string",
+      "enum": [
+        "addresses",
+        "countries",
+        "hidden"
+      ],
+      "enumDescriptions": [
+        "The country, the IP address and the network of each relay.",
+        "The country of each relay as well.",
+        "Only which relay is which."
+      ],
+      "markdownEnumDescriptions": [
+        "The country, the IP address and the network of each relay.",
+        "The country of each relay as well.",
+        "Only which relay is which."
+      ],
+      "title": "Tor circuit",
+      "markdownDescription": "What an account's page shows of the relays in its Tor circuit without\na press. A press on a hidden IP address shows the addresses until the\nwindow loses the focus. The relay an account enters Tor through stays\nthe same for months, so its address on two screenshots can tie them\ntogether. Nothing is asked over the network for it.",
+      "default": "countries",
+      "x-kyubi-max-scope": "account",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy"
+      ],
+      "x-kyubi-safe-order": {
+        "safest-first": [
+          "hidden",
+          "countries",
+          "addresses"
+        ]
+      }
+    },
     "privacy.typing.send": {
       "type": "boolean",
       "title": "Send typing notices",
@@ -10078,6 +10113,41 @@ expression: s
               "never",
               "unencrypted",
               "always"
+            ]
+          }
+        },
+        "tor_circuit": {
+          "description": "What an account's page shows of the relays in its Tor circuit without\na press. A press on a hidden IP address shows the addresses until the\nwindow loses the focus. The relay an account enters Tor through stays\nthe same for months, so its address on two screenshots can tie them\ntogether. Nothing is asked over the network for it.",
+          "type": "string",
+          "enum": [
+            "addresses",
+            "countries",
+            "hidden"
+          ],
+          "enumDescriptions": [
+            "The country, the IP address and the network of each relay.",
+            "The country of each relay as well.",
+            "Only which relay is which."
+          ],
+          "markdownEnumDescriptions": [
+            "The country, the IP address and the network of each relay.",
+            "The country of each relay as well.",
+            "Only which relay is which."
+          ],
+          "title": "Tor circuit",
+          "markdownDescription": "What an account's page shows of the relays in its Tor circuit without\na press. A press on a hidden IP address shows the addresses until the\nwindow loses the focus. The relay an account enters Tor through stays\nthe same for months, so its address on two screenshots can tie them\ntogether. Nothing is asked over the network for it.",
+          "default": "countries",
+          "x-kyubi-max-scope": "account",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safest-first": [
+              "hidden",
+              "countries",
+              "addresses"
             ]
           }
         },

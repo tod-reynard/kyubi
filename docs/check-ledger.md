@@ -11795,6 +11795,40 @@ Backfilled on 2026-12-19 (issue 2).
   (`map_offers`), by the rule the actions themselves go by.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
+### 2027-01-01, clippy on a new test of the Tor helper
+
+- **Check**: `cargo clippy` in `tor/`, warnings denied, on a cloud
+  thread's machine.
+- **Change under test**: the helper tells which circuits an account's
+  connections use (D1351).
+- **What failed**: `clippy::assert_is_empty` on a test's
+  `assert!(circuits.is_empty())`.
+- **Cause**: the lint was not known to the author.
+- **Bug**: none.
+- **Follow-up**: the test compares with an empty list.
+- **Model**: Claude Opus 5.6.
+
+### 2027-01-01, the first runs of an account's Tor circuit in the window
+
+- **Check**: `kyubi-ui`'s new view tests, `kyubi-settings`'
+  `the_generated_schemas_are_pinned` and clippy, on a cloud thread's
+  machine.
+- **Change under test**: the Tor circuit on an account's page and
+  `privacy.tor_circuit` (D1350).
+- **What failed**: the view test of the setting, first because its
+  account was not in the settings, then because a value that cannot be
+  read, `7`, showed the relays' countries. The schema test, with
+  `-p kyubi-settings` alone, on the order of every key. And clippy's
+  `map_unwrap_or`.
+- **Cause**: the setting was declared without `safe = "variants"`, so
+  deriving `SafeOrder` alone had no effect and no safest value stood in.
+  Keys keep their order only where `kyubi-ui` is built too.
+- **Bug**: none landed.
+- **Follow-up**: the setting has its order, and the view test holds the
+  value that cannot be read. The snapshots are made with both crates
+  named.
+- **Model**: Claude Opus 5.6.
+
 ### 2027-01-01, `the_settings_editor_follows_the_zoom` holds that a zoom key writes to the profile, wrong check
 
 - **Check**: a view test of `kyubi-ui`, on a cloud thread's machine.
@@ -11894,7 +11928,7 @@ Backfilled on 2026-12-19 (issue 2).
   [gpui.md](implementation/gpui.md#testing) says so.
 - **Model**: several.
 
-### 2027-01-01, the shortcut of app-install has no name, real bug
+### 2027-01-01, the shortcut of app-install has no name, bug
 
 - **Check**: a run of `menu_entry` of `scripts/app-install.py` on
   `on-ci.yml`, Windows, run 53207155157, and a look at the shortcut's
@@ -12072,6 +12106,20 @@ Backfilled on 2026-12-19 (issue 2).
   was proved again.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
+### 2027-01-02, clippy on the picture of a Tor circuit, merge
+
+- **Check**: `cargo clippy` of the workspace with warnings denied, in a
+  cloud thread, after a merge of `origin/master`.
+- **Change under test**: the picture of an account's Tor circuit
+  (D1350).
+- **What failed**: `clippy::disallowed_methods` on `.border_1()` for the
+  dot of a relay.
+- **Cause**: master had taken that method away (D1133) while the picture
+  was made.
+- **Bug**: none.
+- **Follow-up**: the dot's line is a `MARK`.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
 ### 2027-01-01, the first rule for a room's number was one short in a random world, slip
 
 - **Check**: `every_number_agrees_with_the_inbox`, a new property test
@@ -12166,4 +12214,24 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none on `master`.
 - **Follow-up**: only themes that the one taken from names count, and
   the test leaves out the two pairs that have to differ.
+- **Model**: Claude Opus 5.6.
+
+### 2027-01-02, packages tried with a newer commit's trials, wrong check
+
+- **Check**: `try-linux` and `try-windows` of `packages.yml`,
+  end-to-end, run 53227970913, jobs 164837521541 and 164837521528, on
+  master.
+- **Change under test**: the packages of 699e62d4e, the landing before
+  the entry in the icon's menu (D1341).
+- **What failed**: "the icon's menu cannot choose a profile" on all
+  seven Linux systems, and "the menu of the icon does not lead to the
+  list of profiles" on Windows.
+- **Cause**: the packages came from 699e62d4e, and the trials from the
+  newest master, d2e71901a, which had landed while the programs were
+  built. Its trials look for the entry, which those packages do not have
+  yet. A run that follows another workflow checks out the newest commit
+  where no other is named.
+- **Bug**: none in kyubi.
+- **Follow-up**: both jobs check out the commit that the packages were
+  made of, as the job that makes them does.
 - **Model**: Claude Opus 5.6.
