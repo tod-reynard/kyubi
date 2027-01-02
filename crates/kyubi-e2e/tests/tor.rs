@@ -32,7 +32,7 @@ use kyubi_core::network::{Environment, UrlParts};
 use kyubi_e2e_peer::Fixture;
 use kyubi_matrix::account::{AccountDirs, ClientSpec, login_password, url_parts};
 use kyubi_matrix::storage::{AcctId, FileStore, NetworkPolicy, SecretStore, StoreKey};
-use kyubi_net::tor::{HelperCommand, Supervisor, TorConfig, TorDirs};
+use kyubi_net::tor::{HelperCommand, Hop, Supervisor, TorConfig, TorDirs, TorLease};
 use secrecy::ExposeSecret;
 use tracing_subscriber::filter::Targets;
 use tracing_subscriber::layer::SubscriberExt as _;
@@ -93,10 +93,43 @@ fn supervisor(root: &std::path::Path) -> Supervisor {
     )
 }
 
+/// Asks the helper which circuits the account of `lease` uses, and checks
+/// that there is one to the homeserver (D1351): relays alone, each with an
+/// address, and to an onion service its own side at the end.
+async fn check_circuits(lease: &TorLease, onion: bool) -> Result<(), String> {
+    let answer = tokio::time::timeout(Duration::from_secs(10), lease.circuits());
+    let circuits = answer
+        .await
+        .map_err(|_elapsed| "the helper did not tell the circuits in time")?
+        .map_err(|_dropped| "the helper dropped the question about the circuits")?;
+    let as_expected = |hops: &Vec<Hop>| {
+        let relays = hops.len() - usize::from(onion);
+        relays >= 3
+            && hops
+                .iter()
+                .take(relays)
+                .all(|hop| matches!(hop, Hop::Relay { addresses } if !addresses.is_empty()))
+            && hops
+                .iter()
+                .skip(relays)
+                .all(|hop| matches!(hop, Hop::Onion))
+    };
+    // Counts alone: a relay is named in no failure either.
+    let lengths: Vec<usize> = circuits.iter().map(Vec::len).collect();
+    if circuits.is_empty() || !circuits.iter().all(as_expected) {
+        return Err(format!(
+            "not the circuits of a login, by their hops: {lengths:?}"
+        ));
+    }
+    Ok(())
+}
+
 /// Logs `kyubi-a` in through the helper at `homeserver` with `harness` as
-/// the allowlist, checks the account's own client works, and checks the
-/// supervisor's log names neither the destination nor the credentials.
-async fn login_through_the_helper(name: &str, homeserver: &str, harness: &[UrlParts]) {
+/// the allowlist, checks the account's own client works and that the helper
+/// tells the circuit it uses, and checks the supervisor's log names neither
+/// the destination nor the credentials. `onion` is whether the homeserver is
+/// an onion service.
+async fn login_through_the_helper(name: &str, homeserver: &str, harness: &[UrlParts], onion: bool) {
     let fixture = fixture();
     let captured = Captured::default();
     // kyubi-net's events only: the SDK's own debug lines are not this
@@ -164,7 +197,7 @@ async fn login_through_the_helper(name: &str, homeserver: &str, harness: &[UrlPa
             "the login through the kyubi-tor helper failed: {e:?}"
         )),
         Ok(Ok((client, _session))) => match client.whoami().await {
-            Ok(whoami) if whoami.user_id == user.user_id => Ok(()),
+            Ok(whoami) if whoami.user_id == user.user_id => check_circuits(&lease, onion).await,
             Ok(_other) => Err("whoami answered for another user".to_owned()),
             Err(e) => Err(format!("the account's own client failed: {e:?}")),
         },
@@ -216,7 +249,7 @@ async fn login_through_the_helper(name: &str, homeserver: &str, harness: &[UrlPa
 async fn tor_account_logs_in_through_the_helper_via_an_exit() {
     let fixture = fixture();
     let harness = vec![url_parts(&fixture.homeserver, "harness").expect("harness URL")];
-    login_through_the_helper("exit", &fixture.homeserver, &harness).await;
+    login_through_the_helper("exit", &fixture.homeserver, &harness, false).await;
 }
 
 /// The homeserver as an onion service, under the production rule: the
@@ -226,5 +259,5 @@ async fn tor_account_logs_in_through_the_helper_via_an_exit() {
 #[ignore = "needs an onion service; run it through `just e2e --tier tor` or `--tier tor-live`"]
 async fn tor_account_logs_in_to_an_onion_homeserver() {
     let onion = var("KYUBI_E2E_ONION");
-    login_through_the_helper("onion", &onion, &[]).await;
+    login_through_the_helper("onion", &onion, &[], true).await;
 }

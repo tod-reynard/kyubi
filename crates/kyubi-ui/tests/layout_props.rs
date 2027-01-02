@@ -67,6 +67,8 @@ mod sums;
 mod text_file;
 #[path = "layout/thread_places.rs"]
 mod thread_places;
+#[path = "core/tor_circuit.rs"]
+mod tor_circuit;
 #[path = "core/unread_wait.rs"]
 mod unread_wait;
 #[path = "core/user_colours.rs"]

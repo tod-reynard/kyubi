@@ -159,7 +159,7 @@ fn part(cx: &mut VisualTestContext, panel: u64, key: u64, what: &str) -> Option<
 /// D703: in every row kind the time ends in one column, and beside it the
 /// note of the encryption has a column of its own, there on a row without
 /// one too. The notes of the message itself follow its text, and how far its
-/// sending is stands under the time, where its readers will. Checked in a
+/// sending is stands at its end, where its readers will. Checked in a
 /// wide panel and a narrow one.
 #[gpui::test]
 fn every_note_has_its_place_in_every_row_kind(cx: &mut TestAppContext) {

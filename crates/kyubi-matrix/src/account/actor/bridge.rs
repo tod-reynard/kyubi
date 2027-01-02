@@ -14,8 +14,9 @@
 
 use kyubi_core::account_state::{AccountState, BridgeReport};
 use kyubi_core::egress::NetworkPolicy;
+use tokio::sync::oneshot;
 
-use super::super::tor_service::AccountTor;
+use super::super::tor_service::{AccountTor, Hop};
 
 /// The account's gate, and what it last said.
 pub(super) struct Bridge {
@@ -28,6 +29,15 @@ impl Bridge {
     /// if it has shut since, that is the first change.
     pub(super) fn new(tor: Option<AccountTor>) -> Self {
         Self { tor, open: true }
+    }
+
+    /// Has the helper answer `done` with the circuits the account's open
+    /// connections use (D1350), and nothing else: no request is made. An
+    /// account without kyubi's own Tor drops it.
+    pub(super) fn tell_circuits(&self, done: oneshot::Sender<Vec<Vec<Hop>>>) {
+        if let Some(tor) = &self.tor {
+            tor.lease().circuit_asker().ask(done);
+        }
     }
 
     /// Waits until the gate opens or shuts for the account's client.

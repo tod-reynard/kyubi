@@ -120,7 +120,11 @@ jobs:
     env:
       COMMIT: ${{ needs.installers.outputs.commit }}
     steps:
+      # The trials of the packages' own commit: a newer one may look for what
+      # these do not have yet.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
       - run: |
           gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n "packages-$COMMIT" -D new
           gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n packages-before -D before
@@ -145,7 +149,11 @@ jobs:
     env:
       COMMIT: ${{ needs.installers.outputs.commit }}
     steps:
+      # The trials of the packages' own commit: a newer one may look for what
+      # these do not have yet.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
       - run: |
           gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n "packages-$COMMIT" -D new
           gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n packages-before -D before
