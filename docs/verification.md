@@ -200,6 +200,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [195. The settings outline](#195-the-settings-outline)
   - [197. The limits of received media](#197-the-limits-of-received-media)
   - [201. What the system says of looks](#201-what-the-system-says-of-looks)
+  - [202. The top of a window and the edges in it](#202-the-top-of-a-window-and-the-edges-in-it)
   - [209. Cleaning up after a wave of spam](#209-cleaning-up-after-a-wave-of-spam)
   - [217. Device trust](#217-device-trust)
   - [218. Person block](#218-person-block)
@@ -399,6 +400,7 @@ attempt, successful or not, is recorded in
 | 195 | The settings outline | `kyubi-core::settings_outline` | OU-1 to OU-7 | In the settings editor's list of sections each area with a section listed has one heading, right before the first of them, folded or not; its sections are in the list, in their order, exactly where it is not folded or a search is on, and a section that is all of its area, as Labs, always and without a heading; the section in view is marked, or its area's heading where it is not in the list; one press turns one area's fold over and no other's, and the key for all folds every area listed, or unfolds them where none is open ([D1192](architecture.md#decision-records)); specified and frozen 2027-01-01, proved 2027-01-02 |
 | 197 | The limits of received media | `kyubi-core::media_limits` | BL-1 to BL-7 | The six numbers of `messages.media_limits.*` become limits in bytes and milliseconds: each is held to its range first, whatever a file of settings says; what loads by itself is never over what loads on a click, nor a text's preview over what the viewer shows; a larger number lowers no limit; no limit is over what may be handed to a decoding process; and without settings they are 8 MiB, 64 MiB, 1 MiB, two seconds, 256 KiB and 4 MiB, which is what the components had before ([D1202](architecture.md#decision-records)); specified 2027-01-01, not proved yet |
 | 201 | What the system says of looks | `kyubi-core::system_looks` | OW-1 to OW-9 | A setting that follows the system holds exactly where the system says yes, and one that is on or off decides alone; less transparency that was asked for in Kyubi is not got round by an effect of the user's own, and nor by a picture, and refused it is as if the system allowed it; the zoom times the system's text size stays from 50 to 300 percent; the first font of a list that is installed is taken; of a theme's `[platform.*]` tables exactly those for this desktop count, the narrower one first; a colour of the system's is taken as it is, only where there is one, the setting allows it and it fits high contrast, and else the theme's fallback; and a mix lies between its two colours ([D1220, D1221](architecture.md#decision-records)); specified and proved 2027-01-01 |
+| 202 | The top of a window and the edges in it | `kyubi-core::window_chrome` | WC-1 to WC-7 | A title bar of the system's has the window's buttons whatever is asked for, and otherwise they are in the look and at the end asked for, those of macOS where they are what is asked for, or nowhere; buttons that were moved are all still there, each once, with the one that closes the window at its edge; a tab closes on the side asked for or on the one its look has; a header stands in the window's bar only where that is wanted, one panel is alone there and the bar has room; the navigator is embedded or floats only alone in a dock beside the centre; and the frame that marks the focus is drawn whatever is said of borders, while only what stands apart has another line, which a theme can't take away in high contrast ([D1223](architecture.md#decision-records)); specified and proved 2027-01-01 |
 | 205 | A room's number | `kyubi-core::inbox::number` | HN-1 to HN-4 | What an account has heard in a room and not read is counted once each, outside of threads and in them, as a mention, another loud message or an ordinary one; a room's number is what its account counts at the level, never less than what was heard there, with the replies in threads and the messages that only a rule of the user's own names on top; so a room with an unread message in the inbox has a number, and a muted one has none; and one message more or less heard changes it by one at most, the right way ([D1240](architecture.md#decision-records)); specified and proved 2027-01-01, not audited |
 | 209 | Cleaning up after a wave of spam | `kyubi-core::cleanup` | CU-1 to CU-13 | After people were removed or banned, a message is deleted only if the user chose so and the act on its sender in its own room was done or had nothing left to do, never for what came of it in another room and never where one of its outcomes is a failure; the choice is offered only for a removal and a ban that answer no request, where the account may delete others' messages; somebody came into a room only where an event in the span has them in it and they were not before, which a silent event says only on a homeserver known to name what an event replaced; a removal takes those who are still there and a ban also who left again, the account, who has more power than everybody and whom the command does not name are never taken, and of whom it is not known is counted and not taken; and the reading ends where a deletion's does, after 200 events in a row older than the span ([D1261, D1262](architecture.md#decision-records)); specified and proved 2027-01-01, audited, and frozen again and proved 2027-01-02 for the newcomers |
 | 217 | Device trust | `kyubi-core::device_trust` | DV-1 to DV-8 | The mark of a device says who vouches for it, whatever it is sent: blocked, not signed, owner changed, own identity not verified, signed or verified, the first that holds; only the last two are green, and no trust set by hand but a block counts; this device is verified only when the account's identity signed it and it has verified that identity ([D1300](architecture.md#decision-records)); specified, audited and proved 2027-01-01 |
@@ -26479,14 +26481,18 @@ pub fn element_paint(on: bool, seed: Option<u64>) -> (paint: Paint);
   when its switch is on and its seed is known, and in the theme's colour
   otherwise. Second statement: the literal cases; an exhaustive test is
   the second check.
-- UC-14. The dimmed groups (D493, added 2026-12-23; D414). A tab group
-  is dimmed exactly when the setting is `dim`, the group is in the
-  centre and it has not the focus. So the focused group is never dimmed,
-  a group in a dock is not, and with the focus in a dock every group of
-  the centre is, a lone one too. That no group has both a frame and a
-  dimming is the type's: the answer is one value. Second statement: the
-  last clause of `focus_frame`, by the setting, shared with UC-12. An
-  exhaustive test is the second check.
+- UC-14. The dimmed groups (D493, added 2026-12-23; D414; `tab-only`
+  added 2027-01-01, D1223). With `tab-only` exactly the same groups are
+  muted, which means that their bar is drawn weaker and nothing else of
+  them, and no group has a frame; in high contrast it is drawn as
+  `accent` is, since D400 has no faint mark there and D414 excepts only
+  `dim` (`mark_drawn`). A tab group is dimmed exactly when the setting
+  is `dim`, the group is in the centre and it has not the focus. So the
+  focused group is never dimmed, a group in a dock is not, and with the
+  focus in a dock every group of the centre is, a lone one too. That no
+  group has both a frame and a dimming is the type's: the answer is one
+  value. Second statement: the last clause of `focus_frame`, by the
+  setting, shared with UC-12. An exhaustive test is the second check.
 
 **Readings chosen**, where D116, D117 and the mockup are silent or the
 mockup's floating point needs an integer form:
@@ -59017,6 +59023,92 @@ seen.
 
 **Not proved**: what the system was asked, and that the shell asks again
 when the answer changes.
+
+### 202. The top of a window and the edges in it
+
+([D1223](architecture.md#decision-records),
+[the plan](plans/native-platform-looks.md)). Who draws the window's
+buttons, in which look and where; on which side a tab closes; whether a
+header stands in the window's bar; how the navigator stands in the
+window; and which line is round a panel or a card. It is
+`kyubi-core::window_chrome`.
+
+**Status.** Specified and proved 2027-01-01.
+
+*Sketch:*
+
+```rust
+pub fn drawer(style: Style, placement: Placement, desktop: Desktop, framed: bool) -> (r: Drawer);
+pub fn stand(placement: Placement, desktop: Desktop) -> (r: Stand);
+pub fn moved_to(has: Has, at_left: bool) -> (r: Vec<Button>);
+pub fn closes_at_left(side: CloseSide, tabs_of_macos: bool) -> (r: bool);
+pub fn merges(wanted: bool, centre: Centre, roomy: bool) -> (r: bool);
+pub fn stands(style: Stands, group: Group) -> (r: Stands);
+pub fn apart(how: Stands, gaps: bool) -> (r: bool);
+pub fn edge(
+    borders: Borders, own: bool, apart: bool, lines: bool, marked: bool, high_contrast: bool,
+) -> (r: Edge);
+```
+
+**The caller** is `kyubi-ui`'s workspace (`workspace/chrome.rs`,
+`workspace/window_buttons.rs`) and `theme/shape.rs`.
+
+- `framed` is what GPUI says of the window's decorations on Linux, and
+  elsewhere whether the window was opened with the system's title bar.
+- It asks `stand` where the buttons go that Kyubi draws. Where the
+  answer is the desktop's list, it takes the ends and the order that
+  GPUI reads from the desktop's settings. Anywhere else it asks
+  `moved_to`, with all the buttons the window has.
+- On macOS it hides the system's three lights unless `drawer` answers
+  that the system draws the buttons.
+- `marked` is whether `identity::focus_frame` gives the group a frame
+  (UC-12), and for a card whether it is selected, edited or has a
+  mention.
+
+**Properties.**
+
+- WC-1. Who draws the buttons. The system where it draws a title bar of
+  its own; nobody where they are hidden; otherwise Kyubi, in the look
+  asked for. That of the system is Windows 11's on Windows and so on,
+  and the theme's own on a desktop that Kyubi doesn't know. Second
+  statements: the clauses of `drawer` by the desktop.
+- WC-2. macOS. The system's own three lights are there where they are
+  not asked for at the right, hidden, or in another system's look.
+- WC-3. Place and order. At the end asked for, and where that is the
+  system's, at the right on Windows and at the left on macOS, in
+  whatever look, and on Linux as the desktop's settings list them. Where
+  they are moved: exactly the buttons that were there, each once. The
+  one that closes the window is the outermost; next to it at the left is
+  the one that minimizes and at the right the one that maximizes.
+- WC-4. Tabs. On the side asked for, and else at the left for tabs as
+  macOS has them and at the right for all others.
+- WC-5. The header is in the window's bar exactly where that is wanted,
+  the centre has one group with one tab, that has a header, no group is
+  zoomed, and the bar has room.
+- WC-6. Edges. The mark of the focus is always drawn. Without it a line
+  is there only where there is space round the panel and outlines are
+  drawn at all, and then as asked for. In high contrast a theme that
+  asks for none gets a faint one, and the user gets none.
+- WC-7. The navigator stands as asked where it is alone in a dock beside
+  the centre, and as every panel otherwise. A floating one always has
+  space round it, an embedded one never, and any other panel where the
+  window has gaps.
+
+**Readings chosen**, where the plan is silent:
+
+1. `system` is a look too, beside `auto` in the plan, which a theme
+   doesn't need: a theme says itself which look it wants.
+2. The user's own `none` counts in high contrast, as every choice of
+   theirs does (D1008).
+3. A hidden button can't be reached by mouse, and the keys, the menu of
+   Kyubi's mark and the system's own ways still close the window.
+4. `appearance.shape.lines` at 0 takes every outline away in high
+   contrast too, whoever set it: D1133 leaves that to the theme.
+5. `tab-only` is about the groups of the centre, as `dim` is: a dock's
+   bar is never paler.
+6. On macOS the theme's own look at the left or at the system's place is
+   the three lights. At the right, where the system can't draw them, it
+   is the look that Kyubi's own buttons have.
 
 ### 205. A room's number
 

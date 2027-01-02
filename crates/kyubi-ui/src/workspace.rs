@@ -37,6 +37,7 @@ use kyubi_core::renderer::UnsupportedEvents;
 use kyubi_core::room_sidebar::SidebarList;
 use kyubi_core::sealed_settings::EditWish;
 use kyubi_core::timeline_list::{Move, PageMove};
+use kyubi_core::window_chrome::{self, Group, Stands};
 use kyubi_feature_api::host::HostRequest;
 use kyubi_feature_api::registry::Modules;
 use kyubi_matrix::account::actor::{AccountState, Command, Tab};
@@ -44,6 +45,7 @@ use kyubi_matrix::account::manager::PasswordLogin;
 use kyubi_matrix::account::room_settings::LookupFor;
 use kyubi_matrix::account::rows::{RoomKey, RowContent, RowPool, SendState, UserKey};
 use kyubi_matrix::storage::exits::ExitSource;
+use kyubi_settings::groups::NavigatorStyle;
 use kyubi_settings::theme::Token;
 
 use self::context_menu::HasMenu as _;
@@ -382,6 +384,8 @@ mod several;
 #[cfg(test)]
 mod several_tests;
 mod several_view;
+#[cfg(test)]
+mod shape_tests;
 pub(crate) use session_file::{LastShown, Windows};
 #[cfg(test)]
 mod saved_layout_name_tests;
@@ -430,6 +434,7 @@ mod tab_focus_tests;
 mod tab_row;
 #[cfg(test)]
 mod tab_row_tests;
+mod tab_style;
 #[cfg(test)]
 mod taskbar_tests;
 mod tasks;
@@ -583,6 +588,10 @@ pub use who_reacted::actions as reactions_actions;
 
 const RESIZE_STEP: u32 = 500;
 
+/// The room round a navigator that floats where the other panels have no
+/// gaps (D1223), before the scale of the interface.
+const FLOATING: f32 = 8.;
+
 /// The button that empties a filter field.
 const CLEAR_FILTER: &str = "Clear the filter";
 
@@ -732,6 +741,16 @@ pub struct Workspace {
     theme_faults: Vec<crate::theme::library::Fault>,
     /// `interface.panels.focus_mark` (D117), as of the last read.
     focus_mark: kyubi_settings::groups::FocusMark,
+    /// What is asked of the window's own buttons (D1223).
+    controls: window_buttons::Asked,
+    /// Whether the window bar says Kyubi's name
+    /// (`appearance.window.show_app_name`).
+    app_named: bool,
+    /// Whether a lone room's header is to stand in the window bar
+    /// (`appearance.window.header_merge`).
+    merges_header: bool,
+    /// The panel whose header is in the window bar in this frame.
+    merged: Option<PanelId>,
     /// The colour of counts without a mention (`appearance.colours.unread_counts`,
     /// D1146).
     unread_counts: kyubi_settings::groups::UnreadCounts,
@@ -1191,6 +1210,8 @@ impl Workspace {
         let contrast = cx.observe_global_in::<SystemContrast>(window, Self::apply_appearance);
         let looks = cx.observe_global_in::<os_window::Asked>(window, Self::apply_appearance);
         let fonts = cx.observe_global_in::<AssetsLooked>(window, Self::apply_appearance);
+        // The desktop says anew where a window's buttons stand.
+        let buttons = cx.observe_button_layout_changed(window, |_, _, cx| cx.notify());
         let dnd_end = notifier::observe_dnd_end(cx);
         let tor = require_tor::observe(cx);
         let held_keys = std::rc::Rc::default();
@@ -1241,6 +1262,10 @@ impl Workspace {
             identity_colours: kyubi_settings::groups::IdentityColours::default(),
             theme_faults: Vec::new(),
             focus_mark: kyubi_settings::groups::FocusMark::default(),
+            controls: window_buttons::Asked::default(),
+            app_named: true,
+            merges_header: false,
+            merged: None,
             unread_counts: kyubi_settings::groups::UnreadCounts::default(),
             page_width: crate::theme::PageWidth::default(),
             picture_size: previews::MOST,
@@ -1408,8 +1433,8 @@ impl Workspace {
             edited_texts: Vec::new(),
             sealed_seen: cx.try_global::<SealedRead>().copied().unwrap_or_default(),
             _subscriptions: vec![
-                appearance, activation, contrast, looks, fonts, dnd_end, tor, keystrokes, counted,
-                quit, moved, settings, keymap, files, themes, sealed, gone,
+                appearance, activation, contrast, looks, fonts, buttons, dnd_end, tor, keystrokes,
+                counted, quit, moved, settings, keymap, files, themes, sealed, gone,
             ],
         };
         this.listen_for_badges(window, cx);
@@ -1623,6 +1648,12 @@ impl Workspace {
         let resized = (self.picture_size - pictures).abs() > f32::EPSILON;
         self.picture_size = pictures;
         self.focus_mark = wanted.panels.focus_mark;
+        let top = &wanted.window;
+        self.controls = (top.controls_style, top.controls_placement);
+        self.app_named = top.show_app_name;
+        self.merges_header = top.header_merge == kyubi_settings::groups::HeaderMerge::Unified;
+        crate::ask_frame(top.frame, window);
+        window_buttons::settle_lights(self.controls, window);
         self.unread_counts = wanted.appearance.unread_counts;
         self.page_width = crate::theme::PageWidth(wanted.panels.page_width.get());
         crate::emoji::set_style(wanted.icons.emoji);
@@ -1636,7 +1667,7 @@ impl Workspace {
         self.brought_fonts = fonts.brought;
         crate::theme::brought::start(fonts.work, cx);
         let look = crate::theme::Look::wanted(&wanted.appearance, window, cx);
-        let reshaped = shape::set(&wanted.shape) || fonts.changed;
+        let reshaped = wanted.draw_shape() || fonts.changed;
         let ground = wanted.colour(look, Token::Background, cx);
         let less = os_window::now(cx).transparency;
         let may_show = wanted.transparency(less, false).picture
@@ -3880,8 +3911,39 @@ impl Workspace {
         cx: &mut Context<'_, Self>,
     ) -> AnyElement {
         let group = self.render_group_itself(id, shown, within, win, cx);
-        if shape::gap().is_none() {
+        let stands = self.group_stands(id);
+        // Alone on a card, it keeps a gap of its own round it (D1223).
+        let floats = stands == Stands::Floating && shape::gap().is_none();
+        if !self.stands_apart(id) {
             return group;
+        }
+        if floats {
+            let t = &self.tokens;
+            let through = self.shows_through(id);
+            let around = if through {
+                t.through(Place::Bars, t.background)
+            } else {
+                t.background
+            };
+            let edge = || div().absolute().bg(around);
+            let gap = scaled(FLOATING);
+            return div()
+                .relative()
+                .size_full()
+                .p(gap)
+                .child(edge().top_0().left_0().right_0().h(gap))
+                .child(edge().bottom_0().left_0().right_0().h(gap))
+                .child(edge().top(gap).bottom(gap).left_0().w(gap))
+                .child(edge().top(gap).bottom(gap).right_0().w(gap))
+                .child(
+                    div()
+                        .relative()
+                        .size_full()
+                        .overflow_hidden()
+                        .child(group)
+                        .child(shape::card(Some(around))),
+                )
+                .into_any_element();
         }
         // Beside other panels the corners are as the gaps are, and in a dock
         // over the centre bare where that shows through.
@@ -3933,7 +3995,7 @@ impl Workspace {
             // dashed, wider and in another colour.
             .border(FRAME)
             .border_color(self.group_frame(id, panels.get(active).copied()))
-            .when(shape::gap().is_some(), |d| d.rounded(RADIUS_PANEL))
+            .when(self.stands_apart(id), |d| d.rounded(RADIUS_PANEL))
             .debug_selector(|| format!("group-{}", node_name(id)))
             .when(self.drags_group(panels), |d| {
                 d.opacity(drag::SOURCE_OPACITY)
@@ -4701,6 +4763,24 @@ impl Workspace {
         }
     }
 
+    /// The shade over the window while a dialog is open over it, where
+    /// `appearance.shape.dialog_shade` asks for one. It takes no press: what
+    /// one beside the dialog does is the dialog's to say.
+    fn dialog_shade(&self) -> Option<gpui::Div> {
+        let open = self.palette.is_some()
+            || self.quiet.dialog.is_some()
+            || self.room_picker.is_some()
+            || self.layout_list.is_some();
+        let shade = shape::dialog_shade().filter(|_| open)?;
+        Some(
+            div()
+                .absolute()
+                .inset_0()
+                .bg(shade)
+                .debug_selector(|| "dialog-shade".to_owned()),
+        )
+    }
+
     /// The ground in the gaps between panels, or `None` where nothing is
     /// painted there or one ground lies under everything.
     fn in_gaps(&self) -> Option<gpui::Hsla> {
@@ -4709,6 +4789,35 @@ impl Workspace {
             return None;
         }
         self.tokens.in_gaps()
+    }
+
+    /// How tab group `group` stands in the window where it is the navigator
+    /// alone in a dock beside the centre (D1223), and as every panel where it
+    /// is anything else, as the core decides it (WC-7).
+    pub(super) fn group_stands(&self, group: NodeId) -> Stands {
+        let style = match shape::navigator_style() {
+            NavigatorStyle::Panel => Stands::Panel,
+            NavigatorStyle::Embedded => Stands::Embedded,
+            NavigatorStyle::Floating => Stands::Floating,
+        };
+        let navigator = match self.layout.node(group) {
+            Some(NodeView::TabGroup { panels, .. }) => match panels[..] {
+                [only] => self.panel_kind(only) == PanelKind::View(ViewKind::Navigator),
+                _ => false,
+            },
+            _ => false,
+        };
+        let group = Group {
+            docked: self.layout.region_of(group) != Some(Region::Centre),
+            over: !self.lies_beside(group),
+            navigator,
+        };
+        window_chrome::stands(style, group)
+    }
+
+    /// Whether there is space round tab group `group`, which then is a card.
+    pub(super) fn stands_apart(&self, group: NodeId) -> bool {
+        window_chrome::apart(self.group_stands(group), shape::gap().is_some())
     }
 
     /// Whether tab group `group` is in the centre or in a dock beside it, and
@@ -4962,6 +5071,7 @@ impl Render for Workspace {
         let win = self.window_units;
         let t = self.tokens.clone();
         shape::set_framed(self.can_frame());
+        self.merged = self.merging(window);
         let left = self.render_dock(Region::Left, win, cx);
         let right = self.render_dock(Region::Right, win, cx);
         let bottom = self.render_dock(Region::Bottom, win, cx);
@@ -7442,6 +7552,7 @@ impl Render for Workspace {
             .children(self.render_status_bar(cx))
             .child(self.render_failures())
             .child(self.which_key.clone())
+            .children(self.dialog_shade())
             .children(self.palette.clone())
             .children(self.viewer.clone())
             .children(self.render_link_panel(window, cx))

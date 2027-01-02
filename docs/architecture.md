@@ -22083,6 +22083,55 @@ Reason: a theme's author knows the materials by these names, and a theme
 that is made after Windows or macOS has to be able to say which it
 means.
 
+### D1223. Edges, tabs, the marks of a choice and the window's buttons are a theme's to shape (accepted; the choices listed as proposed are proposed)
+
+The third phase of
+[the plan for native looks](plans/native-platform-looks.md). Each of
+these but the window's frame is a setting that a theme can give and the
+user's own choice beats (D886). Kyubi's own theme keeps what it had,
+which is each first value.
+
+- **Panels and cards**: `panel_borders` and `card_borders` are
+  `hairline`, `none` or `solid`, where there is space round them. The
+  frame that marks the focus stays whatever they say, and in high
+  contrast only the user can take the line away, not a theme.
+  `card_padding` is the room inside a message's card.
+- **The navigator** is a `panel`, `embedded` in the window without an
+  edge or a ground of its own, or `floating` on a card of its own where
+  the other panels have none.
+- **What is chosen in a list** is marked by a `fill`, by a `bar` at its
+  start as well, by a `pill`, or by an `outline` in the accent colour
+  round it. All four keep the fill, so that none relies on a thin line
+  alone. The plan had a bar in the full accent colour for KDE, on which
+  the marks of a room would be lost.
+- **Tabs** have the look of `kyubi`, `fluent`, `macos`, `adwaita` or
+  `breeze`, and their button to close on the side that look has, or the
+  one asked for.
+- **A field with the keys** can have a second outline inside the first,
+  dark in a dark look and light in a light one (`focus_line_double`),
+  and the line under the window bar can go (`window_bar_line`).
+- **Dimming** the other panels (`focus_mark = "dim"`) fades them towards
+  the panel's colour or shades them with black, by a strength in
+  percent, and `dialog_shade` puts black behind a dialog. In place of
+  the plan's two colours for it, since no colour of a theme is
+  see-through (D1221). `tab-only` is a new mark of the focus: the bar of
+  every other group of the centre is muted. In high contrast it is drawn
+  as `accent` is (D400).
+- **The window's buttons**: `controls_style` is the theme's own, the
+  system's, or that of one system by name, and `controls_placement` is
+  where the system has them, `left`, `right` or `none`. On macOS its own
+  three lights stay unless another look or the right end is asked for.
+- **The frame**: `integrated`, or `system` for a title bar of the
+  system's above Kyubi's, whose own then has no buttons.
+- **The header** of a room that is alone in the window can stand in the
+  window's bar (`header_merge = "unified"`), where the bar has room.
+
+What decides is component 202
+([verification.md](verification.md#202-the-top-of-a-window-and-the-edges-in-it)).
+
+Reason: these are what tells a Windows, a macOS, a GNOME and a KDE
+application apart at a glance, and each is a matter of taste (D1008).
+
 ### D1009. Matrix IDs follow the code font (accepted)
 
 Supersedes the third point of D888, and what D123 asks of a face that is

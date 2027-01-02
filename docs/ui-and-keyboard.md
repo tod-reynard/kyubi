@@ -9260,7 +9260,7 @@ bundled theme is used in its place. The file has:
 | `[from]` | `light_colours`, `dark_colours`, `shape`, `fonts`, `icons`, `window`, each the ID of a theme that gives what this one leaves out of that part, before the theme it extends does; `""` takes the part from nobody, whatever that one says ([D1210](architecture.md#decision-records)) |
 | `[fonts]` | `interface`, `messages` and `code`, each the name of a folder in the theme's `fonts/`, or of a font on the system; `messages` is `interface`, the interface's own, where it is left out |
 | `[icons]` | `lines`, the thickness of the icons in percent, and `emoji`, the emoji style |
-| `[window]` | `effect`, `opacity`, `navigator_opacity`, `messages_opacity`, `cards_opacity`, `overlays_opacity`, `keep_readable`, `in_high_contrast`, `grain`, `picture`, `picture_fit`, as the settings `appearance.window.*` have them |
+| `[window]` | `effect`, `opacity`, `navigator_opacity`, `messages_opacity`, `cards_opacity`, `overlays_opacity`, `keep_readable`, `in_high_contrast`, `grain`, `picture`, `picture_fit`, `controls_style`, `controls_placement`, `header_merge`, `show_app_name`, as the settings `appearance.window.*` have them |
 | `[platform.windows]`, `.macos`, `.gnome`, `.kde`, `.linux` | What is different on one system: another `extends`, and any of the schemes and parts above, as `[platform.kde.dark]` or `[platform.macos.window]` |
 | `icons/<name>.svg`, beside the file | Icons in the place of Kyubi's own, by the names of the files in `crates/kyubi-ui/assets/icons` |
 | `fonts/<name>/`, beside the file | One font: a file for each weight and slant, each `.ttf`, `.otf`, `.woff` or `.woff2` |
@@ -9296,6 +9296,32 @@ comes before the rest of the theme on its system. `linux` is for every
 desktop of Linux and FreeBSD, and `gnome` and `kde` come before it. The
 theme editor writes a colour where the theme has it, which can be such a
 table.
+
+**Edges, tabs and the window's buttons (D1223).** What a theme can shape
+since 2027-01-01, each also a setting of the user's. Kyubi's own theme
+has the first value of each.
+
+In a theme's file `[shape]` takes, beside those named above,
+`panel_borders`, `card_borders`, `card_padding`, `navigator_style`,
+`selection_style`, `focus_line_double`, `window_bar_line`, `tab_style`,
+`tab_close_side`, `dim_style`, `dim_strength` and `dialog_shade`.
+
+| Setting | Values | What it does |
+|---|---|---|
+| `shape.panel_borders`, `shape.card_borders` | `hairline`, `none`, `solid` | The line round a panel that has a gap round it, and round a message's card. The frame that marks the focus stays. In high contrast a theme's `none` is a faint line, and the user's own is none |
+| `shape.navigator_style` | `panel`, `embedded`, `floating` | The navigator alone beside the centre: as other panels, on the window itself, or on a card of its own |
+| `shape.selection_style` | `fill`, `bar`, `pill`, `outline` | How the chosen row of a list is marked. Every one keeps the fill |
+| `shape.tab_style` | `kyubi`, `fluent`, `macos`, `adwaita`, `breeze` | The look of tabs. The last four are drawn after Windows 11, macOS, GNOME and KDE |
+| `shape.tab_close_side` | `auto`, `left`, `right` | Where a tab's button to close it is; `auto` is where its look has it, at the left for `macos` |
+| `shape.dim_style`, `shape.dim_strength` | `fade`, `shade`; 0 to 80 | How `focus_mark = "dim"` dims: towards the panel's colour, or with black |
+| `shape.dialog_shade` | 0 to 80 | Black behind a dialog, in percent |
+| `window.controls_style` | `theme`, `system`, `fluent`, `macos`, `adwaita`, `breeze` | The look of the window's buttons; `system` is that of the system Kyubi runs on |
+| `window.controls_placement` | `system`, `left`, `right`, `none` | Where they are. With `none` the window closes by its keys, by the menu of Kyubi's mark and by the system's own ways |
+| `window.header_merge` | `separate`, `unified` | With `unified` the header of a room that is alone in the centre stands in the window's bar, where that has room |
+| `window.frame` | `integrated`, `system` | The user's alone, no theme's: `system` has a title bar of the system's above Kyubi's own. On Windows and macOS it counts from the next start |
+
+On macOS the system's own three lights stay, unless another look or the
+right end is asked for.
 
 | Token group | Tokens |
 |---|---|
@@ -9749,10 +9775,10 @@ the same switch (D505). While the centre is split, the focused group's
 frame, one solid pixel (D141), takes the colour of the room its active
 tab shows, or the accent where it shows none
 (`interface.panels.focus_mark`, `room` by default; `accent` or a neutral
-grey instead, D117; or no frame, with `dim` or `off`, D493, D414), mixed
-40% into the theme's `border` (D141). Round avatars, a person's, carry
-no ring. The semantic snapshot lists the switches that are on
-(`identity_colours`) and `focus_mark`.
+grey instead, D117; or no frame, with `dim`, `tab-only` or `off`, D493,
+D414, D1223), mixed 40% into the theme's `border` (D141). Round avatars,
+a person's, carry no ring. The semantic snapshot lists the switches that
+are on (`identity_colours`) and `focus_mark`.
 
 Since 2026-12-23 one switch, `avatars`, stands for every fallback
 avatar, a person's, room's, space's or account's, wherever it is drawn,

@@ -89729,6 +89729,76 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Notes**: none.
 
+### 2027-01-02, The top of a window and the edges in it, verified
+
+- **Component and properties**:
+  [202. The top of a window and the edges in it](verification.md#202-the-top-of-a-window-and-the-edges-in-it),
+  new, WC-1 to WC-7. Of the identity colours, UC-12 and UC-14, changed:
+  `tab-only` mutes the bars of the groups without the focus, is drawn as
+  `accent` in high contrast, and whether the focused group can have a
+  frame is the core's to say. All for D1223.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: specification, bodies and proofs by
+  `claude-opus-5-6`, one session. The roles of D71 were not split: every
+  function but `moved_to` is a table.
+
+- **Size**: 515 lines in `window_chrome.rs` and about 50 in
+  `identity.rs`, comments included.
+
+- **Effort**: one session. Before the review `window_chrome` gave 15
+  verified and `identity` 71, 0 errors. After it both together gave 94
+  verified, 0 errors. One run between them ended without a result: the
+  machine had no memory left and the kernel killed Verus.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: the clauses of `drawer` by the desktop, and the
+  clause of `focus_frame` by the setting.
+
+- **Mutants**: none run.
+
+- **Second check**: `kyubi-ui`'s `tests/core/window_chrome.rs` and
+  `tests/core/identity_colours.rs`, every case against tables written
+  from D1223, D400 and D414, by the same model.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: `claude-fable-5-2` at `high`, as the verus-auditor,
+  2027-01-02, of WC-1 to WC-6. What it found, and what became of it:
+  1. Where the buttons stand at the system's place was the shell's to
+     say, and it said the right on macOS in another look than the
+     system's. `stand` says it now (WC-3).
+  2. Nothing hid macOS's own three lights, and a press on Kyubi's did
+     nothing there. Both are written now.
+  3. `tab-only` was a faint mark in high contrast, against D400.
+     `mark_drawn` is new.
+  4. How the navigator stands was decided in the shell. `stands` and
+     `apart` are new (WC-7).
+  5. Whether the focused group can have a frame repeated UC-12 in the
+     shell, which also gave `edge` no marked panel. `can_frame` is new,
+     and the shell asks `edge` for the marked ones too.
+  6. Three readings were not written down. They are 4 to 6 of section
+     202 now.
+
+  What was amended after the review was not reviewed again.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: that the shell draws what it is told, for which
+  there are view tests on Linux. Nobody has seen the lights of macOS
+  hidden: that code is linted for macOS and has not run.
+
+- **Notes**: none.
+
 ### 2026-12-31, Numbers and the inbox follow what notifies, verified
 
 - **Component and properties**:

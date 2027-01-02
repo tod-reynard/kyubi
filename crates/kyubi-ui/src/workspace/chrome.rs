@@ -16,11 +16,12 @@ use gpui::{
 };
 use gpui_base::input::InputState;
 use gpui_component::TitleBar;
-use kyubi_core::identity::{FocusMark, Frame, focus_frame};
+use kyubi_core::identity::{FocusMark, Frame, can_frame, focus_frame, mark_drawn};
 use kyubi_core::layout::{Axis, DockPress, Layout, NodeId, NodeView, PanelId, Region};
 use kyubi_core::thread_rules::RoomBadge;
+use kyubi_core::window_chrome::{Centre, Edge, Stands, merges};
 use kyubi_matrix::account::rows::RoomKey;
-use kyubi_settings::groups::TabOverflow;
+use kyubi_settings::groups::{TabOverflow, TabStyle};
 
 use super::badges::Badged as _;
 use super::context_menu::actions::{At, Open as OpenMenu, Subject};
@@ -31,7 +32,8 @@ use super::navigator_view::id_text;
 use super::pointing::Shows as _;
 use super::status_bar::at_click;
 use super::tab_row::{SHRUNK, TabRow};
-use super::window_buttons::{End, window_buttons};
+use super::tab_style as tabs_as;
+use super::window_buttons::{Drawn, End, keeps_lights, window_buttons};
 use super::{PanelKind, SettingsOf, Workspace, node_name, region_name};
 use crate::a11y::{self, Pressable as _};
 use crate::accounts::{self, Reader};
@@ -64,8 +66,6 @@ const BAR_FIELD_LEAST: f32 = 210.;
 const BAR_FIELD_NARROW: f32 = 60.;
 /// What the mark and the name take at the bar's left, their spaces included.
 const BAR_NAME: f32 = 104.;
-/// What the window's own three buttons take, where kyubi draws them.
-const BAR_WINDOW_BUTTONS: f32 = 102.;
 /// What the profile's button takes at most beside the name.
 const BAR_PROFILE: f32 = 148.;
 /// What the buttons that go back and forward take beside it.
@@ -73,23 +73,28 @@ const BAR_JUMPS: f32 = 63.;
 /// The width below which the profile's button has little room for its name.
 const BAR_PROFILE_ROOMY: f32 = 480.;
 
+/// The least width the window bar has for a room's header (D1223).
+const BAR_HEADER: f32 = 320.;
+
+/// How wide the window bar is, in design pixels.
+fn bar_room(window: &Window) -> f32 {
+    // Where Kyubi decorates the window, a shadow stands around the frame.
+    let shadow = gpui_component::window_paddings(window);
+    let room = window.viewport_size().width - shadow.left - shadow.right;
+    room / window.rem_size() * 16.
+}
+
 /// What the fuller end of the window bar takes, and so what stays
 /// free at both while its field is centred: with a `profile` to switch and
 /// `jumps`, the buttons that go back and forward, at its left, `buttons`
-/// icon buttons at its right, and the window's own buttons at its `left` or
-/// its `right`, or the `system`'s, so wide, at its left.
-fn bar_end(
-    (profile, jumps): (bool, bool),
-    buttons: usize,
-    (left, right): (bool, bool),
-    system: f32,
-) -> f32 {
-    let own = |there: bool| if there { BAR_WINDOW_BUTTONS } else { 0. };
+/// icon buttons at its right, and the window's own buttons, or the system's,
+/// `left` wide at its left and `right` at its right.
+fn bar_end((profile, jumps): (bool, bool), buttons: usize, (left, right): (f32, f32)) -> f32 {
     let buttons = u8::try_from(buttons).unwrap_or(u8::MAX);
     let profile = if profile { BAR_PROFILE } else { 0. };
     let jumps = if jumps { BAR_JUMPS } else { 0. };
-    let start = BAR_NAME + profile + jumps + system + own(left);
-    let end = 16. + f32::from(buttons) * 29. + own(right);
+    let start = BAR_NAME + profile + jumps + left;
+    let end = 16. + f32::from(buttons) * 29. + right;
     start.max(end)
 }
 
@@ -101,8 +106,6 @@ fn bar_is_crowded(room: f32, end: f32) -> bool {
 }
 /// The height of a tab bar.
 pub(super) const TAB_BAR: f32 = 32.;
-/// How much of a group `interface.panels.focus_mark` dims is its veil (D493).
-const VEIL: f32 = 0.35;
 /// How opaque a button that would do nothing now is, such as that of a jump
 /// that leads nowhere (D494).
 pub(super) const NOWHERE: f32 = 0.4;
@@ -289,7 +292,7 @@ impl Workspace {
     /// moves the window. The field lies over the bar, centred on the window
     /// whatever stands at either end, while there is room for it there
     /// ([`bar_is_crowded`]).
-    pub(super) fn render_window_bar(&self, window: &Window, cx: &App) -> AnyElement {
+    pub(super) fn render_window_bar(&self, window: &Window, cx: &Context<'_, Self>) -> AnyElement {
         let resting = self.resting;
         let t = &self.tokens;
         // With no profile connected there is nothing for these to act on.
@@ -317,17 +320,7 @@ impl Workspace {
         // One field in two halves: where to go, and what to do. In a window
         // with no room for its keys beside the bar's ends the halves keep
         // their words, and their tooltips say the keys.
-        // Where Kyubi decorates the window, a shadow stands around the frame.
-        let shadow = gpui_component::window_paddings(window);
-        let room = window.viewport_size().width - shadow.left - shadow.right;
-        let room = room / window.rem_size() * 16.;
-        // The system's own buttons stand at the left on macOS, in a space that
-        // the zoom leaves as it is.
-        let system = if cfg!(target_os = "macos") {
-            gpui::px(80.) / window.rem_size() * 16.
-        } else {
-            0.
-        };
+        let room = bar_room(window);
         let settings = (!resting).then(|| {
             self.bar_button(
                 "kyubi.bar.settings".to_owned(),
@@ -354,18 +347,22 @@ impl Workspace {
         .flatten()
         .collect();
         let (own_left, own_right) = (
-            window_buttons(End::Left, window, cx),
-            window_buttons(End::Right, window, cx),
+            window_buttons(End::Left, self.controls, window, cx),
+            window_buttons(End::Right, self.controls, window, cx),
         );
-        let chip = self.profile_chip(room >= BAR_PROFILE_ROOMY, cx);
-        let end_of = |buttons| {
-            bar_end(
-                (chip.is_some(), !resting),
-                buttons,
-                (own_left.is_some(), own_right.is_some()),
-                system,
-            )
+        // The system's own buttons stand at the left on macOS, in a space that
+        // the zoom leaves as it is.
+        let lights = keeps_lights(self.controls, window);
+        let system = if lights {
+            gpui::px(80.) / window.rem_size() * 16.
+        } else {
+            0.
         };
+        let wide = |own: &Option<Drawn>| own.as_ref().map_or(0., |own| own.wide);
+        let taken = (wide(&own_left) + system, wide(&own_right));
+        let (own_left, own_right) = (own_left.map(|own| own.row), own_right.map(|own| own.row));
+        let chip = self.profile_chip(room >= BAR_PROFILE_ROOMY, cx);
+        let end_of = |buttons| bar_end((chip.is_some(), !resting), buttons, taken);
         if !resting && !bar_is_crowded(room, end_of(buttons.len().max(2) + 1)) {
             buttons.insert(0, self.render_network_map_button());
         }
@@ -374,6 +371,19 @@ impl Workspace {
         let crowded = bar_is_crowded(room, end);
         let end = end.max(BAR_ENDS);
         let roomy = room >= end * 2. + BAR_FIELD * 0.9;
+        // Where a header has the field's place, a button goes where it went.
+        if self.merged.is_some() {
+            buttons.insert(
+                0,
+                self.bar_button(
+                    BAR_SWITCHER.to_owned(),
+                    Icon::Search,
+                    "Go to a room, a space or a view",
+                    false,
+                    Box::new(actions::switcher::Open),
+                ),
+            );
+        }
         // At the window's own corner the last button is what a pointer thrown
         // there means, so the space beside it is the button's too.
         let beside = scaled(8.);
@@ -494,8 +504,26 @@ impl Workspace {
                         ),
                 ),
             );
+        let header = self.merged.and_then(|panel| {
+            let PanelKind::Timeline(account, room) = self.panel_kind(panel) else {
+                return None;
+            };
+            let model = self.accounts.get(account)?;
+            Some(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .debug_selector(|| "bar-header".to_owned())
+                    .child(self.render_timeline_header(panel, account, room, model, cx))
+                    .into_any_element(),
+            )
+        });
+        // The ends then take what they need, and the header the rest.
+        let crowded = crowded || header.is_some();
         let (between, over) = match (resting, crowded) {
             (true, _) => (None, None),
+            (false, true) if header.is_some() => (header, None),
             // The bar's row is never narrower than what stands in it, so the
             // field lies over the space that the ends leave: its words would
             // push the buttons beside it out of a narrow window.
@@ -503,16 +531,18 @@ impl Workspace {
                 let space = div().relative().flex_1().h_full();
                 let space = space.min_w(scaled(BAR_FIELD_NARROW));
                 let field = search.absolute().inset_0();
-                (Some(space.mx(scaled(8.)).child(field)), None)
+                let space = space.mx(scaled(8.)).child(field);
+                (Some(space.into_any_element()), None)
             }
-            (false, false) => (None, Some(search)),
+            (false, false) => (None, Some(search.into_any_element())),
         };
         let bar = TitleBar::new()
             .window_controls(false)
             .h(scaled(WINDOW_BAR))
+            .when(!shape::has_bar_line(), gpui::Styled::border_b_0)
             // On macOS the bar keeps room for the system's own buttons, and
             // elsewhere the mark has the corner.
-            .when(cfg!(not(target_os = "macos")), gpui::Styled::pl_0)
+            .when(!lights, gpui::Styled::pl_0)
             .children(own_left)
             .bg(t.through(Place::Bars, t.background))
             .text_color(t.text)
@@ -524,7 +554,7 @@ impl Workspace {
                     .flex_row()
                     .items_center()
                     .gap(scaled(8.))
-                    .child(self.bar_mark(!crowded))
+                    .child(self.bar_mark(!crowded, lights))
                     .children(chip)
                     .children((!resting).then(|| self.jump_buttons())),
             )
@@ -575,10 +605,11 @@ impl Workspace {
     /// hand on the mouse that would otherwise have to type a command's name.
     /// With no profile connected there is nothing for a menu to act on.
     /// The space before it, up to the window's corner, is part of it (D812).
-    fn bar_mark(&self, named: bool) -> AnyElement {
+    fn bar_mark(&self, named: bool, lights: bool) -> AnyElement {
         let t = &self.tokens;
         // The system's own buttons stand in that corner on macOS.
-        let before = if cfg!(target_os = "macos") { 0. } else { 12. };
+        let before = if lights { 0. } else { 12. };
+        let named = named && self.app_named;
         let mark = div()
             .flex()
             .flex_none()
@@ -909,7 +940,29 @@ impl Workspace {
                 && !self.names_itself(panel)
                 && self.dock_of(group).is_none()
                 && self.layout.zoomed() != Some(group)
+                && self.merged != Some(panel)
         })
+    }
+
+    /// The panel whose header stands in the window bar in this frame, as the
+    /// core decides it (WC-5): a room's, alone in the centre of a window that
+    /// has room for it.
+    pub(super) fn merging(&self, window: &Window) -> Option<PanelId> {
+        let groups = self.layout.reading_order(Region::Centre);
+        let group = groups.first().copied()?;
+        let Some(NodeView::TabGroup { panels, active, .. }) = self.layout.node(group) else {
+            return None;
+        };
+        let panel = panels.get(active).copied()?;
+        let centre = Centre {
+            groups: groups.len(),
+            tabs: panels.len(),
+            headed: matches!(self.panel_kind(panel), PanelKind::Timeline(..))
+                && !self.has_tab_bar(group, &panels),
+            zoomed: self.layout.zoomed().is_some(),
+        };
+        let roomy = bar_room(window) >= BAR_ENDS * 2. + BAR_HEADER;
+        merges(self.merges_header, centre, roomy).then_some(panel)
     }
 
     /// The header of a view that is alone in its centre group, in place of a
@@ -988,7 +1041,9 @@ impl Workspace {
             Some(_) => self.panel_ground(panel, t.surface),
             None => t.surface,
         };
+        let veil = self.layout.group_of(panel).and_then(|g| self.bar_veil(g));
         div()
+            .relative()
             .flex_none()
             .h(scaled(super::timeline_view::HEADER))
             .px(scaled(12.))
@@ -1004,6 +1059,7 @@ impl Workspace {
             .children(acts)
             .children(preview.then(|| button("keep", Icon::Keep, "Keep open", Box::new(keep))))
             .child(button("close", Icon::Close, "Close", close))
+            .children(veil)
             .into_any_element()
     }
 
@@ -1039,6 +1095,10 @@ impl Workspace {
     /// panels are no cards.
     pub(super) fn corners_of(&self, panel: PanelId) -> Corners<bool> {
         let group = self.layout.group_of(panel);
+        let all = match group {
+            Some(group) => Self::round_if(self.stands_apart(group)),
+            None => shape::panel_corners(),
+        };
         let topped = group.is_some_and(|group| {
             let Some(NodeView::TabGroup { panels, .. }) = self.layout.node(group) else {
                 return false;
@@ -1049,10 +1109,19 @@ impl Workspace {
             Corners {
                 top_left: false,
                 top_right: false,
-                ..shape::panel_corners()
+                ..all
             }
         } else {
-            shape::panel_corners()
+            all
+        }
+    }
+
+    const fn round_if(round: bool) -> Corners<bool> {
+        Corners {
+            top_left: round,
+            top_right: round,
+            bottom_right: round,
+            bottom_left: round,
         }
     }
 
@@ -1096,6 +1165,8 @@ impl Workspace {
         let overflow = self.tabs.overflow;
         let shrinks = overflow == TabOverflow::Shrink;
         let named_pins = self.tabs.pinned_names;
+        let style = shape::tab_style();
+        let fills = shape::tabs_fill() && overflow != TabOverflow::Wrap;
         let pinned = panels.iter().filter(|p| self.is_pinned(**p)).count();
         let tabs = panels.iter().enumerate().map(|(i, panel)| {
             let p = panel.raw();
@@ -1154,11 +1225,60 @@ impl Workspace {
             // A tab that gets narrower has its X only under the pointer, over
             // the end of its name, unless it is the one shown.
             let narrow = SharedString::from(format!("tab-{p}-over"));
-            let over = shrinks && !shown && !pin;
+            let over = (shrinks || style == TabStyle::Macos) && !shown && !pin;
             // A dock's tabs carry no X: the dock is hidden, and a panel of it
             // is closed by name, from its menu (D160). Nor does a pinned one.
             let closes = dock.is_none() && !pin;
             let crossed = closes && !over;
+            let left = shape::tab_closes_at_left();
+            let cross = closes.then(|| {
+                div()
+                    .id(SharedString::from(format!("tab-close-{p}")))
+                    .role(Role::Button)
+                    .aria_label("Close")
+                    .pressable(format!("kyubi.tab.{p}.close"), move |_, window, cx| {
+                        cx.stop_propagation();
+                        close(window, cx);
+                    })
+                    .map(|d| {
+                        let of = shown.then_some(p);
+                        let tip = self.badge_tip(Words::say("Close"), of, Box::new(actions::Close));
+                        // The key closes the tab that is shown.
+                        if shown {
+                            d.key_tipped(tip)
+                        } else {
+                            d.tooltip(tip.alone())
+                        }
+                    })
+                    .size(scaled(17.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(RADIUS_SMALL)
+                    .when(over, |d| {
+                        d.absolute()
+                            .map(|d| {
+                                if left {
+                                    d.left(scaled(6.))
+                                } else {
+                                    d.right(scaled(6.))
+                                }
+                            })
+                            .top(scaled((TAB_BAR - 17.) / 2.))
+                            .bg(t.bar_hover())
+                            .invisible()
+                            .group_hover(narrow.clone(), gpui::Styled::visible)
+                    })
+                    .hover(|d| d.bg(t.surface_raised))
+                    .child(icon(Icon::Close, 10.).text_color(t.text_muted))
+            });
+            let (before, behind) = if left { (cross, None) } else { (None, cross) };
+            // Where the X stands a tab keeps less room at that end.
+            let (start, end) = match (crossed, left) {
+                (true, true) => (6., 10.),
+                (true, false) => (10., 6.),
+                (false, _) => (10., 10.),
+            };
             let tab = self.draggable(tab, What::Panel(p), self.tab_title(*panel));
             let tab = self.drop_tab(tab, (id, i), *panel, cx);
             let tab = tab
@@ -1195,58 +1315,35 @@ impl Workspace {
                         d.h_full()
                     }
                 })
-                .max_w(scaled(220.))
+                .when(!fills, |d| d.max_w(scaled(220.)))
                 .group(narrow.clone())
                 .debug_selector(|| format!("tab-{p}"))
-                .pl(scaled(10.))
                 // As much room at both ends (B993): the X has some around
                 // its sign, and only a tab that ends in one counts on that.
-                .pr(scaled(if crossed { 6. } else { 10. }))
+                .pl(scaled(start))
+                .pr(scaled(end))
                 .flex()
                 .flex_row()
                 .items_center()
                 .gap(scaled(7.))
-                .border_r(OUTLINE)
-                .border_color(t.divider)
-                .when_some(shape::tab_corners(), gpui::Styled::rounded_t)
+                .map(|d| tabs_as::shaped(d, t, style, (i, active, count), &narrow))
                 .text_size(scaled(12.5))
                 .map(|d| {
                     if shown {
-                        d.bg(t.shown_tab())
+                        d.when(!tabs_as::are_pills(style), |d| d.bg(t.shown_tab()))
                             .shows(Token::Surface)
                             .text_color(t.text)
                             .font_weight(FontWeight::SEMIBOLD)
-                            .child(
-                                div()
-                                    .absolute()
-                                    .top_0()
-                                    .left_0()
-                                    .right_0()
-                                    // Between the corners, where they are round.
-                                    .when_some(shape::tab_corners(), |d, corner| {
-                                        d.mx(gpui::AbsoluteLength::from(corner))
-                                    })
-                                    .h(scaled(2.))
-                                    .flex()
-                                    .flex_row()
-                                    .child(
-                                        div()
-                                            .flex_1()
-                                            .bg(rule)
-                                            .debug_selector(|| format!("tab-{p}-rule")),
-                                    )
-                                    .children(whose.map(|colour| {
-                                        div()
-                                            .flex_1()
-                                            .bg(colour)
-                                            .debug_selector(|| format!("tab-{p}-account-rule"))
-                                    })),
-                            )
+                            .children(tabs_as::rule(style, rule, whose, p))
                     } else {
-                        d.text_color(t.text_muted)
-                            .hover(|d| d.bg(t.bar_hover()).text_color(t.text))
+                        let pills = tabs_as::are_pills(style);
+                        d.text_color(t.text_muted).hover(|d| {
+                            let d = d.text_color(t.text);
+                            if pills { d } else { d.bg(t.bar_hover()) }
+                        })
                     }
                 })
+                .children(before)
                 .child(avatar.unwrap_or_else(|| self.tab_icon(&format!("tab-{p}"), *panel)))
                 .children((!bare).then(|| {
                     div()
@@ -1268,42 +1365,7 @@ impl Workspace {
                         .text_color(t.text_muted)
                         .debug_selector(|| format!("tab-{p}-pin"))
                 }))
-                .children(closes.then(|| {
-                    div()
-                        .id(SharedString::from(format!("tab-close-{p}")))
-                        .role(Role::Button)
-                        .aria_label("Close")
-                        .pressable(format!("kyubi.tab.{p}.close"), move |_, window, cx| {
-                            cx.stop_propagation();
-                            close(window, cx);
-                        })
-                        .map(|d| {
-                            let of = shown.then_some(p);
-                            let tip =
-                                self.badge_tip(Words::say("Close"), of, Box::new(actions::Close));
-                            // The key closes the tab that is shown.
-                            if shown {
-                                d.key_tipped(tip)
-                            } else {
-                                d.tooltip(tip.alone())
-                            }
-                        })
-                        .size(scaled(17.))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .rounded(RADIUS_SMALL)
-                        .when(over, |d| {
-                            d.absolute()
-                                .right(scaled(6.))
-                                .top(scaled((TAB_BAR - 17.) / 2.))
-                                .bg(t.bar_hover())
-                                .invisible()
-                                .group_hover(narrow.clone(), gpui::Styled::visible)
-                        })
-                        .hover(|d| d.bg(t.surface_raised))
-                        .child(icon(Icon::Close, 10.).text_color(t.text_muted))
-                }));
+                .children(behind);
             // No tab is wider than what shows it, however narrow that is.
             div()
                 .flex()
@@ -1318,6 +1380,7 @@ impl Workspace {
                         d.flex_none()
                     }
                 })
+                .when(fills && !bare, |d| d.flex_grow(1.))
                 .when(overflow != TabOverflow::Wrap, gpui::Styled::h_full)
                 .child(tab)
                 .into_any_element()
@@ -1353,8 +1416,10 @@ impl Workspace {
                 self.ground_in(id, panels.get(active).copied(), t.background),
                 Self::upper_corners(),
             )
-            .border_b(OUTLINE)
-            .border_color(t.divider)
+            // The tab that grows out of its panel has no line under it.
+            .when(style != TabStyle::Fluent || t.high_contrast, |d| {
+                d.border_b(OUTLINE).border_color(t.divider)
+            })
             .child(TabRow::new(
                 cx.weak_entity(),
                 id,
@@ -1381,6 +1446,8 @@ impl Workspace {
             })
             .children(zoomed.then(|| self.unzoom_button(id, panels.get(active).copied())))
             .items_center()
+            .relative()
+            .children(self.bar_veil(id))
             .into_any_element()
     }
 
@@ -1504,67 +1571,93 @@ impl Workspace {
             .and_then(|panel| self.panel_room(panel))
             .and_then(|(account, room)| self.room_seed(account, room));
         let t = &self.tokens;
-        match self.group_look(id, room) {
-            // A card needs an edge.
-            Frame::Clear | Frame::Dimmed
-                if shape::gap().is_some() && OUTLINE.thick() > gpui::px(0.) =>
-            {
-                t.divider
-            }
+        let look = self.group_look(id, room);
+        let own = match look {
+            Frame::Clear | Frame::Dimmed | Frame::Muted => None,
+            Frame::Accent => Some(t.accent),
+            Frame::Neutral => Some(t.text),
+            Frame::Identity(seed) => Some(t.hashed(seed)),
+        };
+        let edge = shape::panel_edge(self.stands_apart(id), own.is_some(), t.high_contrast);
+        match edge {
+            Edge::Focus => own.map_or_else(transparent_black, |own| quiet_frame(t, own)),
+            Edge::Faint => t.divider,
+            Edge::Strong => t.border,
             // Nothing else is painted under a frame, and here what lies behind
             // the window would show there bare (B914).
-            Frame::Clear | Frame::Dimmed if self.shows_through(id) => {
-                self.ground_in(id, active, t.surface)
+            // And one on the window itself has the window's ground to its end.
+            Edge::Nothing
+                if self.shows_through(id) || self.group_stands(id) == Stands::Embedded =>
+            {
+                match active {
+                    Some(panel) => self.panel_ground(panel, t.surface),
+                    None => self.ground_in(id, None, t.surface),
+                }
             }
-            Frame::Clear | Frame::Dimmed => transparent_black(),
-            Frame::Accent => quiet_frame(t, t.accent),
-            Frame::Neutral => quiet_frame(t, t.text),
-            Frame::Identity(seed) => quiet_frame(t, t.hashed(seed)),
+            Edge::Nothing => transparent_black(),
         }
     }
 
     /// Whether the focused panel can have a frame: the centre is split, and
     /// `interface.panels.focus_mark` draws one there.
     pub(super) fn can_frame(&self) -> bool {
-        use kyubi_settings::groups::FocusMark as Mark;
-        let draws = match self.focus_mark {
-            Mark::Off | Mark::Dim => false,
-            Mark::Room | Mark::Accent | Mark::Neutral => true,
+        let groups = self.layout.reading_order(Region::Centre).len();
+        can_frame(self.mark(), groups)
+    }
+
+    /// `interface.panels.focus_mark` as the core has it drawn in this look.
+    fn mark(&self) -> FocusMark {
+        use kyubi_settings::groups::FocusMark as Set;
+        let mark = match self.focus_mark {
+            Set::Room => FocusMark::Room,
+            Set::Accent => FocusMark::Accent,
+            Set::Neutral => FocusMark::Neutral,
+            Set::Dim => FocusMark::Dim,
+            Set::TabOnly => FocusMark::TabOnly,
+            Set::Off => FocusMark::Off,
         };
-        draws && self.layout.reading_order(Region::Centre).len() > 1
+        mark_drawn(mark, self.tokens.high_contrast)
     }
 
     /// How the core has tab group `id` drawn, whose active tab shows the
     /// room of seed `room`, by `interface.panels.focus_mark` (D117, D493, D414).
     fn group_look(&self, id: NodeId, room: Option<u64>) -> Frame {
-        let mark = match self.focus_mark {
-            kyubi_settings::groups::FocusMark::Room => FocusMark::Room,
-            kyubi_settings::groups::FocusMark::Accent => FocusMark::Accent,
-            kyubi_settings::groups::FocusMark::Neutral => FocusMark::Neutral,
-            kyubi_settings::groups::FocusMark::Dim => FocusMark::Dim,
-            kyubi_settings::groups::FocusMark::Off => FocusMark::Off,
-        };
         focus_frame(
             self.layout.region_of(id) == Some(Region::Centre),
             self.layout.reading_order(Region::Centre).len(),
             self.layout.focus() == id,
-            mark,
+            self.mark(),
             room,
         )
     }
 
     /// The veil over tab group `id` where `interface.panels.focus_mark` dims it:
     /// the panels' own background, so that what is under it loses strength
-    /// evenly, in a high-contrast theme too (D414). It takes no press, and a
+    /// evenly, in a high-contrast theme too (D414), or a shade of black, as
+    /// `appearance.shape.dim_style` has it (D1223). It takes no press, and a
     /// screen reader does not meet it.
     pub(super) fn veil(&self, id: NodeId) -> Option<gpui::Div> {
         (self.group_look(id, None) == Frame::Dimmed).then(|| {
             div()
                 .absolute()
                 .inset_0()
-                .in_corner(shape::panel_corners())
-                .bg(self.tokens.surface.opacity(VEIL))
+                .in_corner(Self::round_if(self.stands_apart(id)))
+                .bg(shape::dimming(self.tokens.surface))
                 .debug_selector(|| format!("group-{}-veil", node_name(id)))
+        })
+    }
+
+    /// The same over the bar or the header alone of tab group `id`, where
+    /// `interface.panels.focus_mark` is `tab-only` and another one has the focus
+    /// (UC-14). What it lies over is `relative()`.
+    pub(super) fn bar_veil(&self, id: NodeId) -> Option<gpui::Div> {
+        (self.group_look(id, None) == Frame::Muted).then(|| {
+            div()
+                .absolute()
+                .inset_0()
+                .in_corner(Self::upper_corners())
+                .bg(shape::dimming(self.tokens.background))
+                .debug_selector(|| format!("group-{}-bar-veil", node_name(id)))
         })
     }
 
