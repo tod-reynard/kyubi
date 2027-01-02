@@ -175,13 +175,13 @@
 //! panel: whether its room's members or threads are drawn, beside the messages
 //! or over them, and what the lists' buttons and keys leave of it
 //! ([`room_sidebar`]). For going to another tab: which part of it gets the keys
-//! ([`tab_keys`]). For avatars: which an account loads next, how many wait,
-//! and which images a window drops ([`avatar_queue`]). For image packs: which
-//! are listed and in which order,
-//! what an image of one is for, what a custom emoji is called, and when a
-//! room's packs are asked for again ([`image_packs`]). For the command palette:
-//! which commands it lists for what is typed, and in which order
-//! ([`command_search`]). For asking to join a room: whether a window offers to
+//! ([`tab_keys`]). For avatars: which an account loads next, how many wait, and
+//! which images a window drops ([`avatar_queue`]). For image packs: which are
+//! listed and in which order, what an image of one is for, what a custom emoji
+//! is called, and when a room's packs are asked for again ([`image_packs`]).
+//! For the command palette: which commands it lists for what is typed, and in
+//! which order ([`command_search`]), and which were run lately and so stand
+//! first ([`recent`]). For asking to join a room: whether a window offers to
 //! join, to ask or neither, what a request sends, what became of it, which
 //! requests of others are listed, how often they are read and when the desktop
 //! is told of them, and what is drawn of the reason somebody gives
@@ -527,6 +527,8 @@ pub mod readers;
 pub mod reading;
 
 pub mod received;
+
+pub mod recent;
 
 pub mod redact;
 

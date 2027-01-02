@@ -347,6 +347,8 @@ From
   (component 227, the module `tor_circuit`).
 - **`BQ-`** is the prefix of a broadcast's message in the send queue
   (component 91).
+- **`RC-`** is the prefix of recently run commands (component 100, the
+  module `recent`).
 - **`KW-`** is the prefix of the operating system in a key binding's
   `when`, in `keys` (component 120).
 - **`SD-`** is the prefix of sealed settings (component 129).

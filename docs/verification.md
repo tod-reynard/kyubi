@@ -117,6 +117,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [103. Message search](#103-message-search)
   - [104. The quick switcher's order](#104-the-quick-switchers-order)
   - [99. Kept sends](#99-kept-sends)
+  - [100. Recently run commands](#100-recently-run-commands)
   - [106. Identity reset](#106-identity-reset)
   - [108. Completion, the emoji grid and stored drafts](#108-completion-the-emoji-grid-and-stored-drafts)
   - [109. The status bar](#109-the-status-bar)
@@ -298,6 +299,7 @@ attempt, successful or not, is recorded in
 | 103 | Message search | `kyubi-core::message_search` | MS-1 to MS-21 | A search finds exactly the messages every word of the query finds, and none without a word: a word that starts with `from:` or `has:` by a mark that begins with it, any other word by standing in the message's text; the results kept are the newest up to the limit, those of one time in the order found; exactly the places a word covers are highlighted, in spans that rise and do not touch; the part shown of a long text is as long as fits and begins a quarter of that before the first span, as far as the text allows; the valid edit with the greatest time stands, of equal times the last listed; and older messages are asked for until a page brings a message the search did not hold, the room's start, a page that fails or the last page allowed ([D360, D361](architecture.md#decision-records)); what an index is asked for is held by every message the query finds, so none is passed over, and senders' names are read only for a query that asks for one ([D890](architecture.md#decision-records)); words about where and when to look are taken out of the query and leave in exactly the accounts, rooms and days they name; and the lists of several accounts become one that has each message once, the newest first ([D892](architecture.md#decision-records)); specified and proved 2026-12-22, later parts 2026-12-25 and 2026-12-26 (ledger) |
 | 104 | The quick switcher's order | `kyubi-core::switcher` | QS-1 to QS-8 | The switcher lists exactly the places a query finds in their name or their words, `#` among rooms and `@` among direct messages, each once; with nothing typed, the five focused last come first, the latest ahead, then those with a mention, those with something unread and the rest as given, and the place the focus is in is last; with something typed, they stand by the steps of KT-27 over their name and their words, loose matches only where nothing fits better, and ties stand as with nothing typed ([D370, D551](architecture.md#decision-records)); specified and proved 2026-12-22, QS-2, QS-5 and QS-6 amended for D551 and proved again 2026-12-23 |
 | 99 | Kept sends | `kyubi-core::send_queue` | SQ-1 to SQ-9 | What an account's send queue kept after a failure goes again after each step of the account into `Syncing`, and, after a failed send or reports that were missed, when the account's one timer ends; a report starts that timer only while none is pending, with a delay from the sync restarts' window for the timers armed since a request was last sent (1–2 s to 30–60 s, never at once), so rooms that fail together count once; the state is read when the switch is made, for a step as for the timer, and only `Syncing` and `Error` pass, so no signed-out, paused, stopped, locked or unsupported account sends anything again and none waiting for its Tor bridge; over any run, while something is kept either its report is still to come, or the timer is pending, or a switch a step asked for is, or the account is not `Syncing`, so nothing is forgotten ([D320](architecture.md#decision-records), [D11](architecture.md#decision-records), [D6](architecture.md#decision-records)); specified 2026-12-22, amended after the audit and verified the same day |
+| 100 | Recently run commands | `kyubi-core::recent` | RC-1 to RC-8 | After a command was run from the palette, the history of them holds it first and nowhere else, and behind it what it held of others, in the same order, cut to the newest that the bound allows; so a history that began empty holds the commands run last, each once, the latest first. The palette's entries whose command is in the history stand before all others, by the newest run, those of one command by the index, and the rest keep the table's order; every entry is there once ([D334](architecture.md#decision-records)); specified and amended after the audit 2026-12-23, not verified |
 | 106 | Identity reset | `kyubi-core::identity_reset` | IR-1 to IR-26 | Over any run of inputs an identity reset deletes the old key backup only after the server took the new keys in the same reset, and does nothing before a confirmation that was not refused; every end before the keys are taken leaves the account unchanged; after it nothing can be cancelled, a step that failed is tried again where it stopped, and the only end is the finished one, after all three steps in order; one request is out at a time and no answer is lost; no stage is a dead end; a backup in the way of the new one is deleted through the core before another try; the dialog leaves out a way that loses nothing only when that way is known not to exist; the keys count as taken only when the crypto store holds a new master key with its private keys, whatever the call said; nothing else touches the account's recovery while a reset runs; and a move is offered and the reset's button shown exactly where they count. IR-1 to IR-19 specified and frozen 2026-12-22, amended after the audit and proved the same day. An account whose own device reads as unverified while it holds its self-signing key asks for its own keys again after 5 s and after another 30, never more than twice until the device has read as verified or the account has come back online, and never while a reset runs ([D393](architecture.md#decision-records); IR-20 to IR-24, specified, frozen and proved the same day). Since 2026-12-23 every account also asks for them once, 5 s after each return of its connection, whatever its device reads as, and the core says with each request whether the account may sign after it ([D396](architecture.md#decision-records); IR-20 to IR-24 amended and IR-25 and IR-26 new, specified, frozen, audited and proved that day) |
 | 108 | Completion, the emoji grid and stored drafts | `kyubi-core::completion` | CM-1 to CM-14 | A menu opens only by a sign that starts its word, so an address, `:)` and `10:30` open nothing; what an entry replaces holds no white space and no mention and ends with the word the caret stands in, before a comma, a bracket or a full stop behind it; a command is completed only where the draft would be run as one; the arrows reach every cell of the emoji grid and never land on none; what was typed is never replaced by a stored draft, and an emptied draft takes the stored one away at once ([D410, D411, D412, D413](architecture.md#decision-records)); specified and proved 2026-12-22, CM-14 on 2026-12-26 |
 | 109 | The status bar | `kyubi-core::status_bar` | BA-1 to BA-11 | A message stays 60 ms for each character, at least 6 s and at most 20 s, and a failure or a message that is kept has no limit; a hidden bar is drawn while it has a message; an account that syncs is fine, one that connects, waits for Tor or is paused waits, and any other is in trouble; routes are said for all accounts once one does not go directly; at most six accounts are drawn, in the list's order, those in trouble chosen first, then those that wait ([D420](architecture.md#decision-records)); specified and proved 2026-12-22. A press on a view's button puts away the dock in which the view is on screen, by hiding it or, where it hides itself then, by moving focus to the centre, and otherwise opens the view ([D436](architecture.md#decision-records), BA-10 and BA-11); specified and proved 2026-12-23 |
@@ -801,6 +803,7 @@ existing one:
 | Which avatar an account loads next, which are put off, and which image a window drops | [180. Which avatars load, and which are kept](#180-which-avatars-load-and-which-are-kept) | [D1155](architecture.md#decision-records) |
 | How far a notch of the wheel and a jump to a message scroll in each frame, and when that ends | [179. Smooth scrolling](#179-smooth-scrolling) | [D1040, D1041](architecture.md#decision-records) |
 | How many lines and pixels a turn of the wheel is, also of a wheel that scrolls one screen at a time | [219. How far the wheel scrolls](#219-how-far-the-wheel-scrolls) | [D1310](architecture.md#decision-records) |
+| What the history of the commands run from the palette holds after one more, and in which order the palette's entries stand before anything is typed | [100. Recently run commands](#100-recently-run-commands) | [D334](architecture.md#decision-records) |
 | Which commands the command palette lists for what is typed, and in which order | [122. The palette's order](#122-the-palettes-order) | [D550](architecture.md#decision-records) |
 | Which request a preview of a room not joined may send, which of the events that came it draws and with which text, and what it says when it draws none | [143. Previews of rooms not joined](#143-previews-of-rooms-not-joined) | [D730, D731](architecture.md#decision-records) |
 | Whether a long message goes as a message or a file or is asked about; whether its content fits into an event; what "Remember my choice" writes and where; the kind, extension and caption of the file | [135. Long messages](#135-long-messages) | [D670](architecture.md#decision-records) |
@@ -33662,6 +33665,120 @@ Failures of the SDK's own store are outside SQ-6 too:
 by induction, and the window by component 45's lemmas. The ledger entry
 gives what was measured.
 
+### 100. Recently run commands
+
+**Purpose.** The command palette lists what was run lately first
+([D334](architecture.md#decision-records), proposed). What a history
+holds after one more run, and where that puts the palette's entries, are
+choices over plain data (D15): `kyubi-core::recent`. Which entries a
+query finds, and in which order, stays component 122's.
+
+**Status.** Specified and frozen on 2026-12-23, audited (D89) and
+amended the same day (ledger entries "Recently run commands, not
+verified" and "Recently run commands, amended after the audit, not
+verified"). The bodies are stubs that Verus refuses. Nothing calls it
+yet, and its second check, the property test, is not written.
+
+*Sketch (as frozen):*
+
+```rust
+pub const KEPT: usize = 10;
+pub fn after_run(history: &[u32], command: u32) -> (r: Vec<u32>)
+    ensures r@ == spec_after_run(history@, command, KEPT as nat), /* and the clauses below */;
+pub fn recent_first(commands: &[u32], history: &[u32]) -> (r: Vec<usize>)
+    ensures spec_order(commands@, history@, r@), /* and the clauses below */;
+```
+
+**The caller**, not built yet, is `kyubi-ui`'s palette (`palette.rs`)
+and the workspace that opens it. A command is a number the shell gives
+to an action with its arguments, and equal numbers mean the same
+command. When a command is run from the palette the shell asks
+`after_run` for the next history. When the palette opens on its actions
+it asks `recent_first` once, with the number of each entry in the
+table's order, puts its entries in the order of the answer and hands
+them to `command_order` (component 122) in that order until it closes.
+`command_order` is not changed: it lists every entry as given while
+nothing is typed, and breaks its ties by the index.
+
+**Properties.**
+
+- RC-1. The command that was run. After `after_run` it is first and
+  stands nowhere else. Second statements: the first two clauses of
+  `after_run` after its equation.
+
+- RC-2. The others. Behind it stands what the history held of other
+  commands, in the order it had there, and nothing else. At most ten are
+  kept in all, the command among them, and what is cut is the oldest.
+  Second statements: the clauses of `after_run` on its length, on a
+  command the history does not hold, and on one it holds at one place,
+  which say of every place of the answer from which place of the history
+  it comes; and `lemma_rc2_histories_in_values`.
+
+- RC-3. A history as it comes. It may be any numbers. A command other
+  than the one run that it holds twice stays at both places and counts
+  twice for the bound; the one run goes from every place it had. A
+  longer history is cut to ten. Second statements: the clause on a
+  command the history does not hold, which allows duplicates and any
+  length; and the cases marked RC-3 of `lemma_rc2_histories_in_values`.
+
+- RC-4. What a history means. One that began empty and was changed by
+  `after_run` alone holds the commands run last, each once, by their
+  last run, the latest first; a command that was run is missing only
+  while the history is full, and then every command in it was run since.
+  It relates RC-1 and RC-2 to the runs themselves, and so is a second
+  statement itself: `lemma_rc4_the_commands_run_last`.
+
+- RC-5. The order holds every entry. `recent_first` answers with the
+  index of every entry, each once. Second statements: its clauses on the
+  length, on each index and on two of them.
+
+- RC-6. What was run stands first. The entries whose number is in the
+  history stand before all others, by the first place of their number in
+  it, and entries of one number by the index. Second statements: the
+  clause by which, however many of the newest runs are looked at, an
+  entry whose command is among them has none before it whose command is
+  not; the clause on two entries of one command;
+  `lemma_rc6_orders_in_values`; and, over both functions,
+  `lemma_rc6_what_was_run_stands_first`: once a command was run, its
+  first entry is the first of all.
+
+- RC-7. The rest keep the table's order. That is every entry while
+  nothing was run. Second statements: the clause on two entries whose
+  commands were not run, the clause for an empty history, and the fourth
+  case of `lemma_rc6_orders_in_values`.
+
+- RC-8. One answer, always given. The arguments leave no choice: the
+  first function's contract names its answer, and for the second
+  `lemma_rc8_the_order_is_the_only_one`. Neither has a precondition or
+  panics.
+
+**Readings chosen**, where D334 is silent:
+
+- **A history is not mended.** `after_run` leaves what an odd history
+  holds of other commands as it is, duplicates included, and only cuts
+  it. Its own answers never hold one twice (RC-4), so this matters only
+  for data from elsewhere, and each command is put right when it is run.
+- **`recent_first` has no bound.** It uses the whole history it is
+  given, however long. Of a command held twice the newer place counts,
+  and a number that no entry has changes nothing for the others.
+- **Entries of one number stand together**, all of them in front, by the
+  index.
+- **The bound counts the command itself**: the history holds it and nine
+  others. The specification functions take any bound, so that the cases
+  in values stay short; the function has the one of D334.
+
+**Not proved.** That the shell gives equal numbers to equal commands and
+different ones to different commands, and that a number means the same
+for as long as the history lives: an action that names an account or a
+tab by its place names another one once the places change. That it keeps
+one history for each profile's workspace, in memory only, logs none of
+it, and adds to it what is run from the palette alone. That it carries
+the order to the entries, what finds them and their accessibility IDs
+alike. And that a recent command then stands first among those that fit
+equally well: component 122 says so of the lower index (PA-5, PA-6).
+
+**Effort.** To be measured with the proof.
+
 ### 106. Identity reset
 
 **Purpose.** A user with no other verified device and no recovery key
@@ -59016,6 +59133,7 @@ island lands.
 | What the picture of a Tor circuit says | `kyubi-ui` | Built 2027-01-01 in `tests/core/tor_circuit.rs` by the verus-prover, who had read the specification functions, so not yet the independent check of [D77](architecture.md#decision-records): that it be written or gone through by neither Verus role and by somebody who has not read them is an open item of [TODO.md](../TODO.md) ("The property test of the picture of a Tor circuit"). From D1350, D1351 and the prose of section 227: `stops` over every list of up to nine hops (29,524), built through a `match` with no wildcard, against a reader that takes the list apart from its two ends; `said` over every policy, every state, `unsettled`, and no answer or one about the same, an earlier and a later run with 0, 1 and the largest number of circuits, of age 0, 10,000, 10,001 and the largest, and `asks_now` over everything `said` can say, `watched`, `out`, and no question or one 0, 2,999, 3,000, 9,999, 10,000 and the largest number of milliseconds ago, against a table of D1350's sentences. Passes on the proved bodies; all three tests fail on the frozen stubs |
 | Device trust | `kyubi-matrix` | Built 2027-01-01, `tests/device_trust_props.rs`, by the author of D1300, who had read the specification: it failed on the stubs and passes on the proved bodies. From D1300's list and the prose of section 217, not from the specification functions ([D77](architecture.md#decision-records)), and exhaustive, with each list built through a `match` with no wildcard: `device_trust` over all 1,152 inputs (3 own identities, 3 owners', 2^5 flags, 4 trust states) against D1300's six conditions, each written as a test of its own, and the first that holds taken; `vouched_for` over the six answers; `this_device` over its 9 inputs against a table written by hand; and for this device with facts that agree, *verified* in one exactly when in the other |
 | An account's line (TQ-1 to TQ-10) | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of an account's line"), by neither Verus role and by an agent that has not read `task_line`'s specification functions ([D77](architecture.md#decision-records)), from D1361 and the prose of section 229: random runs of stands, begins, leaves and pauses over lines of width 0 to 4, on a clock that moves on, against a reference that keeps a list of names for each rank and searches the time when a name may begin by asking for every millisecond; that no run has more under way than the width, that each `Wait` is the shortest that helps, and that after everybody left nothing holds a newcomer up but the pause and the half second; two commands of ten steps beside a fetch, whose order is written out; and both ends of the half second, of each limit of the pause and of the clock |
+| Recently run commands | `kyubi-ui` | Not built: `kyubi-core::recent` is specified (2026-12-23). The test that does not come from the specification is an open item of [TODO.md](../TODO.md) ("The property test of the recently run commands"), by neither Verus role ([D77](architecture.md#decision-records)), from D334 and without reading `recent`'s specification functions: random runs of a few commands from an empty history, against a model that keeps every run and reads off the last ones; histories no run makes, with a command twice, longer than ten or with numbers no entry has; random entries with a number at several of them against the standard library's stable sort; and the palette itself, over both functions and `command_order`: with nothing typed the commands just run stand first, the latest ahead; with something typed a recent command stands first among those that fit equally well and never before one that fits better; a command run by its key changes nothing; and two profiles' workspaces have a history each |
 
 Each trusted library specification of a verified island is exercised the
 same way, by a property test in the island's crate that calls the real
