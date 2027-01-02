@@ -49,7 +49,7 @@ pub const AREAS: &[Area] = &[
             section("profile", "This profile"),
             section("start", "Starting Kyubi"),
             section("links", "Links"),
-            section("outside_links", "Links from other programs"),
+            section("outside_links", "Links from outside"),
         ],
     },
     Area {
@@ -85,6 +85,7 @@ pub const AREAS: &[Area] = &[
             section("panels", "Panels"),
             section("status_bar", "Status bar"),
             section("network_map", "Network map"),
+            section("tasks", "Tasks"),
         ],
     },
     Area {
@@ -98,6 +99,7 @@ pub const AREAS: &[Area] = &[
         sections: &[
             section("timeline", "Timeline"),
             section("media", "Pictures and videos"),
+            section("media_limits", "Size limits of media"),
             section("reactions", "Reactions"),
             section("threads", "Threads"),
             section("search", "Search"),
@@ -130,6 +132,7 @@ pub const AREAS: &[Area] = &[
         sections: &[
             section("activity", "Receipts and typing"),
             section("media", "Loading media and avatars"),
+            section("people", "Looking at people"),
             section("tooltips", "Tooltips of links"),
             section("links", "Links you share"),
             section("attachments", "What attachments give away"),
@@ -150,12 +153,19 @@ pub const AREAS: &[Area] = &[
     Area {
         name: "network",
         title: "Network",
-        sections: &[section("tor", "Tor"), section("connections", "Connections")],
+        sections: &[
+            section("tor", "Tor"),
+            section("connections", "Connections"),
+            section("vpn_exits", "VPN exits"),
+        ],
     },
     Area {
         name: "advanced",
         title: "Advanced",
-        sections: &[section("logs", "Logs")],
+        sections: &[
+            section("logs", "Logs"),
+            section("decoding", "Decoding pictures"),
+        ],
     },
     Area {
         name: LABS,

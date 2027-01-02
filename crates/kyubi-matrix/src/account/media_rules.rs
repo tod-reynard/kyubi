@@ -8,20 +8,26 @@
 //! (`avatars.rs`) and the image previews (`previews.rs`) both ask here.
 
 use kyubi_core::egress::{MediaItem, MediaKind, media_loads, own_media_server};
+use kyubi_core::media_limits::{self, MediaLimits, MediaNumbers};
 use kyubi_core::notify::Read;
 use kyubi_core::room_list::Membership;
 use kyubi_core::settings::{
     Autoload, InviteAvatars, JoinRule, MediaPreviews, RawSetting, homeserver_invite_avatars,
     homeserver_previews,
 };
+use matrix_sdk::media::MediaRequestParameters;
+use matrix_sdk::ruma::events::room::MediaSource;
 use matrix_sdk::ruma::events::{GlobalAccountDataEventType, RoomAccountDataEventType};
 use matrix_sdk::ruma::{MxcUri, RoomId};
 use matrix_sdk::{Client, Room};
 use serde_json::{Map, Value};
 
 use super::actor::membership;
+use super::lending::{self, Loan};
+use super::previews::uri;
 use super::room_settings::{self, RoomInputs, RoomSettingsLookups};
 use super::rows::{Keys, RoomKey};
+use crate::key_pool::Seat;
 use crate::storage::AcctId;
 
 /// When media and avatars load without a click.
@@ -35,11 +41,30 @@ const PREVIEW_CONFIG: [&str; 2] = [
     "io.element.msc4278.media_preview_config",
 ];
 
+/// How large a file may be to be shown (D1202), in the order of
+/// [`MediaNumbers`], with what counts where a lookup gives no number.
+const LIMITS: [(&str, u32); 6] = [
+    ("messages.media_limits.auto_mb", media_limits::AUTO_MB),
+    ("messages.media_limits.largest_mb", media_limits::LARGEST_MB),
+    ("messages.media_limits.svg_mb", media_limits::SVG_MB),
+    (
+        "messages.media_limits.svg_seconds",
+        media_limits::SVG_SECONDS,
+    ),
+    (
+        "messages.media_limits.text_preview_kb",
+        media_limits::TEXT_PREVIEW_KB,
+    ),
+    ("messages.media_limits.text_mb", media_limits::TEXT_MB),
+];
+
 /// What decides whether a place's media loads, but for whose server each
 /// is on.
 pub(super) struct Rules {
     autoload: Read<Autoload>,
     other_servers: Read<bool>,
+    /// How large what loads may be.
+    pub(super) limits: MediaLimits,
     previews: MediaPreviews,
     invite_avatars: InviteAvatars,
     join_rule: JoinRule,
@@ -53,6 +78,8 @@ pub(super) struct MediaGate {
     acct: AcctId,
     keys: Keys,
     settings: Option<RoomSettingsLookups>,
+    /// The account's place beside the others of its profile (D1205).
+    seat: Option<Seat>,
 }
 
 impl MediaGate {
@@ -69,12 +96,78 @@ impl MediaGate {
             acct,
             keys,
             settings,
+            seat: None,
+        }
+    }
+
+    /// The same for an account that has `seat` beside the others of its
+    /// profile.
+    pub(super) fn with_seat(self, seat: Option<Seat>) -> Self {
+        Self { seat, ..self }
+    }
+
+    /// The file `request` names, where another account of the profile has it
+    /// and the profile shares what its accounts downloaded (D1205). To ask in
+    /// the place of a request that the rules of `room` allow, and of no
+    /// other. Where others were asked in vain the rules are read once more,
+    /// for the user may have changed them meanwhile.
+    pub(super) async fn lent(
+        &self,
+        request: &MediaRequestParameters,
+        room: RoomKey,
+        clicked: bool,
+    ) -> Loan {
+        if !matches!(request.source, MediaSource::Encrypted(_)) || !self.shares(room).await {
+            return Loan::Nobody;
+        }
+        let Some(seat) = &self.seat else {
+            return Loan::Nobody;
+        };
+        if let Some(bytes) = lending::borrowed(seat, request).await {
+            return Loan::File(bytes);
+        }
+        match self.rules(Some(room)).await {
+            Some(rules) if self.allows(MediaKind::Media, uri(&request.source), &rules, clicked) => {
+                Loan::Nobody
+            }
+            _ => Loan::Held,
+        }
+    }
+
+    /// Whether the profile's accounts share what they downloaded, and there
+    /// is another one to ask.
+    async fn shares(&self, room: RoomKey) -> bool {
+        let (Some(seat), Some(lookups)) = (&self.seat, &self.settings) else {
+            return false;
+        };
+        let Some(id) = self.keys.room_id(room) else {
+            return false;
+        };
+        if seat.lender(&[]).is_none() {
+            return false;
+        }
+        let inputs = self.inputs(&id).await;
+        let keys = [lending::SHARE.to_owned()];
+        let acct = self.acct.to_string();
+        lending::shares(lookups.ask(&acct, &inputs, &keys).await)
+    }
+
+    /// What the settings of the room `id` are read by.
+    async fn inputs(&self, id: &RoomId) -> RoomInputs {
+        match self.client.get_room(id) {
+            Some(room) => room_settings::read_inputs(&self.client, &room).await,
+            None => room_settings::stranger_inputs(&self.client, id).await,
         }
     }
 
     /// The account.
     pub(super) const fn acct(&self) -> AcctId {
         self.acct
+    }
+
+    /// The account's keys.
+    pub(super) const fn keys(&self) -> &Keys {
+        &self.keys
     }
 
     /// Whether a drawing in a message's own text is drawn under `rules`: the
@@ -115,6 +208,17 @@ impl MediaGate {
         })
     }
 
+    /// How large a file shown in `room` may be (D1202); `None` for a key that
+    /// names no room.
+    pub(super) async fn limits(&self, room: RoomKey) -> Option<MediaLimits> {
+        let id = self.keys.room_id(room)?;
+        let Some(lookups) = &self.settings else {
+            return Some(MediaLimits::defaults());
+        };
+        let inputs = self.inputs(&id).await;
+        Some(self.read(lookups, &inputs).await.2)
+    }
+
     /// The rules of a room the client does not know. The user's settings are
     /// read as of any room: its own table, its spaces' and the conditions
     /// that hold in it. The account has no media setting on the homeserver
@@ -122,8 +226,8 @@ impl MediaGate {
     /// known, so a homeserver's `private` holds its media back, and under
     /// `joined` they wait for a click (EG-24).
     async fn stranger_rules(&self, room: &RoomId) -> Rules {
-        let (autoload, other_servers) = match &self.settings {
-            None => (Read::Absent, Read::Absent),
+        let (autoload, other_servers, limits) = match &self.settings {
+            None => unset(),
             Some(lookups) => {
                 let inputs = room_settings::stranger_inputs(&self.client, room).await;
                 self.read(lookups, &inputs).await
@@ -132,6 +236,7 @@ impl MediaGate {
         Rules {
             autoload,
             other_servers,
+            limits,
             previews: self.account_previews().await,
             invite_avatars: InviteAvatars::On,
             join_rule: JoinRule::Other,
@@ -139,20 +244,16 @@ impl MediaGate {
         }
     }
 
-    /// The two settings in the room that `inputs` describe.
-    async fn read(
-        &self,
-        lookups: &RoomSettingsLookups,
-        inputs: &RoomInputs,
-    ) -> (Read<Autoload>, Read<bool>) {
+    /// The settings in the room that `inputs` describe.
+    async fn read(&self, lookups: &RoomSettingsLookups, inputs: &RoomInputs) -> Settings {
         let acct = self.acct.to_string();
         reads(lookups.ask(&acct, inputs, &wanted()).await)
     }
 
     /// The rules of a room the client knows.
     async fn room_rules(&self, room: &Room) -> Rules {
-        let (autoload, other_servers) = match &self.settings {
-            None => (Read::Absent, Read::Absent),
+        let (autoload, other_servers, limits) = match &self.settings {
+            None => unset(),
             Some(lookups) => {
                 let inputs = room_settings::read_inputs(&self.client, room).await;
                 self.read(lookups, &inputs).await
@@ -165,6 +266,7 @@ impl MediaGate {
         Rules {
             autoload,
             other_servers,
+            limits,
             previews: homeserver_previews(
                 here.field("media_previews"),
                 here_unstable.field("media_previews"),
@@ -189,13 +291,14 @@ impl MediaGate {
     /// account has joined: `never` holds it back and `joined` does not.
     /// Q160 asks whether that is the rule, and then it is the core's to say.
     async fn own_rules(&self) -> Rules {
-        let (autoload, other_servers) = match &self.settings {
-            None => (Read::Absent, Read::Absent),
+        let (autoload, other_servers, limits) = match &self.settings {
+            None => unset(),
             Some(lookups) => reads(lookups.ask_account(&self.acct.to_string(), &wanted()).await),
         };
         Rules {
             autoload,
             other_servers,
+            limits,
             previews: self.account_previews().await,
             invite_avatars: InviteAvatars::On,
             join_rule: JoinRule::Invite,
@@ -249,9 +352,23 @@ fn item(rules: &Rules, kind: MediaKind, own_server: bool, clicked: bool) -> Medi
     }
 }
 
-/// The two settings a lookup asks for.
-fn wanted() -> [String; 2] {
-    [AUTOLOAD.to_owned(), AUTOLOAD_OTHER_SERVERS.to_owned()]
+/// What a lookup reads: [`AUTOLOAD`], [`AUTOLOAD_OTHER_SERVERS`] and
+/// [`LIMITS`].
+type Settings = (Read<Autoload>, Read<bool>, MediaLimits);
+
+/// The settings where there is nothing to read them from.
+fn unset() -> Settings {
+    (Read::Absent, Read::Absent, MediaLimits::defaults())
+}
+
+/// The settings a lookup asks for.
+fn wanted() -> Vec<String> {
+    let limits = LIMITS.iter().map(|(key, _)| *key);
+    [AUTOLOAD, AUTOLOAD_OTHER_SERVERS]
+        .into_iter()
+        .chain(limits)
+        .map(str::to_owned)
+        .collect()
 }
 
 /// What reading one `m.media_preview_config` event gave. The three are kept
@@ -302,11 +419,22 @@ async fn room_config(room: &Room, name: &str) -> PreviewConfig {
 }
 
 /// What a lookup's answer read. A lookup that gave none is as one that gave
-/// nothing readable.
-fn reads(values: Option<Vec<Option<Value>>>) -> (Read<Autoload>, Read<bool>) {
+/// nothing readable. A limit that gave no number is as one that nobody set.
+fn reads(values: Option<Vec<Option<Value>>>) -> Settings {
     let mut values = values.unwrap_or_default().into_iter();
     let autoload = values.next().flatten();
     let other = values.next().flatten();
+    let [
+        auto_mb,
+        largest_mb,
+        svg_mb,
+        svg_seconds,
+        text_preview_kb,
+        text_mb,
+    ] = LIMITS.map(|(_, usual)| {
+        let number = values.next().flatten().and_then(|value| value.as_u64());
+        number.map_or(usual, |number| u32::try_from(number).unwrap_or(u32::MAX))
+    });
     (
         match autoload.as_ref().and_then(Value::as_str) {
             Some("never") => Read::Value(Autoload::Never),
@@ -318,6 +446,14 @@ fn reads(values: Option<Vec<Option<Value>>>) -> (Read<Autoload>, Read<bool>) {
             .as_ref()
             .and_then(Value::as_bool)
             .map_or(Read::Failed, Read::Value),
+        MediaLimits::of(MediaNumbers {
+            auto_mb,
+            largest_mb,
+            svg_mb,
+            svg_seconds,
+            text_preview_kb,
+            text_mb,
+        }),
     )
 }
 
@@ -352,22 +488,57 @@ mod tests {
     use matrix_sdk::test_utils::mocks::MatrixMockServer;
     use serde_json::{Value, json};
 
-    use super::{JoinRule, MediaGate, MediaKind, PreviewConfig, item_server, reads};
+    use super::{JoinRule, MediaGate, MediaKind, MediaLimits, PreviewConfig, item_server, reads};
     use crate::account::room_settings::{RoomRequest, RoomSettingsLookups};
     use crate::account::rows::Keys;
     use crate::storage::AcctId;
 
     #[test]
     fn a_lookup_that_answers_nothing_reads_as_failed() {
-        assert!(matches!(reads(None), (Read::Failed, Read::Failed)));
+        assert!(matches!(reads(None), (Read::Failed, Read::Failed, _)));
+        assert_eq!(reads(None).2, MediaLimits::defaults());
         assert!(matches!(
             reads(Some(vec![Some(json!("joined")), Some(json!(true))])),
-            (Read::Value(Autoload::Joined), Read::Value(true))
+            (Read::Value(Autoload::Joined), Read::Value(true), _)
         ));
         assert!(matches!(
             reads(Some(vec![Some(json!("sometimes")), Some(json!("yes"))])),
-            (Read::Failed, Read::Failed)
+            (Read::Failed, Read::Failed, _)
         ));
+    }
+
+    /// Each limit has the number of its own setting, and one that gave none
+    /// its default (D1202).
+    #[test]
+    fn a_limit_is_read_from_its_own_setting() {
+        let read = |limits: [Value; 6]| {
+            let media = [json!("joined"), json!(true)];
+            let limits = reads(Some(media.into_iter().chain(limits).map(Some).collect())).2;
+            [
+                limits.auto_bytes(),
+                limits.largest_bytes(),
+                limits.svg_bytes(),
+                limits.svg_ms(),
+                limits.text_preview_bytes(),
+                limits.text_bytes(),
+            ]
+        };
+        let mib = 1024 * 1024;
+        assert_eq!(
+            read([3, 90, 5, 7, 300, 9].map(Value::from)),
+            [3 * mib, 90 * mib, 5 * mib, 7_000, 300 * 1024, 9 * mib]
+        );
+        assert_eq!(
+            read([
+                json!(-3),
+                json!(u64::MAX),
+                json!("5"),
+                json!(7),
+                json!(null),
+                json!(9)
+            ]),
+            [8 * mib, 256 * mib, mib, 7_000, 256 * 1024, 9 * mib]
+        );
     }
 
     /// Bug B61, by the rule of the Matrix specification: an event's property

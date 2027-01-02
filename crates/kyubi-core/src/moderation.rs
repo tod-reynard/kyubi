@@ -941,6 +941,10 @@ pub enum Edit {
     Name,
     /// Its topic.
     Topic,
+    /// Its picture.
+    Picture,
+    /// Its addresses.
+    Addresses,
     /// Turn on encryption.
     Encrypt,
     /// Who can join.
@@ -989,14 +993,14 @@ pub enum Warning {
 
 /// MO-11. Whether an edit would leave the room as it is: encryption that is
 /// on, and a join rule, history setting or listing the room has already. Of a
-/// name and a topic the shell sends only real changes.
+/// name, a topic, a picture and addresses the shell sends only real changes.
 pub closed spec fn spec_same(edit: Edit, now: RoomNow) -> bool {
     match edit {
         Edit::Encrypt => now.encrypted,
         Edit::Join(rule) => rule == now.join,
         Edit::History(history) => history == now.history,
         Edit::Listed(listed) => listed == now.listed,
-        Edit::Name | Edit::Topic => false,
+        Edit::Name | Edit::Topic | Edit::Picture | Edit::Addresses => false,
     }
 }
 
@@ -1134,8 +1138,8 @@ impl EditPermit {
         self.room
     }
 
-    /// What is edited. For the name and the topic it says which of them, and
-    /// not what they become.
+    /// What is edited. For the name, the topic, the picture and the addresses
+    /// it says which of them, and not what they become.
     ///
     /// MO-13: the permit satisfies its invariant.
     pub fn edit(&self) -> (edit: Edit)
@@ -1288,7 +1292,7 @@ pub fn edit_step(
         Edit::Join(rule) => same_join(rule, now.join),
         Edit::History(history) => same_history(history, now.history),
         Edit::Listed(listed) => listed == now.listed,
-        Edit::Name | Edit::Topic => false,
+        Edit::Name | Edit::Topic | Edit::Picture | Edit::Addresses => false,
     };
     if same {
         return EditStep::Refuse(EditRefusal::Unchanged);
@@ -2240,6 +2244,27 @@ pub proof fn lemma_mo5_the_authorization_rules(own: Own, needs: Needs, person: P
 {
 }
 
+/// MO-3. Who is out of the room already, by the reason a removal or a ban is
+/// refused with: somebody else, no creator, whom an account in the room would
+/// have removed or banned had they not left, never come or been banned before.
+pub proof fn lemma_mo3_who_is_out_already(own: Own, needs: Needs, person: Person)
+    ensures
+        ({
+            let removal = spec_act_refusal(Act::Remove, own, needs, person);
+            let ban = spec_act_refusal(Act::Ban, own, needs, person);
+            let other = own.joined && !person.own && person.power is Level;
+            &&& removal == Some(Refusal::NotThere) <==> other && (person.membership is None
+                || person.membership == Some(Membership::Left))
+            &&& removal == Some(Refusal::IsBanned) <==> other && person.membership == Some(
+                Membership::Banned,
+            )
+            &&& ban == Some(Refusal::AlreadyBanned) <==> other && person.membership == Some(
+                Membership::Banned,
+            )
+        }),
+{
+}
+
 /// MO-4 to MO-6. Which power is lacking. Of an act that a creator could do
 /// here, an account with a number is refused with the level the room asks for
 /// exactly when it does not reach that; else with the person's rank exactly
@@ -2810,6 +2835,8 @@ pub proof fn lemma_mo12_the_warnings()
             },
         spec_warning(Edit::Name) is None,
         spec_warning(Edit::Topic) is None,
+        spec_warning(Edit::Picture) is None,
+        spec_warning(Edit::Addresses) is None,
         spec_warning(Edit::Listed(true)) is None,
         spec_warning(Edit::Listed(false)) is None,
 {

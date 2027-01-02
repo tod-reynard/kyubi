@@ -86,10 +86,12 @@ use tokio::sync::Semaphore;
 
 use super::actor::SendError;
 use super::long_messages::{self, TooLarge};
+use super::moderation::{Failure, Sent, Tries};
 use super::pictures::Pictures;
 use super::previews::PreviewPixels;
 use super::room_settings::{self, LookupFor, RoomSettingsLookups};
 use super::rows::{Keys, RoomKey};
+use super::same_file::SameFile;
 use crate::storage::AcctId;
 use crate::storage::keys::random_seed;
 
@@ -228,6 +230,10 @@ pub enum PrepareError {
     /// The actor has stopped.
     #[error("the account is not connected")]
     Gone,
+    /// The file to make a new copy of does not have the hash its event gives
+    /// (D1372).
+    #[error("it is not the file that was sent. It was changed on a server or on the way")]
+    Altered,
 }
 
 /// Why the core issued no permit (`NotClean`).
@@ -278,6 +284,11 @@ impl Drawn {
     #[must_use]
     pub fn draw() -> Option<Self> {
         random_seed().ok().map(|bytes| Self(bytes.to_le_bytes()))
+    }
+
+    /// The bytes, for the core's answer to what a file is named by.
+    pub(super) const fn bytes(self) -> [u8; 8] {
+        self.0
     }
 }
 
@@ -336,7 +347,7 @@ impl Reviewed {
         naming(
             mode,
             NameSources {
-                drawn: drawn.map(|Drawn(bytes)| bytes),
+                drawn: drawn.map(Drawn::bytes),
                 hash: Some(self.0.hash),
                 original: &self.0.name,
             },
@@ -371,11 +382,43 @@ impl Reviewed {
     }
 }
 
+/// What the review of a file was of: a new copy to upload, or the file of a
+/// received message as it is (D1372). Neither is a permit.
+#[derive(Clone, Debug)]
+pub enum Item {
+    /// What the processing step made.
+    Made(Reviewed),
+    /// A received file, which is not fetched or uploaded.
+    Same(SameFile),
+}
+
+impl Item {
+    /// The handle a send names it by.
+    fn handle(&self) -> u64 {
+        match self {
+            Self::Made(item) => item.item().item(),
+            Self::Same(file) => file.item(),
+        }
+    }
+}
+
+impl From<Reviewed> for Item {
+    fn from(item: Reviewed) -> Self {
+        Self::Made(item)
+    }
+}
+
+impl From<SameFile> for Item {
+    fn from(file: SameFile) -> Self {
+        Self::Same(file)
+    }
+}
+
 /// A reviewed file as the user sends it to several rooms.
 #[derive(Clone, Debug)]
 pub struct ReviewedFile {
     /// The item.
-    pub item: Reviewed,
+    pub item: Item,
     /// The way the file is named. Each room's upload draws its own random
     /// bytes.
     pub name: NameMode,
@@ -388,7 +431,7 @@ struct Held {
     room: RoomKey,
     /// What the review panel showed a random name of.
     drawn: Option<Drawn>,
-    item: Reviewed,
+    item: Item,
 }
 
 /// The actor's prepared items, by handle. Shared with the processing
@@ -399,21 +442,38 @@ pub(super) struct Items(Arc<Mutex<HashMap<u64, Held>>>);
 
 impl Items {
     /// Keeps `item` for `room` under its handle.
-    fn keep(&self, room: RoomKey, drawn: Option<Drawn>, item: Reviewed) {
+    pub(super) fn keep(&self, room: RoomKey, drawn: Option<Drawn>, item: Item) {
         let mut items = self
             .0
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        items.insert(item.item().item(), Held { room, drawn, item });
+        items.insert(item.handle(), Held { room, drawn, item });
     }
 
-    /// The item with this handle, while it is kept.
+    /// The processed item with this handle, while it is kept.
     pub(super) fn reviewed(&self, item: u64) -> Option<Reviewed> {
         let items = self
             .0
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        items.get(&item).map(|held| held.item.clone())
+        match &items.get(&item)?.item {
+            Item::Made(item) => Some(item.clone()),
+            Item::Same(_) => None,
+        }
+    }
+
+    /// The received file `item` names, if it is one that is kept for a send
+    /// to `room` as it is, and what its review showed a random name of.
+    pub(super) fn same(&self, room: RoomKey, item: u64) -> Option<(SameFile, Option<Drawn>)> {
+        let items = self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let held = items.get(&item).filter(|held| held.room == room)?;
+        match &held.item {
+            Item::Same(file) => Some((file.clone(), held.drawn)),
+            Item::Made(_) => None,
+        }
     }
 
     /// Forgets an item.
@@ -425,7 +485,7 @@ impl Items {
         items.remove(&item);
     }
 
-    /// The core's permit for the item `send` names in `room`, under
+    /// The core's permit for the processed item `send` names in `room`, under
     /// `policy`, and the item. The item is kept, so that the user can confirm,
     /// shorten the caption or try again: once it is queued, the caller
     /// discards it.
@@ -444,14 +504,17 @@ impl Items {
             .get(&send.item)
             .filter(|held| held.room == room)
             .ok_or(SendError::NoSuchAttachment)?;
-        let permit = held.item.permit(
+        let Item::Made(item) = &held.item else {
+            return Err(SendError::NoSuchAttachment);
+        };
+        let permit = item.permit(
             (acct, room),
             send.caption.as_deref(),
             (send.name, held.drawn),
             &send.confirmed,
             policy,
         )?;
-        Ok((permit, held.item.clone()))
+        Ok((permit, item.clone()))
     }
 }
 
@@ -690,7 +753,7 @@ pub(super) async fn prepare(
         drawn,
         reviewed: reviewed.clone(),
     };
-    items.keep(room, drawn, reviewed);
+    items.keep(room, drawn, reviewed.into());
     Ok(review)
 }
 
@@ -713,7 +776,7 @@ async fn decoded_apart(pictures: &Pictures, bytes: Vec<u8>) -> (Vec<u8>, Option<
 /// shows what is sent and not the file it was made from. `None` for what
 /// kyubi does not decode, and for a picture too large to.
 #[expect(clippy::disallowed_methods, reason = "a file the user sends (D850)")]
-fn picture(prepared: &Prepared) -> Option<Arc<PreviewPixels>> {
+pub(super) fn picture(prepared: &Prepared) -> Option<Arc<PreviewPixels>> {
     prepared.dimensions()?;
     let image = kyubi_media::sized::preview(prepared.bytes(), PICTURE_SIDE).ok()?;
     Some(Arc::new(PreviewPixels {
@@ -893,8 +956,9 @@ const OWN_PICTURE_SIDE: u32 = 1024;
 /// How long the upload of such a picture may take.
 const OWN_PICTURE_WAITS: Duration = Duration::from_secs(120);
 
-/// Why a picture the account is to be shown with was not uploaded.
-#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+/// Why a picture that the account or a room is to be shown with was not
+/// uploaded.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum PictureError {
     /// It is no JPEG, PNG, WebP or GIF.
     #[error("that file is not a JPEG, PNG, WebP or GIF picture")]
@@ -905,13 +969,25 @@ pub enum PictureError {
     /// Something in it could not be removed.
     #[error("the picture holds details that could not be removed")]
     Unclean,
+    /// It moves, and is larger than such a picture may be.
+    #[error("a picture that moves may be at most 1024 pixels wide and high")]
+    MovesTooLarge,
     /// The homeserver did not take it.
     #[error("the homeserver did not take the picture")]
     NotTaken,
 }
 
-/// Cleans a picture the account is to be shown with. Everybody can fetch it
-/// from the homeserver, without a key and for as long as the server keeps
+/// Why [`upload_own`] gave no address.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum NotUploaded {
+    /// For the picture's sake.
+    Picture(PictureError),
+    /// The user stopped, or the homeserver wanted too many pauses.
+    Failed(Failure),
+}
+
+/// Cleans a picture the account or a room is to be shown with. Everybody can
+/// fetch it from the homeserver, without a key and for as long as the server keeps
 /// it, so it is always cleaned as an attachment is by default, whatever the
 /// settings let a file in a message keep, and nobody is asked about what
 /// stays: it does not go out then.
@@ -930,7 +1006,7 @@ pub(super) async fn own_picture(
     let (bytes, pixels) = decoded_apart(pictures, bytes).await;
     let turn = STEP.acquire().await;
     let turn = turn.map_err(|_closed| PictureError::Unreadable)?;
-    tokio::task::spawn_blocking(move || {
+    let item = tokio::task::spawn_blocking(move || {
         let _turns = (own, turn);
         let is_picture = |mime| ImageFormat::of(mime).is_some();
         let given = kyubi_media::sniff(&bytes).mime;
@@ -944,11 +1020,22 @@ pub(super) async fn own_picture(
             .ok_or(PictureError::Unreadable)
     })
     .await
-    .map_err(|_stopped| PictureError::Unreadable)?
+    .map_err(|_stopped| PictureError::Unreadable)??;
+    // One that moves is never made smaller (AT-9).
+    let fits = |(width, height): (u32, u32)| width.max(height) <= OWN_PICTURE_SIDE;
+    if item.dimensions().is_some_and(fits) {
+        Ok(item)
+    } else if item.animated() {
+        Err(PictureError::MovesTooLarge)
+    } else {
+        Err(PictureError::Unreadable)
+    }
 }
 
-/// Uploads a cleaned picture the account is to be shown with, under the
-/// core's permit, and gives its address. It has no name there.
+/// Uploads a cleaned picture that the account or a room is to be shown with,
+/// as `dest` says, under the core's permit, and gives its address. It has no
+/// name there. It goes out in the account's turn, and not after a pause,
+/// which may have changed whether it is wanted ([`Tries::upload`]).
 #[expect(
     clippy::disallowed_methods,
     reason = "the one upload of such a picture, under its AttachmentPermit (verification.md §17, AT-7)"
@@ -956,33 +1043,38 @@ pub(super) async fn own_picture(
 pub(super) async fn upload_own(
     client: &Client,
     acct: AcctId,
-    item: Prepared,
-) -> Result<OwnedMxcUri, PictureError> {
+    dest: UploadDest,
+    item: &Prepared,
+    tries: &mut Tries,
+) -> Result<Sent<OwnedMxcUri>, NotUploaded> {
     let upload = Upload {
         acct: core_acct(acct),
-        dest: UploadDest::ProfileAvatar,
+        dest,
         item: item.item(),
         sniffed: item.sniffed(),
         caption: None,
         naming: Naming::Neutral,
     };
     let permit = attachment_permit(&upload, item.inventory(), &[], Unstrippable::Refuse)
-        .map_err(|_unclean| PictureError::Unclean)?;
-    if permit.item() != item.item() || permit.dest() != UploadDest::ProfileAvatar {
-        return Err(PictureError::NotTaken);
+        .map_err(|_unclean| NotUploaded::Picture(PictureError::Unclean))?;
+    if permit.item() != item.item() || permit.dest() != dest {
+        return Err(NotUploaded::Picture(PictureError::NotTaken));
     }
     let mime = item.mime_type().parse();
-    let mime = mime.map_err(|_unparsable| PictureError::NotAPicture)?;
+    let mime = mime.map_err(|_unparsable| NotUploaded::Picture(PictureError::NotAPicture))?;
     let once = RequestConfig::new()
         .disable_retry()
         .timeout(OWN_PICTURE_WAITS);
-    let answer = client
-        .media()
-        .upload(&mime, item.into_bytes(), Some(once))
-        .await;
-    answer
-        .map(|taken| taken.content_uri)
-        .map_err(|_refused| PictureError::NotTaken)
+    let media = client.media();
+    let upload = async {
+        let taken = media.upload(&mime, item.bytes().to_vec(), Some(once));
+        taken.await.map(|taken| taken.content_uri)
+    };
+    let sent = tries.upload(OWN_PICTURE_WAITS, upload).await;
+    sent.map_err(|failure| match failure {
+        Failure::Stopped | Failure::TooManyTries => NotUploaded::Failed(failure),
+        _ => NotUploaded::Picture(PictureError::NotTaken),
+    })
 }
 
 #[cfg(test)]

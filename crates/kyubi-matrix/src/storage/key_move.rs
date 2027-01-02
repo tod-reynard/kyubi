@@ -28,6 +28,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::SystemTime;
 
+use super::exits::EXITS_FILE;
 use super::key_file::{KEYS_FILE, Keys};
 use super::keys::from_stored;
 use super::registry::REGISTRY_FILE;
@@ -449,6 +450,7 @@ pub fn put_aside(data: &Path) -> std::io::Result<String> {
         "session",
         "accounts",
         REGISTRY_FILE,
+        EXITS_FILE,
         OLD_KEYS_FILE,
         KEYS_FILE,
     ] {

@@ -30,6 +30,7 @@ proposed in D1070). Interactive mockup:
 - [4. Architecture: Verus core vs. GPUI shell](#4-architecture-verus-core-vs-gpui-shell)
   - [4.1 kyubi-core::network_map (Verus-verified decisions)](#41-kyubi-corenetwork_map-verus-verified-decisions)
   - [4.2 kyubi-ui::network_map (EX-1 physics and rendering)](#42-kyubi-uinetwork_map-ex-1-physics-and-rendering)
+  - [4.3 Speed and memory](#43-speed-and-memory)
 - [5. Named actions, keybindings, settings, and kyubi-ctl](#5-named-actions-keybindings-settings-and-kyubi-ctl)
 - [6. Phased roadmap and verification](#6-phased-roadmap-and-verification)
 - [7. Candidate open questions](#7-candidate-open-questions)
@@ -242,14 +243,15 @@ actor's `AccountHandle` interface:
    - per-room top-K active senders (`sender`, message count) within the
      window. If `MessageIndex` is unavailable, read counts from the
      SDK's in-memory event cache only and mark coverage `Partial`.
-4. **Local members:** call `room.members_no_sync(RoomMemberships::JOIN)`
-   only (never `room.members()`) to attach display names and
-   identity-colour seeds for active senders and small rooms' cached
-   members.
+4. **Local members:** read each room's joined members from the state
+   store only (never `room.members()`), once while the map is open and
+   after that only the people who changed (D1282). Each person is told
+   once, and each membership as three numbers.
 
 Collection runs on the account's own tokio runtime only while a
-`NetworkMap` panel is open for its profile, and refreshes incrementally
-on room-list or space-state diffs (debounced, e.g. 500 ms).
+`NetworkMap` panel is open for its profile, and refreshes on room-list
+or space-state diffs (debounced, e.g. 500 ms). When the map closes the
+account forgets the members (`Command::LeaveNetworkMap`).
 
 ### 3.2 Profile-level unification and opaque handles
 
@@ -279,8 +281,10 @@ When a `NetworkMap` panel is open and signals are unpaused (and
 `reduce_motion` is false), each active-profile account actor forwards a
 `NetworkPulse { account: AccountKey, room: SpaceRef, sender: PersonRef }`
 when a newly synced message arrives (skipping historical backfill
-batches). A bounded channel (capacity 64, `try_send` dropping overflow)
-guarantees that a reconnect burst never stalls sync or floods the UI.
+batches). What the map itself shows follows the rooms with or without
+signals ([D1272](../architecture.md#decision-records)). A bounded
+channel (capacity 64, `try_send` dropping overflow) guarantees that a
+reconnect burst never stalls sync or floods the UI.
 
 ## 4. Architecture: Verus core vs. GPUI shell
 
@@ -322,9 +326,11 @@ and audited under D71/D89):
   top-K people cap, every emitted edge's `source` and `target` exist in
   the emitted node set.
 - **NM-8 (People cap bound):** With cap `(max_per_room, max_total)`, no
-  room has more than `max_per_room` emitted person edges and total
-  emitted person nodes never exceed `max_total`, deterministically
-  preferring higher message count then lower `NodeId`.
+  room has more than `max_total` emitted person edges and total emitted
+  person nodes never exceed `max_total`. Within a room the people with
+  the most messages there come first, over the map those with the most
+  messages in all its rooms together, and the selected person before all
+  ([D1071 and D1273](../architecture.md#decision-records)).
 - **NM-9 (Monotone integer dual metrics):** Integer log-buckets
   `member_score: u16` (`0..=1000`) and `activity_score: u16`
   (`0..=1000`) are bounded in `0..=1000`, non-decreasing with `members`
@@ -344,49 +350,88 @@ and audited under D71/D89):
 
 ### 4.2 `kyubi-ui::network_map` (`EX-1` physics and rendering)
 
-Lives in `crates/kyubi-ui/src/network_map/` (isolated from
-`kyubi-core`):
+Lives in `crates/kyubi-ui/src/workspace/network_map/`, apart from
+`kyubi-core`:
 
-- **Physics (`sim.rs`, ~350–450 LOC):**
-  - 2D velocity Verlet integrator with annealing `alpha`
-    (`alpha_min = 0.001`, `alpha_decay`, `velocity_decay = 0.42`) and
-    deterministic fixed-seed initial golden-angle placement.
-  - Barnes–Hut quadtree (`theta = 0.9`, `charge_distance_max = 1800`)
-    with depth cap (e.g. max depth 24) and deterministic jitter for
-    coincident points so subdivision always terminates.
-  - Per-edge-kind springs: tight rest length + higher stiffness for
-    `Canonical` hierarchy arcs; looser rest length + lower stiffness for
-    `Listed` hierarchy arcs; light springs for `Person -> Room` and
-    `Account -> Room` edges.
-  - Variable collision radii matching each room's outer footprint so
-    large rooms do not overlap neighbours.
-  - **Incremental warm-start:** when the user widens the time window or
-    toggles `People`, existing nodes keep their coordinates (and pinned
-    `fx/fy`), while newly appearing nodes spawn near the centroid of
-    their connected room/space and reheat `alpha` smoothly.
-  - **Kani harnesses (D109):** bounded checks over the camera's zoom and
-    the curves' math to verify panic-freedom and finite
-    (`!is_nan && !is_infinite`) outputs. The quadtree's depth on
-    coincident points is a unit test's since 2026-12-30: Kani never
-    finished on it
-    ([testing-and-automation.md §9](../testing-and-automation.md#9-bounded-model-checking-with-kani)).
-- **Rendering (`paint.rs`):**
-  - **Primary path (GPUI `canvas`):** batches edges by stroke group into
-    `PathBuilder` draws (solid canonical arcs, dashed listed arcs,
-    hairline membership edges), draws space hulls and hexagons via
-    `PathBuilder`, draws room outer footprints + inner thermal cores +
-    account chips via `window.paint_quad`, draws live comets/ripples on
-    top, and shapes screen-space collision-avoided labels via
-    `window.text_system().shape_line`.
-  - **Contingency path (`tiny-skia 0.12.0` backdrop):** if Phase 3
-    benchmarks at 2,500 nodes / 6,000 edges show GPUI path tessellation
-    exceeding an 8 ms frame budget, rasterize the edge/hull/halo layer
-    to an offscreen `tiny_skia::Pixmap` -> `Arc<gpui::RenderImage>` ->
-    `window.paint_image` (at 1× scale during active drag/pan and full
-    device scale on settle), keeping crisp labels and overlays on GPUI.
-- **Zero-copy future hook:** no `wgpu` dependency is added; if a 3D or
-  10k+ node mode is ever proposed later, it tracks
-  [zed-industries/gpui#14](https://github.com/zed-industries/gpui/issues/14).
+- **Places and warmth (`sim.rs`).** Where each node is drawn, which are
+  pinned, the camera, the curves, and how warm the map is. Widening the
+  window or showing people keeps the nodes there are where they are. New
+  ones appear beside what they are tied to, and the map warms up by the
+  part of it that is new.
+- **Steps (`layout.rs`).** Repulsion (Barnes–Hut, `theta` 0.9), springs,
+  a pull to the middle and a pass that parts overlaps. Each kind of line
+  has its own length and strength.
+- **Drawing (`draw.rs`, `draw/ink.rs`).** One function for each kind of
+  thing in the map. Lines and people are sprites, arcs and outlines are
+  paths, everything else is quads.
+- **The canvas (`paint.rs`).** What the mouse does.
+- **Kani (D109):** the camera's zoom and the curves stay finite. The
+  layout's tree has unit tests instead
+  ([testing-and-automation.md §9](../testing-and-automation.md#9-bounded-model-checking-with-kani)).
+
+### 4.3 Speed and memory
+
+Since 2027-01-01 (D1280 to D1282). The map was measured on a made-up
+profile of 2 accounts, 350 rooms, 25 spaces and 60,000 people, of whom
+each account knows some 138,000 memberships, built for release on a
+machine with 4 cores and no graphics card
+(`view_tests/network_map/scale.rs` has the profile and the command). The
+default limits show 1,877 nodes and 14,156 lines. The highest limits on
+people show 20,377 nodes and 156,505 lines, of which 20,000 are drawn
+now, the default of `interface.network_map.max_lines`; before, all were.
+
+| | Default, before | Default, after | Highest, before | Highest, after |
+|---|---|---|---|---|
+| The interface is held by a moving frame | 74 ms | 13 to 18 ms | 602 ms | 24 ms |
+| The layout's steps for it, on another thread | in the above | 3 to 4 ms | in the above | 46 ms |
+| Opening, to the first frame | 404 ms | 346 ms | 1,170 ms | 790 ms |
+| Memory of the process, before opening | 97 MB | 83 MB | 97 MB | 85 MB |
+| The same, while open | 196 MB | 107 MB | 853 MB | 171 MB |
+| The same, after closing | 196 MB | 98 MB | 853 MB | 140 to 163 MB |
+
+What the drawing costs on a graphics card isn't in these numbers.
+
+Of what is left after closing, 21 MB is in use on the default limits and
+43 MB on the highest. All but 5 MB of that goes with the window: GPUI
+keeps its lists of what to draw as long as they ever were. The rest is
+memory that is free and that the allocator of Linux hasn't given back.
+
+An account with 350 rooms and 135,000 memberships reads them for the map
+in 0.72 s the first time, and in 0.06 s after that, whether nothing or
+one person changed. Before, each change of a room had it read all of
+them anew, in 2.2 s (`a_large_account` in
+`crates/kyubi-matrix/tests/network_map.rs`).
+
+**What was slow.** The steps of the layout ran on the interface's
+thread. The map never came to rest: a spring pulled both its ends alike,
+so a room of a thousand people was pulled a thousand times at once and
+shook at the highest speed allowed. Every line was part of a filled
+path, which GPUI 0.3 takes apart on the processor in every frame. And
+each person's colour was computed anew in every frame.
+
+**What other programs do**, and what of it is used here:
+
+- [d3-force](https://d3js.org/d3-force/link) divides a spring's pull by
+  the lines of its ends, so that the one with fewer moves more, and
+  [cools down](https://d3js.org/d3-force/simulation) over some 300
+  steps. The first is used; the second was there.
+- [*It Pays to Be Lazy*](https://ceur-ws.org/Vol-2299/paper6.pdf)
+  (Gove, 2018) keeps the tree's forces for some steps, and
+  [*A Random Sampling O(n) Force-calculation Algorithm*](https://diglib.eg.org/handle/10.1111/cgf13724)
+  (Gove, 2019) takes the repulsion of a random part of the nodes.
+  Neither is used: with the tree in the order it is walked a step is
+  short enough, and both make the forces less exact.
+- [*ForceAtlas2*](https://doi.org/10.1371/journal.pone.0098679)
+  (Jacomy and others, 2014) gives each node a speed of its own by how
+  much it swings. Once the springs were shared no node did.
+- Layouts on the graphics card need a pipeline of their own, which GPUI
+  0.3 doesn't offer
+  ([zed-industries/gpui#14](https://github.com/zed-industries/gpui/issues/14)).
+
+**While the map is hot, steps aren't drawn.** Up to 40 are computed
+before the next frame, since nobody can follow the nodes then. As it
+cools a small map takes up to 12 steps a frame, and the last glide is 2
+a frame.
 
 ## 5. Named actions, keybindings, settings, and `kyubi-ctl`
 
@@ -408,7 +453,8 @@ registered in the command palette and usable via `kyubi-ctl do`):
 | `network_map::ZoomIn` / `ZoomOut` / `Fit` / `Reseed` | `+`, `-`, `0`, `r` | Adjust camera or re-settle physics |
 | `network_map::ToggleInspector` / `ClearSelection` | `i`, `Escape` | Show/hide inspector or clear selection |
 
-**Settings (`network_map.*`, application and profile scopes):**
+**Settings (`interface.network_map.*`, application and profile
+scopes):**
 
 - `interface.network_map.size_mode`: `"dual"` (default) | `"members"` |
   `"activity"`
@@ -420,11 +466,15 @@ registered in the command palette and usable via `kyubi-ctl do`):
 - `interface.network_map.labels`: `"auto"` (default) | `"all"` |
   `"none"`
 - `interface.network_map.live_signals`: `true` (default; overridden to
-  off when reduced motion is active)
-- `interface.network_map.max_people_per_room`: integer, default `12`
-  (`0..=100`)
-- `interface.network_map.max_people_total`: integer, default `400`
-  (`0..=2000`)
+  off when reduced motion is active); moving signals alone, the map
+  follows the rooms all the same
+- `interface.network_map.max_people_per_room`: integer, default `50`
+  (`0..=5000`)
+- `interface.network_map.max_people_total`: integer, default `1500`
+  (`0..=20000`)
+- `interface.network_map.max_lines`: integer, default `20000`
+  (`0..=200000`): the lines between people and rooms drawn at once. The
+  HUD says so when there are more (D1281).
 
 **`kyubi-ctl` semantic snapshot (`ModelSnap::NetworkMap`):** exposes
 counts (`spaces`, `rooms`, `people`, `accounts`, `canonical_edges`,

@@ -21,7 +21,7 @@ use kyubi_matrix::markdown::NO_NAME;
 use kyubi_settings::groups::{RoomRows, RoomSort};
 
 use super::Offer;
-use crate::accounts::{self, Text, navigator};
+use crate::accounts::{self, CopyPlain, Text, navigator};
 use crate::actions::{self, RegionArg, Side, Towards, appearance};
 use crate::notify::actions::DoNotDisturb;
 use crate::workspace::layouts::Preset;
@@ -30,9 +30,27 @@ use crate::workspace::quiet_actions::{
 };
 use crate::workspace::status_bar::actions as status_bar;
 
-/// An entry made from what the workspace offers: the action with its
-/// arguments, and its title.
-pub(super) type Filled = (Box<dyn Action>, Text);
+/// An entry made from what the workspace offers.
+pub(crate) struct Filled {
+    /// The action, with its arguments.
+    pub(super) action: Box<dyn Action>,
+    /// What it reads as.
+    pub(super) title: Text,
+    /// Whether an argument is a place among the accounts, spaces, tabs,
+    /// groups or reactions of the moment. Such an entry is not listed first
+    /// once it was run: when the places change it names something else (D334).
+    pub(super) by_place: bool,
+}
+
+impl Filled {
+    /// The same, with a place for an argument.
+    fn by_place(self) -> Self {
+        Self {
+            by_place: true,
+            ..self
+        }
+    }
+}
 
 /// What the palette does with one action.
 #[derive(Clone, Copy)]
@@ -100,6 +118,7 @@ const WAS_PUT_OUT: &str = "Timeline || ThreadPanel || Notifications";
 const IN_NAVIGATOR: &str = "Navigator";
 const IN_ACCOUNTS: &str = "AccountManager";
 const IN_DEVICES: &str = "AccountManager && devices";
+const IN_EXITS: &str = "VpnExits";
 const IN_LOG: &str = "LogViewer";
 const IN_INBOX: &str = "Notifications";
 /// The inbox's tab of those who ask to join (D742).
@@ -730,6 +749,12 @@ pub(crate) const ROWS: &[Row] = &[
     one(
         NETWORK_MAP,
         IN_NETWORK_MAP,
+        "network_map::FetchSelectedMembers",
+        "Fetch the member list of the selected room",
+    ),
+    one(
+        NETWORK_MAP,
+        IN_NETWORK_MAP,
         "network_map::CancelSyncMembers",
         "Cancel fetching room member lists",
     ),
@@ -959,6 +984,13 @@ pub(crate) const ROWS: &[Row] = &[
     ),
     found_by(
         ROOM,
+        "Timeline || Composer || Input",
+        "composer::PastePlain",
+        "Paste as plain text",
+        "without formatting markdown clipboard",
+    ),
+    found_by(
+        ROOM,
         "Composer",
         "composer::PickEmoji",
         "Insert an emoji",
@@ -1080,6 +1112,12 @@ pub(crate) const ROWS: &[Row] = &[
         "timeline::CopyText",
         "Copy the selected message's text",
     ),
+    each(
+        MESSAGE,
+        "Timeline || ThreadPanel",
+        "timeline::CopyPlain",
+        copy_plain,
+    ),
     found_by(
         MESSAGE,
         "Timeline || ThreadPanel",
@@ -1137,6 +1175,25 @@ pub(crate) const ROWS: &[Row] = &[
         "timeline::AcceptIdentity",
         "Take note of a changed identity",
         "reset key warning dismiss go on without verifying accept",
+    ),
+    found_by(
+        MESSAGE,
+        "Timeline || ThreadPanel",
+        "timeline::BlockIdentity",
+        "Block all devices of who changed their identity",
+        "reset key warning block person",
+    ),
+    one(
+        MESSAGE,
+        "identity_blocking",
+        "timeline::ConfirmBlock",
+        "Block the people this room asks about",
+    ),
+    one(
+        MESSAGE,
+        "identity_blocking",
+        "timeline::CancelBlock",
+        "Block nobody",
     ),
     on_message("timeline::SelectText", "Select part of the message's text"),
     on_message(
@@ -1819,7 +1876,13 @@ pub(crate) const ROWS: &[Row] = &[
         ROOM,
         IN_MANAGE,
         "manage::TakeOff",
-        "Keep the selected server out, or take the entry off",
+        "Keep the selected server out, or take the entry or the picture off",
+    ),
+    one(
+        ROOM,
+        IN_MANAGE,
+        "manage::SetPicture",
+        "Choose a picture for this room",
     ),
     one(
         ROOM,
@@ -2010,9 +2073,15 @@ pub(crate) const ROWS: &[Row] = &[
     ),
     one(
         MEMBERS,
+        IN_PERSON,
+        "person::BlockPerson",
+        "Block all of this person's devices, or lift the block",
+    ),
+    one(
+        MEMBERS,
         "Person && block_asking",
         "person::BlockHere",
-        "Block or unblock the device for this account",
+        "Block or unblock what is asked about, for this account",
     ),
     one(
         MEMBERS,
@@ -2030,7 +2099,7 @@ pub(crate) const ROWS: &[Row] = &[
         MEMBERS,
         "Person && block_asking",
         "person::CancelBlock",
-        "Leave the device as it is",
+        "Leave what is asked about as it is",
     ),
     // The navigator.
     each(NAVIGATOR, ANYWHERE, "navigator::SetSort", room_orders),
@@ -2069,6 +2138,12 @@ pub(crate) const ROWS: &[Row] = &[
         IN_NAVIGATOR,
         "navigator::Preview",
         "Preview the selected room",
+    ),
+    one(
+        NAVIGATOR,
+        IN_NAVIGATOR,
+        "navigator::ShowLatest",
+        "Show the selected room's latest message, or hide it",
     ),
     one(
         NAVIGATOR,
@@ -2175,6 +2250,14 @@ pub(crate) const ROWS: &[Row] = &[
     // One account, from anywhere.
     each(ACCOUNTS, ANYWHERE, "account::TorCircuit", circuits),
     each(ACCOUNTS, ANYWHERE, "account::NewTorCircuit", new_circuits),
+    each(ACCOUNTS, ANYWHERE, "account::NewExit", new_exits),
+    found_by(
+        ACCOUNTS,
+        ANYWHERE,
+        "vpn_exits::Open",
+        "VPN exits: lists of Mullvad, IVPN and your own",
+        "proxy socks fetch country location",
+    ),
     each(ACCOUNTS, ANYWHERE, "account::Pause", pauses),
     each(ACCOUNTS, ANYWHERE, "account::Resume", resumes),
     each(ACCOUNTS, ANYWHERE, "account::Connection", connections),
@@ -2207,6 +2290,43 @@ pub(crate) const ROWS: &[Row] = &[
         "account::Deactivate",
         "Deactivate the selected account on its homeserver, for good",
         "delete close",
+    ),
+    // The lists of VPN exits.
+    one(
+        ACCOUNTS,
+        IN_EXITS,
+        "vpn_exits::FetchMullvad",
+        "Get Mullvad's list of exits through the VPN",
+    ),
+    one(
+        ACCOUNTS,
+        IN_EXITS,
+        "vpn_exits::FetchIvpn",
+        "Get IVPN's list of exits through the VPN",
+    ),
+    one(
+        ACCOUNTS,
+        IN_EXITS,
+        "vpn_exits::LoadFile",
+        "Load your own list of exits from a file",
+    ),
+    one(
+        ACCOUNTS,
+        IN_EXITS,
+        "vpn_exits::ForgetMullvad",
+        "Forget Mullvad's list of exits",
+    ),
+    one(
+        ACCOUNTS,
+        IN_EXITS,
+        "vpn_exits::ForgetIvpn",
+        "Forget IVPN's list of exits",
+    ),
+    one(
+        ACCOUNTS,
+        IN_EXITS,
+        "vpn_exits::ForgetOwn",
+        "Forget your own list of exits",
     ),
     // The devices of an account.
     found_by(
@@ -2702,7 +2822,7 @@ fn jump_in_sound(_: &Offer) -> Vec<Filled> {
     .into_iter()
     .map(|(seconds, title)| {
         let jump = crate::workspace::media_actions::JumpInSound { seconds };
-        (Box::new(jump) as Box<dyn Action>, title.to_owned().into())
+        filled(jump, title.to_owned())
     })
     .collect()
 }
@@ -2758,8 +2878,8 @@ pub(crate) fn words_for(action: &dyn Action) -> Option<String> {
         Entry::One(title, _) | Entry::OnMessage((title, _)) => Some(title.to_owned()),
         Entry::Each(fill) => fill(&Offer::everything())
             .into_iter()
-            .find(|(offered, _)| offered.partial_eq(action))
-            .map(|(_, title)| title.label),
+            .find(|filled| filled.action.partial_eq(action))
+            .map(|filled| filled.title.label),
     })
     .find_map(|title| title)
     .or_else(|| {
@@ -2770,17 +2890,25 @@ pub(crate) fn words_for(action: &dyn Action) -> Option<String> {
 }
 
 fn filled(action: impl Action, title: impl Into<String>) -> Filled {
-    (Box::new(action), Text::from(title.into()))
+    Filled {
+        action: Box::new(action),
+        title: Text::from(title.into()),
+        by_place: false,
+    }
 }
 
-/// As [`filled`], with a title that names something: `verb`, then `name` as
-/// each reader knows it (D96).
+/// As [`filled`], of the account or tab at a place, with a title that names
+/// it: `verb`, then `name` as each reader knows it (D96).
 fn naming(action: impl Action, verb: &str, name: &Text) -> Filled {
     let title = Text {
         drawn: format!("{verb} {}", name.drawn),
         label: format!("{verb} {}", name.label),
     };
-    (Box::new(action), title)
+    Filled {
+        action: Box::new(action),
+        title,
+        by_place: true,
+    }
 }
 
 /// A dock, in words. The left one is the navigator's (D94).
@@ -2893,6 +3021,16 @@ fn why(offer: &Offer) -> Vec<Filled> {
         .mutable
         .then(|| filled(Why { room: true }, "Does this room notify, and why?"));
     message.into_iter().chain(room).collect()
+}
+
+fn copy_plain(offer: &Offer) -> Vec<Filled> {
+    let copy = || {
+        filled(
+            CopyPlain { message: true },
+            "Copy the selected message as plain text",
+        )
+    };
+    offer.message.then(copy).into_iter().collect()
 }
 
 fn levels(offer: &Offer) -> Vec<Filled> {
@@ -3284,6 +3422,19 @@ fn new_circuits(offer: &Offer) -> Vec<Filled> {
         .collect()
 }
 
+/// For each account that has a VPN exit, by its name.
+fn new_exits(offer: &Offer) -> Vec<Filled> {
+    use crate::workspace::account_actions::NewExit;
+    let accounts = offer.accounts.iter();
+    accounts
+        .filter(|(account, _)| offer.with_exit.contains(account))
+        .map(|(account, name)| {
+            let account = Some(*account);
+            naming(NewExit { account }, "New VPN exit for", name)
+        })
+        .collect()
+}
+
 /// For each account that is not paused, by its name: which of them goes
 /// quiet is to be plain.
 fn pauses(offer: &Offer) -> Vec<Filled> {
@@ -3371,6 +3522,7 @@ fn show_spaces(offer: &Offer) -> Vec<Filled> {
                 navigator::ShowNthSpace { space },
                 format!("Show the space {name}"),
             )
+            .by_place()
         })
         .collect()
 }
@@ -3513,7 +3665,7 @@ fn toggle_reactions(offer: &Offer) -> Vec<Filled> {
             } else {
                 format!("Add or take back the reaction {key}")
             };
-            filled(accounts::ToggleNthReaction { nth }, title)
+            filled(accounts::ToggleNthReaction { nth }, title).by_place()
         })
         .collect()
 }
@@ -3633,6 +3785,7 @@ fn go_to_groups(offer: &Offer) -> Vec<Filled> {
                 actions::FocusGroup { group },
                 format!("Go to group {group}"),
             )
+            .by_place()
         })
         .collect()
 }

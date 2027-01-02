@@ -6,11 +6,15 @@
 //! Each value there is one of an ordinary setting, with that setting's type
 //! and bounds, and takes the place of the setting's default. What the user
 //! sets wins, as over any default. A theme can give no other setting.
+//!
+//! Its `[from]` table names the themes it takes parts from (D1210), as the
+//! settings `appearance.from.*` do for the user.
 
 use crate::SettingMeta;
 use crate::groups::{AppearanceFonts, AppearanceShape, AppearanceWindow, Icons, Panels};
 use crate::registry::Setting as _;
 
+use super::SchemeKind;
 use super::picture::PICTURE;
 
 /// A table of a theme file that gives settings.
@@ -24,6 +28,78 @@ pub enum Part {
     Icons,
     /// `[window]`.
     Window,
+}
+
+/// A part of the look that a theme can take from another one, by its
+/// `[from]` table (D1210).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Taken {
+    /// The light colours, those of high contrast among them.
+    LightColours,
+    /// The dark ones.
+    DarkColours,
+    /// A table of settings.
+    Of(Part),
+}
+
+/// The table of a theme file that names the themes it takes parts from.
+pub(super) const FROM: &str = "from";
+
+impl Taken {
+    /// All of them, in the order a file has them.
+    pub const ALL: [Self; 6] = [
+        Self::LightColours,
+        Self::DarkColours,
+        Self::Of(Part::Shape),
+        Self::Of(Part::Fonts),
+        Self::Of(Part::Icons),
+        Self::Of(Part::Window),
+    ];
+
+    /// What the colours of a scheme belong to.
+    #[must_use]
+    pub const fn of_scheme(kind: SchemeKind) -> Self {
+        match kind {
+            SchemeKind::Light | SchemeKind::LightHighContrast => Self::LightColours,
+            SchemeKind::Dark | SchemeKind::DarkHighContrast => Self::DarkColours,
+        }
+    }
+
+    /// Its key in the `[from]` table.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::LightColours => "light_colours",
+            Self::DarkColours => "dark_colours",
+            Self::Of(part) => part.name(),
+        }
+    }
+
+    /// The user's setting that says the same and wins over it.
+    #[must_use]
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::LightColours => "appearance.from.light_colours",
+            Self::DarkColours => "appearance.from.dark_colours",
+            Self::Of(Part::Shape) => "appearance.from.shape",
+            Self::Of(Part::Fonts) => "appearance.from.fonts",
+            Self::Of(Part::Icons) => "appearance.from.icons",
+            Self::Of(Part::Window) => "appearance.from.window",
+        }
+    }
+
+    /// It in words, as in "takes the shape from".
+    #[must_use]
+    pub const fn words(self) -> &'static str {
+        match self {
+            Self::LightColours => "the light colours",
+            Self::DarkColours => "the dark colours",
+            Self::Of(Part::Shape) => "the shape",
+            Self::Of(Part::Fonts) => "the fonts",
+            Self::Of(Part::Icons) => "the icons",
+            Self::Of(Part::Window) => "the window",
+        }
+    }
 }
 
 /// A setting a theme can give.
@@ -103,6 +179,42 @@ impl Given {
             "appearance.shape.panel_shadows",
         ),
         given(Part::Shape, "raised", "appearance.shape.raised"),
+        given(
+            Part::Shape,
+            "panel_borders",
+            "appearance.shape.panel_borders",
+        ),
+        given(Part::Shape, "card_borders", "appearance.shape.card_borders"),
+        given(Part::Shape, "card_padding", "appearance.shape.card_padding"),
+        given(
+            Part::Shape,
+            "navigator_style",
+            "appearance.shape.navigator_style",
+        ),
+        given(
+            Part::Shape,
+            "selection_style",
+            "appearance.shape.selection_style",
+        ),
+        given(
+            Part::Shape,
+            "focus_line_double",
+            "appearance.shape.focus_line_double",
+        ),
+        given(
+            Part::Shape,
+            "window_bar_line",
+            "appearance.shape.window_bar_line",
+        ),
+        given(Part::Shape, "tab_style", "appearance.shape.tab_style"),
+        given(
+            Part::Shape,
+            "tab_close_side",
+            "appearance.shape.tab_close_side",
+        ),
+        given(Part::Shape, "dim_style", "appearance.shape.dim_style"),
+        given(Part::Shape, "dim_strength", "appearance.shape.dim_strength"),
+        given(Part::Shape, "dialog_shade", "appearance.shape.dialog_shade"),
         given(Part::Shape, "focus_mark", "interface.panels.focus_mark"),
         given(Part::Fonts, "interface", "appearance.fonts.interface"),
         given(Part::Fonts, "messages", "appearance.fonts.messages"),
@@ -141,14 +253,29 @@ impl Given {
             "in_high_contrast",
             "appearance.window.in_high_contrast",
         ),
-        given(
-            Part::Window,
-            "system_accent",
-            "appearance.window.system_accent",
-        ),
         given(Part::Window, "grain", "appearance.window.grain"),
         given(Part::Window, "picture", PICTURE),
         given(Part::Window, "picture_fit", "appearance.window.picture_fit"),
+        given(
+            Part::Window,
+            "controls_style",
+            "appearance.window.controls_style",
+        ),
+        given(
+            Part::Window,
+            "controls_placement",
+            "appearance.window.controls_placement",
+        ),
+        given(
+            Part::Window,
+            "header_merge",
+            "appearance.window.header_merge",
+        ),
+        given(
+            Part::Window,
+            "show_app_name",
+            "appearance.window.show_app_name",
+        ),
     ];
 
     /// The settings of one part.

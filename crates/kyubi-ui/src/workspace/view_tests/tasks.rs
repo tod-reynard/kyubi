@@ -20,13 +20,17 @@ use kyubi_matrix::account::moderation::{Answer, Batch, Failure, ModerationComman
 use kyubi_matrix::account::read_only::HeldBack;
 use kyubi_matrix::account::rows::{RoomKey, UserKey};
 use kyubi_matrix::storage::AcctId;
+use kyubi_settings::groups::TaskList;
 use tokio::sync::mpsc::UnboundedSender;
 
 use super::super::acting::{Target, Wanted, actions as moderate};
 use super::super::room_commands::{self, Which};
-use super::super::tasks::{TasksSnap, actions, failed_item};
+use super::super::stage_tests::Config;
+use super::super::tasks::job::{Job, Ready};
+use super::super::tasks::{About, TasksSnap, What, actions, failed_item, limits_of};
 use super::super::{ActingSnap, PanelKind, Workspace};
 use super::{click, workspace};
+use crate::settings::SettingsGlobal;
 use crate::snapshot::ModelSnap;
 use crate::views::ViewKind;
 
@@ -145,6 +149,8 @@ impl<'a> Shown<'a> {
             yes: true,
             choose: false,
             dry: false,
+            delete: None,
+            joined: None,
             typed: None,
         };
         self.workspace
@@ -420,6 +426,111 @@ fn an_account_takes_its_tasks_with_it(cx: &mut TestAppContext) {
         .workspace
         .read_with(w.cx, |ws, _| ws.tasks.holds_nothing_of(0));
     assert!(gone);
+}
+
+/// Nothing is listed otherwise than before D1362 until the user chooses.
+#[test]
+fn the_usual_limits_are_those_of_before() {
+    let limits = limits_of(&TaskList::default());
+    assert_eq!(limits.after_ms, 5_000);
+    assert_eq!((limits.at_once_from, limits.marked_read_from), (2, 20));
+    assert_eq!((limits.files_from, limits.keep_ended), (0, 50));
+}
+
+/// The settings of the list decide from how many people on a command is
+/// listed at once, after how long another is, and how many that ended stay.
+/// They hold at once, for what goes on already too, and hide no failure.
+#[gpui::test]
+fn the_settings_say_what_is_listed(cx: &mut TestAppContext) {
+    let config = Config::new(&[]);
+    let load = |text: &str, cx: &mut gpui::App| {
+        config.write("settings.jsonc", text);
+        cx.set_global(SettingsGlobal(config.load()));
+    };
+    let few = r#"{ "interface.tasks.list_bulk_from": 4, "interface.tasks.list_after_seconds": 9 }"#;
+    cx.update(|cx| load(few, cx));
+    let mut w = Shown::new(cx);
+    let none = Vec::<String>::new();
+
+    w.unban(2..5);
+    assert_eq!(w.tasks(), none, "three are fewer than four");
+    w.cx.executor().advance_clock(Duration::from_millis(8_900));
+    w.cx.run_until_parked();
+    assert_eq!(w.tasks(), none, "it is not slow yet");
+    w.cx.executor().advance_clock(Duration::from_millis(200));
+    w.cx.run_until_parked();
+    assert_eq!(w.tasks(), ["running: 0 of 3"]);
+
+    w.cx.update(|_, cx| load(r#"{ "interface.tasks.list_after_seconds": 3600 }"#, cx));
+    w.cx.run_until_parked();
+    assert_eq!(w.tasks(), ["running: 0 of 3"], "listed at once from two on");
+    w.cx.update(|_, cx| {
+        load(
+            r#"{ "interface.tasks.list_bulk_from": 4,
+                 "interface.tasks.list_after_seconds": 3600 }"#,
+            cx,
+        );
+    });
+    w.cx.run_until_parked();
+    assert_eq!(w.tasks(), none, "and not any more");
+
+    w.answers(0, 0, Answer::Done);
+    w.answers(0, 1, Answer::Failed(Failure::NotAllowed));
+    w.answers(0, 2, Answer::Done);
+    w.ends(0);
+    assert_eq!(w.tasks(), ["missed: 2 of 3"], "a failure is listed");
+}
+
+/// Of the tasks that ended well, as many stay as the user chose.
+#[gpui::test]
+fn as_many_ended_tasks_stay_as_chosen(cx: &mut TestAppContext) {
+    let config = Config::new(&[]);
+    config.write("settings.jsonc", r#"{ "interface.tasks.keep_ended": 1 }"#);
+    cx.update(|cx| cx.set_global(SettingsGlobal(config.load())));
+    let mut w = Shown::new(cx);
+    for people in [2..4, 4..7] {
+        let count = people.end - people.start;
+        w.unban(people);
+        for at in 0..count {
+            w.answers(0, usize::try_from(at).expect("few"), Answer::Done);
+        }
+        w.ends(0);
+        w.keys("escape");
+        w.cx.executor().advance_clock(Duration::from_secs(1));
+    }
+    assert_eq!(w.tasks(), ["done: 3 of 3"]);
+}
+
+/// A job is over when its code ends, in whatever way: what was reported of
+/// its steps is listed first, and those without an answer are cut off. The
+/// one on its way may have been done, and the other was not sent.
+#[gpui::test]
+fn a_job_ends_with_its_code(cx: &mut TestAppContext) {
+    let mut w = Shown::new(cx);
+    let (ready, stop) = Ready::new();
+    let (leave, left) = tokio::sync::oneshot::channel::<()>();
+    let job = Job {
+        account: Some(0),
+        what: What::Several(1),
+        steps: (0..3).map(|_| About::Unnamed).collect(),
+        ready,
+    };
+    w.workspace.update(w.cx, |ws, cx| {
+        ws.run_job(job, cx, async move |doing, this, cx| {
+            let _told = this.update(cx, |ws, cx| doing.heard(ws, 0, (Item::Done, None), cx));
+            let _left = doing.wait(left, cx).await;
+        });
+    });
+    w.cx.run_until_parked();
+    assert_eq!(w.tasks(), ["running: 1 of 3"]);
+    stop.tell(1, Way::Out);
+    w.cx.run_until_parked();
+    assert_eq!(w.tasks(), ["running: 1 of 3"]);
+    drop(leave);
+    w.cx.run_until_parked();
+    assert_eq!(w.tasks(), ["cut_off: 1 of 3"]);
+    let task = w.snap();
+    assert_eq!((task.tasks[0].unclear, task.tasks[0].not_sent), (1, 1));
 }
 
 /// The question of a command says that it is paused, and its keys steer it

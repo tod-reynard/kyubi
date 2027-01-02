@@ -47,6 +47,12 @@
 //!   drawn with the focus ring. So does `space`, as on every button, but
 //!   with Vim's keys, whose sequences begin with it (D564).
 //!
+//! An encrypted file that is forwarded as it is (D1372) has no processing
+//! step: the dialog says that the file was neither fetched nor looked at,
+//! gives its type and size as its sender does, and has a button for a new
+//! copy instead, which `alt-m` presses too (`MakeCopy`). The file is then
+//! fetched and the step runs on it, in the same dialog.
+//!
 //! An item whose parse failed has nothing to confirm: no confirmation gets
 //! it a permit ([Q141](../../../../docs/open-questions.md#for-the-user),
 //! read fail closed), and the dialog says nothing will be sent. An item the
@@ -65,7 +71,7 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Action, AnyElement, AppContext as _, Context, Div, Entity, FocusHandle, Focusable as _,
     InteractiveElement as _, IntoElement as _, MouseButton, ParentElement as _, PathPromptOptions,
-    Role, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, Window, div,
+    Role, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, Task, Window, div,
 };
 use gpui_base::input::{InputAccessibility, Textarea, TextareaState};
 use image::RgbaImage;
@@ -77,7 +83,10 @@ use kyubi_matrix::account::actor::{AccountHandle, Command};
 use kyubi_matrix::account::attachments::{
     Attachment, AttachmentSend, Done, PrepareError, Review, ReviewedFile,
 };
+use kyubi_matrix::account::downloads::{FileKey, NotFetched, ReceivedFile};
 use kyubi_matrix::account::rows::RoomKey;
+use kyubi_matrix::account::same_file::{SameFile, SameReview};
+use tokio::sync::oneshot;
 
 use super::badges::Badged as _;
 use super::broadcast::{ForwardRoom, SeveralFile, rooms_text};
@@ -132,6 +141,9 @@ pub mod actions {
             /// Ask for original quality, or drop the request: the file is
             /// processed again.
             ToggleOriginalQuality,
+            /// Fetch the forwarded file and send a new copy of it, instead of
+            /// the same file again.
+            MakeCopy,
             /// Play the animated image under review, or pause it.
             PlayPicture,
             /// Confirm every kind of thing found in the attachment, or take
@@ -159,6 +171,7 @@ pub(super) enum ReviewStep {
     NextName,
     ToggleOriginalQuality,
     ConfirmFindings,
+    MakeCopy,
     PlayPicture,
     ToggleReplyBell,
     /// Gives the keys to the control after or before the one that has them.
@@ -178,12 +191,13 @@ pub(super) enum Control {
     Caption,
     Send,
     SendToRooms,
+    MakeCopy,
     Cancel,
 }
 
 impl Control {
     /// Those that are pressed.
-    const PRESSED: [Self; 10] = [
+    const PRESSED: [Self; 11] = [
         Self::OriginalQuality,
         Self::Confirm,
         Self::Name(NameMode::Neutral),
@@ -193,6 +207,7 @@ impl Control {
         Self::Bell,
         Self::Send,
         Self::SendToRooms,
+        Self::MakeCopy,
         Self::Cancel,
     ];
 
@@ -206,6 +221,7 @@ impl Control {
             Self::Caption => return None,
             Self::Send => ReviewStep::Send,
             Self::SendToRooms => ReviewStep::SendToRooms,
+            Self::MakeCopy => ReviewStep::MakeCopy,
             Self::Cancel => ReviewStep::Cancel,
         })
     }
@@ -223,6 +239,18 @@ enum Stage {
     Ready(Review),
     /// The step could not run, and why: nothing can be sent.
     Failed(PrepareError),
+    /// A received file is forwarded as it is: no step ran (D1372).
+    Same(Same),
+}
+
+/// A received file under review, to be forwarded as it is.
+pub(super) struct Same {
+    pub(super) review: SameReview,
+    /// The file and the room it is shown in, for a new copy instead.
+    pub(super) file: FileKey,
+    pub(super) from: RoomKey,
+    /// Fetches it for one; none until it is asked for.
+    pub(super) fetching: Option<Task<()>>,
 }
 
 /// One timeline or thread panel's attachment under review.
@@ -310,6 +338,32 @@ const fn kind_named(kind: FindingKind) -> &'static str {
     }
 }
 
+/// Whether `kind` stands for all of the file under review, since kyubi has
+/// no parser for its type (Q186).
+fn nothing_read(review: &Review, kind: FindingKind) -> bool {
+    kind == FindingKind::Unknown && !kyubi_media::has_parser(review.sniffed.mime)
+}
+
+/// The dialog's line for something that was found.
+fn found_line(review: &Review, kind: FindingKind) -> String {
+    if nothing_read(review, kind) {
+        "Kyubi can't read this kind of file. It can't tell you what is hidden in it, such as \
+         a place, a name, a time or your camera, and it removes nothing"
+            .to_owned()
+    } else {
+        format!("Found: {}", kind_named(kind))
+    }
+}
+
+/// The same after "The file still holds".
+fn held_named(review: &Review, kind: FindingKind) -> &'static str {
+    if nothing_read(review, kind) {
+        "whatever is hidden in it, which Kyubi can't read"
+    } else {
+        kind_named(kind)
+    }
+}
+
 /// What the processing step did, as snapshotted.
 const fn done_word(done: Done) -> &'static str {
     match done {
@@ -392,11 +446,30 @@ fn name_note(naming: NameMode, unchanged: bool) -> Option<&'static str> {
 }
 
 impl ReviewDraft {
-    /// The ways the file can be named: its own name only where it has one.
+    /// The ways the file can be named: its own name only where it has one,
+    /// and its hash only where its bytes are there.
     fn names(&self) -> impl Iterator<Item = (NameMode, &'static str)> + '_ {
-        NAMES
-            .into_iter()
-            .filter(|(naming, _)| *naming != NameMode::Original || !self.name.is_empty())
+        let same = self.same().map(|same| &same.review.file);
+        let named = same.map_or(!self.name.is_empty(), SameFile::has_name);
+        NAMES.into_iter().filter(move |(naming, _)| match naming {
+            NameMode::Original => named,
+            NameMode::Hash => same.is_none(),
+            NameMode::Neutral | NameMode::Random => true,
+        })
+    }
+
+    /// The received file under review, where it is forwarded as it is.
+    const fn same(&self) -> Option<&Same> {
+        match &self.stage {
+            Stage::Same(same) => Some(same),
+            Stage::Preparing | Stage::Ready(_) | Stage::Failed(_) => None,
+        }
+    }
+
+    /// Whether a new copy can be made instead of the same file, and is not
+    /// being made yet.
+    fn offers_copy(&self) -> bool {
+        self.same().is_some_and(|same| same.fetching.is_none())
     }
 
     /// `naming`, or the neutral way where the file cannot be named so.
@@ -411,10 +484,11 @@ impl ReviewDraft {
         (!text.is_empty()).then_some(text)
     }
 
-    /// The handle of the prepared item, if there is one.
-    const fn item(&self) -> Option<u64> {
+    /// The handle of the item a send names, if there is one.
+    fn item(&self) -> Option<u64> {
         match &self.stage {
             Stage::Ready(review) => Some(review.item),
+            Stage::Same(same) => Some(same.review.file.item()),
             Stage::Preparing | Stage::Failed(_) => None,
         }
     }
@@ -430,7 +504,7 @@ impl ReviewDraft {
     pub(super) fn note(&self) -> Option<&'static str> {
         match &self.stage {
             Stage::Ready(review) => not_pictured(review),
-            Stage::Preparing | Stage::Failed(_) => None,
+            Stage::Preparing | Stage::Failed(_) | Stage::Same(_) => None,
         }
     }
 
@@ -452,7 +526,11 @@ impl ReviewDraft {
     /// The boxes to tick: original quality for a picture, and the
     /// confirmation where there is something to confirm.
     fn boxes(&self) -> impl Iterator<Item = Control> + use<> {
-        let other = matches!(&self.stage, Stage::Ready(review) if review.dimensions.is_none());
+        let other = match &self.stage {
+            Stage::Ready(review) => review.dimensions.is_none(),
+            Stage::Same(_) => true,
+            Stage::Preparing | Stage::Failed(_) => false,
+        };
         [
             (!other, Control::OriginalQuality),
             (self.asks(), Control::Confirm),
@@ -465,6 +543,10 @@ impl ReviewDraft {
     const fn unsendable(&self) -> Option<&'static str> {
         match &self.stage {
             Stage::Preparing => Some("Refused: the file is still being processed"),
+            Stage::Same(same) if same.fetching.is_some() => {
+                Some("Refused: the file is still being fetched")
+            }
+            Stage::Same(_) => None,
             Stage::Ready(review) if review.parse_ok => None,
             Stage::Ready(_) | Stage::Failed(_) => Some("Refused: the file cannot be sent"),
         }
@@ -480,10 +562,8 @@ impl ReviewDraft {
 
     /// Tells the account to forget the item, if there is one.
     fn discard(&self) {
-        if let Stage::Ready(review) = &self.stage {
-            let _sent = self
-                .handle
-                .command(Command::DiscardAttachment { item: review.item });
+        if let Some(item) = self.item() {
+            let _sent = self.handle.command(Command::DiscardAttachment { item });
         }
     }
 
@@ -499,18 +579,82 @@ impl ReviewDraft {
     fn name_note(&self) -> Option<&'static str> {
         match &self.stage {
             Stage::Ready(review) => name_note(self.naming, review.unchanged()),
-            Stage::Preparing | Stage::Failed(_) => None,
+            Stage::Preparing | Stage::Failed(_) | Stage::Same(_) => None,
         }
     }
 
     /// Whether a send of the item as it stands could go out.
     fn sendable(&self) -> bool {
-        matches!(&self.stage, Stage::Ready(review)
-            if !self.sending
-                && review.parse_ok
-                && !refused(review)
-                && review.sent_name(self.naming).is_some()
-                && (review.findings.is_empty() || self.confirmed))
+        let named = self.sent_name().is_some();
+        !self.sending
+            && named
+            && match &self.stage {
+                Stage::Ready(review) => {
+                    review.parse_ok
+                        && !refused(review)
+                        && (review.findings.is_empty() || self.confirmed)
+                }
+                Stage::Same(same) => same.fetching.is_none(),
+                Stage::Preparing | Stage::Failed(_) => false,
+            }
+    }
+
+    /// The name the item is sent under as the dialog stands, if there is one.
+    fn sent_name(&self) -> Option<String> {
+        match &self.stage {
+            Stage::Ready(review) => review.sent_name(self.naming),
+            Stage::Same(same) => same.review.sent_name(self.naming),
+            Stage::Preparing | Stage::Failed(_) => None,
+        }
+    }
+
+    /// The findings the user confirmed, by ID.
+    fn confirmed(&self) -> Vec<u64> {
+        match &self.stage {
+            Stage::Ready(review) if self.confirmed => {
+                review.findings.iter().map(|f| f.id).collect()
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// The file as it goes to several rooms; nothing for one that has no item
+    /// yet.
+    fn several(&self) -> Option<SeveralFile> {
+        let (item, handle, is, holds) = match &self.stage {
+            Stage::Ready(review) => (
+                review.reviewed.clone().into(),
+                review.item,
+                what_it_is(review),
+                review
+                    .findings
+                    .iter()
+                    .map(|f| held_named(review, f.kind))
+                    .collect(),
+            ),
+            Stage::Same(same) => {
+                let file = &same.review.file;
+                let is = format!("{}. {SAME}", what_it_is_said_to_be(file));
+                (file.clone().into(), file.item(), is, Vec::new())
+            }
+            Stage::Preparing | Stage::Failed(_) => return None,
+        };
+        Some(SeveralFile {
+            file: ReviewedFile {
+                item,
+                name: self.naming,
+                confirmed: self.confirmed(),
+            },
+            handle,
+            name: match self.naming {
+                // Each room's upload draws its own.
+                NameMode::Random => "A random name, another in each room".to_owned(),
+                _ => self.sent_name().unwrap_or_default(),
+            },
+            is,
+            holds,
+            picture: self.picture.clone(),
+        })
     }
 }
 
@@ -609,12 +753,6 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        let Some(at) = self.messages_in(panel) else {
-            return;
-        };
-        let Some(account) = self.accounts.get(at.account).map(|m| Arc::clone(&m.handle)) else {
-            return;
-        };
         if self
             .review_dialogs
             .dialogs
@@ -624,6 +762,47 @@ impl Workspace {
             self.say_attaching("The file before this one is still being sent", cx);
             return;
         }
+        self.show_review(panel, (bytes, name), Stage::Preparing, window, cx);
+        self.prepare_review(panel, window, cx);
+    }
+
+    /// Opens the review dialog in timeline panel `panel` for a received file
+    /// that is forwarded as it is (D1372).
+    pub(super) fn open_same_review(
+        &mut self,
+        panel: u64,
+        same: Same,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let naming = same.review.filename_mode;
+        self.show_review(
+            panel,
+            (Vec::new(), String::new()),
+            Stage::Same(same),
+            window,
+            cx,
+        );
+        if let Some(draft) = self.review_dialogs.dialogs.get_mut(&panel) {
+            draft.naming = draft.offered(naming);
+        }
+    }
+
+    /// Puts a dialog at `stage` into `panel`, in place of one that is there.
+    fn show_review(
+        &mut self,
+        panel: u64,
+        (bytes, name): (Vec<u8>, String),
+        stage: Stage,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let Some(at) = self.messages_in(panel) else {
+            return;
+        };
+        let Some(account) = self.accounts.get(at.account).map(|m| Arc::clone(&m.handle)) else {
+            return;
+        };
         self.drop_review(panel);
         let free = self.layout.focused_panel().raw() == panel && !self.holds_the_keys();
         let caption = cx.new(|cx| {
@@ -657,7 +836,7 @@ impl Workspace {
                 wants_keys: true,
                 asked: None,
                 run: 0,
-                stage: Stage::Preparing,
+                stage,
                 rooms: Vec::new(),
                 forwarded: false,
                 controls: Control::PRESSED
@@ -669,7 +848,95 @@ impl Workspace {
         if free {
             self.sync_focus(window, cx);
         }
-        self.prepare_review(panel, window, cx);
+    }
+
+    /// `attachment_review::MakeCopy`: has the account fetch the file that
+    /// `panel`'s dialog would forward as it is, and then reviews a new copy of
+    /// it there. The caption and the rooms stay.
+    fn copy_instead(&mut self, panel: u64, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let Some(draft) = self.review_dialogs.dialogs.get_mut(&panel) else {
+            return;
+        };
+        let handle = Arc::clone(&draft.handle);
+        let same = match &mut draft.stage {
+            Stage::Same(same) => same,
+            Stage::Failed(PrepareError::Altered) => {
+                return self.say_attaching("Refused: the file cannot be sent", cx);
+            }
+            Stage::Preparing | Stage::Ready(_) | Stage::Failed(_) => {
+                return self.say_attaching("Refused: this is a new copy already", cx);
+            }
+        };
+        if same.fetching.is_some() {
+            return;
+        }
+        let (file, room, item) = (same.file, same.from, same.review.file.item());
+        let (done, answer) = oneshot::channel();
+        if handle
+            .command(Command::FetchFile { file, room, done })
+            .is_err()
+        {
+            return self.say_attaching("Refused: the account is not connected", cx);
+        }
+        same.fetching = Some(cx.spawn_in(window, async move |this, cx| {
+            let answer = answer.await;
+            let _closed = this.in_place(cx, |this, window, cx| {
+                this.fetched_to_copy(panel, item, answer, window, cx);
+            });
+        }));
+        self.keep_review_keys(panel, window, cx);
+        self.data_revision += 1;
+        cx.notify();
+    }
+
+    /// Runs the processing step on the file fetched for a new copy, if
+    /// `panel`'s dialog is still that of `item`. One that could not be fetched
+    /// leaves the dialog as it was. One that was altered goes nowhere, not as
+    /// it is either (D841).
+    fn fetched_to_copy(
+        &mut self,
+        panel: u64,
+        item: u64,
+        answer: Result<Result<ReceivedFile, NotFetched>, oneshot::error::RecvError>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if !self.reviews(panel, item) {
+            return;
+        }
+        let altered = matches!(answer, Ok(Err(NotFetched::Altered)));
+        let parts = match answer {
+            Ok(Ok(file)) => file.into_parts().map_err(|why| why.to_string()),
+            Ok(Err(why)) => Err(why.to_string()),
+            Err(_stopped) => Err("the account is not connected".to_owned()),
+        };
+        let Some(draft) = self.review_dialogs.dialogs.get_mut(&panel) else {
+            return;
+        };
+        if altered {
+            draft.discard();
+            draft.stage = Stage::Failed(PrepareError::Altered);
+            self.keep_review_keys(panel, window, cx);
+            self.data_revision += 1;
+            cx.notify();
+            return;
+        }
+        match parts {
+            Ok((bytes, name)) => {
+                (draft.bytes, draft.name) = (Arc::new(bytes), name);
+                self.prepare_review(panel, window, cx);
+            }
+            Err(why) => {
+                if let Stage::Same(same) = &mut draft.stage {
+                    // The task this runs in: it is over when this returns.
+                    let _done = same.fetching.take();
+                }
+                let why = format!("No new copy was made: {why}");
+                self.status = Some(StatusLine::failed(why));
+                self.data_revision += 1;
+                cx.notify();
+            }
+        }
     }
 
     /// The caption of `panel`'s dialog, when it is to take the keys now that
@@ -682,6 +949,7 @@ impl Workspace {
             || self.link_asking(panel)
             || self.edits.is_asking(panel)
             || self.threads.waits(panel)
+            || self.identity_asking(panel)
         {
             return None;
         }
@@ -877,6 +1145,7 @@ impl Workspace {
                 }
                 draft.confirmed = !draft.confirmed;
             }
+            ReviewStep::MakeCopy => return self.copy_instead(raw, window, cx),
             ReviewStep::PlayPicture => {
                 let scene = self
                     .review_dialogs
@@ -885,6 +1154,11 @@ impl Workspace {
                     .and_then(|draft| self.review_scene(raw, draft));
                 let done = scene.map_or(Err("Refused: there is no picture"), |s| s.press());
                 self.status = done.err().map(Into::into);
+            }
+            ReviewStep::ToggleOriginalQuality if draft.same().is_some() => {
+                // There are no bytes to process before the copy is made.
+                let why = "Refused: make a new copy first, to send it in original quality";
+                return self.say_attaching(why, cx);
             }
             ReviewStep::ToggleOriginalQuality => {
                 draft.original_quality = !draft.original_quality;
@@ -920,6 +1194,7 @@ impl Workspace {
             Some(Control::Caption),
             Some(Control::Send),
             several.then_some(Control::SendToRooms),
+            draft.offers_copy().then_some(Control::MakeCopy),
             Some(Control::Cancel),
         ];
         let buttons = buttons.into_iter().flatten();
@@ -999,22 +1274,17 @@ impl Workspace {
         if let Some(why) = draft.unsendable() {
             return self.say_attaching(why, cx);
         }
-        let Stage::Ready(review) = &draft.stage else {
+        let Some(item) = draft.item() else {
             return;
         };
-        if review.sent_name(draft.naming).is_none() {
+        if draft.sent_name().is_none() {
             return self.say_attaching(NO_NAME, cx);
         }
-        let confirmed = if draft.confirmed {
-            review.findings.iter().map(|f| f.id).collect()
-        } else {
-            Vec::new()
-        };
         let file = What::File(AttachmentSend {
-            item: review.item,
+            item,
             caption: draft.caption(cx),
             name: draft.naming,
-            confirmed,
+            confirmed: draft.confirmed(),
         });
         let send = match self.to_send(at, file, self.review_answers(panel, draft)) {
             Ok(send) => send,
@@ -1050,9 +1320,11 @@ impl Workspace {
         draft.is_some_and(|draft| draft.item() == Some(item))
     }
 
-    /// Whether the dialog of `panel` offers to send to several rooms.
+    /// Whether the dialog of `panel` offers to send to several rooms: not a
+    /// file forwarded as it is, which was asked about for its own rooms.
     fn offers_review_rooms(&self, panel: u64, draft: &ReviewDraft) -> bool {
         draft.rooms.is_empty()
+            && draft.same().is_none()
             && self
                 .panel_numbered(panel)
                 .is_some_and(|panel| self.offers_rooms(panel))
@@ -1101,34 +1373,21 @@ impl Workspace {
                 "Refused: sending to several rooms is off here"
             }
             _ if draft.sending => "Refused: the file is already being sent",
-            Stage::Ready(review) if draft.sendable() => {
-                let file = SeveralFile {
-                    file: ReviewedFile {
-                        item: review.reviewed.clone(),
-                        name: draft.naming,
-                        confirmed: if draft.confirmed {
-                            review.findings.iter().map(|f| f.id).collect()
-                        } else {
-                            Vec::new()
-                        },
-                    },
-                    handle: review.item,
-                    name: match draft.naming {
-                        // Each room's upload draws its own.
-                        NameMode::Random => "A random name, another in each room".to_owned(),
-                        _ => review.sent_name(draft.naming).unwrap_or_default(),
-                    },
-                    is: what_it_is(review),
-                    holds: review.findings.iter().map(|f| kind_named(f.kind)).collect(),
-                    picture: draft.picture.clone(),
+            // Whether another room may have the same file was not asked.
+            Stage::Same(_) if draft.rooms.is_empty() => {
+                "Refused: make a new copy first, to send it to several rooms"
+            }
+            _ if draft.sendable() => {
+                let Some(file) = draft.several() else {
+                    return;
                 };
+                let item = file.handle;
                 let caption = draft.caption(cx).unwrap_or_default();
                 let rooms: Vec<_> = draft.rooms.iter().map(|room| room.target).collect();
                 let rooms = (!rooms.is_empty()).then_some(rooms);
                 let was_reply = self
                     .messages_at(panel)
                     .is_some_and(|at| self.review_reply(at, draft).is_some());
-                let item = review.item;
                 // No picker covers the dialog while the rooms are read, so it
                 // is held as it is, like one that goes to its own room.
                 if rooms.is_some() {
@@ -1140,7 +1399,11 @@ impl Workspace {
                 }
                 return;
             }
-            Stage::Ready(review) if review.sent_name(draft.naming).is_none() => NO_NAME,
+            Stage::Ready(_) | Stage::Same(_)
+                if draft.unsendable().is_none() && draft.sent_name().is_none() =>
+            {
+                NO_NAME
+            }
             Stage::Ready(review) if review.parse_ok && !refused(review) => {
                 "Refused: confirm what was found in the file first"
             }
@@ -1220,7 +1483,7 @@ impl Workspace {
     pub(super) fn review_shown(&self, p: u64) -> Option<String> {
         let draft = self.review_dialogs.dialogs.get(&p)?;
         match &draft.stage {
-            Stage::Ready(review) => review.sent_name(draft.naming),
+            Stage::Ready(_) | Stage::Same(_) => draft.sent_name(),
             Stage::Preparing | Stage::Failed(_) => None,
         }
     }
@@ -1248,6 +1511,7 @@ impl Workspace {
             let action: Box<dyn Action> = match control {
                 Control::Send => Box::new(actions::Send),
                 Control::SendToRooms => Box::new(actions::SendToRooms),
+                Control::MakeCopy => Box::new(actions::MakeCopy),
                 _ => Box::new(actions::Cancel),
             };
             let button = self.plain_text_button(
@@ -1268,6 +1532,14 @@ impl Workspace {
             .offers_review_rooms(p, draft)
             .then(|| "Send to several rooms\u{2026}".to_owned())
             .map(|label| button(Control::SendToRooms, "several", label, false));
+        let copy = draft.offers_copy().then(|| {
+            button(
+                Control::MakeCopy,
+                "copy",
+                "Make a new copy".to_owned(),
+                false,
+            )
+        });
         // The one that carries on first, as in every question, so that the
         // first Tab from the caption goes to it and not to Cancel.
         let buttons = div()
@@ -1277,6 +1549,7 @@ impl Workspace {
             .gap(scaled(8.))
             .child(button(Control::Send, "send", send, draft.sendable()))
             .children(several)
+            .children(copy)
             .child(button(
                 Control::Cancel,
                 "cancel",
@@ -1470,14 +1743,16 @@ impl Workspace {
         let status = match &draft.stage {
             Stage::Preparing => "Processing the file…".to_owned(),
             Stage::Failed(e) => format!("Nothing can be sent: {e}"),
+            Stage::Same(same) => {
+                lines.push(line("name", name_line(draft.sent_name()).into()).into_any_element());
+                lines.push(quiet("type", what_it_is_said_to_be(&same.review.file)));
+                lines.push(quiet("same_note", SAME.to_owned()));
+                same_status(draft, same).to_owned()
+            }
             Stage::Ready(review) => {
                 // The event's `body` is the caption, or this name when there
                 // is none, so the dialog shows nothing else of either.
-                let name = review.sent_name(draft.naming).map_or_else(
-                    || "The system gave no random name. Choose another.".to_owned(),
-                    |name| format!("Sent as the file {name}"),
-                );
-                lines.push(line("name", name.into()).into_any_element());
+                lines.push(line("name", name_line(draft.sent_name()).into()).into_any_element());
                 if let Some(note) = draft.name_note() {
                     lines.push(quiet("name_note", note.to_owned()));
                 }
@@ -1486,7 +1761,7 @@ impl Workspace {
                     lines.push(quiet("picture_note", note.to_owned()));
                 }
                 for (at, finding) in review.findings.iter().enumerate() {
-                    let found = format!("Found: {}", kind_named(finding.kind));
+                    let found = found_line(review, finding.kind);
                     lines.push(
                         div()
                             .id(SharedString::from(format!("{base}.finding_{at}")))
@@ -1670,6 +1945,18 @@ impl Workspace {
         match &draft.stage {
             Stage::Preparing => {}
             Stage::Failed(_) => snap.stage = "failed",
+            Stage::Same(same) => {
+                let file = &same.review.file;
+                snap.stage = if same.fetching.is_some() {
+                    "fetching"
+                } else {
+                    "same"
+                };
+                snap.len = file.len().and_then(|len| usize::try_from(len).ok());
+                snap.name = (draft.naming == NameMode::Neutral)
+                    .then(|| draft.sent_name())
+                    .flatten();
+            }
             Stage::Ready(review) => {
                 snap.stage = "ready";
                 snap.done = Some(done_word(review.done));
@@ -1699,6 +1986,46 @@ fn what_it_is(review: &Review) -> String {
             format!("{}, {width} × {height} pixels, {size}", review.mime_type)
         }
         None => format!("{}, {size}", review.mime_type),
+    }
+}
+
+/// What the dialog says of a file that is forwarded as it is.
+const SAME: &str = "The same file and key as in the message it comes from: whoever is in both \
+                    rooms can tell";
+
+/// The line that names the file, as `name`.
+fn name_line(name: Option<String>) -> String {
+    name.map_or_else(
+        || "The system gave no random name. Choose another.".to_owned(),
+        |name| format!("Sent as the file {name}"),
+    )
+}
+
+/// The type, the sides and the size of a file nobody looked at, as the message
+/// it comes from gives them.
+fn what_it_is_said_to_be(file: &SameFile) -> String {
+    let mut said = vec![
+        file.mime_type()
+            .unwrap_or("a file of no stated type")
+            .to_owned(),
+    ];
+    if let Some((width, height)) = file.sides() {
+        said.push(format!("{width} × {height} pixels"));
+    }
+    said.extend(file.len().map(in_words));
+    format!("{}, as its sender says", said.join(", "))
+}
+
+/// What the dialog says `Send` does with a file that is forwarded as it is.
+fn same_status(draft: &ReviewDraft, same: &Same) -> &'static str {
+    if same.fetching.is_some() {
+        "Fetching the file for a new copy…"
+    } else if draft.sending {
+        "Being sent as shown"
+    } else if draft.sent_name().is_none() {
+        "Choose another way to name the file to send it"
+    } else {
+        "Ready to send: not downloaded, and not checked for metadata"
     }
 }
 
@@ -1743,7 +2070,8 @@ fn review_status(draft: &ReviewDraft, review: &Review) -> String {
 /// caption: the snapshot of the timeline or the thread gives it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReviewSnap {
-    /// `preparing`, `ready` or `failed`.
+    /// `preparing`, `ready` or `failed`; of a file that is forwarded as it
+    /// is, `same`, or `fetching` while it is fetched for a new copy.
     pub stage: &'static str,
     /// What the processing step did: `stripped`, `re_encoded`, `as_is`,
     /// `ask` or `refused`.

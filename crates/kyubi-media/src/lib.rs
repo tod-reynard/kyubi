@@ -85,8 +85,8 @@ use thiserror as _;
 
 pub use avatar::avatar_png;
 pub use decode::{EncodeTarget, ImageFormat, OutputFormat, dimensions, encode, prepare};
-pub use inventory::inventory;
-pub use item::{Done, Prepared, TextType};
+pub use inventory::{has_parser, inventory};
+pub use item::{Done, Prepared, TextType, handle};
 pub use process::{Examined, Outcome, Settings, examine, is_decoded_apart, process, process_with};
 pub use sniff::{mime_type, sniff};
 pub use traces::{Trace, Traces, traces};

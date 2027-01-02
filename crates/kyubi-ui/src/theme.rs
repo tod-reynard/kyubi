@@ -23,11 +23,12 @@ use kyubi_core::theme_lookup::mark_colour;
 use kyubi_settings::Setting;
 use kyubi_settings::groups::{self, AppearanceFonts};
 use kyubi_settings::store::{ContextStack, Role};
-use kyubi_settings::theme::{Colour, ThemeFont, Token};
+use kyubi_settings::theme::{Colour, Taken, ThemeFont, Token};
 
 use crate::assets::{Icon, icon};
+use crate::os_contrast;
+use crate::os_window::{self, SystemWindow};
 use crate::settings::SettingsGlobal;
-use crate::{os_contrast, os_window};
 
 pub(crate) mod behind;
 pub(crate) mod brought;
@@ -37,16 +38,19 @@ pub mod library;
 pub mod live;
 pub mod shape;
 mod stronger;
+pub mod system_colours;
 pub mod verdict;
 pub(crate) mod window;
 mod wishes;
 
 use draft::Draft;
+use kyubi_core::system_looks::gives_accent;
 use library::{Colours, Fault, KYUBI, Wish};
 pub(crate) use shape::{
     BarGround, Corner, FOCUS, FRAME, InCorner, MARK, OUTLINE, PILL, RADIUS_ACCOUNT, RADIUS_CONTROL,
     RADIUS_OVERLAY, RADIUS_PANEL, RADIUS_SMALL, field_frame, line_colour, row_height, spaced,
 };
+use system_colours::{Asking, of_setting};
 pub(crate) use window::Place;
 use window::{Made, Making};
 
@@ -172,6 +176,8 @@ pub(crate) struct Wanted {
     own_effect: bool,
     /// The same of `appearance.window.overlays_opacity` (D1133).
     own_overlays: bool,
+    /// The same of the edges of panels and of cards (WC-6).
+    own_edges: shape::OwnEdges,
     /// What the theme editor changed, which is in all of the above but the
     /// colours (D889).
     draft: Draft,
@@ -205,6 +211,10 @@ impl Wanted {
             accessibility: stack.group().unwrap_or_default(),
             own_effect: draft.setting(EFFECT).is_none() && is_set(&stack, EFFECT),
             own_overlays: draft.setting(OVERLAYS).is_none() && is_set(&stack, OVERLAYS),
+            own_edges: shape::OwnEdges {
+                panels: draft.setting(PANEL_EDGES).is_none() && is_set(&stack, PANEL_EDGES),
+                cards: draft.setting(CARD_EDGES).is_none() && is_set(&stack, CARD_EDGES),
+            },
             draft: draft.clone(),
         }
     }
@@ -218,8 +228,8 @@ impl Wanted {
             return (wanted, Vec::new());
         }
         let library = library::of_config(cx.global::<SettingsGlobal>().0.config_dir());
-        let (values, faults) = library.settings(wanted.appearance.theme.as_str(), &wanted.from);
-        let icons = library.icons(wanted.appearance.theme.as_str(), &wanted.from);
+        let (values, faults) = library.settings(&wanted.wish());
+        let icons = library.icons(&wanted.wish());
         crate::assets::set_theme_icons(&icons);
         // Observers of the settings hear of a change, and only of one.
         if !cx
@@ -233,6 +243,12 @@ impl Wanted {
             return (Self::drawn(profile, draft, cx), faults);
         }
         (wanted, faults)
+    }
+
+    /// Draws in their shape from now on, and says whether that is another
+    /// than before.
+    pub(crate) fn draw_shape(&self) -> bool {
+        shape::set_with(&self.shape, self.own_edges)
     }
 
     /// Has text drawn in the fonts they name from now on, those that a theme
@@ -266,7 +282,7 @@ impl Wanted {
             return [None, None, None];
         };
         let library = library::of_config(settings.0.config_dir());
-        let (theme, from) = (self.appearance.theme.as_str(), self.from.fonts.theme());
+        let wish = self.wish();
         // What means the interface's font is no folder's name there.
         let messages = Some(&self.fonts.messages).filter(|name| !name.is_interface());
         [
@@ -274,7 +290,7 @@ impl Wanted {
             messages,
             Some(&self.fonts.code),
         ]
-        .map(|name| library.font(theme, from, name?.as_str()))
+        .map(|name| library.font(&wish, name?.as_str()))
     }
 
     /// The look they ask for in `window`, its colours, and what is wrong with
@@ -292,7 +308,8 @@ impl Wanted {
         let library = cx
             .try_global::<SettingsGlobal>()
             .map_or_else(library::library, |s| library::of_config(s.0.config_dir()));
-        let wish = Wish::of(&self.appearance, &self.from, &self.custom).with_draft(&self.draft);
+        let system = os_window::now(cx);
+        let wish = self.wish_on(&system);
         let (colours, faults) = library.colours(&wish, look);
         let growing = match self.identity_colours.expand_palette {
             true if moving => Growing::Later,
@@ -300,13 +317,16 @@ impl Wanted {
         };
         let kind = library::scheme_of(look);
         let own_accent = wish.sets(kind, Token::Accent);
-        let system = os_window::now(cx);
         let tokens = Tokens::of(&colours, look, growing).made_as(&Making {
             wanted: &self.window,
             effect: self.transparency(system.transparency, self.own_effect),
             menus: self.transparency(system.transparency, self.own_overlays),
-            own_accent,
-            system,
+            accent: gives_accent(
+                of_setting(self.appearance.system),
+                self.asking(&system).drawn_for(look),
+                own_accent,
+            ),
+            system: &system,
             picture,
         });
         (look, tokens, faults)
@@ -317,47 +337,37 @@ impl Wanted {
         let library = cx
             .try_global::<SettingsGlobal>()
             .map_or_else(library::library, |s| library::of_config(s.0.config_dir()));
-        let wish = Wish::of(&self.appearance, &self.from, &self.custom).with_draft(&self.draft);
-        library.colours(&wish, look).0.of(token).into()
+        let system = os_window::now(cx);
+        library
+            .colours(&self.wish_on(&system), look)
+            .0
+            .of(token)
+            .into()
     }
 
-    /// The settings that take a part from a theme by name, with that name.
-    fn parts(&self) -> [(&'static str, Option<&str>); 6] {
-        [
-            (
-                "appearance.from.light_colours",
-                self.from.light_colours.theme(),
-            ),
-            (
-                "appearance.from.dark_colours",
-                self.from.dark_colours.theme(),
-            ),
-            ("appearance.from.shape", self.from.shape.theme()),
-            ("appearance.from.fonts", self.from.fonts.theme()),
-            ("appearance.from.icons", self.from.icons.theme()),
-            ("appearance.from.window", self.from.window.theme()),
-        ]
+    /// What they say about the colours, on a system that says `system`.
+    fn wish_on<'a>(&'a self, system: &'a SystemWindow) -> Wish<'a> {
+        self.wish().with_system(self.asking(system))
     }
 
-    /// The theme that the part of the setting `key` comes from: the one it
-    /// names, or the chosen one.
-    pub(crate) fn theme_of(&self, key: &str) -> &str {
-        let from = self.parts().into_iter().find(|(part, _)| *part == key);
-        from.and_then(|(_, theme)| theme)
-            .unwrap_or(self.appearance.theme.as_str())
+    const fn asking<'a>(&self, os: &'a SystemWindow) -> Asking<'a> {
+        Asking {
+            os,
+            setting: self.appearance.system,
+            accent_there_too: self.window.in_high_contrast,
+            contrast_theme: self.accessibility.contrast_theme_colours,
+        }
     }
 
-    /// Whether the setting `key` names a theme.
-    pub(crate) fn takes_from_another(&self, key: &str) -> bool {
-        self.parts()
-            .into_iter()
-            .any(|(part, theme)| part == key && theme.is_some())
+    /// What they say about the themes.
+    fn wish(&self) -> Wish<'_> {
+        Wish::of(&self.appearance, &self.from, &self.custom).with_draft(&self.draft)
     }
 
-    /// The settings that take a part from the theme `id`.
-    pub(crate) fn taken_from(&self, id: &str) -> impl Iterator<Item = &'static str> {
-        let parts = self.parts().into_iter();
-        parts.filter_map(move |(key, theme)| (theme == Some(id)).then_some(key))
+    /// The parts that the user's settings take from a theme, with its id.
+    pub(crate) fn takes(&self) -> impl Iterator<Item = (Taken, &str)> {
+        let parts = Taken::ALL.into_iter();
+        parts.filter_map(|taken| Some((taken, self.from.theme(taken)?)))
     }
 
     /// Whether the user has colours of their own.
@@ -372,9 +382,13 @@ impl Wanted {
 }
 
 /// `appearance.window.effect`.
-const EFFECT: &str = "appearance.window.effect";
+pub(crate) const EFFECT: &str = "appearance.window.effect";
 /// `appearance.window.overlays_opacity`.
 const OVERLAYS: &str = "appearance.window.overlays_opacity";
+/// `appearance.shape.panel_borders`.
+const PANEL_EDGES: &str = "appearance.shape.panel_borders";
+/// `appearance.shape.card_borders`.
+const CARD_EDGES: &str = "appearance.shape.card_borders";
 
 /// Whether a file, the session or a policy sets `key` here, and not only a
 /// theme or the default.

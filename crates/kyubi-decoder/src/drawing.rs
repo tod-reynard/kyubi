@@ -5,12 +5,16 @@
 //!
 //! resvg runs no scripts and asks for nothing by itself, but it crashes and
 //! runs without end on files made for that, and by default opens the local
-//! files an SVG names. So it runs only in the decoding process, for two
-//! seconds, and gets a resolver that opens nothing.
+//! files an SVG names. So it runs only in the decoding process, for as long
+//! as the user's limit says, and gets a resolver that opens nothing.
 
+use std::borrow::Cow;
+use std::io::Read as _;
 use std::sync::Arc;
 
+use flate2::read::GzDecoder;
 use image::RgbaImage;
+use kyubi_core::decoding::drawing::{MOST_UNPACKED_BYTES, is_packed};
 use resvg::tiny_skia::{Color, Pixmap, Transform};
 use resvg::usvg::fontdb::{Database, ID, Source};
 use resvg::usvg::roxmltree::{Document, ParsingOptions};
@@ -19,7 +23,8 @@ use resvg::usvg::{self, Font, FontFamily, FontResolver, ImageHrefResolver, Optio
 use crate::theme::{Palette, fill};
 use crate::wire::Says;
 
-/// The start of a gzip file, which usvg would unpack.
+/// The start of a gzip file, which usvg would unpack where a data URL names
+/// one. Those stay out: a file could nest them, each its own limit.
 const GZIP: [u8; 2] = [0x1f, 0x8b];
 
 /// The weight from which text is drawn bold.
@@ -128,8 +133,9 @@ pub struct Drawing {
     reason = "the decoding process is where these run (D930)"
 )]
 pub(crate) fn drawing(bytes: &[u8], side: u32, palette: &Palette) -> Option<Drawing> {
-    // Not `Tree::from_data`, which unpacks a compressed one (D930).
-    let text = std::str::from_utf8(bytes).ok()?;
+    // Not `Tree::from_data`, which unpacks one to any size.
+    let bytes = unpacked(bytes)?;
+    let text = std::str::from_utf8(&bytes).ok()?;
     // As `Tree::from_str` reads it.
     let reading = ParsingOptions {
         allow_dtd: true,
@@ -162,6 +168,18 @@ pub(crate) fn drawing(bytes: &[u8], side: u32, palette: &Palette) -> Option<Draw
             missing_text: filled.missing_text,
         },
     })
+}
+
+/// The SVG in `file`, which may be packed with gzip (D1203): as text, once
+/// and no further, and `None` where it is too large or broken.
+fn unpacked(file: &[u8]) -> Option<Cow<'_, [u8]>> {
+    if !is_packed(file) {
+        return Some(Cow::Borrowed(file));
+    }
+    let mut text = Vec::new();
+    let mut packed = GzDecoder::new(file).take(MOST_UNPACKED_BYTES + 1);
+    let length = packed.read_to_end(&mut text).ok()?;
+    (length as u64 <= MOST_UNPACKED_BYTES).then_some(Cow::Owned(text))
 }
 
 /// The colour that resvg reads in `written`, or `None` for one it does not

@@ -11,9 +11,9 @@ use kyubi_settings::schema::FileFormat;
 use kyubi_settings::shape::Shape;
 use kyubi_settings::store::{Context, Options, Settings, parse};
 use kyubi_settings::theme::{
-    Change, Colour, ColourError, Given, NewTheme, PICTURE, Part, ReadTheme, SaveError, Scheme,
-    SchemeKind, Token, changed, free_theme_id, own_themes, read_icon, read_theme, save_theme,
-    set_aside, theme_schema, valid_theme_id,
+    Change, Colour, ColourError, Given, NewTheme, PICTURE, Part, Platform, ReadTheme, SaveError,
+    Scheme, SchemeKind, Taken, Token, changed, free_theme_id, own_themes, read_icon, read_theme,
+    save_theme, set_aside, theme_schema, valid_theme_id,
 };
 use serde_json::{Value, json};
 
@@ -308,7 +308,7 @@ fn the_schema_has_what_the_reader_reads() {
         let mut expected: Vec<&str> = Token::ALL.iter().map(|t| t.name()).collect();
         expected.push("identity");
         expected.sort_unstable();
-        let mut found = keys(&format!("/properties/{}/properties", kind.name()));
+        let mut found = keys(&format!("/$defs/{}/properties", kind.name()));
         found.sort_unstable();
         assert_eq!(found, expected);
         for key in found {
@@ -337,7 +337,7 @@ gap = 0.04
             expected.push("focus_border");
         }
         expected.sort_unstable();
-        let mut found = keys(&format!("/properties/{}/properties", part.name()));
+        let mut found = keys(&format!("/$defs/{}/properties", part.name()));
         found.sort_unstable();
         assert_eq!(found, expected);
     }
@@ -572,6 +572,51 @@ fn a_theme_names_its_fonts() {
     assert_eq!(settings, [interface, messages].into_iter().collect());
 }
 
+/// The themes that parts are taken from stand in a table of their own, each
+/// by its id, or empty for nobody (D1210). They are written and taken out
+/// like the other values, in each format.
+#[test]
+fn a_theme_names_the_themes_it_takes_parts_from() {
+    let read = toml(
+        "name = \"Mine\"\n[from]\nshape = \"nord\"\nlight_colours = \"\"\nicons = \"No Id\"\nsounds = \"nord\"\n",
+    );
+    assert_eq!(mistakes(&read).len(), 2, "{:?}", read.diagnostics);
+    let from = read.theme.expect("a theme").from;
+    let said = [
+        (Taken::LightColours, String::new()),
+        (Taken::Of(Part::Shape), "nord".to_owned()),
+    ];
+    assert_eq!(from, said.into_iter().collect());
+
+    for (text, format) in [
+        (
+            "name = \"Mine\"\n\n[light]\nidentity = [\"#102030\"]\n",
+            FileFormat::Toml,
+        ),
+        (
+            "{ \"name\": \"Mine\", \"light\": { \"identity\": [\"#102030\"] } }\n",
+            FileFormat::Jsonc,
+        ),
+        (
+            "name: Mine\nlight:\n  identity: ['#102030']\n",
+            FileFormat::Yaml,
+        ),
+    ] {
+        let takes = [
+            Change::NoIdentity(SchemeKind::Light),
+            Change::From(Taken::LightColours, Some("nord".to_owned())),
+            Change::From(Taken::Of(Part::Window), Some(String::new())),
+        ];
+        let new = changed(text, format, &takes, &[]).expect("changed");
+        let theme = read_theme(&new, format).theme.expect("a theme");
+        assert_eq!(theme.from.len(), 2, "{new}");
+        assert!(!new.contains("identity"), "{new}");
+        let none = Taken::ALL.map(|taken| Change::From(taken, None));
+        let without = changed(&new, format, &none, &[]).expect("changed");
+        assert!(!without.contains("from"), "{without}");
+    }
+}
+
 /// An edit in the theme editor changes the lines of its values and nothing
 /// else, in each format: comments, order and names of the palette stay
 /// (D889).
@@ -585,14 +630,14 @@ fn a_saved_change_keeps_the_rest_of_the_file() {
         Change::Setting("interface.panels.focus_mark", Some(json!("dim"))),
     ];
     assert_eq!(
-        changed(toml, FileFormat::Toml, &changes).expect("changed"),
+        changed(toml, FileFormat::Toml, &changes, &[]).expect("changed"),
         "# Mine\nname = \"Mine\"\n\n[palette]\nsea = \"#003366\"\n\n[light]\n# the sea\nlink = \"sea\"\naccent = \"#00aa00\" # red\n\n[dark]\ntext = \"#ffffff\"\n\n[shape]\ncorners = 9\nfocus_mark = \"dim\"\n"
     );
     let jsonc = "{\n  // Mine\n  \"name\": \"Mine\",\n  \"light\": {\n    \"accent\": \"#aa0000\" // red\n  }\n}\n";
-    let new = changed(jsonc, FileFormat::Jsonc, &changes).expect("changed");
+    let new = changed(jsonc, FileFormat::Jsonc, &changes, &[]).expect("changed");
     assert!(new.starts_with("{\n  // Mine\n  \"name\": \"Mine\",\n  \"light\": {\n    \"accent\": \"#00aa00\" // red\n  }"), "{new}");
     let yaml = "# Mine\nname: Mine\nlight:\n  accent: '#aa0000' # red\n";
-    let new = changed(yaml, FileFormat::Yaml, &changes).expect("changed");
+    let new = changed(yaml, FileFormat::Yaml, &changes, &[]).expect("changed");
     assert!(
         new.contains("# Mine\nname: Mine\nlight:\n  accent: '#00aa00' # red\n"),
         "{new}"
@@ -603,7 +648,7 @@ fn a_saved_change_keeps_the_rest_of_the_file() {
         Change::Colour(SchemeKind::Light, Token::Accent, None),
         Change::Colour(SchemeKind::Dark, Token::Text, None),
     ];
-    let new = changed(toml, FileFormat::Toml, &without).expect("changed");
+    let new = changed(toml, FileFormat::Toml, &without, &[]).expect("changed");
     assert!(!new.contains("accent") && new.contains("link") && !new.contains("dark"));
 }
 
@@ -634,14 +679,25 @@ fn a_former_name_is_still_read() {
         ),
     ] {
         let to = |value| [Change::Setting("interface.panels.focus_mark", value)];
-        let new = changed(old, format, &to(Some(json!("off")))).expect("changed");
+        let new = changed(old, format, &to(Some(json!("off"))), &[]).expect("changed");
         assert!(
             !new.contains("focus_border") && new.contains("focus_mark"),
             "{new}"
         );
-        let new = changed(old, format, &to(None)).expect("changed");
+        let new = changed(old, format, &to(None), &[]).expect("changed");
         assert!(!new.contains("focus"), "{new}");
     }
+    // In what a theme has for one system too.
+    let old = "name = \"Mine\"\n[platform.linux.shape]\nfocus_border = \"dim\"\n";
+    let to = [Change::Setting(
+        "interface.panels.focus_mark",
+        Some(json!("off")),
+    )];
+    let new = changed(old, FileFormat::Toml, &to, &[Platform::Linux]).expect("changed");
+    assert!(
+        !new.contains("focus_border") && new.contains("[platform.linux.shape]\nfocus_mark"),
+        "{new}"
+    );
 }
 
 /// Whatever the theme editor can save passes the schema that Kyubi writes
@@ -686,6 +742,10 @@ fn whatever_is_saved_passes_the_schema() {
                 // Saving copies the picture, which is another test's.
                 .filter(|change| !matches!(change, Change::Setting(PICTURE, _)))
                 .chain(colours)
+                .chain(Taken::ALL.map(|taken| {
+                    let id = if turn == 0 { "" } else { "nord" };
+                    Change::From(taken, Some(id.to_owned()))
+                }))
                 .collect();
             let config = std::env::temp_dir().join(format!(
                 "kyubi-schema-{}-{turn}-{}",
@@ -698,7 +758,7 @@ fn whatever_is_saved_passes_the_schema() {
                 extends: Some("nord"),
                 format,
             };
-            let read = save_theme(&config, "mine", new, &changes).expect("saved");
+            let read = save_theme(&config, "mine", new, &changes, &[]).expect("saved");
             assert_eq!(mistakes(&read), []);
             let file = config.join(format!("themes/mine/theme.{}", format.name()));
             let text = std::fs::read_to_string(file).expect("the file");
@@ -723,7 +783,7 @@ fn a_change_that_cannot_be_kept_is_refused() {
     let change = |key, value| [Change::Setting(key, Some(value))];
     let text = "name = \"Mine\"\n";
     let refused =
-        |text: &str, changes: &[Change]| changed(text, FileFormat::Toml, changes).is_err();
+        |text: &str, changes: &[Change]| changed(text, FileFormat::Toml, changes, &[]).is_err();
     assert!(refused(text, &change("appearance.size.zoom", json!(200))));
     assert!(refused(
         text,
@@ -760,16 +820,16 @@ fn a_theme_is_saved_in_its_directory() {
             format,
         };
         let corners = |n: u8| [Change::Setting("appearance.shape.corners", Some(json!(n)))];
-        save_theme(&config, "nord", new, &corners(3)).expect("saved");
+        save_theme(&config, "nord", new, &corners(3), &[]).expect("saved");
         let accent = Colour([1, 2, 3]);
         let change = Change::Colour(SchemeKind::Dark, Token::Accent, Some(accent));
-        let read = save_theme(&config, "nord", new, &[change]).expect("saved");
+        let read = save_theme(&config, "nord", new, &[change], &[]).expect("saved");
         let themes = own_themes(&config).expect("read");
         // Set aside it is no theme any more, and its file is still there.
         let aside = set_aside(&config, "nord").expect("moved");
         assert!(aside.join(format!("theme.{}", format.name())).is_file());
         assert!(own_themes(&config).expect("read").is_empty());
-        save_theme(&config, "nord", new, &corners(4)).expect("saved");
+        save_theme(&config, "nord", new, &corners(4), &[]).expect("saved");
         assert_ne!(set_aside(&config, "nord").expect("moved"), aside);
         std::fs::remove_dir_all(&config).expect("removed");
         let theme = themes.first().and_then(|t| t.read.theme.clone());
@@ -793,7 +853,7 @@ fn a_theme_is_saved_in_its_directory() {
     };
     let nowhere = std::path::Path::new("/nowhere");
     assert!(matches!(
-        save_theme(nowhere, "../x", new, &[]),
+        save_theme(nowhere, "../x", new, &[], &[]),
         Err(SaveError::Id)
     ));
 }

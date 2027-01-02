@@ -53,6 +53,8 @@ mod device_name;
 mod device_rename;
 #[path = "../device_trust_props.rs"]
 mod device_trust_props;
+#[path = "../direct_faces.rs"]
+mod direct_faces;
 #[path = "../downloads.rs"]
 mod downloads;
 #[path = "../drawing_rules.rs"]
@@ -77,6 +79,8 @@ mod file_facts;
 mod file_replies;
 #[path = "../filter.rs"]
 mod filter;
+#[path = "../first_screen_rule.rs"]
+mod first_screen_rule;
 #[path = "../focused.rs"]
 mod focused;
 #[path = "../held_by.rs"]
@@ -91,6 +95,8 @@ mod kept_read_rules;
 mod key_lookup;
 #[path = "../latest_names.rs"]
 mod latest_names;
+#[path = "../limits_rules.rs"]
+mod limits_rules;
 #[path = "../links.rs"]
 mod links;
 #[path = "../log_events.rs"]
@@ -109,6 +115,8 @@ mod matrix_uri;
 mod media;
 #[path = "../media_on_disk.rs"]
 mod media_on_disk;
+#[path = "../member_lists_properties.rs"]
+mod member_lists_properties;
 #[path = "../members.rs"]
 mod members;
 #[path = "../membership.rs"]
@@ -131,6 +139,10 @@ mod moderation_props;
 mod network_map;
 #[path = "../network_map_properties.rs"]
 mod network_map_properties;
+#[path = "../network_members.rs"]
+mod network_members;
+#[path = "../newcomers.rs"]
+mod newcomers;
 #[path = "../notify.rs"]
 mod notify;
 #[path = "../notify_apart.rs"]
@@ -153,6 +165,8 @@ mod pausing;
 mod permalink;
 #[path = "../person.rs"]
 mod person;
+#[path = "../person_block_props.rs"]
+mod person_block_props;
 #[path = "../person_props.rs"]
 mod person_props;
 #[path = "../person_props_library.rs"]
@@ -203,6 +217,8 @@ mod removal_effects;
 mod reporting;
 #[path = "../require_tor.rs"]
 mod require_tor;
+#[path = "../reruns_properties.rs"]
+mod reruns_properties;
 #[path = "../resend_state.rs"]
 mod resend_state;
 #[path = "../restore.rs"]
@@ -213,6 +229,8 @@ mod room_list;
 mod room_list_whole;
 #[path = "../room_settings.rs"]
 mod room_settings;
+#[path = "../same_file.rs"]
+mod same_file;
 #[path = "../saved_find.rs"]
 mod saved_find;
 #[path = "../sealed_changes.rs"]
@@ -263,5 +281,7 @@ mod unread;
 mod uri_differential;
 #[path = "../verify_direct_room.rs"]
 mod verify_direct_room;
+#[path = "../vpn_exits.rs"]
+mod vpn_exits;
 #[path = "../window_layouts.rs"]
 mod window_layouts;

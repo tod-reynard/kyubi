@@ -231,6 +231,19 @@ pub const ACCOUNT_DATABASE_MOVED: &str = "account.database_moved";
 /// A profile was disconnected and its last account has ended (D134);
 /// `accounts` counts them.
 pub const PROFILE_STOPPED: &str = "profile.stopped";
+/// Accounts of a profile that was being activated were to get another VPN
+/// exit (D1390): `changed` counts those that did, and `kept` those that had
+/// none to change to; `ok` is false where nothing could be read or written.
+pub const EXITS_CHANGED: &str = "exits.changed";
+/// An exit was drawn for an account or a form; `list` is `mullvad`, `ivpn`
+/// or `own`, `found` says whether one was left, and `ok` whether the lists
+/// could be read.
+pub const EXITS_DRAWN: &str = "exits.drawn";
+/// A list of VPN exits was forgotten; `ok` says whether that was written.
+pub const EXITS_LIST_FORGOTTEN: &str = "exits.list_forgotten";
+/// The user fetched or loaded a list of VPN exits (D1391); `exits` counts
+/// the usable ones, and `reason` says why it was not taken, or is `none`.
+pub const EXITS_LIST_TAKEN: &str = "exits.list_taken";
 /// An invite was sent or failed; `history` says whether it shared history.
 pub const ACCOUNT_INVITE_SENT: &str = "account.invite_sent";
 /// Something kyubi asked the SDK or the homeserver for failed; `command`
@@ -370,7 +383,8 @@ pub const ACCOUNT_PERSON_LOOKED: &str = "account.person_looked";
 /// `mutual_rooms`, `devices` or `device_names`, `outcome` how.
 pub const ACCOUNT_PERSON_ANSWERED: &str = "account.person_answered";
 /// The account blocked a device of a person, or lifted its block (D444), or
-/// could not; `act` is `block` or `unblock`, `outcome` is `done`,
+/// could not; `act` is `block` or `unblock`, or `block_all` or `unblock_all`
+/// for the person with all their devices (D1301). `outcome` is `done`,
 /// `needs_turn` or why not.
 pub const ACCOUNT_PERSON_BLOCKED: &str = "account.person_blocked";
 /// A search ended a run; `scope` is `room` or `account`, `looked` counts the
@@ -407,6 +421,11 @@ pub const HISTORY_STANDS: &str = "history.stands";
 /// A request for old messages was answered after `ms`; `done` says
 /// whether the answer could be used.
 pub const HISTORY_FETCHED: &str = "history.fetched";
+/// So many of the old messages that were fetched, of so many rooms, have a
+/// key that is not here (D1432). Said once for all that came since the last
+/// time: when the fetching ends, rests or is paused, and when the account
+/// stops.
+pub const HISTORY_NO_KEY: &str = "history.no_key";
 /// A request for old messages failed; `why`, and `status` and `code` where
 /// the homeserver answered.
 pub const HISTORY_REFUSED: &str = "history.refused";
@@ -543,7 +562,7 @@ pub const ACCOUNT_IDENTITY_NOTICE: &str = "account.identity_notice";
 pub const ACCOUNT_IDENTITY_SETTLED: &str = "account.identity_settled";
 /// Whether an identity changed could not be read; `what` names which
 /// reading failed: `member`, `identity`, `own` (the account's own, or whose
-/// verification is owed) or `list` (whom the SDK follows).
+/// verification is owed), `blocks` (whom the account blocks) or `list` (whom the SDK follows).
 pub const ACCOUNT_IDENTITY_UNREAD: &str = "account.identity_unread";
 /// The account's own identity was replaced by one this device does not
 /// trust (D872), or no longer is.
@@ -708,6 +727,10 @@ pub const ACCOUNT_PERSON_MODERATED: &str = "account.person_moderated";
 /// `rooms` of them, `missed` of which could not be read to the end, and in
 /// all `read` events, of which `found` are to go.
 pub const ACCOUNT_MESSAGES_SEARCHED: &str = "account.messages_searched";
+/// The member events of rooms were read for who came in lately (D1262):
+/// `rooms` of them, `missed` of which could not be read, and in all `read`
+/// events, by which `found` came in and of `unclear` it is not known.
+pub const ACCOUNT_ARRIVALS_READ: &str = "account.arrivals_read";
 /// The user deleted several messages (D468): `asked` for, `done` and
 /// `failed`; the rest was refused or not sent.
 pub const ACCOUNT_MESSAGES_DELETED: &str = "account.messages_deleted";
@@ -1151,6 +1174,30 @@ pub const EVENTS: &[EventDecl] = &[
         fields: &[("accounts", "number")],
     },
     EventDecl {
+        name: EXITS_CHANGED,
+        level: "info|warn",
+        fields: &[("changed", "number"), ("kept", "number"), ("ok", "boolean")],
+    },
+    EventDecl {
+        name: EXITS_DRAWN,
+        level: "info|warn",
+        fields: &[("list", "string"), ("found", "boolean"), ("ok", "boolean")],
+    },
+    EventDecl {
+        name: EXITS_LIST_FORGOTTEN,
+        level: "info|warn",
+        fields: &[("list", "string"), ("ok", "boolean")],
+    },
+    EventDecl {
+        name: EXITS_LIST_TAKEN,
+        level: "info|warn",
+        fields: &[
+            ("list", "string"),
+            ("exits", "number"),
+            ("reason", "string"),
+        ],
+    },
+    EventDecl {
         name: ACCOUNT_RESTORE_FAILED,
         level: "error|warn",
         fields: &[
@@ -1494,6 +1541,11 @@ pub const EVENTS: &[EventDecl] = &[
         name: HISTORY_FETCHED,
         level: "debug",
         fields: &[("ms", "number"), ("done", "boolean")],
+    },
+    EventDecl {
+        name: HISTORY_NO_KEY,
+        level: "info",
+        fields: &[("rooms", "number"), ("messages", "number")],
     },
     EventDecl {
         name: HISTORY_REFUSED,
@@ -1999,6 +2051,17 @@ pub const EVENTS: &[EventDecl] = &[
             ("rooms", "number"),
             ("read", "number"),
             ("found", "number"),
+            ("missed", "number"),
+        ],
+    },
+    EventDecl {
+        name: ACCOUNT_ARRIVALS_READ,
+        level: "info",
+        fields: &[
+            ("rooms", "number"),
+            ("read", "number"),
+            ("found", "number"),
+            ("unclear", "number"),
             ("missed", "number"),
         ],
     },

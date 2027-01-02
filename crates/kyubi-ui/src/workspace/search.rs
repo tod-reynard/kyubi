@@ -1407,7 +1407,7 @@ impl Workspace {
                 match place {
                     Ok(Some((room, LinkedEvent::Row(row)))) => {
                         this.status = None;
-                        this.show_room(account, room, window, cx);
+                        this.show_room_later(account, room, window, cx);
                         this.go_to_linked(account, room, Some(LinkedEvent::Row(row)), window, cx);
                     }
                     Ok(Some((room, LinkedEvent::NotLoaded(key)))) => {

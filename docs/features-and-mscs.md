@@ -319,10 +319,10 @@ the event into plain facts (its kind, its type string and, for
 `m.room.message`, its `msgtype`) and calls the core. It calls
 `default_event_filter` itself, because that is a library call. The
 core's side is `kyubi-core::timeline`: `claim_set` and `admits`, with
-the deny table behind `protocol_denied`, properties EF-1 to EF-11 in
+the deny table behind `protocol_denied`, properties EF-1 to EF-12 in
 [verification.md](verification.md#30-timeline-filter), specified on
-2026-12-03 (EF-10 and EF-11 added 2026-12-04 and 2026-12-05; EF-1 to
-EF-3 changed 2026-12-19). A type a module only reads
+2026-12-03 (EF-10, EF-11 and EF-12 added 2026-12-04, 2026-12-05 and
+2026-12-25; EF-1 to EF-3 changed 2026-12-19). A type a module only reads
 (`EventRole::Hidden`) registers nothing in the filter either: the first
 entry that declares a type as an item or an aggregation decides its
 role, as the startup check keeps it, and a `Hidden` entry before or
@@ -704,8 +704,9 @@ The composer has commands of its own, and a feature module adds more
 | `/poll` (the polls module) | start a poll | `-u`, `--undisclosed`, `-s`, `--select` |
 | `/broadcast` (the broadcast module) | send one message to several rooms ([Sending to several rooms](#sending-to-several-rooms)) | `-g`, `--group`, `-s`, `--shown`, `-o`, `--open` |
 | `/invite` | invite people | `-r`, `--reason` (or the reason at the end), `-i`, `--in`, `-n`, `--dry-run`, `-y`, `--yes` |
-| `/kick`, `/remove` | remove people from the room | `-r`, `--reason` (or the reason at the end), `-i`, `--in`, `-n`, `--dry-run`, `-y`, `--yes` |
-| `/ban`, `/unban` | ban people, or lift their ban | as `/kick` |
+| `/kick`, `/remove` | remove people from the room | `-r`, `--reason` (or the reason at the end), `-j`, `--joined` (`30s`, `5m`, `2h`, `1d`: everybody who joined in that time, or those of them you name; the reason then only by its flag, D1262), `-d`, `--delete` (`30s`, `5m`, `2h`, `1d`: also delete what they wrote in that time, D1261), `-i`, `--in`, `-n`, `--dry-run`, `-y`, `--yes` |
+| `/ban` | ban people | as `/kick` |
+| `/unban` | lift people's ban | as `/kick`, without `--joined` and `--delete` |
 | `/delete`, `/purge` | delete people's messages in the room | `-p`, `--past` (`30s`, `5m`, `2h`, `1d`), `-l`, `--last` (a number), `-a`, `--all`, `-t`, `--type`, and those of `/kick` |
 | `/op` | give people a role | `-l`, `--level` (`moderator`, if none is given, `admin` or a number), `-i`, `--in`, `-n`, `--dry-run`, `-y`, `--yes` |
 | `/deop` | give people the power level everyone has | `-i`, `--in`, `-n`, `--dry-run`, `-y`, `--yes` |

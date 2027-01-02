@@ -45,6 +45,8 @@ mod profiles;
 mod quiet_props;
 #[path = "core/received.rs"]
 mod received;
+#[path = "core/recent_props.rs"]
+mod recent_props;
 #[path = "layout/refusals.rs"]
 mod refusals;
 #[path = "layout/restored.rs"]
@@ -71,6 +73,8 @@ mod tor_circuit;
 mod unread_wait;
 #[path = "core/user_colours.rs"]
 mod user_colours;
+#[path = "core/window_chrome.rs"]
+mod window_chrome;
 
 const START: u64 = 1;
 

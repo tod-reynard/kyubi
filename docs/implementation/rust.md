@@ -638,6 +638,23 @@ resolve.
 [privacy-and-security.md](../privacy-and-security.md#the-one-http-client-constructor)
 holds the authoritative list of network entries.
 
+### Slow work goes through Tasks
+
+What may take long is a job, and the interface runs a job with
+`Workspace::run_job` (`crates/kyubi-ui/src/workspace/tasks/job.rs`),
+which starts it, lists it in Tasks and ends it with its code
+([D1360 to D1364](../architecture.md#decision-records)). Two checks hold
+to that:
+
+- a new `Command` of an account does not compile until `Command::pace`
+  says how it waits, and a job there names its `Stop` (D1364; not on
+  master yet);
+- `only_tasks_steers_a_job` in the inventory test fails when anything
+  but `job.rs` calls `stopper()` in shipping code. A place that has to,
+  since nobody can pause what it does, is listed there with its reason.
+  A question or a check that somebody waits for takes its two ends from
+  `unlisted()` in `job.rs`, and is listed there too.
+
 ### Sanctioned sites
 
 Each sanctioned function carries
@@ -701,8 +718,9 @@ Each sanctioned function carries
   `upload_avatar`) only in `kyubi_matrix::account::attachments::upload`,
   which takes the core's `AttachmentPermit` by value with the send-as
   permit and the processed item, and, for the picture the account is
-  shown with in one room, in `upload_own` beside it, which asks the core
-  for that permit itself ([D469](../architecture.md#decision-records);
+  shown with in one room and for a room's own, in `upload_own` beside
+  it, which asks the core for that permit itself
+  ([D469, D1264](../architecture.md#decision-records);
   [verification.md §17](../verification.md#17-attachment-decisions),
   AT-7). It takes the processed bytes; an `AttachmentSource`, which may
   name a path and which no lint can see, is caught by `kyubi-e2e`'s
@@ -710,6 +728,12 @@ Each sanctioned function carries
   dev-only exceptions upload eight bytes they made to test the
   transport: the leak probe's `account` and `wire.rs`'s header
   comparison.
+- **Naming a received file again** (since 2027-01-02,
+  [D1372](../architecture.md#decision-records)): a message with the
+  `mxc://` address and key of a file the account received is made and
+  sent only in `kyubi_matrix::account::same_file::send`, which takes the
+  core's `SameFilePermit` by value with the send-as permit. Every other
+  file goes through `attachments::upload`.
 - **Sharing a room's keys** (since 2026-12-26): beside the attachment
   upload, `Client::upload_encrypted_file` and
   `Encryption::encrypt_and_send_raw_to_device` only in
@@ -796,7 +820,8 @@ Each sanctioned function carries
   system waiting for a program before it sleeps; and (2026-12-26) on the
   thread that plays a file, which opens the way to PulseAudio with
   `futures_executor::block_on` (`kyubi-sound`'s `pulse.rs`), and in the
-  player's own tests. Not network sites.
+  player's own tests; and (2027-01-02) in a test of `kyubi-decoder` that
+  waits for processes to end. Not network sites.
 - **The Tor helper** (M4, 2026-12-01; D5): no lint exception, because
   neither call is on the list, but two designed sites. `kyubi-net`'s
   supervisor (`kyubi_net::tor`) starts the helper process, only the

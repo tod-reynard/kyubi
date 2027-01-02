@@ -377,7 +377,7 @@ pub fn open_window(
         WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             window_min_size: Some(size(px(320.), px(260.))),
-            ..crate::own_frame()
+            ..crate::own_frame(crate::frame_of(kyubi_core::settings::DEFAULT_PROFILE, cx))
         },
         move |window, cx| {
             window.set_window_title("Kyubi");
@@ -1124,7 +1124,7 @@ fn look(window: &mut Window, cx: &mut App) -> Tokens {
         &crate::theme::draft::Draft::default(),
         cx,
     );
-    crate::theme::shape::set(&wanted.shape);
+    wanted.draw_shape();
     wanted.draw_fonts_locked(cx);
     let (look, tokens, _) = wanted.colours(false, None, window, cx);
     wanted.tell_gpui(cx);
@@ -1186,7 +1186,7 @@ impl Render for Unlock {
             .bg(t.surface)
             .text_color(t.text)
             .text_size(scaled(crate::theme::TEXT))
-            .child(TitleBar::new())
+            .children((!crate::opened_framed()).then(TitleBar::new))
             .child(self.above(heading, paragraphs, window, cx))
             .child(self.below(submit))
     }

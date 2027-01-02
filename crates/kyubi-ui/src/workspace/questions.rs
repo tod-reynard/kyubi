@@ -55,6 +55,8 @@ fn core_answers() -> Vec<Box<dyn Action>> {
     use super::deed_dialog::actions as deed;
     use super::deleting::actions as deleting;
     use super::devices_sheet::actions as devices;
+    use super::exits_sheet::actions as exits;
+    use super::identity_notice::actions as identity;
     use super::invites::actions as invite;
     use super::knocking::actions::question as knock;
     use super::link_opener::actions as link;
@@ -94,6 +96,8 @@ fn core_answers() -> Vec<Box<dyn Action>> {
         Box::new(person::BlockForAll),
         Box::new(person::BlockForOthers),
         Box::new(person::CancelBlock),
+        Box::new(identity::ConfirmBlock),
+        Box::new(identity::CancelBlock),
         Box::new(leave::Confirm),
         Box::new(leave::Cancel),
         Box::new(rooms::Confirm),
@@ -123,6 +127,7 @@ fn core_answers() -> Vec<Box<dyn Action>> {
         Box::new(review::NextName),
         Box::new(review::ToggleOriginalQuality),
         Box::new(review::ConfirmFindings),
+        Box::new(review::MakeCopy),
         Box::new(review::ToggleReplyBell),
         Box::new(review::Send),
         Box::new(review::Cancel),
@@ -136,6 +141,18 @@ fn core_answers() -> Vec<Box<dyn Action>> {
         Box::new(manager::ForgetAccount),
         Box::new(account::Connection::default()),
         Box::new(account::NewTorCircuit::default()),
+        Box::new(account::NewExit::default()),
+        Box::new(exits::Open),
+        Box::new(exits::FetchMullvad),
+        Box::new(exits::FetchIvpn),
+        Box::new(exits::LoadFile),
+        Box::new(exits::ForgetMullvad),
+        Box::new(exits::ForgetIvpn),
+        Box::new(exits::ForgetOwn),
+        Box::new(exits::PickMullvad),
+        Box::new(exits::PickIvpn),
+        Box::new(exits::PickOwn),
+        Box::new(exits::Close),
         Box::new(account::ConnectAsBefore::default()),
         Box::new(account::Pause::default()),
         Box::new(account::Resume::default()),

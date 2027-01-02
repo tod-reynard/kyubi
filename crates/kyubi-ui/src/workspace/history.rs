@@ -18,6 +18,7 @@ use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::rows::RoomKey;
 use kyubi_matrix::account::threads::ThreadCommand;
 
+use super::page_turns::AskedBy;
 use super::{PanelKind, Workspace};
 use crate::settings_editor::EditorState;
 use crate::views::ViewKind;
@@ -146,6 +147,7 @@ impl Workspace {
             || self.deleting.question(panel).is_some()
             || self.knocking.question(panel).is_some()
             || self.share_history.question(panel).is_some()
+            || self.identity_asking(panel)
             || self.manage.busy(panel)
             || self.several_asks(self.layout.focused_panel())
             || (self.inbox.asking.is_some()
@@ -199,7 +201,9 @@ impl Workspace {
             Ok(())
         });
         match answer {
-            Some(Some(panel)) if !before.contains(&panel) => self.revive(panel, cx),
+            Some(Some(panel)) if !before.contains(&panel) => {
+                self.revive(panel, AskedBy::Press, cx);
+            }
             Some(None) => {
                 self.status = Some("Refused: there is no panel that way to go to".into());
                 cx.notify();
@@ -210,8 +214,9 @@ impl Workspace {
         matches!(answer, Some(Some(_)))
     }
 
-    /// Asks for what `panel`, which came back, shows.
-    pub(super) fn revive(&mut self, panel: PanelId, cx: &mut Context<'_, Self>) {
+    /// Asks for what `panel`, which came back, shows. `by` says when the
+    /// homeserver is asked for a timeline (`page_turns.rs`).
+    pub(super) fn revive(&mut self, panel: PanelId, by: AskedBy, cx: &mut Context<'_, Self>) {
         let Some(context) = self.layout.facts(panel).map(|f| f.context.raw()) else {
             return;
         };
@@ -243,7 +248,9 @@ impl Workspace {
         }
         let thread = |command| Command::Threads(command);
         let (account, command) = match self.panel_kind(panel) {
-            PanelKind::Timeline(account, room) => return self.ask_timeline(account, room, cx),
+            PanelKind::Timeline(account, room) => {
+                return self.ask_timeline_by(account, room, by, cx);
+            }
             PanelKind::Members(account, room) => return self.follow_members(account, room, cx),
             PanelKind::Manage(account, room) => return self.follow_manage(account, room),
             PanelKind::Thread(account, room, key) => {
@@ -257,11 +264,25 @@ impl Workspace {
         }
     }
 
-    /// Asks `account`'s actor, and no other, to stream `room` (D11, D38).
+    /// `ask_timeline_by` for what no press asks for: the homeserver is
+    /// asked in the account's turn.
     pub(super) fn ask_timeline(
         &mut self,
         account: usize,
         room: RoomKey,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.ask_timeline_by(account, room, AskedBy::Later, cx);
+    }
+
+    /// Asks `account`'s actor, and no other, to stream `room` (D11, D38):
+    /// what its store holds at once, and what the homeserver is asked for by
+    /// `by` (`page_turns.rs`).
+    pub(super) fn ask_timeline_by(
+        &mut self,
+        account: usize,
+        room: RoomKey,
+        by: AskedBy,
         cx: &mut Context<'_, Self>,
     ) {
         // A room the account has yet to join shows its invitation.
@@ -271,6 +292,10 @@ impl Workspace {
         if let Some(model) = self.accounts.get(account) {
             self.features
                 .open_timeline(account, &model.handle, room, cx);
+            match by {
+                AskedBy::Press => self.fetch_at_press(account, cx),
+                AskedBy::Later => self.timelines_changed(account, cx),
+            }
         }
         self.read_rights(account, room, cx);
     }

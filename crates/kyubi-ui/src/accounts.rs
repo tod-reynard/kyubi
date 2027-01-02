@@ -147,7 +147,8 @@ actions!(
         ViewRedactedSource,
         /// Copy the shown source to the clipboard.
         CopySource,
-        /// Copy the selected message's text to the clipboard.
+        /// Copy the selected message's text to the clipboard, with its
+        /// formatting beside it (D1330).
         CopyText,
         /// Open the selected message's text read-only, to select a part of
         /// it by key.
@@ -184,6 +185,17 @@ actions!(
 pub struct ToggleNthReaction {
     /// The reaction's place, from 1.
     pub nth: usize,
+}
+
+/// Copy as `ctrl-c` does, without the formatting (D1330): the selected text,
+/// the text selected in a field, or else the selected message's.
+#[derive(Clone, PartialEq, Eq, Debug, Default, Deserialize, JsonSchema, Action)]
+#[action(namespace = timeline)]
+pub struct CopyPlain {
+    /// Copy as `timeline::CopyText` does instead: the selected message's
+    /// text, or what is selected of it.
+    #[serde(default)]
+    pub message: bool,
 }
 
 /// React to the selected row with `key`. A row decrypted with another
@@ -329,6 +341,11 @@ pub mod composer {
             /// Paste into the message field of the room or thread in view,
             /// from wherever the keyboard is.
             Paste,
+            /// Paste the clipboard's plain text, without the formatting that
+            /// a paste writes as Markdown (D1331): into the field that has
+            /// the keyboard, or into the message field of the room or thread
+            /// in view.
+            PastePlain,
             /// Leave the composer for the messages above it, and select the
             /// next one, as `j` does there; from the messages it only
             /// selects. The draft, the reply and the edit stay (D860).
@@ -480,6 +497,10 @@ pub mod navigator {
             /// replaces, or only bring it forward if it is open. Focus stays
             /// on the navigator.
             Preview,
+            /// Show the whole latest message of the selected room in a card
+            /// under the list, which then follows the selection, or close
+            /// that (D1404).
+            ShowLatest,
             /// Unfold the selected space, or open the selected room.
             Expand,
             /// Fold the selected space, or select the space the selected
@@ -1151,6 +1172,7 @@ impl AccountModel {
             // (`workspace/network_map.rs`).
             | AccountEvent::SpaceSettings { .. }
             | AccountEvent::NetworkPulse(_)
+            | AccountEvent::NetworkChanged
             // The workspace hands a space browser's hierarchy to the browser
             // before the model sees the event.
             | AccountEvent::Hierarchy { .. }

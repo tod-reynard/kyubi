@@ -28,6 +28,8 @@ const NONCE_LEN: usize = 24;
 pub enum Purpose {
     /// `<data>/accounts.enc`, under the state key.
     Registry,
+    /// `<data>/exits.enc`, under the state key (D1391).
+    Exits,
     /// `<data>/session/windows.enc`, under the state key.
     WindowLayouts,
     /// `<data>/accounts/<acct-id>/session.enc`, under the account's store
@@ -72,6 +74,9 @@ pub enum Purpose {
     /// The account's messages that somebody else deleted (D1081), another
     /// such custom value.
     OwnDeleted,
+    /// The rooms whose member list was fetched whole (D1271), another such
+    /// custom value.
+    MemberLists,
     /// `<data>/accounts/<acct-id>/rooms.enc`, under the account's store key.
     RoomSettings,
     /// `<data>/accounts/<acct-id>/settings.enc` of this account, under the
@@ -84,6 +89,7 @@ impl Purpose {
     fn label(self) -> Cow<'static, [u8]> {
         let label: &[u8] = match self {
             Self::Registry => b"kyubi accounts.enc v1",
+            Self::Exits => b"kyubi exits.enc v1",
             Self::WindowLayouts => b"kyubi session/windows.enc v1",
             Self::Session => b"kyubi session.enc v1",
             Self::ThreadMemory => b"kyubi thread memory v1",
@@ -98,6 +104,7 @@ impl Purpose {
             Self::OwnJoins => b"kyubi own joins v1",
             Self::OtherBans => b"kyubi other bans v1",
             Self::OwnDeleted => b"kyubi own deleted v1",
+            Self::MemberLists => b"kyubi member lists v1",
             Self::RoomSettings => b"kyubi rooms.enc v1",
             Self::Arrivals(room) => {
                 let mut label = b"kyubi arrivals v1 ".to_vec();

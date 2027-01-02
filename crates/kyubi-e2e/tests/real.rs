@@ -441,6 +441,7 @@ impl Kyubi {
                 | AccountEvent::DeletedByOthers(_)
                 | AccountEvent::PutOutNotifies(_)
                 | AccountEvent::NetworkPulse(_)
+                | AccountEvent::NetworkChanged
                 | AccountEvent::ServiceStatus { .. } => {}
                 AccountEvent::Focused(event) => self.focused.push(event),
                 AccountEvent::Requests(list) => self.requests.push(list),
@@ -475,6 +476,9 @@ impl Kyubi {
                 room,
                 claims: kyubi_matrix::account::filter::TimelineClaims::none(),
             })
+            .expect("the actor takes commands");
+        self.handle
+            .command(Command::FetchTimelines)
             .expect("the actor takes commands");
         room
     }

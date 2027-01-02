@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 95;
+pub const PROTOCOL_VERSION: u32 = 96;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -518,6 +518,14 @@ pub struct ActingSnapshot {
     /// Whether the rooms of the space are taken in; none where the question
     /// is not about a space.
     pub space_rooms: Option<bool>,
+    /// How far back their messages are deleted too, as a time such as `1h`
+    /// (protocol 93).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delete_past: Option<String>,
+    /// Whether the question can have their messages deleted too
+    /// (protocol 93).
+    #[serde(default)]
+    pub offers_delete: bool,
     /// The reason's length.
     pub reason_chars: usize,
     /// The older messages that go along with an invitation to a space;
@@ -1470,6 +1478,12 @@ pub enum PanelModel {
         fields_open: bool,
         /// Their devices, as the account knows them.
         devices: Vec<PersonDeviceSnapshot>,
+        /// Whether the account blocks them with all their devices, those they
+        /// add later too; none where that is not known (protocol 95).
+        blocked: Option<bool>,
+        /// What `person::BlockPerson` does: `block` or `unblock` (protocol
+        /// 95).
+        block_button: Option<String>,
         /// Whether the account keeps the list of devices up to date.
         devices_followed: bool,
         /// How far asking for the devices got, as `profile`.
@@ -1578,6 +1592,13 @@ pub enum PanelModel {
         /// account, while it is open (protocol 63).
         #[serde(default)]
         deed: Option<DeedSnapshot>,
+        /// The lists of VPN exits, while they are open (protocol 96).
+        #[serde(default)]
+        exits: Option<ExitsSnapshot>,
+        /// Whether the selected account has a VPN exit of its own
+        /// (protocol 96).
+        #[serde(default)]
+        exit: bool,
         /// Whether the selected account is being reconnected (protocol 63).
         #[serde(default)]
         reconnecting: bool,
@@ -2168,6 +2189,9 @@ pub struct AddAccountSnapshot {
     /// system resolver learns it) and `clear_hop` (the way there is not
     /// encrypted).
     pub warnings: Vec<String>,
+    /// Whether that address is a VPN exit picked from a list (protocol 96).
+    #[serde(default)]
+    pub exit: bool,
     /// `here` when an account here is the user typed, `unknown` when that
     /// cannot be told.
     pub signed_in: Option<String>,
@@ -2325,8 +2349,40 @@ pub struct ConnectionSnapshot {
     /// What the form warns of about that address: `resolves_name` and
     /// `clear_hop`.
     pub warnings: Vec<String>,
+    /// Whether that address is a VPN exit picked from a list (protocol 96).
+    #[serde(default)]
+    pub exit: bool,
     /// Whether the last try changed nothing.
     pub problem: bool,
+}
+
+/// The account manager's lists of VPN exits. It tells how many each holds,
+/// and names none (protocol 96).
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct ExitsSnapshot {
+    /// The lists that are kept; none until they were read.
+    pub lists: Option<Vec<ExitListSnapshot>>,
+    /// `fetching` or `changing`, while something is done to them.
+    pub busy: Option<String>,
+    /// Why the last of that failed: `not_allowed`, `no_tunnel`,
+    /// `no_answer`, `too_large`, `nothing_usable`, `unreadable`, `no_file`
+    /// or `not_kept`.
+    pub problem: Option<String>,
+    /// Whether providers may be asked for their lists.
+    pub may_fetch: bool,
+}
+
+/// One list of VPN exits (protocol 96).
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct ExitListSnapshot {
+    /// `mullvad`, `ivpn` or `own`.
+    pub list: String,
+    /// How many exits it has.
+    pub exits: usize,
+    /// How many of them are in service.
+    pub up: usize,
+    /// In how many countries they stand.
+    pub countries: usize,
 }
 
 /// The account manager's list of an account's devices, without their names,
@@ -3010,7 +3066,8 @@ pub struct FailedInviteSnapshot {
 /// file's name or the caption.
 #[derive(Serialize, Deserialize, schemars::JsonSchema)]
 pub struct AttachmentReviewSnapshot {
-    /// `preparing`, `ready` or `failed`.
+    /// `preparing`, `ready` or `failed`; of a file that is forwarded as it
+    /// is, `same`, or `fetching` while it is fetched for a new copy (D1372).
     pub stage: String,
     /// What the processing step did: `stripped`, `re_encoded`, `as_is`,
     /// `ask` or `refused`.
@@ -3222,6 +3279,11 @@ pub struct IdentitySnapshot {
     pub people: usize,
     /// Whether nothing encrypted is sent into the room meanwhile.
     pub holds: bool,
+    /// How many of them `timeline::BlockIdentity` covers (protocol 95).
+    pub blockable: usize,
+    /// The question before they are blocked, while it waits, or a length
+    /// marker (protocol 95).
+    pub asks: Option<String>,
 }
 
 /// The confirmation `writing.composer.confirm_send` asks for before a send.
@@ -3291,11 +3353,12 @@ pub struct BlockFailedSnapshot {
     pub why: String,
 }
 
-/// A person view's question about a device (protocol 65).
+/// A person view's question about a device (protocol 65), or about all of
+/// them (protocol 95).
 #[derive(Serialize, Deserialize, schemars::JsonSchema)]
 pub struct BlockAskSnapshot {
-    /// `device:<k>`.
-    pub device: String,
+    /// `device:<k>`; none where it is about all devices of the person.
+    pub device: Option<String>,
     /// `block` or `unblock`.
     pub act: String,
     /// `acct:<n>`: the accounts it could be done for, the view's own among

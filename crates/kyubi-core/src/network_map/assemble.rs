@@ -167,6 +167,7 @@ pub(super) fn exec_build_graph(
     {
         if aggs[si].emitted && aggs[si].is_space {
             let seen_by = clone_u64_slice(&aggs[si].seen_by);
+            let member_score = score_log(aggs[si].members, MEMBER_SCORE_CEILING);
             let node = GraphNode {
                 id: aggs[si].room,
                 kind: NodeKind::Space,
@@ -174,7 +175,7 @@ pub(super) fn exec_build_graph(
                 members: aggs[si].members,
                 msgs_in_window: aggs[si].msgs_in_window,
                 msgs_per_day_tenths: 0,
-                member_score: 0,
+                member_score,
                 activity_score: 0,
             };
             let ghost prev = nodes@;

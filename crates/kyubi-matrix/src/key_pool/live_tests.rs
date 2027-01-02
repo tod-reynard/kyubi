@@ -163,9 +163,11 @@ impl Scene {
             // replaces them once B takes one.
             let (_, requests) = mpsc::unbounded_channel();
             let (_, asks) = mpsc::unbounded_channel();
+            let (_, files) = mpsc::unbounded_channel();
             SeatTasks {
                 asks,
                 requests,
+                files,
                 keys: None,
             }
         };
@@ -182,6 +184,7 @@ impl Scene {
             let SeatTasks {
                 asks,
                 requests,
+                files: _,
                 keys: stream,
             } = a_tasks;
             let tasks = vec![
@@ -404,9 +407,11 @@ async fn a_pooled_attempt_asks_no_backup() {
         .pool
         .attach(scene.b, ReceiveFrom::CrossSignedOrLegacy, false)
         .expect("B's seat");
+    let (_, files) = mpsc::unbounded_channel();
     let b_tasks = SeatTasks {
         asks,
         requests: served,
+        files,
         keys: None,
     };
     let tasks = spawn(

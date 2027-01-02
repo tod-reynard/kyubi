@@ -401,6 +401,7 @@ impl Account {
             | AccountEvent::Person(_)
             | AccountEvent::RoomPreview(_)
             | AccountEvent::NetworkPulse(_)
+            | AccountEvent::NetworkChanged
             | AccountEvent::Typing { .. }
             | AccountEvent::Mutes(_)
             | AccountEvent::PutOut(_)
@@ -529,6 +530,9 @@ impl Account {
                 room,
                 claims: kyubi_matrix::account::filter::TimelineClaims::none(),
             })
+            .expect("the actor takes commands");
+        self.handle
+            .command(Command::FetchTimelines)
             .expect("the actor takes commands");
     }
 

@@ -950,7 +950,7 @@ pub closed spec fn spec_edit_fits(request: RoomLines, permit: EditModel) -> bool
 /// it leads to.
 pub open spec fn spec_says(edit: Edit, setting: Setting, new: Value) -> bool {
     match edit {
-        Edit::Name => false,
+        Edit::Name | Edit::Picture | Edit::Addresses => false,
         Edit::Topic => setting is Topic && new is Other,
         Edit::Encrypt => setting is Encryption && new == Value::On(true),
         Edit::Join(rule) => setting is Join && new == Value::Join(rule),
@@ -2044,6 +2044,8 @@ fn is_edit(asked: Option<Edit>, edit: Edit) -> (same: bool)
     match (asked, edit) {
         (Some(Edit::Name), Edit::Name)
         | (Some(Edit::Topic), Edit::Topic)
+        | (Some(Edit::Picture), Edit::Picture)
+        | (Some(Edit::Addresses), Edit::Addresses)
         | (Some(Edit::Encrypt), Edit::Encrypt) => true,
         (Some(Edit::Join(one)), Edit::Join(other)) => same_join(one, other),
         (Some(Edit::History(one)), Edit::History(other)) => same_history(one, other),
@@ -7471,8 +7473,9 @@ pub proof fn lemma_mr9_in_values()
     }
 }
 
-/// MR-10. Every edit moderation knows but the name is what exactly one setting
-/// leads to, at one value; only a topic's text is not in it.
+/// MR-10. Every edit moderation knows but the name, the picture and the
+/// addresses is what exactly one setting leads to, at one value; only a topic's
+/// text is not in it.
 pub proof fn lemma_mr10_an_edit_has_one_line(one: Line, other: Line)
     requires
         spec_edit(one.setting, one.new) is Some,
@@ -7481,6 +7484,8 @@ pub proof fn lemma_mr10_an_edit_has_one_line(one: Line, other: Line)
         one.setting == other.setting,
         one.new == other.new || one.setting is Topic,
         spec_edit(one.setting, one.new) != Some(Edit::Name),
+        spec_edit(one.setting, one.new) != Some(Edit::Picture),
+        spec_edit(one.setting, one.new) != Some(Edit::Addresses),
 {
 }
 

@@ -1555,6 +1555,9 @@ pub enum FocusMark {
     /// No frame: the centre's other groups are drawn dimmer, in a
     /// high-contrast theme too (D414).
     Dim,
+    /// No frame: the bar over each of the centre's other groups is drawn
+    /// weaker (D1223).
+    TabOnly,
     /// No frame.
     Off,
 }
@@ -1573,6 +1576,41 @@ pub enum Frame {
     Identity(u64),
     /// No frame, and the whole group drawn dimmer (D493).
     Dimmed,
+    /// No frame, and the bar over the group drawn weaker (D1223).
+    Muted,
+}
+
+/// `interface.panels.focus_mark` as it is drawn in a look that is one of high
+/// contrast or not.
+///
+/// UC-14: as it is set, but for `TabOnly` in high contrast, which is drawn
+/// as `Accent`: a paler bar is a faint mark, and D400 has none there. `Dim`
+/// stays what it is (D414).
+pub fn mark_drawn(mark: FocusMark, high_contrast: bool) -> (r: FocusMark)
+    ensures
+        mark is TabOnly && high_contrast ==> r is Accent,
+        !(mark is TabOnly && high_contrast) ==> r == mark,
+        high_contrast ==> !(r is TabOnly),
+{
+    match mark {
+        FocusMark::TabOnly if high_contrast => FocusMark::Accent,
+        _ => mark,
+    }
+}
+
+/// Whether the focused group can have a frame, in a centre of
+/// `centre_groups` with the mark that [`mark_drawn`] gives.
+///
+/// UC-12: exactly where [`focus_frame`] gives a focused group of the centre
+/// one.
+pub fn can_frame(mark: FocusMark, centre_groups: usize) -> (r: bool)
+    ensures
+        r <==> centre_groups >= 2 && !(mark is Off) && !(mark is Dim) && !(mark is TabOnly),
+{
+    match mark {
+        FocusMark::Off | FocusMark::Dim | FocusMark::TabOnly => false,
+        FocusMark::Room | FocusMark::Accent | FocusMark::Neutral => centre_groups >= 2,
+    }
 }
 
 /// Decides how a tab group is marked (D117, D493, D414): `in_centre` says
@@ -1592,7 +1630,9 @@ pub enum Frame {
 /// - UC-14: with `Dim` every group of the centre that has not the focus is
 ///   dimmed, a lone one too, so that with the focus in a dock all of them
 ///   are. No other setting dims anything, the focused group is never
-///   dimmed, nor is a group in a dock.
+///   dimmed, nor is a group in a dock. With `TabOnly` the same groups have
+///   their bar drawn weaker and nothing else of them, and no group has a
+///   frame.
 pub fn focus_frame(
     in_centre: bool,
     centre_groups: usize,
@@ -1601,8 +1641,8 @@ pub fn focus_frame(
     room: Option<u64>,
 ) -> (frame: Frame)
     ensures
-        !(frame is Clear || frame is Dimmed) <==> in_centre && centre_groups >= 2 && focused
-            && mark !is Off && mark !is Dim,
+        !(frame is Clear || frame is Dimmed || frame is Muted) <==> in_centre && centre_groups >= 2
+            && focused && mark !is Off && mark !is Dim && mark !is TabOnly,
         // UC-12, by the group: which mark each setting gives the focused
         // group of a split centre.
         in_centre && centre_groups >= 2 && focused && mark is Accent ==> frame is Accent,
@@ -1613,6 +1653,7 @@ pub fn focus_frame(
             ==> frame == Frame::Identity(seed)),
         // UC-14. Dimmed exactly so, however many groups the centre has.
         frame is Dimmed <==> mark is Dim && in_centre && !focused,
+        frame is Muted <==> mark is TabOnly && in_centre && !focused,
         // UC-12 and UC-14 again, by the setting, for every group.
         frame == match mark {
             FocusMark::Off => Frame::Clear,
@@ -1620,6 +1661,11 @@ pub fn focus_frame(
                 Frame::Clear
             } else {
                 Frame::Dimmed
+            },
+            FocusMark::TabOnly => if focused || !in_centre {
+                Frame::Clear
+            } else {
+                Frame::Muted
             },
             FocusMark::Room | FocusMark::Accent | FocusMark::Neutral => if !focused || !in_centre
                 || centre_groups <= 1 {
@@ -1637,17 +1683,17 @@ pub fn focus_frame(
         return Frame::Clear;
     }
     if !focused {
-        return if matches!(mark, FocusMark::Dim) {
-            Frame::Dimmed
-        } else {
-            Frame::Clear
+        return match mark {
+            FocusMark::Dim => Frame::Dimmed,
+            FocusMark::TabOnly => Frame::Muted,
+            _ => Frame::Clear,
         };
     }
     if centre_groups < 2 {
         return Frame::Clear;
     }
     match mark {
-        FocusMark::Off | FocusMark::Dim => Frame::Clear,
+        FocusMark::Off | FocusMark::Dim | FocusMark::TabOnly => Frame::Clear,
         FocusMark::Accent => Frame::Accent,
         FocusMark::Neutral => Frame::Neutral,
         FocusMark::Room => match room {

@@ -8,18 +8,19 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use kyubi_core::attachment::NameMode;
+use kyubi_core::attachment::{NameMode, Unstrippable};
 use kyubi_core::device_trust::DeviceTrust;
 use kyubi_core::identity_change::{Answer, Outgoing, Seen};
 use kyubi_core::moderation::{History, Warning};
-use kyubi_core::person::Cause;
+use kyubi_core::person::{BlockAct, Cause};
+use matrix_sdk::encryption::LocalTrust;
 use matrix_sdk::ruma::events::room::member::RoomMemberEvent;
 use matrix_sdk::ruma::events::{AnyStrippedStateEvent, AnySyncStateEvent, StateEventType};
 use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::ruma::{RoomId, UserId, device_id, room_id};
 use matrix_sdk::test_utils::mocks::MatrixMockServer;
 use matrix_sdk::test_utils::wiremock::matchers::{method, path_regex};
-use matrix_sdk::test_utils::wiremock::{Mock, ResponseTemplate};
+use matrix_sdk::test_utils::wiremock::{Mock, Request, ResponseTemplate};
 use matrix_sdk::{Client, Room};
 use matrix_sdk_test::event_factory::EventFactory;
 use matrix_sdk_test::{InvitedRoomBuilder, JoinedRoomBuilder};
@@ -46,6 +47,7 @@ use crate::account::previews::PreviewKey;
 use crate::account::read_only::{HeldBack, ReadOnly};
 use crate::account::resend_state::Parts;
 use crate::account::room_admin::{EditAnswer, Question, RoomChange, RoomEdit, run_edits};
+use crate::account::room_picture::NewPicture;
 use crate::account::rows::{Keys, RoomKey, RowKey};
 use crate::account::send_as::{SendAs, Target};
 use crate::account::state_writes::{Seals, StateError, send_state};
@@ -131,6 +133,14 @@ impl Pair {
         let identity = identity.expect("the store is open").expect("known");
         identity.verify().await.expect("the mock takes it");
         learn(&self.server, &self.alice, self.bob()).await;
+    }
+
+    /// Whether Alice blocks every device of Bob's.
+    async fn bob_gets_nothing(&self) -> bool {
+        let devices = self.alice.encryption().get_user_devices(self.bob()).await;
+        let devices = devices.expect("the store is open");
+        assert!(devices.devices().count() > 0);
+        devices.devices().all(|device| device.is_blacklisted())
     }
 
     /// Bob resets his identity, and Alice hears of it.
@@ -383,6 +393,138 @@ async fn going_on_without_opens_the_room() {
     let _seen = rig.about_bob(IdentityChange::Reset, false).await;
 }
 
+/// Blocking Bob settles what was said of him, a reset or a broken identity,
+/// and opens the room; his device gets no key any more, nor does one of an
+/// identity that comes later (D1301).
+#[tokio::test(flavor = "multi_thread")]
+async fn blocking_settles_the_change() {
+    for (verified, change) in [
+        (false, IdentityChange::Reset),
+        (true, IdentityChange::Broken),
+    ] {
+        let pair = Pair::new(true).await;
+        if verified {
+            pair.verify().await;
+        }
+        let mut rig = pair.start(SendTo::AllDevices);
+        rig.quiet().await;
+        pair.bob_resets().await;
+        let seen = rig.about_bob(change, verified).await;
+        assert_eq!(rig.identities.blocks(pair.bob()).await, Some(false));
+        let told = rig.identities.owed_changes();
+        let people = vec![(rig.keys.user(pair.bob()), seen)];
+        rig.identities
+            .block(people)
+            .await
+            .expect("the store is open");
+        assert_eq!(rig.says().await, None, "{change:?}");
+        assert!(told.has_changed().expect("it runs"));
+        assert_eq!(rig.check(Outgoing::Message).await, Ok(()));
+        assert_eq!(rig.identities.blocks(pair.bob()).await, Some(true));
+        assert!(pair.bob_gets_nothing().await);
+
+        pair.bob_resets().await;
+        let _seen = rig.about_bob(IdentityChange::Reset, false).await;
+        assert!(pair.bob_gets_nothing().await);
+        let bob = rig.keys.user(pair.bob());
+        let lifted = rig.identities.block_person(bob, BlockAct::Lift).await;
+        lifted.expect("the store is open");
+        assert!(!pair.bob_gets_nothing().await);
+    }
+}
+
+/// An answer about an identity that is no longer Bob's blocks nobody, and
+/// one that cannot be stored leaves the warning and the room as they are.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_block_that_does_not_come_about_settles_nothing() {
+    let pair = Pair::new(true).await;
+    pair.verify().await;
+    let mut rig = pair.start(SendTo::AllDevices);
+    rig.quiet().await;
+    pair.bob_resets().await;
+    let seen = rig.about_bob(IdentityChange::Broken, true).await;
+    let bob = rig.keys.user(pair.bob());
+    let stale = Seen {
+        key: seen.key + 1000,
+        ..seen
+    };
+    let moved = rig.identities.block(vec![(bob, stale)]).await;
+    assert!(
+        matches!(moved, Err(CryptoError::NobodyBlocked)),
+        "{moved:?}"
+    );
+    assert_eq!(rig.identities.blocks(pair.bob()).await, Some(false));
+    assert!(!pair.bob_gets_nothing().await);
+
+    let machine = pair.alice.olm_machine_for_testing().await.clone();
+    let store = machine.expect("Alice is signed in").store().clone();
+    let broken = store.set_custom_value("blocked_users.v1", b"?".to_vec());
+    broken.await.expect("the store is open");
+    let failed = rig.identities.block(vec![(bob, seen)]).await;
+    assert!(
+        matches!(failed, Err(CryptoError::Failed { .. })),
+        "{failed:?}"
+    );
+    assert_eq!(rig.identities.blocks(pair.bob()).await, None);
+    rig.quiet().await;
+    assert_eq!(
+        rig.check(Outgoing::Message).await,
+        Err(HeldBack::IdentityBroken)
+    );
+}
+
+/// The user took note of the change and then answered the same notice with a
+/// block, before it went: nobody is blocked, and that is what they are told.
+/// So they are where nothing is known of the person. Of two people the one who
+/// stands as shown is blocked, and the answer says that it is not both.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_block_that_comes_too_late_is_not_said_to_be_set() {
+    let pair = Pair::new(true).await;
+    let mut rig = pair.start(SendTo::AllDevices);
+    rig.quiet().await;
+    pair.bob_resets().await;
+    let seen = rig.about_bob(IdentityChange::Reset, false).await;
+    let bob = rig.keys.user(pair.bob());
+    let stranger = rig.keys.user(ruma::user_id!("@nobody:example.org"));
+    rig.answer(Answer::Dismiss, pair.bob(), seen).await;
+    for who in [bob, stranger] {
+        let late = rig.identities.block(vec![(who, seen)]).await;
+        assert!(matches!(late, Err(CryptoError::NobodyBlocked)), "{late:?}");
+    }
+    assert_eq!(rig.identities.blocks(pair.bob()).await, Some(false));
+    assert!(!pair.bob_gets_nothing().await);
+    assert_eq!(rig.says().await, None);
+
+    pair.bob_resets().await;
+    let seen = rig.about_bob(IdentityChange::Reset, false).await;
+    let both = vec![(stranger, seen), (bob, seen)];
+    let part = rig.identities.block(both).await;
+    assert!(matches!(part, Err(CryptoError::BlockedInPart)), "{part:?}");
+    assert_eq!(rig.identities.blocks(pair.bob()).await, Some(true));
+}
+
+/// Another identity of Bob's that came in while the block was stored is not
+/// settled with it: the user was not shown that one.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_identity_that_comes_in_during_the_block_is_not_settled() {
+    let pair = Pair::new(true).await;
+    pair.verify().await;
+    let mut rig = pair.start(SendTo::AllDevices);
+    rig.quiet().await;
+    pair.bob_resets().await;
+    let seen = rig.about_bob(IdentityChange::Broken, true).await;
+    pair.bob_resets().await;
+    let settled = rig.identities.settle_blocked(pair.bob(), seen).await;
+    assert!(
+        matches!(settled, Err(CryptoError::HeldBack(HeldBack::IdentityMoved))),
+        "{settled:?}"
+    );
+    let now = rig.about_bob(IdentityChange::Broken, true).await;
+    assert_ne!(now, seen);
+    let settled = rig.identities.settle_blocked(pair.bob(), now).await;
+    settled.expect("it is the one shown");
+}
+
 /// D873: once a new verification is asked for, matrix-sdk no longer refuses
 /// Bob, and the room is held back all the same: after a restart too, until
 /// he is verified.
@@ -482,6 +624,63 @@ async fn a_person_whose_verification_is_owed_is_not_trusted_again() {
     assert_eq!(first, DeviceTrust::OwnerChanged);
     rig.answer(Answer::GoOn, pair.bob(), seen).await;
     assert_eq!(read(Verified::No).await, DeviceTrust::Signed);
+    people.stop().await;
+}
+
+/// The profile says that Bob is blocked as soon as he is, also where his
+/// device was blocked before and nothing else changes, and again when he no
+/// longer is (D1301).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_profile_says_that_the_person_is_blocked() {
+    let pair = Pair::new(true).await;
+    let rig = pair.start(SendTo::AllDevices);
+    let bobs = pair.alice.encryption().get_user_devices(pair.bob()).await;
+    for device in bobs.expect("the store is open").devices() {
+        let blocked = device.set_local_trust(LocalTrust::BlackListed).await;
+        blocked.expect("the store is open");
+    }
+    let (events, mut received) = mpsc::unbounded_channel();
+    let mut people = People::new(
+        pair.alice.clone(),
+        rig.keys.clone(),
+        events,
+        Busy::default(),
+        SendTo::AllDevices,
+    )
+    .with_identities(rig.identities.clone());
+    let user = rig.keys.user(pair.bob());
+    let room = rig.keys.room(tea());
+    people.command(PersonCommand::Open {
+        person: PersonIn { room, user },
+        cause: Cause::Restored,
+    });
+    let mut read = async |blocked: bool, trust: DeviceTrust| {
+        let read = async {
+            loop {
+                let event = received.recv().await.expect("he is followed");
+                if let AccountEvent::Person(PersonEvent::Read {
+                    details: Some(read),
+                    ..
+                }) = event
+                    && read.blocked == Some(blocked)
+                    && read.devices[0].trust == trust
+                {
+                    return;
+                }
+            }
+        };
+        let read = tokio::time::timeout(Duration::from_secs(20), read).await;
+        read.expect("a reading in time");
+    };
+    read(false, DeviceTrust::Blocked).await;
+    for (act, blocked, trust) in [
+        (BlockAct::Set, true, DeviceTrust::Blocked),
+        (BlockAct::Lift, false, DeviceTrust::Signed),
+    ] {
+        let done = rig.identities.block_person(user, act).await;
+        done.expect("the store is open");
+        read(blocked, trust).await;
+    }
     people.stop().await;
 }
 
@@ -699,8 +898,50 @@ async fn a_member_the_sdk_never_told_of_is_read() {
         Err(HeldBack::IdentityBroken)
     );
     forget(&rig);
+    rig.identities.shown(&rig.room);
+    let _seen = rig.about_bob(IdentityChange::Broken, true).await;
+    forget(&rig);
     rig.identities.opened(&rig.room);
     let _seen = rig.about_bob(IdentityChange::Broken, true).await;
+}
+
+/// A room that is shown before its account's turn asks for none of its
+/// members, though somebody is warned of (D333, B1452).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_room_shown_before_its_turn_asks_for_no_members() {
+    let pair = Pair::new(true).await;
+    pair.verify().await;
+    let mut rig = pair.start(SendTo::AllDevices);
+    rig.quiet().await;
+    pair.bob_resets().await;
+    let _seen = rig.about_bob(IdentityChange::Broken, true).await;
+
+    let coffee = room_id!("!coffee:hs.test");
+    let own = pair.alice.user_id().expect("signed in");
+    let f = EventFactory::new().room(coffee).sender(own);
+    let room = JoinedRoomBuilder::new(coffee)
+        .add_state_event(f.member(own))
+        .add_state_event(f.room_encryption());
+    pair.server.sync_room(&pair.alice, room).await;
+    let asked = async || {
+        let requests = pair.server.server().received_requests().await;
+        let requests = requests.unwrap_or_default();
+        let members =
+            |r: &&Request| r.url.path().contains("coffee") && r.url.path().ends_with("/members");
+        requests.iter().filter(members).count()
+    };
+    let room = pair.alice.get_room(coffee).expect("Alice is in it");
+    rig.identities.shown(&room);
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(asked().await, 0);
+    rig.identities.opened(&room);
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while asked().await == 0 {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("its turn came");
 }
 
 /// The members of a room, which the homeserver gives slowly, are asked for
@@ -918,6 +1159,91 @@ async fn turned_on(
         all.push(answer);
     }
     all
+}
+
+/// An upload can't be taken back. So while the event that is to name a
+/// room's new picture would be held back, the picture is not uploaded, and
+/// once it goes out, it goes encrypted (D1264).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_picture_is_not_uploaded_while_its_event_would_be_held_back() {
+    let pair = Pair::new(true).await;
+    let server = &pair.server;
+    let _room = pair.encrypts_state().await;
+    let own = pair.alice.user_id().expect("signed in");
+    let ok = |body: Value| ResponseTemplate::new(200).set_body_json(body);
+    let none = json!({ "errcode": "M_NOT_FOUND", "error": "none" });
+    for (path, answer) in [
+        (
+            "/state/m\\.room\\.power_levels/",
+            ok(json!({ "users": { own.to_string(): 100 } })),
+        ),
+        ("/state$", ok(json!([]))),
+        (
+            "/state/m\\.room\\.avatar/",
+            ResponseTemplate::new(404).set_body_json(none),
+        ),
+        ("/media/config$", ok(json!({ "m.upload.size": 1_000_000 }))),
+    ] {
+        pair.says_of_state(path, answer).await;
+    }
+    Mock::given(path_regex("/_matrix/media/[^/]+/upload"))
+        .respond_with(ok(json!({ "content_uri": "mxc://a.example/new" })))
+        .mount(server.server())
+        .await;
+    pair.verify().await;
+    pair.bob_resets().await;
+    let mut rig = pair.start(SendTo::AllDevices);
+    let seen = rig.about_bob(IdentityChange::Broken, true).await;
+
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::RgbaImage::from_pixel(8, 8, image::Rgba([30, 120, 60, 255]))
+        .write_to(&mut png, image::ImageFormat::Png)
+        .expect("a picture");
+    let settings = kyubi_media::Settings {
+        strip: true,
+        original_quality: false,
+        unstrippable: Unstrippable::Refuse,
+        max_dimension: 1024,
+        jpeg_quality: 85,
+    };
+    let item = kyubi_media::Prepared::new(png.into_inner(), &settings).expect("clean");
+    let picture = NewPicture::new(AcctId::new_random(), item);
+    let edit = async |rig: &Rig| {
+        let changes = [RoomChange {
+            room: rig.keys.room(tea()),
+            edit: RoomEdit::Picture(Some(picture.clone())),
+            agreed: None,
+        }];
+        let (answers, mut heard) = mpsc::unbounded_channel();
+        let (_stopper, stop) = stopper();
+        let gate = rig.gate(&pair);
+        run_edits(
+            &pair.alice,
+            &rig.keys,
+            &gate,
+            &changes,
+            false,
+            stop,
+            &answers,
+        )
+        .await;
+        heard.recv().await.expect("an answer").1
+    };
+    let uploads = async || {
+        let requests = server.server().received_requests().await;
+        let requests = requests.expect("they are kept");
+        let media = |path: &str| path.starts_with("/_matrix/media/");
+        requests.iter().filter(|r| media(r.url.path())).count()
+    };
+    let held = EditAnswer::Failed(Failure::HeldBack(HeldBack::IdentityBroken));
+    assert_eq!(edit(&rig).await, held);
+    assert_eq!(uploads().await, 0);
+    assert_eq!(states(server).await, [""; 0]);
+
+    rig.goes_on(pair.bob(), seen).await;
+    assert_eq!(edit(&rig).await, EditAnswer::Done);
+    assert_eq!(uploads().await, 1);
+    assert_eq!(states(server).await, ["m.room.encrypted"]);
 }
 
 /// Whoever the user has invited waits for the room's state for as long as it

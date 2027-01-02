@@ -30,6 +30,7 @@ use kyubi_core::changes::Place;
 use kyubi_core::key_pool::RowKind;
 use kyubi_core::layout::{NodeView, PanelId};
 use kyubi_core::room_sidebar::SidebarList;
+use kyubi_core::window_chrome::Edge;
 use kyubi_matrix::account::actor::AccountState;
 use kyubi_matrix::account::room_settings::LookupFor;
 use kyubi_matrix::account::rows::{
@@ -82,6 +83,24 @@ use row_notes::{MARK_GAP, Note};
 
 /// How tall a message not drawn yet is taken to be, for the scroll bar.
 pub(super) const ROW_ABOUT: f32 = 44.;
+
+/// How far a row's frame stands from the right edge of its list, and from
+/// the left where no margin is kept for boxes, in design pixels.
+pub(super) const FRAME_APART: f32 = 10.;
+
+/// How far what a row shows stands from its frame's edges, in design pixels.
+pub(super) const FRAME_PAD: f32 = 10.;
+
+/// How far the frame of a row of `view` stands from the left of its list, in
+/// design pixels: a message's and a change's alike, so that their texts
+/// start at one place (bug B1773).
+pub(super) fn frame_from(view: &str) -> f32 {
+    if view == "timeline" {
+        MESSAGE_MARGIN
+    } else {
+        FRAME_APART
+    }
+}
 
 /// The height of a panel's header.
 pub(super) const HEADER: f32 = 41.;
@@ -361,7 +380,10 @@ impl Workspace {
                 .flex()
                 .flex_col()
                 .size_full()
-                .child(self.render_timeline_header(panel, account, room, model, &room_name, cx))
+                .children(
+                    (self.merged != Some(panel))
+                        .then(|| self.render_timeline_header(panel, account, room, model, cx)),
+                )
                 .child(self.render_not_joined(p, account, room))
                 .children(self.render_knock(p, "timeline"))
                 .children(self.render_paste_ask("timeline", panel))
@@ -536,7 +558,10 @@ impl Workspace {
             .flex()
             .flex_col()
             .size_full()
-            .child(self.render_timeline_header(panel, account, room, model, &room_name, cx))
+            .children(
+                (self.merged != Some(panel))
+                    .then(|| self.render_timeline_header(panel, account, room, model, cx)),
+            )
             .child(
                 div()
                     .flex_1()
@@ -662,17 +687,21 @@ impl Workspace {
     /// keeps it (D99), and dragging it moves the panel (D100).
     ///
     /// While messages are ticked, their bar takes its place.
-    fn render_timeline_header(
+    ///
+    /// It stands in the window bar where [`Workspace::merging`] says so, and
+    /// then moves the window instead of the panel (D1223).
+    pub(super) fn render_timeline_header(
         &self,
         panel: PanelId,
         account: usize,
         room: RoomKey,
         model: &AccountModel,
-        room_name: &str,
         cx: &Context<'_, Self>,
     ) -> AnyElement {
         let t = &self.tokens;
         let p = panel.raw();
+        let room_name = &model.room_name(room);
+        let merged = self.merged == Some(panel);
         if let Some(bar) = self.render_messages_bar(p) {
             return bar;
         }
@@ -733,7 +762,7 @@ impl Workspace {
             .flex_row()
             .items_center()
             .gap(scaled(9.));
-        let grip = if alone {
+        let grip = if alone && !merged {
             let keep = keep.clone();
             self.draggable(grip, What::Panel(p), room_name.to_owned())
                 .on_click(move |event, window, cx| {
@@ -938,8 +967,14 @@ impl Workspace {
             .child(topic);
         let divider = t.divider;
         div()
-            .flex_none()
-            .h(scaled(HEADER))
+            .relative()
+            .map(|d| {
+                if merged {
+                    d.size_full()
+                } else {
+                    d.flex_none().h(scaled(HEADER))
+                }
+            })
             .child(container_query(move |size, window, _| {
                 let badge = badge.map(|(words, lock)| {
                     if header_fit::badge_words(size.width, window) {
@@ -957,9 +992,9 @@ impl Workspace {
                     .gap(scaled(9.))
                     .pl(scaled(12.))
                     .pr(scaled(8.))
-                    .border_b(OUTLINE)
-                    .border_color(divider)
-                    .child(accent)
+                    .when(!merged, |d| {
+                        d.border_b(OUTLINE).border_color(divider).child(accent)
+                    })
                     .child(grip)
                     .child(sync)
                     .children(badge)
@@ -969,9 +1004,15 @@ impl Workspace {
                             .flex()
                             .flex_row()
                             .gap(scaled(3.))
+                            .occlude()
                             .children(buttons.fitting(size.width, more, window)),
                     )
             }))
+            .children(
+                self.layout
+                    .group_of(panel)
+                    .and_then(|group| self.bar_veil(group)),
+            )
             .into_any_element()
     }
 
@@ -1697,11 +1738,19 @@ impl Workspace {
             let above = runs.get(..ix)?.iter().rposition(|r| r.goes_on)?;
             let beside = !runs.get(above)?.head;
             let above = rows.get(above)?;
-            let notes = self.row_notes(p, Reader::Eye, above, false);
-            beside.then_some(row_notes::placed(notes).sending.len())
+            beside.then(|| self.beside_readers(p, above))
         });
         let above = above.map(Option::unwrap_or_default);
         row.child(self.render_row_buttons(view, (p, account), (r, run), (named, above), cx))
+    }
+
+    /// How many notes of message `r` may stand beside its readers: how far an
+    /// edit of it is sent. A message that is being sent has no readers, so
+    /// its own note stands in their place.
+    fn beside_readers(&self, p: u64, r: &TimelineRow) -> usize {
+        let notes = row_notes::placed(self.row_notes(p, Reader::Eye, r, false));
+        let sent = matches!(r.send_state, SendState::Sending | SendState::Failed(_));
+        notes.sending.len().saturating_sub(sent.into())
     }
 
     /// Where the pointer is among the messages of panel `p`.
@@ -2006,18 +2055,8 @@ impl Workspace {
         };
         let row_group = SharedString::from(format!("{id}-{key}-row"));
         let tick = ticks.then(|| {
-            let line = if run.head {
-                1. + ROW_PAD + head_line::LINE / 2.
-            } else {
-                RUN_PAD + TEXT * BODY_LINE / 2.
-            };
-            self.message_tick(
-                p,
-                key,
-                row_group.clone(),
-                &format!("message from {}", accounts::sender_label(r)),
-                line,
-            )
+            let label = format!("message from {}", accounts::sender_label(r));
+            self.message_tick(p, key, row_group.clone(), &label)
         });
         // Drawn as selected only while the panel's list holds the keys.
         let marked = selected && shown;
@@ -2073,10 +2112,11 @@ impl Workspace {
             let (_, _, size) = HeadText::Time.face();
             let time_box = div()
                 .flex_none()
-                .w(scaled(SENDER_AVATAR))
+                .w(scaled(self.sender_margin.width()))
                 .flex()
                 .flex_row()
                 .justify_end()
+                .whitespace_nowrap()
                 .font_family(fonts::code())
                 .text_color(t.text_muted)
                 .shows(Token::TextMuted)
@@ -2086,7 +2126,12 @@ impl Workspace {
                     d.invisible()
                         .group_hover(group.clone(), gpui::Styled::visible)
                 })
-                .children(time)
+                .children(time.map(|time| {
+                    div()
+                        .flex_none()
+                        .debug_selector(|| format!("row-{p}-{key}-time-words"))
+                        .child(time)
+                }))
                 .debug_selector(|| format!("row-{p}-{key}-time"));
             self.message_time(time_box, format!("{id}-{key}-time"), account, r)
                 .into_any_element()
@@ -2098,11 +2143,11 @@ impl Workspace {
             .as_deref()
             .map(|reply| self.render_quote(reply, (p, key), (account, room)));
         let over = scaled(if quote.is_some() { QUOTE_APART } else { 0. });
-        let beside = if quote.is_some() {
-            div().flex_none().mt(over).child(beside).into_any_element()
-        } else {
-            beside
-        };
+        let beside = div()
+            .flex_none()
+            .w(scaled(self.sender_margin.width()))
+            .mt(over)
+            .child(beside);
         // One edge at most: the selection's says where the keys act, so it
         // goes before a mention's. The message being edited has the edge
         // the bar above the composer has (D250).
@@ -2161,8 +2206,8 @@ impl Workspace {
             )
             .relative()
             .w_full()
-            .pl(scaled(if ticks { MESSAGE_MARGIN } else { 10. }))
-            .pr(scaled(10.))
+            .pl(scaled(frame_from(view)))
+            .pr(scaled(FRAME_APART))
             .children(tick)
             // The rows of one run stand closer together than two people's.
             .when(first, |d| d.pt(spaced(1.)))
@@ -2180,7 +2225,7 @@ impl Workspace {
                     .group(group)
                     .relative()
                     .w_full()
-                    .px(scaled(10.))
+                    .px(scaled(FRAME_PAD))
                     .pt(spaced(if first { ROW_PAD } else { RUN_PAD }))
                     .pb(spaced(if last { ROW_PAD } else { RUN_PAD }))
                     .flex()
@@ -2188,12 +2233,18 @@ impl Workspace {
                     .when(first, |d| d.rounded_t(corner))
                     .when(last, |d| d.rounded_b(corner))
                     .when(card.is_some(), |d| {
-                        d.border(OUTLINE).border_color(if marked || edited {
-                            t.link
-                        } else if r.mention {
-                            t.accent
-                        } else {
-                            t.divider
+                        let told = marked || edited || r.mention;
+                        let edge = shape::card_edge(told, t.high_contrast);
+                        // What it keeps free inside grows with its setting
+                        // on all sides.
+                        let padding = shape::card_padding();
+                        let d = d.px(scaled(padding)).py(spaced(ROW_PAD * padding / 10.));
+                        d.border(OUTLINE).border_color(match edge {
+                            Edge::Focus if marked || edited => t.link,
+                            Edge::Focus => t.accent,
+                            Edge::Strong => t.border,
+                            Edge::Faint => t.divider,
+                            Edge::Nothing => gpui::transparent_black(),
                         })
                     })
                     .when_some(back, |d, token| d.bg(t.colour(token)).shows(token))
@@ -2221,6 +2272,7 @@ impl Workspace {
                             .flex_col()
                             .gap(scaled(ROW_GAP))
                             .line_height(relative(BODY_LINE))
+                            .debug_selector(|| format!("row-{p}-{key}-words"))
                             .children(quote)
                             .children(head)
                             .map(|content| {
@@ -2389,13 +2441,17 @@ impl Workspace {
         let edge = t.divider;
         // As wide as the marks drawn there, and drawn nowhere: the head's,
         // or those beside the text of this row and of the one above, since
-        // the buttons reach into both.
-        let own = row_notes::placed(self.row_notes(p, Reader::Eye, r, false));
-        let own = own.sending.len();
+        // the buttons reach into both. With a head or without they are as
+        // wide as the readers' column at least, so that the buttons end in
+        // one place on every message (B1770).
         let marks = match above {
             None => row_notes::marks_apart(run.late.into(), short_time(r, run)),
-            Some(above) => row_notes::marks_apart(own.max(above), None).child(row_readers::apart()),
+            Some(above) => {
+                let own = self.beside_readers(p, r);
+                row_notes::marks_apart(own.max(above), None)
+            }
         };
+        let marks = row_readers::beside(marks, above.is_some_and(|notes| notes > 0));
         container_query(move |size, window, _| {
             let buttons = if size.width < ROW_BUTTONS.to_pixels(window.rem_size()) {
                 narrow
@@ -2403,9 +2459,14 @@ impl Workspace {
                 wide
             };
             div()
-                .w_full()
+                .size_full()
                 .flex()
                 .flex_row()
+                // With their keys they are higher than the line they are on.
+                .map(|d| match as_ {
+                    ButtonsAs::Above => d.items_end(),
+                    _ => d.items_center(),
+                })
                 .justify_end()
                 .gap(scaled(MARK_GAP))
                 .child(
@@ -2429,11 +2490,7 @@ impl Workspace {
         })
         .absolute()
         // Their right edge is the head's.
-        .top(scaled(match as_ {
-            // What the message replies to stands over that line (D693).
-            ButtonsAs::OnHead { .. } if r.reply.is_some() => as_.top() + QUOTE_APART,
-            _ => as_.top(),
-        }))
+        .top(as_.top(r.reply.is_some()))
         .left(scaled(16.))
         .right(scaled(20. + row_notes::LOCK_APART))
         .w_auto()
@@ -2717,12 +2774,45 @@ impl ButtonsAs {
     /// How high the buttons are.
     const HIGH: f32 = 22.;
 
-    /// Where they start below the row's top.
-    const fn top(self) -> f32 {
+    /// How high they are where they name their keys.
+    const NAMED_HIGH: f32 = 29.;
+
+    /// Where they start below the row's top: in the middle of the line they
+    /// are on, under what the message `replies` to (D693), or right over the
+    /// message's box.
+    fn top(self, replies: bool) -> gpui::Rems {
+        let card = shape::message_cards();
+        let middle = |line: f32| scaled((line - Self::HIGH) / 2.);
+        let head = matches!(self, Self::OnHead { .. });
+        // What lies between the row's top and that of its box.
+        let over = match card {
+            Some(gap) => scaled(gap / 2.),
+            None => spaced(if head { 1. } else { 0. }),
+        };
         match self {
-            Self::OnHead { .. } => 5.,
-            Self::Above => -22.,
-            Self::OnLine => RUN_PAD + (TEXT * BODY_LINE - Self::HIGH) / 2.,
+            Self::Above => over - scaled(Self::HIGH),
+            Self::OnHead { .. } | Self::OnLine => {
+                let pad = if head || card.is_some() {
+                    ROW_PAD
+                } else {
+                    RUN_PAD
+                };
+                let line = if head {
+                    head_line::LINE
+                } else {
+                    TEXT * BODY_LINE
+                };
+                let quote = scaled(if replies { QUOTE_APART } else { 0. });
+                // Those that name their keys are higher than the gap under
+                // the quote leaves room for, and cover none of it.
+                let named = matches!(self, Self::OnHead { named: true });
+                let under = if replies && named {
+                    (Self::NAMED_HIGH - line) / 2. - ROW_GAP
+                } else {
+                    0.
+                };
+                over + spaced(pad) + quote + middle(line) + scaled(under)
+            }
         }
     }
 }

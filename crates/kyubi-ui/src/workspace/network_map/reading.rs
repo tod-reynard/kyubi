@@ -84,7 +84,9 @@ impl Workspace {
         told: Told,
         cx: &mut Context<'_, Self>,
     ) {
-        if told != Told::Ended && !self.network_map_is_looked_at() {
+        // An account that went to another profile leaves its place here.
+        let gone = self.accounts.get(index).is_none_or(|of| of.removed);
+        if told != Told::Ended && (gone || !self.network_map_is_looked_at()) {
             return;
         }
         let mut told = told;
@@ -144,9 +146,11 @@ impl Workspace {
                 if let Ok(snapshot) = answer
                     && this.network_map_is_looked_at()
                 {
-                    this.network_map.snapshots.insert(index, (window, snapshot));
-                    this.network_map_graph_told(Told::Asked, cx);
-                    cx.notify();
+                    // Most readings of a busy account find what is known.
+                    if this.take_network_snapshot(index, window, snapshot) {
+                        this.network_map_graph_told(Told::Asked, cx);
+                        cx.notify();
+                    }
                 }
                 this.network_map_told(index, Told::Ended, cx);
             });

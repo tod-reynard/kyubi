@@ -1,8 +1,14 @@
 # Plan: per-account VPN SOCKS5 proxy pools
 
-Status: **proposed** (researched 2026-12-09). No code depends on this
-plan yet. Tracked in
-[TODO.md](../../TODO.md#planned-features-and-exploratory-plans).
+Status: **built** on 2027-01-02 as
+[D1390 and D1391](../architecture.md#decision-records), which decide
+where they differ from this plan (researched 2026-12-09). What follows
+is the plan as it was: the "VPN exits" sheet is its pool, the core's
+rules are VX-1 to VX-10
+([component 234](../verification.md#234-vpn-exits)) instead of `PP-1` to
+`PP-4`, and the proxy route it asks for first has been built since.
+Neither provider was tried from inside its VPN
+([Q1580](../open-questions.md#settled-by-a-test-or-prototype)).
 
 ## Summary
 

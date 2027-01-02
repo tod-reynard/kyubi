@@ -124,6 +124,8 @@ struct State {
     waiting_sound: u64,
     /// Up to which moment of sound the card was given everything.
     given: u64,
+    /// Whether the file went on in silence, and no sound came since.
+    silent: bool,
     /// Whether there is a card.
     card: bool,
     volume: f32,
@@ -183,6 +185,7 @@ impl State {
             sounds: VecDeque::new(),
             waiting_sound: 0,
             given: 0,
+            silent: false,
             card: false,
             volume: 1.0,
             over: false,
@@ -202,6 +205,7 @@ impl State {
             picture_bytes: self.picture_bytes,
             audio: self.hears(),
             sound: time_of(self.waiting_sound),
+            silent: self.silent,
         }
     }
 
@@ -257,6 +261,7 @@ impl State {
         self.picture_bytes = 0;
         self.sounds.clear();
         self.waiting_sound = 0;
+        self.silent = false;
         self.shown = false;
         self.over = false;
     }
@@ -287,6 +292,7 @@ impl State {
                     sound,
                 };
                 self.waiting_sound += heard.left();
+                self.silent = false;
                 self.sounds.push_back(heard);
             }
             Next::End => {
@@ -342,7 +348,8 @@ impl State {
             }
             let next = self.sounds.front().map(Heard::piece);
             let silent = goes_silent(&self.waiting());
-            let until = silent_until(self.until(), self.over, behind);
+            self.silent |= silent;
+            let until = silent_until(self.until(), behind);
             match plays(self.given, next, silent, until, room) {
                 Played::Late => {
                     if let Some(late) = self.sounds.pop_front() {
@@ -989,6 +996,81 @@ mod tests {
                     now += 10_000;
                 }
                 assert_eq!(state.on_screen, Some(last));
+            }
+        }
+    }
+
+    /// A video of 3840 by 2160 with 60 pictures a second plays through at its
+    /// speed, though only five of its pictures may wait and a card is behind for
+    /// longer than they last (B1683): with sound to its end, where it ends
+    /// early, and where it pauses. None of it is left out as long as the
+    /// process gives it that far ahead, as `SOUND_AHEAD` in `c/player.c` has it.
+    /// Nor does the process have to answer at once: a picture comes only once
+    /// the card has asked again (B1870).
+    #[test]
+    fn large_pictures_never_stand_before_a_slow_card() {
+        const AHEAD: u64 = 500_000;
+        const LENGTH: u64 = SECOND;
+        let large = |at: u64| {
+            Next::Picture(Picture {
+                at: i64::try_from(at).expect("small"),
+                size: Size {
+                    width: 3840,
+                    height: 2160,
+                },
+                pixels: vec![0; 3840 * 2160 * 4],
+            })
+        };
+        for (name, silent) in [
+            ("sound to its end", LENGTH..LENGTH),
+            ("sound that ends early", SECOND / 5..LENGTH),
+            ("sound that pauses", SECOND / 5..SECOND * 4 / 5),
+        ] {
+            for behind in [0, 90_000, 200_000, 500_000] {
+                let mut state = state(true);
+                // What the process gives next: pieces of 20 milliseconds of
+                // sound, so far ahead of the pictures.
+                let (mut pictures, mut sounds) = (0_u64, 0_u64);
+                let (mut now, mut heard, mut seen) = (0, 0, 0);
+                let mut asked = true;
+                while !is_done(&state.waiting()) {
+                    while asked && asks(&state.waiting()) {
+                        let at = pictures * SECOND / 60;
+                        let next = if sounds < LENGTH && (sounds <= at + AHEAD || at >= LENGTH) {
+                            let from = sounds;
+                            sounds += 20_000;
+                            if silent.contains(&from) {
+                                continue;
+                            }
+                            sound(from, 20, 0.5)
+                        } else if at < LENGTH {
+                            pictures += 1;
+                            large(at)
+                        } else {
+                            Next::End
+                        };
+                        let is_picture = matches!(next, Next::Picture(_));
+                        state.came(next, now);
+                        if is_picture {
+                            break;
+                        }
+                    }
+                    asked = asks(&state.waiting());
+                    let mut out = [0.0; 480 * CHANNELS];
+                    state.fill(&mut out, behind, now);
+                    heard += out.iter().filter(|s| **s != 0.0).count() / CHANNELS;
+                    state.show(now);
+                    seen += usize::from(state.fresh.take().is_some());
+                    now += 10_000;
+                    assert!(
+                        now <= LENGTH + behind + 100_000,
+                        "{name}, {behind} behind: at {} of {LENGTH}",
+                        state.clock.position(now)
+                    );
+                }
+                let sound = index((LENGTH - (silent.end - silent.start)) * 48 / 1000);
+                assert_eq!(heard, sound, "{name}, {behind} behind");
+                assert!(seen >= 55, "{name}, {behind} behind: {seen} pictures");
             }
         }
     }

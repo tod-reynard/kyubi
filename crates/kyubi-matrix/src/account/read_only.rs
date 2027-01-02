@@ -284,10 +284,12 @@ fn asks(command: &Command) -> Asks<'_> {
         // Opening, reading and loading, and the actor's own housekeeping.
         | Command::OpenTimeline { .. }
         | Command::CloseTimeline { .. }
+        | Command::FetchTimelines
         | Command::Paginate { .. }
         | Command::FetchSentEvent { .. }
         | Command::LookForKey { .. }
         | Command::PrepareAttachment { .. }
+        | Command::SameFile(_)
         | Command::DiscardAttachment { .. }
         | Command::PlayAttachment { .. }
         | Command::LoadAvatars { .. }
@@ -402,9 +404,11 @@ fn asks(command: &Command) -> Asks<'_> {
         | Command::Moderation(
             ModerationCommand::Act { .. }
             | ModerationCommand::Plan { .. }
+            | ModerationCommand::CleanPicture { .. }
             | ModerationCommand::Edit { .. }
             | ModerationCommand::ResendState { .. }
             | ModerationCommand::FindMessages { .. }
+            | ModerationCommand::FindArrivals { .. }
             | ModerationCommand::DeleteMessages { .. }
             | ModerationCommand::Own { .. }
             | ModerationCommand::EditSeveral { .. }
@@ -451,8 +455,10 @@ fn asks(command: &Command) -> Asks<'_> {
         | Command::Saved(_)
         | Command::ReadKeyLoss { .. }
         | Command::CollectNetworkMap { .. }
+        | Command::LeaveNetworkMap
         | Command::WatchNetworkPulses { .. }
-        | Command::SyncNetworkMembers { .. }
+        | Command::WatchNetworkChanges { .. }
+        | Command::FetchMembers(_)
         | Command::Shutdown
         | Command::Stop { .. }
         | Command::Wake => Asks::Nothing,

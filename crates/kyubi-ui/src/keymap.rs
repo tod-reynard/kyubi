@@ -428,7 +428,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     const SENDS: &str = "(Composer && (completing || !enter_breaks)) > Input";
     // While the card of who reacted, or of the emoji, is open and no dialog
     // is.
-    const REACTED: &str = "(Timeline || ThreadPanel) && reactions_open && !Input";
+    const REACTED: &str = "(Timeline || ThreadPanel || Navigator) && reactions_open && !Input";
     // While the card of the room's topic is open, and nothing completes what
     // is typed.
     const TOPIC: &str = "Timeline && topic_open && !Input";
@@ -462,6 +462,11 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         all("secondary-k", actions::switcher::Open, "Workspace"),
         vim("space space", actions::switcher::Open, WS),
         all("ctrl-q", actions::Quit, "Workspace"),
+        all(
+            "secondary-shift-c",
+            accounts::CopyPlain::default(),
+            "Workspace",
+        ),
         // `escape` is out of reach (D569). In a field the copy of what is
         // selected there comes first, but in Vim, where `y` copies.
         kyubi("ctrl-c", actions::Escape, "Workspace"),
@@ -752,6 +757,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         bare("o", navigator::Open, NAV),
         bare("i", navigator::Write, NAV),
         bare("p", navigator::Preview, NAV),
+        // A card of the selected thing, as the messages have them on `g`.
+        bare("g m", navigator::ShowLatest, NAV),
         bare("l", navigator::Expand, NAV),
         all("right", navigator::Expand, NAV),
         bare("h", navigator::Collapse, NAV),
@@ -810,6 +817,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             accounts::composer::Paste,
             "Workspace && !Input",
         ),
+        // A field pastes plain text already where it is no composer.
+        all("secondary-shift-v", accounts::composer::PastePlain, "Input"),
         all("up", edits::EditLast, "(Composer && empty) > Input"),
         all("tab", accounts::composer::Complete, "Composer > Input"),
         all("secondary-e", accounts::composer::PickEmoji, "Composer"),
@@ -852,6 +861,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare("g x", unsent::GiveUp, row),
             bare("g shift-v", identity::VerifyIdentity, row),
             bare("g y", identity::AcceptIdentity, row),
+            bare("g shift-b", identity::BlockIdentity, row),
         ]);
     }
     for asking in [
@@ -1104,6 +1114,16 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         all("escape", message_text::Close, "MessageText > Input"),
     ]);
     rows.push(bare("y", accounts::CopyText, THREAD_ROW));
+    {
+        // Below the keys of a row: of two bindings the later one wins.
+        const ASKING: &str = "identity_blocking && !Input";
+        rows.extend([
+            all("enter", identity::ConfirmBlock, ASKING),
+            bare("y", identity::ConfirmBlock, ASKING),
+            all("escape", identity::CancelBlock, ASKING),
+            bare("n", identity::CancelBlock, ASKING),
+        ]);
+    }
     for row in [ROW, THREAD_ROW] {
         rows.extend(
             DIGITS
@@ -1370,6 +1390,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             all("alt-shift-up", person::SelectPreviousDevice, PERSON),
             bare("shift-b", person::BlockDevice::default(), PERSON),
             all("shift-delete", person::BlockDevice::default(), PERSON),
+            bare("g shift-b", person::BlockPerson, PERSON),
+            all("alt-shift-delete", person::BlockPerson, PERSON),
             all("enter", person::BlockHere, BLOCKING),
             bare("y", person::BlockHere, BLOCKING),
             all("alt-enter", person::BlockForAll, BLOCKING),
@@ -1740,6 +1762,12 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare("s", moderate::ToggleSpaceRooms, ASKING),
             all("alt-s", moderate::ToggleSpaceRooms, ASKING),
             all("alt-s", moderate::ToggleSpaceRooms, FIELD),
+            bare("d", moderate::NextDelete, ASKING),
+            all("alt-d", moderate::NextDelete, ASKING),
+            all("alt-d", moderate::NextDelete, FIELD),
+            bare("shift-d", moderate::PrevDelete, ASKING),
+            all("alt-shift-d", moderate::PrevDelete, ASKING),
+            all("alt-shift-d", moderate::PrevDelete, FIELD),
         ]);
         // What goes with an invitation to a space (`share_ahead.rs`, D1104).
         rows.extend([
@@ -1847,6 +1875,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             all("left", manage::PrevValue, LINES),
             all("enter", manage::Edit, LINES),
             bare("x", manage::TakeOff, LINES),
+            bare("p", manage::SetPicture::default(), LINES),
             bare("u", manage::Revert, LINES),
             bare("shift-u", manage::Discard, LINES),
             bare("r", manage::Refresh, LINES),
@@ -2034,6 +2063,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
                 all("alt-n", review::NextName, at),
                 all("alt-q", review::ToggleOriginalQuality, at),
                 all("alt-c", review::ConfirmFindings, at),
+                all("alt-m", review::MakeCopy, at),
                 all("alt-i", review::ToggleReplyBell, at),
                 all("alt-p", review::PlayPicture, at),
                 all("tab", review::NextControl, at),
@@ -2082,7 +2112,31 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         use crate::workspace::{
             account_actions as account, account_connection_actions as connection,
             account_deed_actions as deed, account_devices_actions as devices,
+            vpn_exits_actions as exits,
         };
+        // The lists of VPN exits, which lie over the rest of the panel.
+        const EXITS: &str = "VpnExits";
+        rows.extend(
+            [ADDING, ADD_FIELD, ADD_PASSWORD, CONNECTING, CONNECT_FIELD]
+                .into_iter()
+                .flat_map(|at| {
+                    [
+                        all("alt-m", exits::PickMullvad, at),
+                        all("alt-i", exits::PickIvpn, at),
+                        all("alt-e", exits::PickOwn, at),
+                        all("alt-v", exits::Open, at),
+                    ]
+                }),
+        );
+        rows.extend([
+            bare("m", exits::FetchMullvad, EXITS),
+            bare("shift-m", exits::ForgetMullvad, EXITS),
+            bare("i", exits::FetchIvpn, EXITS),
+            bare("shift-i", exits::ForgetIvpn, EXITS),
+            bare("o", exits::LoadFile, EXITS),
+            bare("shift-o", exits::ForgetOwn, EXITS),
+            all("escape", exits::Close, EXITS),
+        ]);
         rows.extend([ADD_FIELD, ADD_PASSWORD].into_iter().flat_map(|field| {
             [
                 all("tab", add::NextField, field),
@@ -2128,6 +2182,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare("shift-f", manager::ForgetAccount, AM),
             bare("c", account::Connection::default(), AM),
             bare("t", account::NewTorCircuit::default(), AM),
+            bare("e", account::NewExit::default(), AM),
+            bare("v", exits::Open, AM),
             bare("i", account::ToggleCircuitAddresses, AM),
             bare("p", account::Pause::default(), AM),
             bare("shift-p", account::Resume::default(), AM),
@@ -2474,6 +2530,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare("u", network_map::ToggleHulls, IN_PLAIN),
             bare("m", network_map::NextSizeMode, IN_PLAIN),
             bare("shift-m", network_map::SyncMembers, IN_PLAIN),
+            bare("shift-f", network_map::FetchSelectedMembers, IN_PLAIN),
             bare("l", network_map::CycleLabels, IN_PLAIN),
             bare("s", network_map::ToggleSignals, IN_PLAIN),
             bare("shift-s", network_map::BurstSignals, IN_PLAIN),

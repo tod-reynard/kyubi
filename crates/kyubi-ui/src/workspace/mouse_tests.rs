@@ -13,7 +13,7 @@ use gpui::{
 use gpui_component::Root;
 use kyubi_core::layout::{Axis, OpenKind, Side};
 use kyubi_matrix::account::rows::{
-    Reaction, RoomKey, RowContent, RowKey, RowReader, Shield, TimelineRow, UserKey,
+    Reaction, RoomKey, RowContent, RowKey, RowReader, SentAs, Shield, TimelineRow, UserKey,
 };
 use kyubi_settings::groups::KeymapPreset;
 
@@ -137,6 +137,12 @@ fn clipboard(cx: &mut VisualTestContext) -> String {
     item.and_then(|item| item.text()).unwrap_or_default()
 }
 
+/// The HTML beside the clipboard's text.
+fn formatted(cx: &mut VisualTestContext) -> Option<String> {
+    let text = clipboard(cx);
+    cx.update(|_, cx| crate::clipboard::html(&text, cx))
+}
+
 fn selected_row(ws: &Entity<Workspace>, p: u64, cx: &mut VisualTestContext) -> Option<RowKey> {
     cx.update(|_, cx| ws.read(cx).timeline_ui.get(&p)?.selected)
 }
@@ -216,6 +222,72 @@ fn a_drag_selects_a_messages_text(cx: &mut TestAppContext) {
     assert_eq!(clipboard(cx), "alpha", "from the composer");
     clicks(cx, from, 1);
     assert_eq!(selected_text(cx), "", "a click selects nothing");
+}
+
+/// `ctrl-c` keeps the formatting of the text a drag selected, over messages
+/// and from the composer, and `ctrl-shift-c` copies the same text without.
+/// A whole message's copy does as well, by key and plain from its menu.
+#[gpui::test]
+fn a_copy_keeps_its_formatting_unless_asked_for_plain(cx: &mut TestAppContext) {
+    let (_ws, cx, p) = room(
+        cx,
+        vec![
+            html_row(6, "alpha beta gamma", "alpha <b>beta</b> gamma"),
+            html_row(7, "- one\n- two", "<ul><li>one</li><li>two</li></ul>"),
+        ],
+    );
+    let first = bounds(cx, &format!("text-{p}-6-0"));
+    let last = bounds(cx, &format!("text-{p}-7-1"));
+    let start = point(first.left() + px(0.5), first.center().y);
+    let text = "alpha beta gamma\n\u{2022} one\n\u{2022} two";
+    let html = "<p>alpha <strong>beta</strong> gamma</p><ul><li>one</li><li>two</li></ul>";
+    drag(cx, start, point(last.right() - px(1.), last.center().y));
+    for (keys, kept) in [
+        ("ctrl-c", Some(html)),
+        ("ctrl-shift-c", None),
+        ("i ctrl-c", Some(html)),
+        ("ctrl-shift-c", None),
+    ] {
+        cx.simulate_keystrokes(keys);
+        settle(cx);
+        assert_eq!(clipboard(cx), text, "{keys}");
+        assert_eq!(formatted(cx).as_deref(), kept, "{keys}");
+    }
+    cx.simulate_keystrokes("escape");
+    settle(cx);
+
+    // One message, with nothing selected.
+    clicks(cx, start, 1);
+    assert_eq!(selected_text(cx), "");
+    let html = "alpha <strong>beta</strong> gamma";
+    for (keys, kept) in [("y", Some(html)), ("ctrl-shift-c", None)] {
+        cx.simulate_keystrokes(keys);
+        settle(cx);
+        assert_eq!(clipboard(cx), "alpha beta gamma", "{keys}");
+        assert_eq!(formatted(cx).as_deref(), kept, "{keys}");
+    }
+    cx.dispatch_action(crate::accounts::CopyText);
+    settle(cx);
+    assert!(formatted(cx).is_some());
+    cx.dispatch_action(crate::accounts::CopyPlain { message: true });
+    settle(cx);
+    assert_eq!(formatted(cx), None);
+    cx.dispatch_action(crate::accounts::CopyText);
+    settle(cx);
+    assert!(formatted(cx).is_some(), "the next copy is not plain");
+    let key = cx.update(|window, cx| {
+        let focus = window.focused(cx).expect("the timeline has the keys");
+        crate::a11y::shortcut(
+            &crate::accounts::CopyPlain { message: true },
+            &focus,
+            window,
+            cx,
+        )
+    });
+    assert!(
+        key.is_some_and(|key| key.ends_with("shift-c")),
+        "the menu names the key"
+    );
 }
 
 /// Selected text is copied as the account of the panel it is selected in,
@@ -876,6 +948,94 @@ fn a_messages_buttons_leave_its_marks_alone(cx: &mut TestAppContext) {
     settle(cx);
     assert_eq!(with_buttons(cx, p), [9], "its buttons are there too");
     assert!(found(cx, "tip").is_some(), "the shield's tooltip");
+}
+
+/// B1770: a message's buttons stand in one place on every message, in the
+/// middle of its first line and as far from its right edge, with a head or
+/// without, answering something or not, pointed at or chosen with the mouse,
+/// whether messages lie on cards or not and however far apart they are. With
+/// the keys those of one without a head end as far to the right, and lie over
+/// the message above, clear of the chosen one's words (D700).
+#[gpui::test]
+fn a_messages_buttons_have_one_place(cx: &mut TestAppContext) {
+    use super::stage_tests::Config;
+    use crate::settings::SettingsGlobal;
+
+    let said = |key: u64, words: usize| {
+        let mut row = message_row(key, false);
+        (row.time, row.sender) = (Some(1_765_000_000_000), Some(UserKey(1)));
+        row.content = RowContent::Message {
+            body: "word ".repeat(words).trim_end().to_owned(),
+            sent_as: SentAs::Text,
+        };
+        row
+    };
+    for look in [
+        "",
+        r#""appearance.shape.spacing": 200"#,
+        r#""appearance.shape.message_cards": true"#,
+        r#""appearance.shape.message_cards": true, "appearance.shape.message_gaps": 20"#,
+    ] {
+        let config = Config::new(&[]);
+        config.write("settings.jsonc", &format!("{{ {look} }}"));
+        let settings = config.load();
+        cx.update(|cx| cx.set_global(SettingsGlobal(settings)));
+        // The first has a head, and the others none: of one line, of several,
+        // and one that somebody read.
+        let mut read = said(4, 2);
+        read.readers.push(RowReader {
+            person: person(11, Some("Ren"), "@ren:example.org"),
+            at: None,
+        });
+        let (ws, cx, p) = room(cx, vec![said(1, 2), said(2, 2), said(3, 300), read]);
+        cx.simulate_resize(size(px(1000.), px(900.)));
+        ws.update_in(cx, Workspace::apply_appearance);
+        settle(cx);
+        let mut places = Vec::new();
+        for row in 1..=4 {
+            let frame = bounds(cx, &format!("row-{p}-{row}-frame"));
+            let line = if row == 1 { "head" } else { "time" };
+            let line = bounds(cx, &format!("row-{p}-{row}-{line}"));
+            assert_eq!(
+                found(cx, &format!("row-{p}-{row}-head")).is_some(),
+                row == 1
+            );
+            for chosen in [false, true] {
+                let at = point(frame.left() + px(60.), frame.bottom() - px(3.));
+                point_at(cx, at);
+                if chosen {
+                    clicks(cx, at, 1);
+                }
+                let buttons = bounds(cx, &format!("row-buttons-{p}-{row}"));
+                let case = format!("{look}, row {row}, {chosen}: {buttons:?} in {frame:?}");
+                // Without a head the time's place is as high as the message.
+                let middle = line.top() + line.size.height.min(px(20.)) / 2.;
+                let off = f32::from(buttons.center().y - middle).abs();
+                assert!(off <= 1.5, "{case}: on its first line, {line:?}");
+                places.push((f32::from(frame.right() - buttons.right()), case));
+            }
+        }
+        for row in 2..=4 {
+            let before = bounds(cx, &format!("row-{p}-{}-frame", row - 1));
+            point_at(cx, before.center());
+            clicks(
+                cx,
+                point(before.left() + px(60.), before.bottom() - px(3.)),
+                1,
+            );
+            cx.simulate_keystrokes("j");
+            settle(cx);
+            let frame = bounds(cx, &format!("row-{p}-{row}-frame"));
+            let buttons = bounds(cx, &format!("row-buttons-{p}-{row}"));
+            let case = format!("{look}, row {row}, by key: {buttons:?} in {frame:?}");
+            assert!(buttons.bottom() <= frame.top() + px(1.), "{case}");
+            places.push((f32::from(frame.right() - buttons.right()), case));
+        }
+        let (first, _) = places[0].clone();
+        for (place, case) in places {
+            assert!((place - first).abs() <= 1., "{case}: {place}, not {first}");
+        }
+    }
 }
 
 /// A drag over a text file in the media viewer selects of it, and the copy is

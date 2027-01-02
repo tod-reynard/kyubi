@@ -653,6 +653,8 @@ fn edits() -> Vec<Edit> {
     let mut all = vec![
         Edit::Name,
         Edit::Topic,
+        Edit::Picture,
+        Edit::Addresses,
         Edit::Encrypt,
         Edit::Listed(true),
         Edit::Listed(false),
@@ -680,15 +682,15 @@ fn warning(edit: Edit) -> Option<Warning> {
             History::World => Some(Warning::AnyoneReads),
             History::Shared | History::Invited | History::Joined | History::Other => None,
         },
-        Edit::Name | Edit::Topic | Edit::Listed(_) => None,
+        Edit::Name | Edit::Topic | Edit::Picture | Edit::Addresses | Edit::Listed(_) => None,
     }
 }
 
 /// Whether the room is known to be that way already. Nobody can tell that of
-/// a name or a topic, which the step is not given.
+/// a name, a topic, a picture or addresses, which the step is not given.
 fn is_so_already(edit: Edit, now: RoomNow) -> bool {
     match edit {
-        Edit::Name | Edit::Topic => false,
+        Edit::Name | Edit::Topic | Edit::Picture | Edit::Addresses => false,
         Edit::Encrypt => now.encrypted,
         Edit::Join(rule) => now.join == rule,
         Edit::History(history) => now.history == history,

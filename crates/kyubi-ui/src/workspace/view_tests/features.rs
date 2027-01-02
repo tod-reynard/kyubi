@@ -27,7 +27,7 @@ use crate::snapshot::{FeatureRowSnap, ModelSnap};
 use crate::views::ViewKind;
 
 /// A module whose hooks note what they hear of rooms.
-mod listener {
+pub(in crate::workspace) mod listener {
     use std::cell::RefCell;
 
     use gpui::App;
@@ -91,7 +91,7 @@ mod listener {
     }
 
     /// The module.
-    pub(super) struct Listener;
+    pub(in crate::workspace) struct Listener;
 
     impl FeatureModule for Listener {
         fn id(&self) -> ModuleId {

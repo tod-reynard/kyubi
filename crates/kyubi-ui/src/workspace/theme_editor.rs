@@ -10,13 +10,13 @@
 //! - **A change is a draft first** ([`Draft`]): it is drawn at once, over
 //!   everything else, and in no file until it is saved. It outlives the
 //!   panel, not the window.
-//! - **Saving writes the user's own theme.** A value goes to the theme that
-//!   its part comes from. A theme that comes with Kyubi gets a file of the
-//!   user's own first, which extends it and holds only what was changed. The
-//!   user's own setting for the same value, which would win over the theme,
-//!   goes.
+//! - **Saving writes the chosen theme**, and no other, also where a part is
+//!   taken from another theme, which the chosen one then says itself (D1210).
+//!   A theme that comes with Kyubi gets a file of the user's own first, which
+//!   extends it and holds only what was changed. The user's own setting for
+//!   the same value, which would win over the theme, goes.
 //! - **What a theme can't say is a setting** and is saved at once: the theme
-//!   itself, light or dark, the contrast, and which theme a part is from.
+//!   itself, light or dark, and the contrast.
 //!
 //! How it is drawn is `theme_editor_view.rs`; pointing at a colour in the
 //! window is `pointing.rs`.
@@ -39,8 +39,8 @@ use kyubi_settings::edit::EditOp;
 use kyubi_settings::shape::{Choice, Shape};
 use kyubi_settings::store::{Context as SettingsContext, Origin};
 use kyubi_settings::theme::{
-    Change, Colour, Given, NO_PICTURE, NewTheme, PICTURE, Part, SchemeKind, Token, free_theme_id,
-    names_in_themes, save_theme, set_aside,
+    Change, Colour, Given, NO_PICTURE, NewTheme, PICTURE, Part, SchemeKind, Taken, Token,
+    free_theme_id, names_in_themes, save_theme, set_aside,
 };
 use kyubi_settings::write::{Edit as SettingsEdit, Target};
 use serde_json::Value;
@@ -636,17 +636,28 @@ impl Workspace {
         to_rgb(self.tokens.colour(token)).into()
     }
 
-    /// The setting that says which theme the shown tab's part comes from.
-    pub(super) const fn theme_from_key(&self) -> &'static str {
+    /// The part that the shown tab has.
+    pub(super) const fn theme_part(&self) -> Taken {
         use kyubi_core::appearance::ThemeMode;
         match (self.theme_editor.tab, self.mode) {
-            (TabArg::Colours, ThemeMode::Light) => from_key(None, true),
-            (TabArg::Colours, ThemeMode::Dark) => from_key(None, false),
-            (TabArg::Shape, _) => from_key(Some(Part::Shape), false),
-            (TabArg::Text, _) => from_key(Some(Part::Fonts), false),
-            (TabArg::Icons, _) => from_key(Some(Part::Icons), false),
-            (TabArg::Window, _) => from_key(Some(Part::Window), false),
+            (TabArg::Colours, ThemeMode::Light) => Taken::LightColours,
+            (TabArg::Colours, ThemeMode::Dark) => Taken::DarkColours,
+            (TabArg::Shape, _) => Taken::Of(Part::Shape),
+            (TabArg::Text, _) => Taken::Of(Part::Fonts),
+            (TabArg::Icons, _) => Taken::Of(Part::Icons),
+            (TabArg::Window, _) => Taken::Of(Part::Window),
         }
+    }
+
+    /// The theme that `taken` comes from, empty for the chosen one: what the
+    /// user's settings say, or else the chosen theme. The draft is left out.
+    fn theme_taken_from(&self, taken: Taken, cx: &App) -> String {
+        let wanted = Wanted::of(self.window_profile(), cx);
+        let users = wanted.takes().find(|(part, _)| *part == taken);
+        users.map_or_else(
+            || library::library().said(wanted.appearance.theme.as_str(), taken),
+            |(_, id)| id.to_owned(),
+        )
     }
 
     /// The setting `key` as the editor shows it, with the draft over it.
@@ -672,7 +683,18 @@ impl Workspace {
     /// The setting behind a line that is no colour.
     pub(super) fn theme_line_setting(&self, line: Line, cx: &App) -> Option<SettingNow> {
         match line {
-            Line::From => self.theme_setting(self.theme_from_key(), cx),
+            Line::From => {
+                let taken = self.theme_part();
+                let drafted = self.theme_editor.draft.take(taken);
+                let now = self.theme_setting(taken.key(), cx)?;
+                let from = drafted.map(str::to_owned);
+                let from = from.unwrap_or_else(|| self.theme_taken_from(taken, cx));
+                Some(SettingNow {
+                    value: from.into(),
+                    changed: drafted.is_some(),
+                    ..now
+                })
+            }
             Line::Setting(key) => self.theme_setting(key, cx),
             Line::Colour(_) => None,
         }
@@ -893,7 +915,7 @@ impl Workspace {
         }
         let key = match line {
             Line::Setting(key) => key,
-            Line::From | Line::Colour(_) => self.theme_from_key(),
+            Line::From | Line::Colour(_) => self.theme_part().key(),
         };
         let value = cx.try_global::<SettingsGlobal>().and_then(|settings| {
             let meta = settings.0.registry().get(key)?;
@@ -917,7 +939,8 @@ impl Workspace {
         cx: &mut Context<'_, Self>,
     ) {
         let look = self.look();
-        let plain = Wanted::of(self.window_profile(), cx).colour(look, token, cx);
+        let takes = self.theme_editor.draft.takes_alone();
+        let plain = Wanted::drawn(self.window_profile(), &takes, cx).colour(look, token, cx);
         let colour = colour.filter(|colour| *colour != plain);
         self.theme_editor
             .draft
@@ -929,8 +952,8 @@ impl Workspace {
         self.redraw_theme(moving && surface, window, cx);
     }
 
-    /// Changes a setting that a theme gives, in the draft, or says at once
-    /// which theme a part comes from. Gives whether it did.
+    /// Changes a setting that a theme gives, or the theme that a part is taken
+    /// from, in the draft. Gives whether it did.
     fn change_setting(
         &mut self,
         line: Line,
@@ -939,9 +962,7 @@ impl Workspace {
         cx: &mut Context<'_, Self>,
     ) -> bool {
         let Line::Setting(key) = line else {
-            let from = value.as_str().filter(|id| !id.is_empty());
-            let said = "The part comes from the theme you chose";
-            return self.save_look(&[(self.theme_from_key(), from)], said, window, cx);
+            return self.take_theme_part(value.as_str().unwrap_or_default(), window, cx);
         };
         let Some(settings) = cx.try_global::<SettingsGlobal>().map(|s| &s.0) else {
             self.refuse_theme("no settings are loaded", cx);
@@ -960,6 +981,37 @@ impl Workspace {
             Some(value) != plain.as_ref() && !(bare(value) && plain.as_ref().is_some_and(bare))
         });
         self.theme_editor.draft.set(key, value);
+        self.redraw_theme(false, window, cx);
+        true
+    }
+
+    /// Takes the shown tab's part from the theme `id`, or with an empty one
+    /// from the chosen theme alone, in the draft. Gives whether it did.
+    fn take_theme_part(
+        &mut self,
+        id: &str,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> bool {
+        let taken = self.theme_part();
+        let profile = self.window_profile();
+        let holder = cx
+            .try_global::<SettingsGlobal>()
+            .and_then(|settings| held_by(&settings.0, profile, taken.key()));
+        if let Some(holder) = holder {
+            self.refuse_theme(format!("{holder} holds this value"), cx);
+            return false;
+        }
+        if !id.is_empty() && library::library().named(id).is_none() {
+            self.refuse_theme(format!("there is no theme called {id}"), cx);
+            return false;
+        }
+        // What the chosen theme has anyway is not taken from it.
+        let wanted = Wanted::of(profile, cx);
+        let id = Some(id).filter(|id| *id != wanted.appearance.theme.as_str());
+        let id = id.unwrap_or_default().to_owned();
+        let id = Some(id).filter(|id| *id != self.theme_taken_from(taken, cx));
+        self.theme_editor.draft.set_take(taken, id);
         self.redraw_theme(false, window, cx);
         true
     }
@@ -1153,8 +1205,10 @@ impl Workspace {
                 self.theme_editor.draft.set(key, None);
                 self.redraw_theme(false, window, cx);
             }
-            line @ Line::From => {
-                self.change_setting(line, "".into(), window, cx);
+            Line::From => {
+                let taken = self.theme_part();
+                self.theme_editor.draft.set_take(taken, None);
+                self.redraw_theme(false, window, cx);
             }
         }
     }
@@ -1171,20 +1225,30 @@ impl Workspace {
         });
     }
 
-    /// The theme that each change belongs to: the one its part comes from.
-    pub(super) fn theme_targets(&self, cx: &App) -> BTreeMap<String, Vec<Change>> {
-        let wanted = Wanted::of(self.window_profile(), cx);
-        let mut targets: BTreeMap<String, Vec<Change>> = BTreeMap::new();
-        for change in self.theme_editor.draft.changes() {
-            let theme = wanted.theme_of(change_from_key(&change));
-            targets.entry(theme.to_owned()).or_default().push(change);
-        }
-        targets
+    /// The parts that the user's settings take from other themes and that
+    /// saving moves into the chosen theme, each with that theme's id. Those
+    /// that the draft changes, and those that something holds, are left out.
+    pub(super) fn theme_moves(&self, cx: &App) -> Vec<(Taken, String)> {
+        let Some(settings) = cx.try_global::<SettingsGlobal>() else {
+            return Vec::new();
+        };
+        let profile = self.window_profile();
+        let wanted = Wanted::of(profile, cx);
+        let moved = wanted.takes().filter(|(taken, _)| {
+            self.theme_editor.draft.take(*taken).is_none()
+                && held_by(&settings.0, profile, taken.key()).is_none()
+        });
+        moved.map(|(taken, id)| (taken, id.to_owned())).collect()
+    }
+
+    /// Whether there is anything to save in the chosen theme.
+    pub(super) fn theme_can_save(&self, cx: &App) -> bool {
+        !self.theme_editor.draft.is_empty() || !self.theme_moves(cx).is_empty()
     }
 
     /// `theme_editor::SaveAsNew`: asks for the name.
     fn name_theme(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        if self.theme_editor.draft.is_empty() {
+        if !self.theme_can_save(cx) {
             self.refuse_theme("there are no changes to save", cx);
             return;
         }
@@ -1194,22 +1258,20 @@ impl Workspace {
         self.fill_theme_field(("", "What is it called?"), label, window, cx);
     }
 
-    /// `theme_editor::Save`: writes the changes into the user's own themes,
-    /// or, with a name, into a new one that extends the theme they belong
-    /// to, and uses that. Gives whether all of them were saved.
+    /// `theme_editor::Save`: writes the changes into the chosen theme, or,
+    /// with a name, into a new one that extends it, and uses that. So go the
+    /// parts that only the user's settings took from other themes until now
+    /// (D1210). Gives whether it was saved.
     fn save_theme(
         &mut self,
         name: Option<&str>,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> bool {
-        let targets = self.theme_targets(cx);
-        let refusal = if targets.is_empty() {
+        let refusal = if !self.theme_can_save(cx) {
             Some("there are no changes to save")
         } else if name.is_some_and(str::is_empty) {
             Some("a new theme needs a name")
-        } else if name.is_some() && targets.len() > 1 {
-            Some("the changes belong to several themes; save them there first")
         } else {
             None
         };
@@ -1225,64 +1287,69 @@ impl Workspace {
             settings.config_dir().to_path_buf(),
             settings.new_file_format(),
         );
+        let wanted = Wanted::of(self.window_profile(), cx);
+        let source = wanted.appearance.theme.as_str();
         let library = library::of_config(&config);
-        let mut saved = Vec::new();
-        let mut failed = None;
-        let mut copied = false;
-        for (source, changes) in &targets {
-            let Some(theme) = library.named(source) else {
-                failed = Some(format!("there is no theme called {source}"));
-                break;
-            };
-            let id = name.map_or_else(
-                || source.clone(),
-                |name| {
-                    let there = names_in_themes(&config);
-                    let listed = library.listed().into_iter().map(|t| t.id.as_str());
-                    let taken: Vec<&str> = listed.chain(there.iter().map(String::as_str)).collect();
-                    free_theme_id(name, &taken)
-                },
-            );
-            let new = NewTheme {
-                name: name.unwrap_or(&theme.name),
-                extends: Some(source),
-                format,
-            };
-            copied |= !theme.own;
-            match save_theme(&config, &id, new, changes) {
-                Ok(_) => saved.push((id, name.unwrap_or(&theme.name).to_owned())),
-                Err(why) => {
-                    failed = Some(why.to_string());
-                    break;
-                }
-            }
-        }
-        // As many targets as were saved, which are the first of them.
-        let done: Vec<Change> = targets.into_values().take(saved.len()).flatten().collect();
-        library::load(&config);
-        let cleared = self.clear_own_values(&done, cx);
-        for change in &done {
-            self.theme_editor.draft.forget(change);
-        }
-        let used = match (name, saved.first()) {
-            (Some(_), Some((id, _))) => self.use_new_theme(id, &done, window, cx),
-            _ => true,
+        let Some(theme) = library.named(source) else {
+            self.refuse_theme(format!("there is no theme called {source}"), cx);
+            return false;
         };
+        let called = name.unwrap_or(&theme.name).to_owned();
+        let id = name.map_or_else(
+            || source.to_owned(),
+            |name| {
+                let there = names_in_themes(&config);
+                let listed = library.listed().into_iter().map(|t| t.id.as_str());
+                let taken: Vec<&str> = listed.chain(there.iter().map(String::as_str)).collect();
+                free_theme_id(name, &taken)
+            },
+        );
+        let new = NewTheme {
+            name: &called,
+            extends: Some(source),
+            format,
+        };
+        let draft = &self.theme_editor.draft;
+        let mut takes = self.theme_moves(cx);
+        takes.extend(Taken::ALL.into_iter().filter_map(|taken| {
+            let id = draft.take(taken)?;
+            Some((taken, id.to_owned()))
+        }));
+        let copied = !theme.own;
+        let mut done = draft.changes();
+        let taking = library.taking(source, name.is_some(), &takes, draft);
+        let changes: Vec<Change> = taking.into_iter().chain(done.iter().cloned()).collect();
+        if let Err(why) = save_theme(&config, &id, new, &changes, library.here()) {
+            self.status = Some(StatusLine::failed(format!(
+                "The theme was not saved: {why}"
+            )));
+            self.theme_editor_acted(cx);
+            return false;
+        }
+        library::load(&config);
+        done.extend(
+            takes
+                .into_iter()
+                .map(|(taken, id)| Change::From(taken, Some(id))),
+        );
+        let cleared = self.clear_own_values(&done, cx);
+        self.theme_editor.draft = Draft::default();
+        let used = name.is_none()
+            || self.save_look(&[("appearance.colours.theme", Some(&id))], "", window, cx);
         self.settings_written(window, cx);
         self.redraw_theme(false, window, cx);
-        let names: Vec<&str> = saved.iter().map(|(_, name)| name.as_str()).collect();
-        let names = names.join(" and ");
-        self.status = Some(match (failed, name) {
-            (Some(why), _) => StatusLine::failed(format!("The theme was not saved: {why}")),
-            (None, Some(_)) if !used => StatusLine::failed(format!(
-                "Saved as the theme {names}, which could not be chosen"
+        self.status = Some(match name {
+            Some(_) if !used => StatusLine::failed(format!(
+                "Saved as the theme {called}, which could not be chosen"
             )),
-            (None, Some(_)) => format!("Saved as the theme {names}, which is used now").into(),
-            (None, None) => {
+            Some(_) => format!("Saved as the theme {called}, which is used now").into(),
+            None => {
                 let mut line = if copied {
-                    format!("Saved as your own {names}, which is used in place of the built-in one")
+                    format!(
+                        "Saved as your own {called}, which is used in place of the built-in one"
+                    )
                 } else {
-                    format!("Saved in your theme {names}")
+                    format!("Saved in your theme {called}")
                 };
                 match cleared {
                     Ok(true) => line.push_str(". Your own settings for the same values are gone"),
@@ -1296,7 +1363,7 @@ impl Workspace {
             }
         });
         self.theme_editor_acted(cx);
-        self.theme_editor.draft.is_empty()
+        true
     }
 
     /// Takes the user's own values for what `done` changed out of the
@@ -1323,6 +1390,11 @@ impl Workspace {
                     Change::Setting(key, _) => {
                         own.entry((*key).to_owned()).or_default();
                     }
+                    Change::From(taken, _) => {
+                        own.entry(taken.key().to_owned()).or_default();
+                    }
+                    // Which no setting has by itself.
+                    Change::NoIdentity(_) => {}
                 }
             }
             for (key, tokens) in own {
@@ -1370,34 +1442,6 @@ impl Workspace {
         .map_err(|e| e.to_string())
     }
 
-    /// Uses the new theme `id` where the theme it extends was used for what
-    /// `done` changed: as the chosen theme, or for the parts it was taken
-    /// for.
-    fn use_new_theme(
-        &mut self,
-        id: &str,
-        done: &[Change],
-        window: &mut Window,
-        cx: &mut Context<'_, Self>,
-    ) -> bool {
-        let wanted = Wanted::of(self.window_profile(), cx);
-        let mut keys: Vec<&str> = done
-            .iter()
-            .map(|change| {
-                let key = change_from_key(change);
-                if wanted.takes_from_another(key) {
-                    key
-                } else {
-                    "appearance.colours.theme"
-                }
-            })
-            .collect();
-        keys.sort_unstable();
-        keys.dedup();
-        let look: Vec<(&str, Option<&str>)> = keys.iter().map(|key| (*key, Some(id))).collect();
-        self.save_look(&look, "", window, cx)
-    }
-
     /// `theme_editor::PutAside`: moves the user's own copy of the theme in
     /// use out of the way. Its files stay, in `themes/.aside`.
     fn put_theme_aside(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
@@ -1407,7 +1451,7 @@ impl Workspace {
         };
         let config = settings.config_dir().to_path_buf();
         let wanted = Wanted::of(self.window_profile(), cx);
-        let id = wanted.theme_of(self.theme_from_key()).to_owned();
+        let id = wanted.appearance.theme.as_str().to_owned();
         let library = library::of_config(&config);
         let Some(theme) = library.named(&id).filter(|theme| theme.own) else {
             self.refuse_theme("the theme is not your own", cx);
@@ -1430,8 +1474,8 @@ impl Workspace {
             )
         } else {
             let mut look = vec![("appearance.colours.theme", Some(KYUBI))];
-            look.retain(|_| wanted.appearance.theme.as_str() == id);
-            look.extend(wanted.taken_from(&id).map(|key| (key, None)));
+            let taken = wanted.takes().filter(|(_, from)| *from == id);
+            look.extend(taken.map(|(taken, _)| (taken.key(), None)));
             self.save_look(&look, "", window, cx);
             format!("Your theme {name} is put aside, in themes/.aside")
         };
@@ -1468,22 +1512,19 @@ impl Workspace {
     }
 
     /// Whether the selected value has a change to take back.
-    pub(super) fn theme_can_reset(&self, cx: &App) -> bool {
+    pub(super) fn theme_can_reset(&self) -> bool {
         let draft = &self.theme_editor.draft;
         match self.theme_editor.selected() {
             Line::Colour(token) => draft.colour(scheme_of(self.look()), token).is_some(),
             Line::Setting(key) => draft.setting(key).is_some(),
-            Line::From => {
-                let now = self.theme_setting(self.theme_from_key(), cx);
-                now.is_some_and(|now| now.held.is_none() && now.value != "")
-            }
+            Line::From => draft.take(self.theme_part()).is_some(),
         }
     }
 
-    /// Whether the theme of the shown tab is the user's own.
+    /// Whether the chosen theme is the user's own.
     pub(super) fn theme_shown_own(&self, cx: &App) -> bool {
         let wanted = Wanted::of(self.window_profile(), cx);
-        let id = wanted.theme_of(self.theme_from_key());
+        let id = wanted.appearance.theme.as_str();
         library::library().named(id).is_some_and(|theme| theme.own)
     }
 
@@ -1495,7 +1536,7 @@ impl Workspace {
     /// The editor's panel in the semantic snapshot.
     pub(super) fn theme_editor_snap(&self, cx: &App) -> ThemeEditorSnap {
         let wanted = Wanted::of(self.window_profile(), cx);
-        let id = wanted.theme_of(self.theme_from_key());
+        let id = wanted.appearance.theme.as_str();
         let library = library::library();
         let theme = library.named(id);
         let editor = &self.theme_editor;
@@ -1557,37 +1598,10 @@ impl Workspace {
     }
 }
 
-/// The setting that says which theme a part comes from; the colours of the
-/// light or the dark look where it is no other part.
-const fn from_key(part: Option<Part>, light: bool) -> &'static str {
-    match (part, light) {
-        (None, true) => "appearance.from.light_colours",
-        (None, false) => "appearance.from.dark_colours",
-        (Some(Part::Shape), _) => "appearance.from.shape",
-        (Some(Part::Fonts), _) => "appearance.from.fonts",
-        (Some(Part::Icons), _) => "appearance.from.icons",
-        (Some(Part::Window), _) => "appearance.from.window",
-    }
-}
-
-/// The setting that says which theme the part of a change comes from.
-fn change_from_key(change: &Change) -> &'static str {
-    match change {
-        Change::Colour(kind, ..) => from_key(
-            None,
-            matches!(kind, SchemeKind::Light | SchemeKind::LightHighContrast),
-        ),
-        Change::Setting(key, _) => {
-            let given = Given::ALL.iter().find(|given| given.key == *key);
-            from_key(given.map(|given| given.part), false)
-        }
-    }
-}
-
 /// The theme editor in the semantic snapshot.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ThemeEditorSnap {
-    /// The id of the theme the tab's part comes from.
+    /// The id of the chosen theme, which saving writes.
     pub theme: String,
     /// Whether that is the user's own.
     pub own: bool,

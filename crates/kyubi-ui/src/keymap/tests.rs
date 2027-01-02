@@ -204,6 +204,8 @@ fn the_kyubi_preset_has_the_chords_of_d119() {
             ("enter", "timeline::Reply"),
             ("r", "timeline::PickReaction"),
             ("y", "timeline::CopyText"),
+            ("secondary-shift-c", "timeline::CopyPlain"),
+            ("secondary-shift-v", "composer::PastePlain"),
         ] {
             assert!(
                 rows.iter()

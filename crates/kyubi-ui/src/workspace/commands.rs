@@ -8,14 +8,16 @@
 //! showing the navigator that an account or a space is chosen in, and
 //! saving the theme mode the palette offers.
 
-use gpui::{App, BorrowAppContext as _, Context, Window};
+use gpui::{Action, App, BorrowAppContext as _, Context, Window};
 use kyubi_core::appearance::ZoomStep;
 use kyubi_core::layout::{
     Axis, Layout, NodeId, NodeView, Region, SidebarAnswer, SidebarEdit, Visibility,
 };
 use kyubi_core::replied::ReplyBell;
+use kyubi_core::vpn_exits::FetchLists;
 use kyubi_matrix::account::actor::Tab;
 use kyubi_matrix::account::rows::RowThread;
+use kyubi_matrix::storage::exits::ExitSource;
 use kyubi_settings::Setting as _;
 use kyubi_settings::edit::EditOp;
 use kyubi_settings::groups::AppearanceFrom;
@@ -59,6 +61,12 @@ const CONTRAST_KEY: &str = "appearance.colours.contrast";
 const DIRECTIONS: [Towards; 4] = [Towards::Left, Towards::Down, Towards::Up, Towards::Right];
 
 impl Workspace {
+    /// `action` was run from the palette, which lists it first from now on
+    /// (D334).
+    pub(crate) fn ran_from_palette(&mut self, action: &dyn Action) {
+        self.recent.ran(action);
+    }
+
     /// What the palette can name now, to open on `listing` with `query`
     /// already typed, if one is given.
     pub(super) fn palette_offer(&self, query: Option<&str>, listing: Listing, cx: &App) -> Offer {
@@ -115,6 +123,7 @@ impl Workspace {
             query: query.map(str::to_owned),
             tokens: self.tokens.clone(),
             listing,
+            recent: self.recent.clone(),
             profiles,
             layouts: self.session.layouts.names(),
             themes: self.other_themes(cx),
@@ -129,6 +138,7 @@ impl Workspace {
                 .filter(|i| self.uses_tor(*i))
                 .map(|i| i + 1)
                 .collect(),
+            with_exit: self.accounts_with_exits(cx),
             pausable: (0..self.accounts.len())
                 .filter(|i| self.can_pause(*i))
                 .map(|i| i + 1)
@@ -404,15 +414,12 @@ impl Workspace {
         );
         needs(self.privacy_account().is_some(), &["privacy::Check"]);
         needs(self.theme_can_fix(), &["theme_editor::Fix"]);
-        needs(self.theme_can_reset(cx), &["theme_editor::Reset"]);
+        needs(self.theme_can_reset(), &["theme_editor::Reset"]);
         needs(
-            self.theme_unsaved() > 0,
-            &[
-                "theme_editor::UndoAll",
-                "theme_editor::Save",
-                "theme_editor::SaveAsNew",
-            ],
+            self.theme_can_save(cx),
+            &["theme_editor::Save", "theme_editor::SaveAsNew"],
         );
+        needs(self.theme_unsaved() > 0, &["theme_editor::UndoAll"]);
         needs(self.theme_shown_own(cx), &["theme_editor::PutAside"]);
         needs(
             self.privacy_account()
@@ -435,6 +442,17 @@ impl Workspace {
         needs(
             (0..self.accounts.len()).any(|i| self.reroutes.left_stopped(i)),
             &["account::ConnectAsBefore"],
+        );
+        for (source, forget) in [
+            (ExitSource::Mullvad, "vpn_exits::ForgetMullvad"),
+            (ExitSource::Ivpn, "vpn_exits::ForgetIvpn"),
+            (ExitSource::Own, "vpn_exits::ForgetOwn"),
+        ] {
+            needs(self.exits.facts(source).is_some(), &[forget]);
+        }
+        needs(
+            self.may_fetch_exits(cx) == FetchLists::WhenAsked,
+            &["vpn_exits::FetchMullvad", "vpn_exits::FetchIvpn"],
         );
         needs(
             self.relays_on_page(panel.raw(), cx).is_some(),
@@ -539,6 +557,7 @@ impl Workspace {
         needs(manage.save, &["manage::Save", "manage::Discard"]);
         needs(manage.revert, &["manage::Revert"]);
         needs(manage.take_off, &["manage::TakeOff"]);
+        needs(manage.picture, &["manage::SetPicture"]);
         needs(manage.resend, &["manage::ResendState"]);
         needs(
             self.room_in_focus().is_some(),
@@ -599,6 +618,7 @@ impl Workspace {
             &["person::SelectNextDevice", "person::SelectPreviousDevice"],
         );
         needs(person.blocks, &["person::BlockDevice"]);
+        needs(person.blocks_all, &["person::BlockPerson"]);
         needs(person.asks_all, &["person::BlockForAll"]);
         needs(person.asks_others, &["person::BlockForOthers"]);
         needs(self.mutual_selected(), &["person::OpenRoom"]);
@@ -682,6 +702,7 @@ impl Workspace {
         let (told, about_one) = self.identity_told();
         needs(told, &["timeline::AcceptIdentity"]);
         needs(about_one, &["timeline::VerifyIdentity"]);
+        needs(self.identity_blocks(), &["timeline::BlockIdentity"]);
         needs(self.source_to_copy().is_some(), &["timeline::CopySource"]);
         let (redacted, others) = self.redaction_offered();
         needs(redacted, &["source::ToggleRealText"]);

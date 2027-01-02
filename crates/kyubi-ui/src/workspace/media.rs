@@ -411,10 +411,10 @@ impl Workspace {
             self.find_message(action.panel, action.row)
                 .and_then(|(_, account, room, row)| {
                     let file = file_of(row).ok_or("Refused: the message has no file")?;
-                    Ok((account, room, file.file))
+                    Ok(((account, room, file.file), file.bytes))
                 });
-        let place = match found {
-            Ok(place) => place,
+        let (place, bytes) = match found {
+            Ok(found) => found,
             Err(why) => return self.say(why, cx),
         };
         self.status = None;
@@ -463,7 +463,7 @@ impl Workspace {
                 }
             });
         });
-        let what = What::Save { name };
+        let what = What::Save { name, bytes };
         let listed = self.begin_task(Some(account), what, vec![About::Unnamed], None, cx);
         let saving = Saving {
             step: Step::Fetching,

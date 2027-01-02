@@ -33,6 +33,7 @@ fn inventory_collects_every_first_setting() {
         "appearance.size.zoom",
         "controls.keyboard.preset",
         "controls.keyboard.hint_alphabet",
+        "controls.keyboard.which_key_delay",
         "accounts.names.tag",
         "accounts.connection.start_mode",
         "accounts.connection.idle_pause_minutes",
@@ -59,11 +60,23 @@ fn inventory_collects_every_first_setting() {
         "privacy.media.check_own",
         "privacy.media.mark_exposed",
         "privacy.activity.read_receipts",
+        "privacy.media.share_downloads",
+        "privacy.people.other_accounts",
+        "messages.media_limits.auto_mb",
+        "messages.media_limits.largest_mb",
+        "messages.media_limits.svg_mb",
+        "messages.media_limits.svg_seconds",
+        "messages.media_limits.text_preview_kb",
+        "messages.media_limits.text_mb",
+        "advanced.decoding.at_once",
+        "advanced.decoding.ready",
+        "advanced.decoding.ready_minutes",
         "privacy.attachments.strip",
         "privacy.attachments.original_quality",
         "privacy.attachments.filename_mode",
         "privacy.attachments.unstrippable",
         "privacy.attachments.review",
+        "privacy.attachments.forward_without_copying",
         "privacy.screen_capture.exclude",
         "privacy.clipboard.secret_clear_secs",
         "privacy.clipboard.mark_messages",
@@ -84,6 +97,11 @@ fn inventory_collects_every_first_setting() {
         "network.connections.ipv4_only",
         "network.connections.key_exchange",
         "network.tor.detect_environment",
+        "network.vpn_exits.fetch_lists",
+        "network.vpn_exits.change",
+        "network.vpn_exits.countries",
+        "network.vpn_exits.avoid_countries",
+        "network.vpn_exits.different_countries",
         "notifications.messages.enabled",
         "notifications.details.content",
         "notifications.details.show_encrypted_text",
@@ -136,6 +154,7 @@ fn defaults_are_the_documented_ones() {
         ("interface.status_bar.tasks", json!(true)),
         ("interface.status_bar.accounts", json!(true)),
         ("interface.status_bar.keep_messages", json!(false)),
+        ("messages.media.picture_size", json!(320)),
         ("appearance.identity_colours.avatars", json!(true)),
         ("appearance.identity_colours.room_list_name", json!(true)),
         ("appearance.identity_colours.composer_user_id", json!(false)),
@@ -146,6 +165,7 @@ fn defaults_are_the_documented_ones() {
         ("appearance.identity_colours.timeline_mentions", json!(true)),
         ("appearance.identity_colours.account_marker", json!(true)),
         ("controls.keyboard.preset", json!("kyubi")),
+        ("controls.keyboard.which_key_delay", json!(300)),
         (
             "controls.keyboard.hint_alphabet",
             json!("asdfghjklqwertyuiop"),
@@ -175,11 +195,27 @@ fn defaults_are_the_documented_ones() {
         ("privacy.media.check_own", json!("downloaded")),
         ("privacy.media.mark_exposed", json!(false)),
         ("privacy.activity.read_receipts", json!("private")),
+        // D1205: each account downloads for itself.
+        ("privacy.media.share_downloads", json!(false)),
+        // D1204: the other accounts ask nothing by themselves.
+        ("privacy.people.other_accounts", json!("on-refresh")),
+        // D1202.
+        ("messages.media_limits.auto_mb", json!(8)),
+        ("messages.media_limits.largest_mb", json!(64)),
+        ("messages.media_limits.svg_mb", json!(1)),
+        ("messages.media_limits.svg_seconds", json!(2)),
+        ("messages.media_limits.text_preview_kb", json!(256)),
+        ("messages.media_limits.text_mb", json!(4)),
+        // D1201.
+        ("advanced.decoding.at_once", json!(3)),
+        ("advanced.decoding.ready", json!(3)),
+        ("advanced.decoding.ready_minutes", json!(0)),
         ("privacy.attachments.strip", json!(true)),
         ("privacy.attachments.original_quality", json!(false)),
         ("privacy.attachments.filename_mode", json!("neutral")),
         ("privacy.attachments.unstrippable", json!("ask")),
         ("privacy.attachments.review", json!("always")),
+        ("privacy.attachments.forward_without_copying", json!(false)),
         ("writing.images.max_dimension", json!(2048)),
         ("writing.images.jpeg_quality", json!(85)),
         ("privacy.screen_capture.exclude", json!(cfg!(windows))),
@@ -208,6 +244,11 @@ fn defaults_are_the_documented_ones() {
         ("network.connections.key_exchange", json!("post-quantum")),
         ("network.tor.detect_environment", json!(true)),
         ("network.tor.bridges", json!([])),
+        ("network.vpn_exits.fetch_lists", json!("when-asked")),
+        ("network.vpn_exits.change", json!("by-hand")),
+        ("network.vpn_exits.countries", json!([])),
+        ("network.vpn_exits.avoid_countries", json!([])),
+        ("network.vpn_exits.different_countries", json!(true)),
         ("notifications.messages.enabled", json!(true)),
         ("notifications.details.content", json!("generic")),
         ("notifications.details.show_encrypted_text", json!(true)),
@@ -219,6 +260,7 @@ fn defaults_are_the_documented_ones() {
         ("notifications.quiet.hours", json!(false)),
         ("notifications.quiet.from", json!("22:00")),
         ("notifications.quiet.to", json!("08:00")),
+        ("network.tor.keep_running_minutes", json!(1)),
         (
             "notifications.quiet.days",
             json!([
@@ -255,6 +297,9 @@ fn documented_scopes_and_merge_kinds() {
         .map(|m| m.key)
         .collect();
     let mut expected = [
+        "advanced.decoding.at_once",
+        "advanced.decoding.ready",
+        "advanced.decoding.ready_minutes",
         "appearance.fonts.files",
         "advanced.logs.filter",
         "controls.keyboard.preset",
@@ -265,6 +310,7 @@ fn documented_scopes_and_merge_kinds() {
         "notifications.taskbar.badge_profiles",
         "notifications.taskbar.badge_unread",
         "notifications.taskbar.flash",
+        "network.tor.keep_running_minutes",
         "privacy.timing.startup_delay_max_secs",
         "privacy.timing.apart",
         "privacy.timing.apart_min_minutes",
@@ -408,6 +454,10 @@ fn documented_scopes_and_merge_kinds() {
     );
     assert_eq!(meta("privacy.media.check_own").max_scope, Scope::Room);
     assert_eq!(meta("privacy.media.mark_exposed").max_scope, Scope::Room);
+    assert_eq!(
+        meta("privacy.media.share_downloads").max_scope,
+        Scope::Profile
+    );
     assert_eq!(meta("writing.composer.confirm_send").max_scope, Scope::Room);
     assert_eq!(
         meta("writing.several_rooms.confirm_accounts").max_scope,
@@ -489,8 +539,8 @@ fn documented_scopes_and_merge_kinds() {
 }
 
 /// configuration.md's attachment rows and privacy-and-security.md's
-/// Defaults: the three switches a recipient's view depends on are room
-/// scope, `replace` and security-ordered (`strip` safe on, the other two
+/// Defaults: the switches a recipient's view depends on are room
+/// scope, `replace` and security-ordered (`strip` safe on, the others
 /// safe off), and so is `review`, `always` before `when-unclean`, so that a
 /// space someone else controls cannot switch the review off (D145);
 /// `max_dimension` and `jpeg_quality` are room scope and bounded (D85).
@@ -501,6 +551,7 @@ fn attachment_settings_have_their_documented_scopes_and_orders() {
     for (key, safe) in [
         ("privacy.attachments.strip", true),
         ("privacy.attachments.original_quality", false),
+        ("privacy.attachments.forward_without_copying", false),
     ] {
         assert_eq!(meta(key).max_scope, Scope::Room, "{key}");
         assert_eq!(meta(key).merge, MergeKind::Replace, "{key}");

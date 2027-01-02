@@ -51,8 +51,9 @@ const BADGE_OUT: f32 = 4.;
 /// The gap around it.
 const BADGE_GAP: f32 = 1.5;
 
-/// The outline an avatar is cut to: people are round, rooms and spaces are
-/// rounded squares, and accounts are squares rounded a little more.
+/// The outline an avatar is cut to: people are round, and so is a direct chat
+/// with one of them (D1380), rooms and spaces are rounded squares, and
+/// accounts are squares rounded a little more.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Shape {
     Person,
@@ -458,7 +459,8 @@ impl Workspace {
 
     /// The avatar of a room or a space: its image, or its initials on its
     /// hashed colour, as a person's (D106), or on a plain tile where the
-    /// avatars' switch is off (D499).
+    /// avatars' switch is off (D499). A direct chat with one person has their
+    /// outline, as its `face` says (D1380).
     pub(super) fn room_face(
         &self,
         account: usize,
@@ -481,10 +483,22 @@ impl Workspace {
         self.room_tile(image, face, name, size)
     }
 
-    fn room_tile(&self, image: Option<Rc<Picture>>, face: Face, name: &str, size: f32) -> Div {
-        let frame = frame(Shape::Room, size);
+    /// The avatar of a room with this image, or with its initials.
+    pub(super) fn room_tile(
+        &self,
+        image: Option<Rc<Picture>>,
+        face: Face,
+        name: &str,
+        size: f32,
+    ) -> Div {
+        let shape = if face.person {
+            Shape::Person
+        } else {
+            Shape::Room
+        };
+        let frame = frame(shape, size);
         if let Some(image) = image {
-            with_picture(frame, Shape::Room, size, image)
+            with_picture(frame, shape, size, image)
         } else {
             lettered(frame, initials(name), size, &self.fallback_tile(face.seed))
         }

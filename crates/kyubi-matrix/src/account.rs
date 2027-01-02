@@ -41,7 +41,9 @@ pub mod drawings;
 pub mod edits;
 pub mod encrypted_state;
 pub mod everyone;
+pub mod exits;
 pub mod exposure;
+mod faces;
 pub mod facts;
 pub mod file_facts;
 pub mod filter;
@@ -59,6 +61,7 @@ mod late;
 mod late_keys;
 pub mod latest;
 pub mod layouts;
+pub(crate) mod lending;
 pub mod levels;
 mod link_servers;
 pub mod linked;
@@ -76,8 +79,11 @@ pub mod message_acts;
 pub mod message_index;
 mod missed;
 pub mod moderation;
+pub mod network_changes;
 pub mod network_map;
+pub mod network_members;
 pub mod new_room;
+pub mod newcomers;
 pub mod notify;
 pub mod one_line;
 pub mod own_deleted;
@@ -108,10 +114,12 @@ pub mod resend_state;
 pub mod restart;
 pub mod room_admin;
 pub mod room_info;
+pub mod room_picture;
 pub mod room_preview;
 pub mod room_settings;
 pub mod rows;
 mod runtime;
+pub mod same_file;
 pub mod saved;
 mod sealed_changes;
 pub mod search;
@@ -551,7 +559,7 @@ pub fn may_stay_connected(policy: kyubi_core::egress::NetworkPolicy, require_tor
 fn endpoint(network: &NetworkPolicy) -> Result<Option<UrlParts>, BuildError> {
     match network {
         NetworkPolicy::Direct | NetworkPolicy::Tor => Ok(None),
-        NetworkPolicy::Proxy { url } => url_parts(url, "proxy").map(Some),
+        NetworkPolicy::Proxy { url, .. } => url_parts(url, "proxy").map(Some),
         NetworkPolicy::TorExternal { external_socks } => {
             url_parts(external_socks, "proxy").map(Some)
         }
@@ -736,10 +744,11 @@ async fn build_client_telling(
             // The core read the URL's scheme (NP-3); kyubi-net uses it for a
             // user-proxy permit alone.
             proxy: match spec.network {
-                NetworkPolicy::Proxy { url } => Some(url),
+                NetworkPolicy::Proxy { url, .. } => Some(url),
                 _ => None,
             },
             key_exchange: spec.key_exchange,
+            no_redirects: false,
         },
     )
     .map_err(BuildError::Http)?;

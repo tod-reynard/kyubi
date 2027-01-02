@@ -68,6 +68,7 @@ fn listed(names: &[String]) -> String {
 /// The name of a line that every such line has.
 fn line_label(line: &Line, space: bool) -> String {
     match line {
+        Line::Picture => "Picture".to_owned(),
         Line::Name => "Name".to_owned(),
         Line::Topic => "Topic".to_owned(),
         Line::Encrypt => "Encrypt messages".to_owned(),
@@ -437,7 +438,7 @@ impl Workspace {
             .join(", ");
         let tall = matches!(
             line,
-            Line::Name | Line::Topic | Line::NewEntry | Line::Join | Line::History
+            Line::Picture | Line::Name | Line::Topic | Line::NewEntry | Line::Join | Line::History
         );
         let left = match line {
             Line::Entry(half, text) => {
@@ -624,6 +625,10 @@ impl Workspace {
             (value, vec![control])
         };
         match line {
+            Line::Picture => (
+                String::new(),
+                self.render_picture(p, id, state, admin, (at, open)),
+            ),
             Line::Name | Line::Topic => {
                 let topic = *line == Line::Topic;
                 // It stays while a save asks, so that nothing below moves.
@@ -1202,8 +1207,9 @@ fn locked(admin: &RoomAdmin, room: RoomKey, kind: EditKind) -> Option<String> {
 /// of it and one sentence says why.
 fn section_lock(admin: &RoomAdmin, room: RoomKey, section: Section) -> Option<String> {
     let kinds: &[EditKind] = match section {
-        Section::Overview if admin.space => &[EditKind::Name, EditKind::Topic],
+        Section::Overview if admin.space => &[EditKind::Picture, EditKind::Name, EditKind::Topic],
         Section::Overview => &[
+            EditKind::Picture,
             EditKind::Name,
             EditKind::Topic,
             EditKind::Encrypt,

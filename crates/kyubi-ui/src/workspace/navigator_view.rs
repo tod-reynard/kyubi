@@ -24,9 +24,10 @@ use kyubi_core::navigator::nth_room;
 use kyubi_core::notify::badge_total;
 use kyubi_core::room_tree::{self, Presence};
 use kyubi_core::thread_rules::RoomBadge;
+use kyubi_core::window_chrome::Stands;
 use kyubi_matrix::account::actor::{AccountState, Tab};
 use kyubi_matrix::account::rows::RoomKey;
-use kyubi_settings::groups::{AccountRail, RoomRows, UnreadCounts};
+use kyubi_settings::groups::{AccountRail, RoomRows, SelectionStyle, UnreadCounts};
 
 use super::add_account::actions as add_account;
 use super::badges::Badged as _;
@@ -50,6 +51,7 @@ use crate::actions::panel::What;
 use crate::assets::{Icon, icon};
 use crate::live_region::{self, LiveRegion};
 use crate::scroll::{scroll_bar, scrolled};
+use crate::theme::shape::{self, Chosen as _};
 use crate::theme::{
     BarGround as _, FOCUS, InCorner as _, Mark, OUTLINE, RADIUS_ACCOUNT, RADIUS_CONTROL, fonts,
     row_height, scaled, spaced,
@@ -226,7 +228,7 @@ pub(super) fn pill(words: String, back: Hsla, ink: Hsla) -> Div {
         .flex()
         .items_center()
         .justify_center()
-        .rounded(crate::theme::shape::Corner::Small(4.))
+        .rounded(shape::Corner::Small(4.))
         .bg(back)
         .text_color(ink)
         .font_family(fonts::code())
@@ -342,6 +344,7 @@ impl Workspace {
                                     .children(self.render_nav_filter(p, cx))
                                     .children(self.nav_choice(cx))
                                     .child(self.render_tree(p, &label, cx))
+                                    .children(self.render_latest_card(p))
                                     .children(
                                         (!self.room_commands.asks(p))
                                             .then(|| self.render_nav_ticks(p))
@@ -368,6 +371,16 @@ impl Workspace {
     /// `ground`, the background or the surface, as `panel` is painted in it,
     /// which something may show through (D884, D1008).
     pub(super) fn panel_ground(&self, panel: PanelId, ground: Hsla) -> Hsla {
+        // On the window itself it has the window's ground (D1223).
+        let embedded = self
+            .layout
+            .group_of(panel)
+            .is_some_and(|group| self.group_stands(group) == Stands::Embedded);
+        let ground = if embedded {
+            self.tokens.background
+        } else {
+            ground
+        };
         self.tokens.through(self.place_of(panel), ground)
     }
 
@@ -531,7 +544,7 @@ impl Workspace {
             .left(scaled(6.5))
             .right(scaled(6.5))
             .h(scaled(2.5))
-            .rounded(crate::theme::shape::Corner::Small(2.))
+            .rounded(shape::Corner::Small(2.))
             .bg(indicator)
             .debug_selector(|| format!("rail-{p}-{}-indicator", i + 1));
         let shield = div()
@@ -706,7 +719,7 @@ impl Workspace {
             .px(scaled(5.))
             .flex()
             .items_center()
-            .rounded(crate::theme::shape::Corner::Small(4.))
+            .rounded(shape::Corner::Small(4.))
             .bg(t.unread_badge)
             .shows(Token::UnreadBadge)
             .text_color(t.text)
@@ -1399,7 +1412,9 @@ impl Workspace {
             Element::RoomListName
         };
         let named = room.and(self.identity(as_name, face.seed));
-        let previews = self.nav_style().rows == RoomRows::Preview;
+        let style = self.nav_style();
+        let tooltip = self.latest_tip(row, latest.is_some(), style.tooltips, me);
+        let previews = style.rows == RoomRows::Preview;
         let (height, size) = if two_lines(row, previews) {
             (preview_row(), PREVIEW_AVATAR)
         } else {
@@ -1603,6 +1618,7 @@ impl Workspace {
                 }
             })
             .menu_of(Subject::Room { entry: k, under })
+            .when_some(tooltip, gpui::StatefulInteractiveElement::tooltip)
             // Focus stays on the panel while j and k move the selection, so
             // the selected entry is the active descendant a screen reader
             // announces.
@@ -1630,7 +1646,7 @@ impl Workspace {
                 transparent_black()
             })
             .map(|d| match (open_here, selected || ticked) {
-                (true, _) => d.bg(t.selection).shows(Token::Selection),
+                (true, _) => d.chosen(t).shows(Token::Selection),
                 (false, true) => d.bg(t.hover).shows(Token::Hover),
                 (false, false) => d.hover(|d| d.bg(t.hover)),
             })
@@ -1650,7 +1666,10 @@ impl Workspace {
             .children(invited.map(|mark| self.word_pill(mark)))
             .children(marks.into_iter().flatten().map(in_column))
             .children(tick)
-            .when(open_here, |d| d.child(edge))
+            // The other marks of the open room stand in the place of its edge.
+            .when(open_here && shape::chosen() == SelectionStyle::Fill, |d| {
+                d.child(edge)
+            })
             .when_some(nth, |d, room| {
                 d.key_badge(self.focused_place(), move |_| {
                     vec![Box::new(navigator::OpenNthRoom { room })]

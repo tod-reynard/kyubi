@@ -11,6 +11,8 @@
 //! with zero Matrix identifiers (D25, D92), and every click dispatches a named
 //! `network_map::*` or `tasks::*` action (D200).
 
+use std::fmt::Write as _;
+
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Action, AnyElement, Context, Div, FontWeight, Hsla, InteractiveElement as _, IntoElement as _,
@@ -18,16 +20,17 @@ use gpui::{
     div, px,
 };
 use kyubi_core::layout::PanelId;
+use kyubi_core::member_lists::Coverage;
 use kyubi_core::network_map::{
     ActivityWindow, GraphNode, LabelMode, NodeKind, NodeRef, SizeMode, SpaceEdgeKind,
 };
 
 use super::actions::{
-    BurstSignals, CancelChooseAccount, ClearSelection, Fit, LabelsArg, NodeKindArg, OpenSelected,
-    OpenSelectedAs, ResetLayout, SelectNode, SetAccountFilter, SetLabels, SetSizeMode, SetWindow,
-    SizeModeArg, SyncMembers, Toggle, ToggleControls, ToggleHierarchy, ToggleHulls,
-    ToggleInspector, ToggleLegend, TogglePeople, TogglePin, ToggleSignals, WindowArg, ZoomIn,
-    ZoomOut,
+    BurstSignals, CancelChooseAccount, ClearSelection, FetchSelectedMembers, Fit, LabelsArg,
+    NodeKindArg, OpenSelected, OpenSelectedAs, ResetLayout, SelectNode, SetAccountFilter,
+    SetLabels, SetSizeMode, SetWindow, SizeModeArg, SyncMembers, Toggle, ToggleControls,
+    ToggleHierarchy, ToggleHulls, ToggleInspector, ToggleLegend, TogglePeople, TogglePin,
+    ToggleSignals, WindowArg, ZoomIn, ZoomOut,
 };
 use super::{format_rate, node_kind_name};
 use crate::a11y::Pressable as _;
@@ -203,40 +206,32 @@ impl Workspace {
         });
         let window_group = self.nm_segment_track().children(windows);
 
-        let snap = self.network_map_snap();
-        let unsynced_members = snap
-            .members_total_rooms
-            .saturating_sub(snap.members_synced_rooms);
-        let member_sync_btn = if nm.syncing_members {
+        let member_sync_btn = if let Some((_, tally)) = self.tasks.fetches_members() {
+            let over = tally.done + tally.failed + tally.not_sent;
+            let all = over + tally.waiting + tally.out;
             Some(
                 self.nm_toolbar_button(
                     p,
                     format!("{base}.sync_members.tasks"),
-                    "Open Tasks to view or cancel the member-list fetch".to_owned(),
+                    "Open Tasks to see, pause or cancel the fetching of member lists".to_owned(),
                     true,
                     Box::new(OpenTasks),
                 )
                 .child(icon(Icon::Tasks, 13.).text_color(t.link))
-                .child(format!(
-                    "Fetching {}/{}",
-                    nm.sync_members_done,
-                    nm.sync_members_total.max(1)
-                )),
+                .child(format!("Fetching {over}/{all}")),
             )
-        } else if unsynced_members > 0 {
-            Some(
+        } else {
+            self.network_fetch_words().map(|(does, says)| {
                 self.nm_toolbar_button(
                     p,
                     format!("{base}.sync_members"),
-                    format!("Fetch full member lists for {unsynced_members} rooms"),
+                    does,
                     false,
                     Box::new(SyncMembers),
                 )
                 .child(icon(Icon::Members, 13.).text_color(t.text_muted))
-                .child(format!("Fetch members ({unsynced_members})")),
-            )
-        } else {
-            None
+                .child(says)
+            })
         };
 
         let controls_btn = self
@@ -523,10 +518,14 @@ impl Workspace {
         } else {
             format!("{} people", snap.people)
         };
-        let summary = format!(
+        let mut summary = format!(
             "{} spaces · {} rooms · {people_text}",
             snap.spaces, snap.rooms
         );
+        let (lines, drawn) = self.network_map.lines();
+        if drawn < lines {
+            let _written = write!(summary, " · {drawn}/{lines} lines");
+        }
         div()
             .id(SharedString::from(format!("network-map-{p}-stats")))
             .role(Role::Status)
@@ -991,8 +990,9 @@ impl Workspace {
                     ),
             );
 
+        let fetching = self.tasks.fetches_members().is_some();
         let members_synced_row = matches!(node.kind, NodeKind::Room | NodeKind::Space).then(|| {
-            let synced = self.network_room_members_synced(node.id);
+            let coverage = self.network_room_coverage(node.id);
             div()
                 .flex()
                 .flex_row()
@@ -1001,20 +1001,20 @@ impl Workspace {
                 .gap(scaled(6.))
                 .child(self.inspector_kv(
                     "Member list",
-                    if synced {
-                        "Full (local)"
-                    } else {
-                        "Lazy-loaded"
+                    match coverage {
+                        Coverage::Full => "Full",
+                        Coverage::Outdated => "Full, changed since",
+                        Coverage::Partial => "Partial",
                     },
                 ))
-                .when(!synced && !nm.syncing_members, |d| {
+                .when(coverage != Coverage::Full && !fetching, |d| {
                     d.child(
                         self.nm_toolbar_button(
                             p,
                             format!("{base}.inspector.sync_members"),
-                            "Fetch full member lists for unsynced rooms".to_owned(),
+                            "Fetch the member list of this room".to_owned(),
                             false,
-                            Box::new(SyncMembers),
+                            Box::new(FetchSelectedMembers),
                         )
                         .child("Fetch"),
                     )

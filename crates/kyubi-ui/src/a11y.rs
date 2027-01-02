@@ -30,8 +30,9 @@ use gpui::{
     StatefulInteractiveElement, Styled, Window, WindowId, canvas, outline, px,
 };
 
+use crate::accounts::CopyPlain;
 use crate::actions::ActivatePanel;
-use crate::theme::shape::sunken_edges;
+use crate::theme::shape::{second_line, sunken_edges};
 use crate::theme::{FOCUS, OUTLINE, RADIUS_CONTROL, Tokens, scaled};
 
 /// What pressing an element does: what its click handler does.
@@ -169,6 +170,15 @@ pub fn field_border<F: Focusable>(field: &Entity<F>, t: &Tokens) -> impl IntoEle
                     .corner_radii(corners)
                     .border_widths(line),
             );
+            if let Some(ink) = second_line().filter(|_| color == focus) {
+                let inside = bounds.inset(line);
+                let corners = gpui::Corners::all((corners.top_left - line).max(px(0.)));
+                window.paint_quad(
+                    outline(inside, ink, BorderStyle::Solid)
+                        .corner_radii(corners.clamp_radii_for_quad_size(inside.size))
+                        .border_widths(px(1.)),
+                );
+            }
         },
     )
     .absolute()
@@ -295,6 +305,11 @@ pub fn shortcut(
     window: &Window,
     cx: &App,
 ) -> Option<SharedString> {
+    // The menus and the palette copy the selected message plain, which the key
+    // does too while the message is what the keys are on.
+    let key = CopyPlain::default();
+    let message = action.partial_eq(&CopyPlain { message: true });
+    let action = if message { &key } else { action };
     let binding = window.highest_precedence_binding_for_action_in(action, focus)?;
     Some(keys_text(binding.keystrokes(), cx.platform_info().os).into())
 }

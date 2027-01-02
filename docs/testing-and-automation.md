@@ -1012,13 +1012,14 @@ Not covered by Kani, and why:
   states the same property over every text of up to five characters of
   the eight and every placement of one identifier, about 754,000 cases,
   as `every_condition_set_reads_back` does for `CondSet`.
-- The network map's quadtree: a step down inserts two nodes, the one
-  that was there and the new one, and Kani unrolls both to the last
-  level, which doubles the work with each. Two nodes in one place ran 44
-  minutes without a verdict at the app's depth of 20, and 8 at a depth
-  of 2 (2026-12-30). A unit test,
-  `coincident_nodes_end_the_tree_at_its_last_level`, states it at the
-  app's depth over a grid of 160,801 places.
+- The network map's tree of nodes. On its first form, a quadtree that
+  nodes were put into one by one, two nodes in one place ran 44 minutes
+  without a verdict at the app's depth of 20, and 8 at a depth of 2
+  (2026-12-30). Since D1280 the tree is cut from a sorted list and goes
+  16 levels deep by construction. Unit tests in
+  `workspace/network_map/layout.rs` state that each node is in one leaf
+  (`leaves_hold_each_node_once`) and that no place becomes infinite or
+  not a number (`places_stay_finite`).
 
 **How it runs.** `just kani [<crate>|all] [<harness>]` runs
 `scripts/kani.sh`, which runs
@@ -3169,6 +3170,12 @@ layout at a glance), never as the only evidence.
 | macOS | `render_to_image()` through Metal | Code read in source; live use inferred ([Q86](open-questions.md#settled-by-a-test-or-prototype)) | `xcap` or ScreenCaptureKit, which need Screen Recording permission |
 | Linux | no `render_to_image` in the X11 or Wayland window code | Not available | `xcap` on X11; on Wayland xcap marks window capture as not fully supported; in CI, `HeadlessAppContext` with the wgpu headless renderer and Mesa |
 
+On Linux
+`KYUBI_PICTURES=<folder> cargo test -p kyubi-ui --lib -- --ignored theme_picture_tests`
+draws the whole window to picture files that way, in every bundled theme
+or those `KYUBI_THEMES` names, with one room and with two. It shows no
+window frame, and nothing of what the system draws behind a window.
+
 `kyubi-ctl screenshot <file.png>` writes the full PNG to the file given,
 or under `<target>/kyubi-ctl/screenshots/` when none is given, and
 prints its absolute path and size; the agent opens the file with its own
@@ -3951,7 +3958,8 @@ Code made up: `git branch -m <task>`, then run it again
 ([D1402](architecture.md#decision-records)). Plain `gh` asks the guard
 there too, before it sends anything. Words that the guard should know
 and no cloud machine can, such as the user's name on their own computer,
-go into `privacy/words` in the project's folder, one a line.
+go into `privacy/words` in the project's folder, one a line. Run the
+script again after that list changed.
 
 **Then**:
 
@@ -4109,6 +4117,11 @@ It takes as long as CI's slowest gating job, so it runs in the
 background. `just land-test` tests it against a throwaway repository. A
 push to any other `ci/<task>` branch still gets a full run without
 landing.
+
+**Windows in a landing.** Since 2027-01-02 the job `clippy-windows`
+compiles and lints everything on Windows, tests too, and `gate` needs it
+([D1178](architecture.md#decision-records)). The tests themselves run
+there every four hours (D1177).
 
 **What a full run skips.** `ci.yml` has no path filter, so `gate` always
 reports; its `plan` job (`.github/scripts/ci-plan.sh`) decides instead.

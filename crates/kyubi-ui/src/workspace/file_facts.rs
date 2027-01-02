@@ -1313,7 +1313,7 @@ impl Workspace {
         const NOT_OPEN: &str = "The direct chat is not in the room list yet. Tell the sender once \
                                 more when it is";
         self.status = None;
-        self.show_room(account, room, window, cx);
+        self.show_room_later(account, room, window, cx);
         let panel = self.layout.focused_panel();
         if self.panel_kind(panel) != PanelKind::Timeline(account, room) {
             return self.say(NOT_OPEN, cx);
@@ -1520,7 +1520,7 @@ impl Workspace {
                 }
                 match found {
                     Ok(Some((room, event @ LinkedEvent::Row(row)))) => {
-                        this.show_room(account, room, window, cx);
+                        this.show_room_later(account, room, window, cx);
                         this.go_to_linked(account, room, Some(event), window, cx);
                         let panel = this.layout.focused_panel();
                         this.open_details_of(panel.raw(), row, cx);
