@@ -30,14 +30,15 @@ use kyubi_core::identity_change::{
     own_alert, remembers, settle, standing, still_owed,
 };
 use kyubi_core::notify::RoomEncryption;
-use kyubi_core::person::SendTo;
+use kyubi_core::person::{BlockAct, SendTo};
+use kyubi_core::person_block::settled_by_block;
 use matrix_sdk::encryption::identities::UserIdentity as OuterIdentity;
 use matrix_sdk::ruma::events::room::encryption::SyncRoomEncryptionEvent;
 use matrix_sdk::ruma::events::room::member::{MembershipState, SyncRoomMemberEvent};
 use matrix_sdk::ruma::{OwnedRoomId, OwnedUserId, UserId};
 use matrix_sdk::{Client, Room, RoomMemberships};
 use matrix_sdk_base::crypto::types::MasterPubkey;
-use matrix_sdk_base::crypto::{RoomIdentityProvider as _, UserIdentity};
+use matrix_sdk_base::crypto::{PersonBlocks, RoomIdentityProvider as _, UserIdentity};
 use serde::{Deserialize, Serialize};
 use tokio::sync::{mpsc, oneshot, watch};
 
@@ -63,6 +64,7 @@ const MEMBERS_WAIT: Duration = Duration::from_secs(5);
 const READING: &str = "identity read";
 const SETTLING: &str = "change of a remembered identity";
 const OWING: &str = "write of an owed verification";
+const BLOCKING: &str = "block of a person";
 
 /// The number given last to a person and their master key, in all accounts:
 /// none is given a second time.
@@ -123,6 +125,23 @@ pub enum IdentityCommand {
         /// Whom, and the identity that was shown.
         people: Vec<(UserKey, Seen)>,
         /// Answered when it is done for everybody.
+        done: oneshot::Sender<CryptoOutcome>,
+    },
+    /// Settle a room's notice by blocking each person it was about (D1301).
+    Block {
+        /// Whom, and the identity that was shown.
+        people: Vec<(UserKey, Seen)>,
+        /// Answered when it is done for everybody.
+        done: oneshot::Sender<CryptoOutcome>,
+    },
+    /// Block a person for this account with all their devices, those it
+    /// learns of later too, or lift the block of them all (D1301).
+    BlockPerson {
+        /// Whom.
+        who: UserKey,
+        /// Which way.
+        act: BlockAct,
+        /// Answered when that is stored.
         done: oneshot::Sender<CryptoOutcome>,
     },
     /// The user takes note that the account's own identity was replaced.
@@ -259,7 +278,7 @@ pub struct Identities {
     loaded: watch::Sender<()>,
     /// Whether everything the SDK has told of was read.
     settled: watch::Receiver<bool>,
-    /// The word that what is owed changed.
+    /// The word that what is owed, or who is blocked, changed.
     owing: watch::Sender<()>,
 }
 
@@ -478,6 +497,142 @@ impl Identities {
         done
     }
 
+    /// Blocks each of `people`, and settles what was said of them: whom the
+    /// core lets out of it, for the identity they were shown, is not blocked
+    /// (D1301).
+    ///
+    /// # Errors
+    ///
+    /// [`CryptoError::NobodyBlocked`] where what was said of them no longer
+    /// holds, [`CryptoError::BlockedInPart`] where that, or a failure, is so
+    /// for some of them, and [`CryptoError::BlockedNotSettled`] where they
+    /// are all blocked and something is still said of them. Else why the
+    /// first could not be blocked.
+    pub(super) async fn block(&self, people: Vec<(UserKey, Seen)>) -> CryptoOutcome {
+        let (mut blocked, mut settled, mut failed) = (0_usize, Ok(()), Ok(()));
+        for (user, shown) in people {
+            match self.block_for(user, shown).await {
+                Ok(done) => {
+                    blocked += 1;
+                    settled = settled.and(done);
+                }
+                Err(error) => failed = failed.and(Err(error)),
+            }
+        }
+        match (failed, settled) {
+            (Ok(()), Ok(())) => Ok(()),
+            (Ok(()), Err(_)) => Err(CryptoError::BlockedNotSettled),
+            (Err(_), _) if blocked > 0 => Err(CryptoError::BlockedInPart),
+            (Err(error), _) => Err(error),
+        }
+    }
+
+    /// Blocks one of them. An error says that they are not blocked, and the
+    /// outcome within whether what was said of them is settled.
+    async fn block_for(&self, user: UserKey, shown: Seen) -> Result<CryptoOutcome, CryptoError> {
+        let user = self.keys.user_id(user).ok_or(CryptoError::UnknownUser)?;
+        let turn = self.turn.lock().await;
+        let now = self.read(&user).await?.map(|(_, now)| now);
+        let wanted = now.is_some_and(|now| settled_by_block(shown, now) != Settlement::Nothing);
+        let blocked = if wanted {
+            self.set_block(&user, BlockAct::Set).await
+        } else {
+            Err(CryptoError::NobodyBlocked)
+        };
+        let settled = match blocked {
+            Ok(()) => Ok(self.settle_blocked(&user, shown).await),
+            Err(error) => Err(error),
+        };
+        drop(turn);
+        self.ask(Look::Person(user));
+        settled
+    }
+
+    /// Settles what was said of somebody who is blocked by now. Another
+    /// identity may have come in while the block was stored, which the user
+    /// was not shown, so how they stand is read again. The caller holds the
+    /// turn.
+    async fn settle_blocked(&self, user: &UserId, shown: Seen) -> CryptoOutcome {
+        let Some((identity, now)) = self.read(user).await? else {
+            return Ok(());
+        };
+        if shown != now && now.standing != Standing::Fine {
+            return Err(HeldBack::IdentityMoved.into());
+        }
+        self.carry_out(user, &identity, settled_by_block(shown, now))
+            .await
+    }
+
+    /// Blocks a person for the account, or lifts the block, whatever is said
+    /// of their identity.
+    ///
+    /// # Errors
+    ///
+    /// [`CryptoError::NoIdentity`] where neither they nor the account have
+    /// one, and [`CryptoError::Failed`] where the store does not take it.
+    pub(super) async fn block_person(&self, who: UserKey, act: BlockAct) -> CryptoOutcome {
+        let user = self.keys.user_id(who).ok_or(CryptoError::UnknownUser)?;
+        self.set_block(&user, act).await
+    }
+
+    async fn set_block(&self, user: &UserId, act: BlockAct) -> CryptoOutcome {
+        let done = match self.person_blocks(user).await {
+            Ok(blocks) => blocks
+                .set(user, act == BlockAct::Set)
+                .await
+                .map_err(CryptoError::at(BLOCKING)),
+            Err(error) => Err(error),
+        };
+        log_events::ended!(
+            done.is_ok(), info | warn,
+            name: log_events::ACCOUNT_PERSON_BLOCKED,
+            act = match act {
+                BlockAct::Set => "block_all",
+                BlockAct::Lift => "unblock_all",
+            },
+            outcome = match &done {
+                Ok(()) => "done",
+                Err(CryptoError::Failed { .. }) => "store",
+                Err(_) => "no_identity",
+            }
+        );
+        // Also where it failed: some devices may be blocked by then.
+        self.owing.send_replace(());
+        done
+    }
+
+    /// Whether the account blocks `user` with all their devices. `None`
+    /// where that cannot be read, or nobody can be blocked so.
+    pub(super) async fn blocks(&self, user: &UserId) -> Option<bool> {
+        let read = match self.person_blocks(user).await {
+            Ok(blocks) => blocks
+                .contains(user)
+                .await
+                .map_err(CryptoError::at(READING)),
+            Err(error) => Err(error),
+        };
+        match read {
+            Ok(blocked) => Some(blocked),
+            Err(CryptoError::NoIdentity | CryptoError::UnknownRoom) => None,
+            Err(error) => {
+                unread("blocks", &error);
+                None
+            }
+        }
+    }
+
+    /// The people the account blocks. The SDK gives them out through an
+    /// identity, any identity: the account's own, or that of `user`.
+    async fn person_blocks(&self, user: &UserId) -> Result<PersonBlocks, CryptoError> {
+        let own = self.client.user_id().ok_or(CryptoError::NoSession)?;
+        for whose in [own, user] {
+            if let Some(identity) = self.identity(whose).await? {
+                return Ok(identity.person_blocks());
+            }
+        }
+        Err(CryptoError::NoIdentity)
+    }
+
     /// Does what a verification with `user` needs first (D873): writes that
     /// theirs is owed and takes the old one back, where it no longer counts.
     /// `shown` is the identity of the notice the user asked from.
@@ -629,7 +784,8 @@ impl Identities {
         Ok(())
     }
 
-    /// A beat each time it changed whose verification is owed.
+    /// A beat each time it changed whose verification is owed, or whom the
+    /// account blocks.
     pub(super) fn owed_changes(&self) -> watch::Receiver<()> {
         self.owing.subscribe()
     }

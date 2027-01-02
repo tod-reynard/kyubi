@@ -92215,3 +92215,74 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   lists under *Not proved*.
 
 - **Notes**: none.
+
+### 2027-01-02, Person block, verified
+
+- **Component and properties**:
+  [218. Person block](verification.md#218-person-block), PB-1 to PB-6,
+  in `kyubi-core::person_block`: the three bodies, against the
+  specification frozen in `5abc1ae0` (entry "Person block, not
+  verified"). All six proved. No clause, specification function or lemma
+  changed.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as its
+  entry says. The proof, `claude-opus-5-6`, as the verus-prover, a
+  subagent of the session that builds D1301 (Claude Code harness, cloud
+  container), at a reasoning-effort setting of 8. Nothing went back to
+  the specifier and no other model took over.
+
+- **Size**: 51 exec lines, imports included, and 174 proof lines (44
+  spec, 130 proof, the `ensures` clauses among them), ratio 3.4;
+  non-blank lines without comments, counted by a script. The proof of
+  the bodies is one `assert`.
+
+- **Effort**: one session. Runs of Verus in the container:
+  - `cargo verus focus`, the module alone, 3 min 43 s: 7 verified, 1
+    error, the first clause of `person_button`. The bodies called
+    `block_button` and `settle`, with an `assert` that where there is no
+    button an `exists` over the profile holds. A missing hint.
+  - The same with the `assert` turned round, that where the button sets
+    a block no such account exists, 3 min 39 s: the same error.
+  - Three runs of the `verus` binary, under 2 s each, on a scratch file
+    with `person_button` and what it needs copied, with 23 forms of the
+    hint side by side. They showed the cause: the quantifier was never
+    the trouble. From `block_button`'s contract the solver did not split
+    an answer that is `Some` into its two acts. One `assert` that the
+    act is `Set` or `Lift` is enough, and no `exists` is needed.
+  - `cargo verus focus` with that, 4 min 21 s: 8 verified, 0 errors.
+  - `just verus kyubi-core` (`--no-cheating`), 14 min 27 s with the
+    build: 14,975 verified, 0 errors.
+
+- **Exec bugs a failed proof exposed**: none. The exec code stayed the
+  same through every run.
+
+- **Second statements**: as in the specifier's entry.
+
+- **Mutants**: planned, not run by the prover (D84). The plan is in the
+  specifier's entry, and the independent pass is still owed.
+
+- **Second check**: `tests/person_block_props.rs` of `kyubi-matrix`, by
+  the author of D1301 and by neither Verus role, from D1301 and the
+  prose of section 218 (2027-01-02); passed on the proved bodies.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: as in the specifier's entry: the first freeze was
+  audited, the second was not. The prover noticed no gap. On the
+  high-stakes list; the owner has not read its top-level statements.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 218 lists under *Not proved*.
+
+- **Notes**: the specifier's hint, an `assert` with an `exists`, did not
+  carry the proof in either of the two forms above.

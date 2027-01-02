@@ -157,6 +157,8 @@ mod pausing;
 mod permalink;
 #[path = "../person.rs"]
 mod person;
+#[path = "../person_block_props.rs"]
+mod person_block_props;
 #[path = "../person_props.rs"]
 mod person_props;
 #[path = "../person_props_library.rs"]

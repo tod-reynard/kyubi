@@ -10,17 +10,16 @@
 //! [`offers_block`] for whom the warning about a changed identity offers the
 //! block, and [`settled_by_block`] whether that answer still fits and what
 //! settles the change once the block is stored. The block of one device is
-//! [`block_button`](crate::person::block_button)'s, and the other answers to
-//! the warning are [`settle`](crate::identity_change::settle)'s.
+//! [`block_button`]'s, and the other answers to the warning are [`settle`]'s.
+use crate::identity_change::{Answer, Seen, Settlement, Standing, settle};
 #[cfg(verus_only)]
 use crate::identity_change::{
-    Answer, IdentityFacts, lemma_ck6_what_an_answer_leads_to, spec_after_remember,
-    spec_after_sdk_withdraw, spec_after_writing, spec_settled, spec_standing,
+    IdentityFacts, lemma_ck6_what_an_answer_leads_to, spec_after_remember, spec_after_sdk_withdraw,
+    spec_after_writing, spec_settled, spec_standing,
 };
-use crate::identity_change::{Seen, Settlement, Standing};
-use crate::person::{BlockAct, Local};
 #[cfg(verus_only)]
-use crate::person::{PersonDevice, Trust, spec_block_button};
+use crate::person::spec_block_button;
+use crate::person::{BlockAct, Local, PersonDevice, Trust, block_button};
 use vstd::prelude::*;
 
 verus! {
@@ -114,9 +113,22 @@ pub fn person_button(own_user: bool, accounts: &[Local], blocked: bool) -> (butt
         // PB-1 and PB-2. As the button of one device of theirs (PV-30).
         button == spec_block_button(accounts@, spec_device_of(own_user, blocked)),
 {
-    // The frozen spec's stub.
-    let _ = (own_user, accounts, blocked);
-    None
+    let trust = if blocked {
+        Trust::Blocked
+    } else {
+        Trust::Unset
+    };
+    let device = PersonDevice {
+        this: false,
+        own_user,
+        signed: false,
+        verified: false,
+        trust,
+        dehydrated: false,
+    };
+    let button = block_button(accounts, device);
+    assert(button matches Some(act) ==> act is Set || act is Lift);
+    button
 }
 
 /// Decides whether the answer that blocks covers this person, one of those the
@@ -136,9 +148,15 @@ pub fn offers_block(standing: Standing, accounts: &[Local]) -> (offers: bool)
         offers <==> (standing is Reset || standing is Broken) && forall|i: int|
             0 <= i < accounts@.len() ==> (#[trigger] accounts@[i]).gone || !accounts@[i].itself,
 {
-    // The frozen spec's stub.
-    let _ = (standing, accounts);
-    false
+    match standing {
+        // Whom the button of a person who is not blocked would block.
+        Standing::Reset
+        | Standing::Broken => matches!(
+            person_button(false, accounts, false),
+            Some(BlockAct::Set)
+        ),
+        Standing::Lapsed | Standing::Fine => false,
+    }
 }
 
 /// Decides what settles the change of a person's identity once they are
@@ -177,9 +195,11 @@ pub fn settled_by_block(shown: Seen, now: Seen) -> (does: Settlement)
         forall|accounts: Seq<Local>| #[trigger]
             spec_offers_block(shown.standing, accounts) && shown == now ==> !(does is Nothing),
 {
-    // The frozen spec's stub.
-    let _ = (shown, now);
-    Settlement::Nothing
+    match shown.standing {
+        Standing::Reset => settle(Answer::Dismiss, shown, now),
+        Standing::Broken => settle(Answer::GoOn, shown, now),
+        Standing::Lapsed | Standing::Fine => Settlement::Nothing,
+    }
 }
 
 /// PB-1 and PB-2. The button does what it says. Once it set the block it lifts

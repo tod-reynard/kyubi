@@ -57,6 +57,9 @@ pub(super) struct TimelineUi {
     /// The row that was selected before `escape` in the composer or a jump
     /// to an end chose another, for `timeline::ReturnToRow` (D863).
     pub(super) earlier: Option<RowKey>,
+    /// Whom the panel asks about before it blocks them, for what their
+    /// changed identity (D1301).
+    pub(super) identity: Option<super::identity_notice::BlockAsk>,
     /// Where the pointer is among the rows.
     pub(super) pointed: Pointed,
     /// The row the composer's next message replies to, whether the user
