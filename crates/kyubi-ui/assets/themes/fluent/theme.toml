@@ -1,0 +1,192 @@
+# SPDX-FileCopyrightText: 2027 The Kyubi contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# After Windows 11: the layers, text and states of WinUI 3 over Mica, with the
+# accent colour of the system, one shade darker in light and two lighter in
+# dark, as Windows has them. A Windows contrast theme gives the high-contrast
+# schemes their colours. Each colour was moved as far as its contrast asks.
+
+name = "Fluent"
+description = "As Windows 11 apps look: Mica, rounded sheets and a short bar at what is chosen."
+author = "The Kyubi contributors"
+licence = "GPL-3.0-or-later"
+
+[light]
+background = "#f3f3f3"
+surface = "#f9f9f9"
+surface_raised = "#ffffff"
+overlay = "#fcfcfc"
+border = "#838383"
+divider = "#e5e5e5"
+text = "#1a1a1a"
+text_muted = "#5d5d5d"
+text_disabled = "#9d9d9d"
+link = "system(accent-dark-2, #003e92)"
+code_background = "#f2f2f2"
+accent = "system(accent-dark-1, #005fb8)"
+on_accent = "#ffffff"
+focus_ring = "#1a1a1a"
+selection = "#eaeaea"
+hover = "#f0f0f0"
+danger = "#c42b1c"
+warning = "#965903"
+success = "#067708"
+mention_highlight = "#eee6db"
+unread_badge = "#e3e3e3"
+highlight_badge = "system(accent-dark-1, #005fb8)"
+own_message = "#efefef"
+spoiler = "#cccccc"
+hint_label_background = "#1a1a1a"
+hint_label_text = "#f9f9f9"
+identity = [
+  "#923a37",
+  "#8b4501",
+  "#6e5602",
+  "#406306",
+  "#016642",
+  "#016465",
+  "#38569d",
+  "#7b407f",
+]
+
+[dark]
+background = "#202020"
+surface = "#282828"
+surface_raised = "#323232"
+overlay = "#2c2c2c"
+border = "#9a9a9a"
+divider = "#3a3a3a"
+text = "#ffffff"
+text_muted = "#cfcfcf"
+text_disabled = "#787878"
+link = "system(accent-light-3, #99ebff)"
+code_background = "#2e2e2e"
+accent = "system(accent-light-2, #60cdff)"
+on_accent = "#000000"
+focus_ring = "#ffffff"
+selection = "#383838"
+hover = "#2f2f2f"
+danger = "#ff99a4"
+warning = "#fce100"
+success = "#6ccb5f"
+mention_highlight = "#413e23"
+unread_badge = "#3b3b3b"
+highlight_badge = "system(accent-light-2, #60cdff)"
+own_message = "#313131"
+spoiler = "#4f4f4f"
+hint_label_background = "#ffffff"
+hint_label_text = "#282828"
+identity = [
+  "#f49a93",
+  "#eba16e",
+  "#cfb15d",
+  "#9dc276",
+  "#70ca9c",
+  "#4bcaca",
+  "#92b3fb",
+  "#da9edd",
+]
+
+[light_high_contrast]
+background = "system(window, #ffffff)"
+surface = "system(window, #ffffff)"
+surface_raised = "system(window, #ffffff)"
+overlay = "system(window, #ffffff)"
+border = "system(text, #505050)"
+divider = "#9a9a9a"
+text = "system(text, #000000)"
+text_muted = "system(text, #303030)"
+text_disabled = "system(text-disabled, #6a6a6a)"
+link = "system(link, #003e92)"
+code_background = "#f7f7f7"
+accent = "system(highlight, #003e92)"
+on_accent = "system(on-highlight, #ffffff)"
+focus_ring = "system(highlight, #003e92)"
+selection = "#eef5fc"
+hover = "#f6f6f6"
+danger = "#a60c01"
+warning = "#784600"
+success = "#026004"
+mention_highlight = "#f8f4ed"
+unread_badge = "#e8e8e8"
+highlight_badge = "system(highlight, #003e92)"
+own_message = "#f5f5f5"
+spoiler = "#e0e0e0"
+hint_label_background = "system(text, #000000)"
+hint_label_text = "system(window, #ffffff)"
+identity = [
+  "#8d3533",
+  "#823f00",
+  "#654f02",
+  "#3a5b01",
+  "#035e3d",
+  "#035c5d",
+  "#324f95",
+  "#763b7a",
+]
+
+[dark_high_contrast]
+background = "system(window, #000000)"
+surface = "system(window, #000000)"
+surface_raised = "system(window, #0d0d0d)"
+overlay = "system(window, #0d0d0d)"
+border = "system(text, #b0b0b0)"
+divider = "#5a5a5a"
+text = "system(text, #ffffff)"
+text_muted = "system(text, #e0e0e0)"
+text_disabled = "system(text-disabled, #a0a0a0)"
+link = "system(link, #99ebff)"
+code_background = "#080808"
+accent = "system(highlight, #99ebff)"
+on_accent = "system(on-highlight, #000000)"
+focus_ring = "system(highlight, #99ebff)"
+selection = "#1f2a33"
+hover = "#1a1a1a"
+danger = "#ff99a4"
+warning = "#fce100"
+success = "#6ccb5f"
+mention_highlight = "#121000"
+unread_badge = "#171717"
+highlight_badge = "system(highlight, #99ebff)"
+own_message = "#0a0a0a"
+spoiler = "#1f1f1f"
+hint_label_background = "system(text, #ffffff)"
+hint_label_text = "system(window, #000000)"
+identity = [
+  "#f79d95",
+  "#eea470",
+  "#d0b25e",
+  "#9dc276",
+  "#70ca9c",
+  "#4bcaca",
+  "#93b4fc",
+  "#dda1e0",
+]
+
+[shape]
+corners = 4
+panel_corners = 8
+gaps = 6
+message_cards = false
+panel_borders = "hairline"
+card_borders = "hairline"
+card_padding = 12
+navigator_style = "embedded"
+selection_style = "bar"
+focus_line_double = true
+window_bar_line = false
+tab_style = "fluent"
+dim_style = "shade"
+dim_strength = 30
+dialog_shade = 30
+focus_mark = "tab-only"
+
+[fonts]
+interface = "system"
+code = "system"
+
+[window]
+effect = "mica"
+opacity = 45
+messages_opacity = 85
+controls_style = "fluent"

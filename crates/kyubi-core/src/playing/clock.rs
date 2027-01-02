@@ -19,7 +19,7 @@
 //! - [`asks`] whether to ask the process for more, [`goes_silent`] whether to go
 //!   on without sound, and [`is_done`] whether the file is over.
 //! - [`plays`] what the sound card gets each time it has room, and
-//!   [`silent_until`] how far it gets silence once the sound is over.
+//!   [`silent_until`] how far it gets silence where no sound waits.
 //! - [`jump`] and [`tenth`] where a key leads, [`picture_before`] where a step
 //!   back does, and [`way_back`] where to go after a jump that failed.
 //! - [`is_short`] whether to say that the file loads.
@@ -345,6 +345,8 @@ pub struct Waiting {
     pub audio: bool,
     /// How much sound waits, in microseconds.
     pub sound: u64,
+    /// Whether the file went on in silence, and no sound came since.
+    pub silent: bool,
 }
 
 /// VP-17. Whether no more pictures are needed.
@@ -360,6 +362,11 @@ pub open spec fn spec_sound_enough(w: Waiting) -> bool {
 /// VP-17. Whether as many pictures wait as may.
 pub open spec fn spec_pictures_most(w: Waiting) -> bool {
     w.pictures >= 1_024 || w.picture_bytes >= 134_217_728
+}
+
+/// VP-17. Whether the file goes on where no sound waits.
+pub open spec fn spec_goes_silent(w: Waiting) -> bool {
+    w.over || spec_pictures_most(w) || w.silent && w.pictures > 0
 }
 
 /// VP-17. Whether the process is asked for more.
@@ -400,12 +407,21 @@ fn as_many_as_may(waiting: &Waiting) -> (r: bool)
 /// - VP-17: it does once no sound can come before pictures are seen: when the
 ///   file is over, or as many pictures wait as may. Without that, pictures
 ///   that wait for sound would wait for ever where the sound ends before them.
+///   From then on, until sound comes, each picture that waits is enough: sound
+///   comes before its pictures, so none is missing for them, and a file that
+///   stood until as many wait again would go slower than time does.
 /// - VP-14: no precondition, never panics.
 pub fn goes_silent(waiting: &Waiting) -> (r: bool)
     ensures
-        r <==> waiting.sound == 0 && (waiting.over || spec_pictures_most(*waiting)),
+        r <==> waiting.sound == 0 && spec_goes_silent(*waiting),
+        // In literal terms: only the first silence after sound needs more than
+        // one picture.
+        waiting.sound == 0 && waiting.silent && waiting.pictures > 0 ==> r,
+        !waiting.silent && !waiting.over && waiting.pictures < 1_024 && waiting.picture_bytes
+            < 134_217_728 ==> !r,
 {
-    waiting.sound == 0 && (waiting.over || as_many_as_may(waiting))
+    waiting.sound == 0 && (waiting.over || as_many_as_may(waiting) || waiting.silent
+        && waiting.pictures > 0)
 }
 
 /// VP-17. A file whose sound is heard never waits for ever: where no sound is
@@ -598,35 +614,30 @@ fn sound_for(us: u64) -> (r: u64)
     us / 125 * 6 + (us % 125 * 6 + 124) / 125
 }
 
-/// Decides up to which moment of sound a file whose sound is over goes on in
-/// silence. `last` is the moment of the last picture that waits, `over` is what
-/// the process said, and `behind` how long after now the card is heard.
+/// Decides up to which moment of sound a file goes on in silence, where no
+/// sound waits and [`goes_silent`] lets it. `last` is the moment of the last
+/// picture that waits, and `behind` how long after now the card is heard.
 ///
-/// - VP-29: while more may come, up to that picture, rounded down, so that no
-///   sound comes too late for it. A file that is over goes on for as long as the
-///   card is behind, rounded up, and so gets to its last picture and ends: what
-///   is heard now is never past what the card was given less what it is behind.
+/// - VP-29: for as long as the card is behind past that picture, both rounded
+///   up, whether the file is over or not. What is heard now is never past what
+///   the card was given less what it is behind, so with less the clock could
+///   stand before every picture that waits, and no more would be asked for.
 /// - VP-14: no precondition, never panics, never overflows.
-pub fn silent_until(last: u64, over: bool, behind: u64) -> (r: u64)
+pub fn silent_until(last: u64, behind: u64) -> (r: u64)
     ensures
-        !over ==> r == spec_sound_at(last as int),
-        over ==> r == spec_sound_for(last as int) + spec_sound_for(behind as int),
+        r == spec_sound_for(last as int) + spec_sound_for(behind as int),
         // In literal terms: what is heard once the card was given all of it is
         // the last picture's moment or later, and less than two moments of sound
         // later.
-        over ==> last <= r as int * 125 / 6 - behind < last + 42,
+        last <= r as int * 125 / 6 - behind < last + 42,
 {
-    if over {
-        sound_for(last) + sound_for(behind)
-    } else {
-        last / 125 * 6 + last % 125 * 6 / 125
-    }
+    sound_for(last) + sound_for(behind)
 }
 
-/// VP-29. A file that is over ends: once the card was given its silence, the
-/// clock that is told so stands at the last picture's moment or later, whatever
-/// time it is, and that picture is due. The card may be less far behind by then
-/// than when its silence was measured.
+/// VP-29. Once the card was given its silence, the clock that is told so stands
+/// at the last picture's moment or later, whatever time it is, and that picture
+/// is due. The card may be less far behind by then than when its silence was
+/// measured.
 pub proof fn lemma_vp29_the_last_picture_is_seen(
     clock: Clock,
     last: i64,
@@ -645,6 +656,56 @@ pub proof fn lemma_vp29_the_last_picture_is_seen(
     ensures
         0 <= clock.spec_position(now) <= u64::MAX,
         spec_is_due(last, clock.spec_position(now) as u64),
+{
+}
+
+/// VP-29. What keeps a file from standing before its pictures for ever, however
+/// far the card is behind and however few of them may wait: where no more is
+/// asked for and no sound waits, it may go on in silence, and once the card was
+/// given the silence up to `last`, each picture of a moment `first` that is not
+/// later is due. That the card is given all of it is `plays`'s to say.
+pub proof fn lemma_vp29_it_never_stands_before_a_picture(
+    w: Waiting,
+    clock: Clock,
+    first: i64,
+    last: i64,
+    measured: u64,
+    behind: u64,
+    now: u64,
+)
+    requires
+        w.audio && w.sound == 0 && !spec_asks(w),
+        first <= last && last >= 0,
+        behind <= measured,
+        ({
+            let given = spec_sound_for(last as int) + spec_sound_for(measured as int);
+            &&& clock.at() == given * 125 / 6 - behind
+            &&& clock.until() >= clock.at()
+        }),
+    ensures
+        spec_goes_silent(w),
+        0 <= clock.spec_position(now) <= u64::MAX,
+        spec_is_due(first, clock.spec_position(now) as u64),
+        spec_is_due(last, clock.spec_position(now) as u64),
+{
+}
+
+/// VP-29. In values: of 3840 by 2160 five pictures are as many as may wait. At
+/// 60 a second they span 66666 microseconds, and a card that is 200 milliseconds
+/// behind, given silence up to the last of them, is heard 133355 before the
+/// first. It needs 60800 moments, of which it plays the last picture's.
+pub proof fn lemma_vp29_large_pictures_in_values(w: Waiting)
+    requires
+        w.video && w.audio && !w.over && !w.silent && w.sound == 0,
+        w.picture_bytes == w.pictures * (3_840 * 2_160 * 4),
+    ensures
+        w.pictures == 4 ==> spec_asks(w) && !spec_goes_silent(w),
+        w.pictures == 5 ==> !spec_asks(w) && spec_pictures_most(w),
+        spec_sound_at(1_066_666) * 125 / 6 - 200_000 == 866_645,
+        !spec_is_due(1_000_000, 866_645),
+        spec_sound_for(1_066_666) + spec_sound_for(200_000) == 60_800,
+        60_800int * 125 / 6 - 200_000 == 1_066_666,
+        spec_is_due(1_066_666, 1_066_666),
 {
 }
 
@@ -947,7 +1008,7 @@ pub fn way_back(placed: bool, refused: u64, asked: bool, last: u64) -> (r: WayBa
 /// waits.
 pub open spec fn spec_goes_on(w: Waiting) -> bool {
     if w.audio {
-        w.sound > 0 || w.over || spec_pictures_most(w)
+        w.sound > 0 || spec_goes_silent(w)
     } else {
         w.pictures > 0
     }
@@ -977,8 +1038,8 @@ pub fn is_short(waiting: &Waiting, shown: bool) -> (r: bool)
 
 /// VP-25. When a file loads, in cases. Each has pictures and sound that is
 /// heard, and is not over: it plays without a word where the sound waits though
-/// the pictures have ended, and where the sound has ended and as many pictures
-/// wait as may; it loads where nothing waits.
+/// the pictures have ended, where the sound has ended and as many pictures wait
+/// as may, and from then on where one does; it loads where nothing waits.
 pub proof fn lemma_vp25_loading_in_cases(w: Waiting)
     requires
         w.video && w.audio && !w.over,
@@ -986,7 +1047,8 @@ pub proof fn lemma_vp25_loading_in_cases(w: Waiting)
         w.pictures == 0 && w.sound > 0 ==> spec_goes_on(w),
         w.sound == 0 && w.picture_bytes == 134_217_728 ==> spec_goes_on(w),
         w.sound == 0 && w.pictures == 1_024 ==> spec_goes_on(w),
-        w.sound == 0 && w.pictures == 3 && w.picture_bytes == 48 ==> !spec_goes_on(w),
+        w.sound == 0 && w.pictures == 3 && w.picture_bytes == 48 ==> (spec_goes_on(w)
+            <==> w.silent),
         w.sound == 0 && w.pictures == 0 && w.picture_bytes == 0 ==> !spec_goes_on(w),
 {
 }

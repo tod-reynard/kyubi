@@ -364,6 +364,7 @@ impl Workspace {
             choose: false,
             dry: false,
             delete: None,
+            joined: None,
             typed: None,
         };
         self.act_on_people(wanted, window, cx);

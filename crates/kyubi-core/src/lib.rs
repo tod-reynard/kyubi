@@ -302,6 +302,11 @@
 //! notice speaks when messages came later, and which bundles of others are
 //! taken without a question ([`history_ahead`]).
 //!
+//! For the exit of a VPN that an account has of its own: which addresses a list
+//! of exits may hold, which one is drawn, whether it changes without a press,
+//! by which proxy a list is fetched, and whether what came is taken
+//! ([`vpn_exits`]).
+//!
 //! For the profile network map: profile-isolated graph unification,
 //! canonical vs. listed space edges, opposing-arc detection, shared-room
 //! max merging, filtering, people capping, integer log scores, multi-account
@@ -638,6 +643,8 @@ pub mod task_line;
 
 pub mod system_looks;
 
+pub mod window_chrome;
+
 pub mod tasks;
 
 pub mod tab_row;
@@ -671,6 +678,8 @@ pub mod topic;
 pub mod tor_circuit;
 
 pub mod vim;
+
+pub mod vpn_exits;
 
 pub mod wheel;
 

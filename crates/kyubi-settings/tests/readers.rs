@@ -121,6 +121,23 @@ fn every_setting_is_read_by_something() {
     );
 }
 
+/// What the source test above cannot see, a description may say: a setting
+/// that is read and changes nothing has no row in the editor, which would
+/// promise an effect.
+#[test]
+fn what_is_not_applied_yet_is_not_in_the_editor() {
+    let registry = Registry::collect().expect("the registered groups should form a registry");
+    let shown: Vec<&str> = registry
+        .settings()
+        .filter(|meta| {
+            let words: Vec<&str> = meta.description.split_whitespace().collect();
+            words.join(" ").contains("Not applied yet") && !meta.unlisted
+        })
+        .map(|meta| meta.key)
+        .collect();
+    assert_eq!(shown, <[&str; 0]>::default());
+}
+
 #[test]
 fn a_call_a_comment_and_a_test_are_no_readers() {
     let mut named = Named::default();

@@ -180,6 +180,7 @@ impl AccountHandle for Moderating {
                 let _sent = done.send(a_cleaned_picture(self.acct, bytes));
             }
             ModerationCommand::Own { .. }
+            | ModerationCommand::FindArrivals { .. }
             | ModerationCommand::FindMessages { .. }
             | ModerationCommand::DeleteMessages { .. }
             | ModerationCommand::Person { .. }
@@ -504,6 +505,7 @@ fn act_on(
         choose: false,
         dry: false,
         delete: None,
+        joined: None,
         typed: None,
     };
     workspace.update_in(cx, |ws, window, cx| ws.act_on_people(wanted, window, cx));

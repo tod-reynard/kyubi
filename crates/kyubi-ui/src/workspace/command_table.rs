@@ -77,6 +77,7 @@ pub(super) const LEVEL: &str = "level";
 pub(super) const CLEAR: &str = "clear";
 pub(super) const PAST: &str = "past";
 pub(super) const DELETE: &str = "delete";
+pub(super) const JOINED: &str = "joined";
 pub(super) const LAST: &str = "last";
 pub(super) const ALL: &str = "all";
 pub(super) const TYPE: &str = "type";
@@ -112,6 +113,14 @@ const SPANS: ValueKind<'static> = ValueKind::Suggested(&[
     ("1d", "The past day"),
     ("1w", "The past week"),
 ]);
+
+/// `--joined` of `/kick` and `/ban` (D1262).
+const JOINED_FLAG: FlagSpec<'static> = FlagSpec {
+    long: JOINED,
+    short: Some('j'),
+    takes: FlagTakes::One(SPANS, "time"),
+    help: "Everybody who joined in the past 30s, 5m, 2h, 1d or 1w; of those you name, if any",
+};
 
 /// `--delete` of `/kick` and `/ban` (D1261).
 const DELETE_FLAG: FlagSpec<'static> = FlagSpec {
@@ -269,7 +278,20 @@ const fn puts_out(
     summary: &'static str,
 ) -> CommandSpec<'static> {
     CommandSpec {
-        flags: &[REASON_FLAG, DELETE_FLAG, IN_FLAG, DRY_RUN_FLAG, YES_FLAG],
+        flags: &[
+            REASON_FLAG,
+            JOINED_FLAG,
+            DELETE_FLAG,
+            IN_FLAG,
+            DRY_RUN_FLAG,
+            YES_FLAG,
+        ],
+        // `--joined` names people too: without it the command refuses a list
+        // of nobody itself.
+        arguments: Arguments::People {
+            least: 0,
+            most: None,
+        },
         ..on_members(name, aliases, summary)
     }
 }

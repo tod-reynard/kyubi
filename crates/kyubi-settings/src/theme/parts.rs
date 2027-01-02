@@ -179,6 +179,42 @@ impl Given {
             "appearance.shape.panel_shadows",
         ),
         given(Part::Shape, "raised", "appearance.shape.raised"),
+        given(
+            Part::Shape,
+            "panel_borders",
+            "appearance.shape.panel_borders",
+        ),
+        given(Part::Shape, "card_borders", "appearance.shape.card_borders"),
+        given(Part::Shape, "card_padding", "appearance.shape.card_padding"),
+        given(
+            Part::Shape,
+            "navigator_style",
+            "appearance.shape.navigator_style",
+        ),
+        given(
+            Part::Shape,
+            "selection_style",
+            "appearance.shape.selection_style",
+        ),
+        given(
+            Part::Shape,
+            "focus_line_double",
+            "appearance.shape.focus_line_double",
+        ),
+        given(
+            Part::Shape,
+            "window_bar_line",
+            "appearance.shape.window_bar_line",
+        ),
+        given(Part::Shape, "tab_style", "appearance.shape.tab_style"),
+        given(
+            Part::Shape,
+            "tab_close_side",
+            "appearance.shape.tab_close_side",
+        ),
+        given(Part::Shape, "dim_style", "appearance.shape.dim_style"),
+        given(Part::Shape, "dim_strength", "appearance.shape.dim_strength"),
+        given(Part::Shape, "dialog_shade", "appearance.shape.dialog_shade"),
         given(Part::Shape, "focus_mark", "interface.panels.focus_mark"),
         given(Part::Fonts, "interface", "appearance.fonts.interface"),
         given(Part::Fonts, "messages", "appearance.fonts.messages"),
@@ -220,6 +256,26 @@ impl Given {
         given(Part::Window, "grain", "appearance.window.grain"),
         given(Part::Window, "picture", PICTURE),
         given(Part::Window, "picture_fit", "appearance.window.picture_fit"),
+        given(
+            Part::Window,
+            "controls_style",
+            "appearance.window.controls_style",
+        ),
+        given(
+            Part::Window,
+            "controls_placement",
+            "appearance.window.controls_placement",
+        ),
+        given(
+            Part::Window,
+            "header_merge",
+            "appearance.window.header_merge",
+        ),
+        given(
+            Part::Window,
+            "show_app_name",
+            "appearance.window.show_app_name",
+        ),
     ];
 
     /// The settings of one part.

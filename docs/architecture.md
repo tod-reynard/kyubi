@@ -261,6 +261,8 @@ MXID, a room ID or a homeserver name.
   session/windows.enc            per profile, the layout restored at start, the
                                  layouts saved under a name (D480) and the commands
                                  that had not ended (D682); sealed (D32)
+  exits.enc                      the lists of VPN exits, and which exits accounts
+                                 had before; sealed (D32, D1391)
   session/windows.enc.rejected-N a layout file that failed to load, kept for inspection
   kyubi.lock                     empty; the running kyubi holds its lock (D790)
   tor/state/                     arti state (guard selection)
@@ -284,10 +286,11 @@ serialized OAuth session may exceed Windows Credential Manager's
 only the key in the keyring.
 
 The files kyubi writes that name accounts, homeservers or contexts
-(`accounts.enc`, `session/windows.enc`) are sealed under the
-installation's state key in the keyring (D32). The files the user edits
-stay plain text, and kyubi writes no room ID into them (D146, D480); an
-account's settings file may still hold the room tables of before D146.
+(`accounts.enc`, `exits.enc`, `session/windows.enc`) are sealed under
+the installation's state key in the keyring (D32). The files the user
+edits stay plain text, and kyubi writes no room ID into them (D146,
+D480); an account's settings file may still hold the room tables of
+before D146.
 
 ## Glossary
 
@@ -12937,6 +12940,111 @@ as Tor Browser has one for a site.
 - **For one account.** No command does it for several at once (D11).
 - It is offered only for an account under a Tor policy (AE-2).
 
+### D1390. An account can have a VPN exit of its own (accepted as a feature; the choices listed as proposed are proposed)
+
+The owner asked on 2027-01-01 for the
+[plan of 2026-12-09](plans/per-account-vpn-proxies.md) to be built.
+Mullvad and IVPN run a SOCKS5 proxy on every server, reachable from
+inside their VPN alone. Through one tunnel each account can so leave by
+another server, and homeservers do not see one address for all of them.
+
+- **A proxy, not a fifth policy.** An account with an exit has the
+  policy `proxy`, with the exit's address as its URL. Everything that
+  holds for a proxy holds for it: no calls (D48), no fetches by the
+  operating system (EG-9), no start under `network.require_tor` (NP-4).
+  The registry's entry also keeps which list the exit came from and what
+  the list calls it, so that the page can name it and draw another.
+- **Nothing is chosen unasked.** No account gets an exit until the user
+  presses for one, in the form that adds an account or in the one that
+  changes its connection.
+- **The core draws** (component 234, VX-1 to VX-10). An exit is drawn at
+  random from those that the list says are up, that the account's
+  country settings allow and that no other account has, in any profile,
+  paused ones included. Where none is left, none is drawn and nothing
+  changes. Two accounts never share one.
+- **Two preferences** (proposed). An exit that another account had
+  before comes last, since a homeserver or a log that saw both could
+  join them by it. Then, with `network.vpn_exits.different_countries` on
+  (the default), a country in which no other account has its exit comes
+  before one that has.
+- **It stays.** An account keeps its exit until the user presses "New
+  exit", or changes the connection. With
+  `network.vpn_exits.change = "when-connecting"` it also gets another
+  each time its profile is activated, before any account of it connects,
+  whether the account connects then or rests; where there is no other,
+  it keeps the one it has. The default is `by-hand`: an address that
+  changes often stands out at the homeserver, and each change is another
+  chance to meet an address of one's own. No exit changes while the
+  account is connected, nor for each request.
+- **It fails closed.** The addresses are private ones, which lead
+  nowhere without the VPN. An exit that does not answer leaves its
+  account unconnected. Kyubi never goes to another exit, to the server
+  that the computer is connected to, or around the VPN by itself.
+- **Changing it** is a change of the connection (D541): the account
+  stops, the registry is written, and it starts again.
+- **What it does not do**, which the sheet of exits and the page say:
+  the VPN provider sees that all the accounts come from one customer,
+  and the server the computer is connected to can see which servers each
+  of them talks to, as it takes the SOCKS5 connection out of the tunnel.
+  Accounts that connect and sleep together still look alike in time.
+
+Not chosen: an exit for each request or room, which breaks long
+connections and shows a homeserver one account at many addresses at
+once; WireGuard inside kyubi; and a setting that lets accounts share an
+exit, since a proxy typed by hand does that already.
+
+### D1391. Lists of exits are fetched on a press, through the VPN alone (accepted; the choices listed as proposed are proposed)
+
+- **Three lists.** Mullvad's
+  (`https://api.mullvad.net/network/v1-beta1/socks-proxies`, which
+  Mullvad's own browser extension reads), IVPN's
+  (`https://api.ivpn.net/v5/servers/stats`, which IVPN's status page
+  names), and one that the user loads from a file. Each is replaced as a
+  whole.
+- **Only on a press** of the button that fetches it, beside the name of
+  the host that is asked. Nothing refreshes a list by itself.
+  `network.vpn_exits.fetch_lists = "never"` refuses the press too.
+- **Only through the VPN.** The request goes to the SOCKS5 proxy of the
+  server that the computer is connected to: `10.64.0.1:1080` for Mullvad
+  and `10.1.0.1:1080` for IVPN, which the core names (VX-2). It answers
+  inside that VPN alone, and the host's name is resolved behind it. So
+  the provider's web server sees one of its own exits, and nothing is
+  sent while the VPN is off. The request has no cookie and no account's
+  token, and its User-Agent is `Mozilla/5.0` and not the one homeservers
+  see (**proposed**), which would tell the provider that this customer
+  uses a Matrix client. The permit is the core's for a third party under
+  the policy `proxy` after the user's act (EG-3, EG-11), and so refused
+  under `network.require_tor`.
+- **What is taken from it.** The core keeps an entry only if its address
+  lies in the provider's own range and on port 1080 (VX-1): `10.124.0.0`
+  to `10.124.255.255` for Mullvad, and `10.1.0.0` to `10.1.255.255` but
+  for the gateway for IVPN. A list that was tampered with can so send no
+  account to a host outside the VPN. An answer of more than 4 MiB or
+  20,000 entries, whether usable or not, is refused, and one without a
+  usable entry changes nothing (VX-10). The same holds for a file.
+- **The user's own list** has one exit a line: an address with its port,
+  as `10.0.0.5:1080` or `socks5h://127.0.0.1:1080`, then a country code
+  and a name if wanted. It takes private and loopback addresses only,
+  with the shared range `100.64.0.0/10` that overlay networks use, for
+  VPNs of one's own and programs such as `wireproxy` or
+  `nym-socks5-client` on this computer. A public proxy does not stop
+  working with the VPN and would see the computer's address, so it is
+  refused here, and the sheet says which addresses are taken; one can
+  still be typed as an account's proxy, where the form warns.
+- **IPv4 addresses only** (proposed), for the proxies themselves. A
+  homeserver with IPv6 is reached all the same, from the exit.
+- **Sealed** (D32). The lists, and which exit an account had before, are
+  in `<data>/exits.enc` under the state key. Which VPN somebody uses is
+  nobody's business either. An account that is removed leaves its former
+  exits there without its `acct-id`, until the list they are of is
+  forgotten.
+
+The providers' terms, read on 2027-01-01, have no clause against it
+([Mullvad's](https://mullvad.net/en/help/terms-service), of 2026-01-20;
+[IVPN's](https://www.ivpn.net/en/tos/), of 2021-01-21). Kyubi was not
+tried inside either VPN
+([Q1580](open-questions.md#settled-by-a-test-or-prototype)).
+
 ### D543. The account's devices are listed on request, and can be renamed and signed out (accepted; the choices listed as proposed are proposed)
 
 - **The list** is the homeserver's (`GET /devices`), asked for when the
@@ -21975,6 +22083,85 @@ Reason: a theme's author knows the materials by these names, and a theme
 that is made after Windows or macOS has to be able to say which it
 means.
 
+### D1223. Edges, tabs, the marks of a choice and the window's buttons are a theme's to shape (accepted; the choices listed as proposed are proposed)
+
+The third phase of
+[the plan for native looks](plans/native-platform-looks.md). Each of
+these but the window's frame is a setting that a theme can give and the
+user's own choice beats (D886). Kyubi's own theme keeps what it had,
+which is each first value.
+
+- **Panels and cards**: `panel_borders` and `card_borders` are
+  `hairline`, `none` or `solid`, where there is space round them. The
+  frame that marks the focus stays whatever they say, and in high
+  contrast only the user can take the line away, not a theme.
+  `card_padding` is the room inside a message's card.
+- **The navigator** is a `panel`, `embedded` in the window without an
+  edge or a ground of its own, or `floating` on a card of its own where
+  the other panels have none.
+- **What is chosen in a list** is marked by a `fill`, by a `bar` at its
+  start as well, by a `pill`, or by an `outline` in the accent colour
+  round it. All four keep the fill, so that none relies on a thin line
+  alone. The plan had a bar in the full accent colour for KDE, on which
+  the marks of a room would be lost.
+- **Tabs** have the look of `kyubi`, `fluent`, `macos`, `adwaita` or
+  `breeze`, and their button to close on the side that look has, or the
+  one asked for.
+- **A field with the keys** can have a second outline inside the first,
+  dark in a dark look and light in a light one (`focus_line_double`),
+  and the line under the window bar can go (`window_bar_line`).
+- **Dimming** the other panels (`focus_mark = "dim"`) fades them towards
+  the panel's colour or shades them with black, by a strength in
+  percent, and `dialog_shade` puts black behind a dialog. In place of
+  the plan's two colours for it, since no colour of a theme is
+  see-through (D1221). `tab-only` is a new mark of the focus: the bar of
+  every other group of the centre is muted. In high contrast it is drawn
+  as `accent` is (D400).
+- **The window's buttons**: `controls_style` is the theme's own, the
+  system's, or that of one system by name, and `controls_placement` is
+  where the system has them, `left`, `right` or `none`. On macOS its own
+  three lights stay unless another look or the right end is asked for.
+- **The frame**: `integrated`, or `system` for a title bar of the
+  system's above Kyubi's, whose own then has no buttons.
+- **The header** of a room that is alone in the window can stand in the
+  window's bar (`header_merge = "unified"`), where the bar has room.
+
+What decides is component 202
+([verification.md](verification.md#202-the-top-of-a-window-and-the-edges-in-it)).
+
+Reason: these are what tells a Windows, a macOS, a GNOME and a KDE
+application apart at a glance, and each is a matter of taste (D1008).
+
+### D1224. A theme for each system, and one that picks among them (accepted; the choices listed as proposed are proposed)
+
+The fourth phase of
+[the plan for native looks](plans/native-platform-looks.md). Four themes
+are bundled that look as the applications of one system do: `fluent`,
+`macos`, `adwaita` and `breeze`. Each can be chosen on every system.
+
+- **`system` is one of the four**, by its `[platform.*]` tables (D1221):
+  `fluent` on Windows, `macos` on macOS, `breeze` on KDE Plasma and
+  `adwaita` on any other desktop, which needs nothing of a compositor.
+  It has no colours or settings of its own. The theme of that name from
+  before, Kyubi's greys with the system's accent, is gone.
+- **The colours** are those that each system documents or publishes, and
+  the source stands in the file. Where one has less contrast than every
+  bundled theme must have (4.5:1, and 7:1 in high contrast), it keeps
+  its hue and is made lighter or darker. Where the system gives its
+  colour at run time, that one is used (D1221).
+- **Proposed:** Kyubi's own theme stays the default. `fluent` keeps to
+  `mica` whether tabs are shown or not. `macos` marks the focused panel
+  by dimming the others, `breeze` by the accent, and the other two by
+  the tab bar alone. On KDE the window's frame stays Kyubi's, with
+  Breeze's buttons. `macos` and `adwaita` put the header of a room that
+  is alone into the window's bar.
+- A theme cannot hide the status bar, as the plan wanted for the four:
+  what it shows is no matter of looks.
+
+Reason: the owner asked for native looks. Parts that fit together save
+the user from choosing thirty settings, and any one of them still beats
+the theme (D886).
+
 ### D1009. Matrix IDs follow the code font (accepted)
 
 Supersedes the third point of D888, and what D123 asks of a face that is
@@ -23891,6 +24078,27 @@ only names and patterns.
 
 Reason: the moderators of public rooms name this as what they do first
 in a wave, and no Matrix client has it.
+
+### D1263. A list of newcomers says whom it leaves out, and takes nobody by a slip (accepted)
+
+2027-01-02. It adds to D1262 what the review of `--joined` (D90) found
+missing.
+
+- **A reason goes behind `--reason`** where `--joined` is given. A name
+  or a pattern that is not whole would otherwise be the reason, and the
+  command would take everybody who joined.
+- **`--yes` does not answer where somebody is unclear.** D1262 has the
+  question say of how many people the homeserver doesn't tell when they
+  came. With `--yes` there would be no question, and the user would
+  believe that the whole wave is dealt with.
+- **Only the rooms that were read.** The question doesn't offer the
+  other rooms of a space, as it does for people who were named: nobody
+  looked when these people came into those.
+- **The reading ends with its command.** Once the command is changed or
+  cleared, or the next one runs, nothing more is read for it.
+
+Reason: these commands act on people whom the user has not named, so
+what they do has to be on the screen first.
 
 ### D1264. A room's picture is cleaned when it is chosen and uploaded when it is saved (accepted; the choices listed as proposed are proposed)
 

@@ -44,6 +44,7 @@ use super::manager::{
 };
 use super::{DEFAULT_POLICY_DEFAULT, endpoint, url_parts};
 use crate::log_events;
+use crate::storage::exits::Seeker;
 use crate::storage::{AcctId, NetworkPolicy, RegistryEntry};
 
 /// Why an account is not restarted.
@@ -53,6 +54,9 @@ pub enum NoRestart {
     Refused(RestartRefusal),
     /// The address of the proxy or of the SOCKS server is none.
     BadAddress,
+    /// Another account has the VPN exit by now, or it is held for another
+    /// (D1390).
+    ExitTaken,
     /// The registry has no such account, or cannot be read.
     NoAccount,
     /// A change of its connection left it stopped (AE-3).
@@ -173,7 +177,7 @@ async fn stop(handle: &dyn AccountHandle) {
 fn address(network: &NetworkPolicy) -> Option<&str> {
     match network {
         NetworkPolicy::Direct | NetworkPolicy::Tor => None,
-        NetworkPolicy::Proxy { url } => Some(url),
+        NetworkPolicy::Proxy { url, .. } => Some(url),
         NetworkPolicy::TorExternal { external_socks } => Some(external_socks),
     }
 }
@@ -226,6 +230,12 @@ impl Manager {
         settings: ClientSettings,
         busy: bool,
     ) -> Result<bool, NoRestart> {
+        // Asked again when it is written; here nothing was stopped yet.
+        if let Some(to) = to
+            && self.shared.book.exit_is_taken(entry.acct, to)
+        {
+            return Err(NoRestart::ExitTaken);
+        }
         let with = to.unwrap_or(&entry.network);
         let homeserver =
             url_parts(&entry.homeserver, "homeserver").map_err(|_none| NoRestart::BadAddress)?;
@@ -542,7 +552,13 @@ async fn change(
     let mut written = false;
     if let Some(network) = network {
         let book = Arc::clone(&shared.book);
-        written = tokio::task::spawn_blocking(move || book.set_network(acct, &network))
+        let write = move || {
+            let written = book.set_network(acct, &network);
+            // An exit that was drawn for it and not written is nobody's.
+            book.release_exit(Seeker::Account(acct));
+            written
+        };
+        written = tokio::task::spawn_blocking(write)
             .await
             .is_ok_and(|written| matches!(written, Ok(true)));
         // The address it shares with others may be another one now
