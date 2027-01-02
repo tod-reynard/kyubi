@@ -89301,7 +89301,8 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   errors, in 1.5 s.
 - **Exec bugs a failed proof exposed**: none.
 - **Second statements**: named under each property in verification.md.
-- **Mutants**: planned for the independent pass (D84), not run:
+- **Mutants**: planned for the independent pass (D84); all seven were
+  rejected on 2027-01-02, see "Mutation pass of the network map":
   - RU-1: (1) `asked` starts a run while one is on its way; (2) a view
     that closed forgets the run. `lemma_ru1_never_two_runs`.
   - RU-2: (3) a change during a run is not noted; (4) the end of a run
@@ -89332,6 +89333,120 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Left unverified**: what section 211 lists under *Not proved*.
 - **Notes**: none.
 
+### 2027-01-01, The profile network map (NM-8 and NM-9 for D1273), verified
+
+- **Component and properties**:
+  [183. The profile network map](verification.md#183-the-profile-network-map),
+  NM-8 and NM-9 specified again for
+  [D1273](architecture.md#decision-records): people rank over the map by
+  the sum of their messages, one person can be kept, and spaces have a
+  member score. Proved: both, and the eleven others again.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: the specification, `claude-opus-5-6` (Claude
+  Code harness, a cloud machine, Verus run there, at a reasoning-effort
+  setting of 8), in the session that writes the shell. The bodies and
+  the proof, `claude-opus-5-6` as the verus-prover, a subagent of it at
+  high. No switch of model.
+- **Size**: by `git diff --numstat`, 1,679 lines more and 701 less in
+  `network_map.rs` and three of its submodules, much of it text that
+  moved with the formatting of longer contracts.
+- **Effort**: one session of the prover. 261 verified before, 274 after,
+  0 errors, with `--no-cheating` and no raised rlimit; the module alone,
+  45 to 80 s a run. Failed on the way: `build_cand_pr_and_stats` ran out
+  of its rlimit, until the sum over a slice had a lemma of its own
+  (`lemma_cand_person_msgs_from_slice`); two runs did not compile; two
+  lemmas in values needed `compute_only`. Two frozen clauses were false
+  and were corrected by the specifier: the lemmas in values of NM-3 and
+  of NM-6 and NM-7 still said that a space's member score is 0, where
+  the new rule gives 201 and 327.
+- **Exec bugs a failed proof exposed**: none.
+- **Second statements**: named under NM-8 and NM-9 in verification.md.
+- **Mutants**: planned for the independent pass (D84); all were rejected
+  on 2027-01-02, see the next entry: (1) the busiest room in place of
+  the sum; (2) a room counted once for each account that sees it; (3)
+  the kept person first in only one of the two steps; (4) a kept person
+  shown though a limit is 0; (5) the kept person's lower rank kept for
+  ties; (6) the sum wraps; (7) spaces scored by messages.
+- **Second check**: `network_map_properties.rs`, written by the session
+  that wrote the specification, so not an independent one.
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: `claude-fable-5-2` as the verus-auditor, the same
+  day, before the proof. Left as they are: a person in many rooms can
+  lose the first step in each, as the limit per room says; and no lemma
+  in values has a tie at a number other than 0.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: what section 183 lists.
+- **Notes**: the contracts of the `lemma_post_implies_*` lemmas changed
+  with the clauses they carry.
+
+### 2027-01-02, Mutation pass of the network map
+
+- **Component and properties**: the independent mutation pass (D84) of
+  183 (NM-1 to NM-13), 211 (RU-1 to RU-7) and 212 (ML-1 to ML-7), and
+  the statements that it asked for.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: `claude-opus-5-6`, a subagent that had neither
+  specified nor proved any of the three and read the decisions, the
+  sections, the contracts and the bodies. It wrote its own mutants
+  beside the planned ones. The statements were put in by the specifier's
+  session.
+- **Effort**: about 120 runs of Verus on copies, 90 minutes, each module
+  by itself: nothing else in the crate uses their lemmas.
+- **Mutants**: 112. Of 183, 82: the 52 planned were all rejected, also
+  those of the entries of 2026-12-28 and 2027-01-01, less the ones that
+  had become the rule (the sum over rooms); of 30 more, 16 misreadings
+  passed. Of 211, 14, all rejected. Of 212, 16: every slip was rejected,
+  three misreadings passed.
+- **What passed, and what rejects it now**:
+  - NM-1: an inactive account's list of a space's children, level, claim
+    of a parent or word that a room is a space counted.
+    `lemma_nm1_inactive_hierarchy_in_values`.
+  - NM-1: an account's own messages counted only as that account saw
+    them. `lemma_nm1_own_messages_from_any_account_in_values`.
+  - NM-2: an account that doesn't know a room as a space listed its
+    children or set its level.
+    `lemma_nm2_who_sees_no_space_lists_nothing_in_values`.
+  - NM-2: an invalid canonical claim beside a valid other one made the
+    edge canonical.
+    `lemma_nm2_the_canonical_claim_is_valid_itself_in_values`.
+  - NM-4: people sorted before rooms. `lemma_nm4_order_of_kinds`.
+  - NM-6: with one account chosen, only what that account saw made
+    edges. `lemma_nm6_a_filter_keeps_what_others_saw_in_values`.
+  - NM-8: places in a room went by messages elsewhere; rooms came before
+    messages; nobody was seen in a space.
+    `lemma_nm8_in_a_room_its_messages_count_in_values`,
+    `lemma_nm8_messages_before_rooms_in_values`,
+    `lemma_nm8_people_of_spaces_in_values`.
+  - NM-11: a hull held its children's children.
+    `lemma_nm11_a_hull_holds_direct_children`.
+  - NM-12: a node listed twice was stepped from its last place.
+    `lemma_nm12_first_of_duplicates_in_values`.
+  - ML-4: the last who can was named, not the first. A clause of
+    `of_room`.
+  - ML-6: the largest first, and two alike in reverse. A clause of
+    `to_fetch`. Each was seen to fail on its mutant and to pass on the
+    code. In all of them the code was right: only the specification said
+    too little.
+- **Exec bugs a failed proof exposed**: none.
+- **A fragile proof**: `lemma_nm8_totals_and_kept_in_values` ran out of
+  its rlimit in 43 of 79 runs of mutants that had nothing to do with it.
+  Its third part now follows from
+  `lemma_nm8_kept_elsewhere_changes_nothing`, and it has a solver of its
+  own (`spinoff_prover`).
+- **Result**: 183: 285 verified, 0 errors; 212: 16 verified, 0 errors;
+  both with `--no-cheating`.
+- **Human help**: none.
+- **Trusted assumptions added**: none.
+- **Left unverified**: that `build_graph` answers the same where all
+  that inactive accounts saw is taken out, as one statement over any
+  input. That would say NM-1 whole; it is stated case by case.
+
 ### 2027-01-01, Member lists of the network map, verified
 
 - **Component and properties**:
@@ -89356,7 +89471,9 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   means nothing partial is left. After the audit: 16 verified, 0 errors.
 - **Exec bugs a failed proof exposed**: none.
 - **Second statements**: named under each property in verification.md.
-- **Mutants**: planned for the independent pass (D84), not run:
+- **Mutants**: planned for the independent pass (D84) and run on
+  2027-01-02, see "Mutation pass of the network map", which found that
+  no clause caught (5), (9) and (10) as misreadings:
   - ML-1: (1) a count of none makes a list full; (2) the mark is left
     out. The clauses of `coverage`.
   - ML-2: (3) a fetched list whose numbers differ is partial. The third

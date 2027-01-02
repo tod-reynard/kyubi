@@ -122,6 +122,7 @@ use super::mentions::{self, DraftText};
 use super::message_acts::{self, MessagesAct, MessagesCommand};
 use super::message_index::{Following, MessageIndex};
 use super::moderation::{Failure, Moderation, ModerationCommand, ModerationEvent, Stop};
+use super::network_changes;
 use super::network_map::{self, NetworkMapSnapshot, NetworkPulse};
 use super::network_members::{self, FetchMembers, FetchedLists};
 use super::new_room::{self, CreateRoom};
@@ -1114,6 +1115,12 @@ pub enum Command {
         /// Whether live message pulses should be forwarded.
         enabled: bool,
     },
+    /// Say with [`AccountEvent::NetworkChanged`] when what the network map
+    /// reads may have changed, while one is open (D1272).
+    WatchNetworkChanges {
+        /// Whether to say it.
+        enabled: bool,
+    },
     /// Fetch the whole member lists of rooms, when the user asks for it on
     /// the network map (D1071, D1270).
     FetchMembers(FetchMembers),
@@ -1635,6 +1642,9 @@ pub enum AccountEvent {
     /// A live synced message signal for the profile network map (D1070),
     /// sent only while [`Command::WatchNetworkPulses`] is enabled.
     NetworkPulse(NetworkPulse),
+    /// What [`Command::CollectNetworkMap`] reads may have changed (D1272),
+    /// sent only while [`Command::WatchNetworkChanges`] is enabled.
+    NetworkChanged,
     /// A module's background service reported a status: a written-out
     /// word, never data.
     ServiceStatus {
@@ -3060,6 +3070,7 @@ pub async fn start_prepared(
             notify_ids,
             network_pulses,
             pulse_rx,
+            network_changes: None,
             focused,
             links,
             threads,
@@ -3240,6 +3251,9 @@ struct Actor {
     network_pulses: Arc<AtomicBool>,
     /// Bounded lossy queue carrying live synced message pulses (capacity 64).
     pulse_rx: mpsc::Receiver<NetworkPulse>,
+    /// Says when the network map has to read again, while one is open; gone
+    /// with its value.
+    network_changes: Option<network_changes::Watch>,
     /// The open event-focused timelines (D68).
     focused: Focused,
     /// The events Matrix links named that were not loaded.
@@ -4556,6 +4570,11 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 if !enabled {
                     while actor.pulse_rx.try_recv().is_ok() {}
                 }
+            }
+            Command::WatchNetworkChanges { enabled } => {
+                actor.network_changes = enabled.then(|| {
+                    network_changes::Watch::start(&actor.client, &actor.index, actor.events.clone())
+                });
             }
             Command::FetchMembers(command) => actor.fetch_members(command),
             Command::Stop { done } => return Some(done),

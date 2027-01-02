@@ -7466,6 +7466,10 @@ impl Workspace {
                 this.receive_network_pulse(index, pulse, cx);
                 None
             }
+            kyubi_matrix::account::actor::AccountEvent::NetworkChanged => {
+                this.network_map_changed(index, cx);
+                None
+            }
             event => Some(event),
         };
         let place = this.nav_place();

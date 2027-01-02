@@ -1135,6 +1135,7 @@ impl AccountModel {
             // (`workspace/network_map.rs`).
             | AccountEvent::SpaceSettings { .. }
             | AccountEvent::NetworkPulse(_)
+            | AccountEvent::NetworkChanged
             // The workspace hands a space browser's hierarchy to the browser
             // before the model sees the event.
             | AccountEvent::Hierarchy { .. }

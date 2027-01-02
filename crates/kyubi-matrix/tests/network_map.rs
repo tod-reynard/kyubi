@@ -16,14 +16,17 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 use kyubi_core::member_lists::Coverage;
 use kyubi_core::network_map::{
     AccountObs, ActivityWindow, Filter, NodeKind, ParentClaim, PersonObs, RoomObs, SpaceEdgeKind,
     build_graph,
 };
+use kyubi_matrix::account::actor::AccountEvent;
 use kyubi_matrix::account::message_index::MessageIndex;
 use kyubi_matrix::account::moderation::stopper;
+use kyubi_matrix::account::network_changes::Watch;
 use kyubi_matrix::account::network_map::{NetworkPulse, collect_at};
 use kyubi_matrix::account::network_members::{FetchMembers, FetchedLists, fetch};
 use kyubi_matrix::account::notify::ProfileIds;
@@ -37,12 +40,15 @@ use matrix_sdk::test_utils::client::MockClientBuilder;
 use matrix_sdk::test_utils::mocks::MatrixMockServer;
 use matrix_sdk::{Client, SqliteEventCacheStore};
 use matrix_sdk_base::cross_process_lock::CrossProcessLockConfig;
-use matrix_sdk_test::JoinedRoomBuilder;
 use matrix_sdk_test::event_factory::EventFactory;
+use matrix_sdk_test::{JoinedRoomBuilder, LeftRoomBuilder};
 use serde_json::json;
 use tokio::sync::mpsc;
 
 use crate::restore::MemoryStore;
+
+/// Long enough for a change to be told.
+const SOON: Duration = Duration::from_secs(10);
 
 fn fox() -> &'static UserId {
     user_id!("@fox:hs.test")
@@ -267,7 +273,7 @@ async fn collect_makes_zero_http_requests_and_reads_canonical_vs_listed_hierarch
     // Give the attended MessageIndex a moment to ingest the synced timeline,
     // then count requests before `collect_at` so any HTTP request during
     // collection fails the test.
-    tokio::time::sleep(std::time::Duration::from_millis(80)).await;
+    tokio::time::sleep(Duration::from_millis(80)).await;
 
     let requests_before = server
         .server()
@@ -361,6 +367,7 @@ async fn collect_makes_zero_http_requests_and_reads_canonical_vs_listed_hierarch
             show_people: true,
             max_people_per_room: 12,
             max_people_total: 400,
+            kept: None,
         },
     );
 
@@ -523,7 +530,7 @@ async fn two_accounts_share_profile_ids_and_respect_window_cutoffs() {
         {
             break;
         }
-        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        tokio::time::sleep(Duration::from_millis(25)).await;
         snap1_30d = collect_at(
             &c1,
             &idx1.index,
@@ -660,5 +667,59 @@ async fn a_fetched_list_is_not_forgotten() {
     let counted = JoinedRoomBuilder::new(room).set_room_summary(count(2));
     server.sync_room(&client, counted).await;
     assert_eq!(held(&next_start).await, Coverage::Full);
+    indexed.index.stop().await;
+}
+
+/// While the map is open the account says when messages come, members join or
+/// leave and the account leaves a room, each once the map can read it, and
+/// says nothing of typing, nor of anything once the map closed (D1272).
+#[tokio::test(flavor = "multi_thread")]
+async fn what_the_map_reads_is_followed() {
+    let server = MatrixMockServer::new().await;
+    let indexed = Indexed::new().await;
+    let client = indexed
+        .client(server.client_builder_for_crypto_end_to_end(fox(), device_id!("DEV1")))
+        .await;
+    let room = chat_room();
+    let events = EventFactory::new().room(room).sender(fox());
+    let own = events.member(fox()).event_id(event_id!("$own"));
+    server
+        .sync_room(&client, JoinedRoomBuilder::new(room).add_state_event(own))
+        .await;
+    let (ids, keys, lists) = (ProfileIds::default(), Keys::default(), lists());
+    let people = async || {
+        let read = collect_at(&client, &indexed.index, &ids, &keys, &lists, 0, 1).await;
+        (read.rooms.len(), read.people.len())
+    };
+    assert_eq!(people().await, (1, 1), "the account itself");
+
+    let (tell, mut told) = mpsc::unbounded_channel();
+    let watch = Watch::start(&client, &indexed.index, tell);
+    let mut changed = async |within: Duration| {
+        let told = tokio::time::timeout(within, told.recv()).await;
+        matches!(told, Ok(Some(AccountEvent::NetworkChanged)))
+    };
+    let joins = events
+        .member(mira())
+        .event_id(event_id!("$mira"))
+        .into_raw_sync_state();
+    let joined = JoinedRoomBuilder::new(room).add_state_bulk([joins]);
+    server.sync_room(&client, joined).await;
+    assert!(changed(SOON).await, "somebody joined");
+    assert_eq!(people().await, (1, 2));
+
+    let typed = JoinedRoomBuilder::new(room).add_typing(events.typing(vec![mira()]));
+    server.sync_room(&client, typed).await;
+    assert!(!changed(Duration::from_millis(600)).await, "somebody types");
+
+    server.sync_room(&client, LeftRoomBuilder::new(room)).await;
+    assert!(changed(SOON).await, "the account left");
+    assert_eq!(people().await, (0, 0));
+
+    drop(watch);
+    let again = JoinedRoomBuilder::new(room);
+    let again = again.add_timeline_event(events.text_msg("back").event_id(event_id!("$back")));
+    server.sync_room(&client, again).await;
+    assert!(!changed(Duration::from_millis(600)).await, "the map closed");
     indexed.index.stop().await;
 }

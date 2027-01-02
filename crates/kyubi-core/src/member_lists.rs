@@ -187,6 +187,9 @@ pub fn of_room(views: &[Holder]) -> (held: Held)
             at as int,
             views@.len() as int,
         ),
+        // Of those that can as well, the first, without the function.
+        held.through matches Some(at) ==> forall|k: int|
+            0 <= k < at ==> (#[trigger] views@[k]).reach != views@[at as int].reach,
         // One that is connected goes before every one that is not.
         held.through matches Some(at) ==> views@[at as int].reach == Reach::Now || (
         views@[at as int].reach == Reach::Later && forall|k: int|
@@ -289,6 +292,13 @@ pub fn to_fetch(rooms: &[Room]) -> (places: Vec<usize>)
             #![trigger places@[p], places@[q]]
             0 <= p < q < places@.len() ==> places@[p] != places@[q]
                 && rooms@[places@[p] as int].coverage == rooms@[places@[q] as int].coverage,
+        // ML-6, without the function: the smaller first, and of two alike the
+        // one with the lower place.
+        forall|p: int, q: int|
+            #![trigger places@[p], places@[q]]
+            0 <= p < q < places@.len() ==> rooms@[places@[p] as int].members
+                <= rooms@[places@[q] as int].members && (rooms@[places@[p] as int].members
+                == rooms@[places@[q] as int].members ==> places@[p] < places@[q]),
         // ML-7.
         places@.len() == 0 <==> forall|k: int|
             0 <= k < rooms@.len() && (#[trigger] rooms@[k]).can ==> rooms@[k].coverage

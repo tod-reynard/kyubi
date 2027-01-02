@@ -31,7 +31,7 @@ use super::super::network_map::actions::{
     NextSizeMode, NodeKindArg, Open, OpenSelected, OpenSelectedAs, ResetForces, ResetLayout,
     SelectNode, SetAccountFilter, SetLabels, SetPeopleCaps, SetSizeMode, SetWindow, SizeModeArg,
     StepNext, StepPrev, StepSpaceNext, Toggle, ToggleControls, ToggleHierarchy, ToggleHulls,
-    ToggleInspector, ToggleLegend, TogglePeople, TogglePin, WindowArg,
+    ToggleInspector, ToggleLegend, TogglePeople, TogglePin, ToggleSignals, WindowArg,
 };
 use super::super::stage_tests::Config;
 use super::super::{PanelKind, Workspace};
@@ -43,6 +43,7 @@ use crate::views::ViewKind;
 #[derive(Default)]
 pub(super) struct Recorded {
     collects: usize,
+    change_watches: Vec<bool>,
     watch_calls: Vec<bool>,
     pub(super) fetches: Vec<FetchMembers>,
     pub(super) snapshot: Option<NetworkMapSnapshot>,
@@ -81,6 +82,7 @@ impl AccountHandle for FakeAccount {
             Command::WatchNetworkPulses { enabled } => {
                 rec.watch_calls.push(enabled);
             }
+            Command::WatchNetworkChanges { enabled } => rec.change_watches.push(enabled),
             Command::FetchMembers(command) => rec.fetches.push(command),
             _ => {}
         }
@@ -399,7 +401,7 @@ fn keyboard_stepping_pinning_and_reduced_motion(cx: &mut TestAppContext) {
     for log in &logs {
         let rec = log.lock().unwrap_or_else(PoisonError::into_inner);
         assert!(
-            !rec.watch_calls.contains(&true),
+            !rec.watch_calls.contains(&true) && rec.change_watches == [true],
             "reduced motion must not watch live pulses"
         );
     }
@@ -865,4 +867,88 @@ fn a_map_that_opens_again_waits_for_the_reading_on_its_way(cx: &mut TestAppConte
     ws.update_in(cx, Workspace::come_forward);
     cx.run_until_parked();
     assert_eq!(readings(&logs[1]), other + 1);
+}
+
+/// While the map is looked at each account says when something changed, without
+/// live signals and with reduced motion too, and is read again then; the
+/// others aren't (D1272).
+#[gpui::test]
+fn what_changes_is_followed_while_the_map_is_looked_at(cx: &mut TestAppContext) {
+    let (ws, logs, cx) = setup_two_accounts(cx);
+    let watches = |log: &Log| {
+        let log = log.lock().unwrap_or_else(PoisonError::into_inner);
+        (log.change_watches.clone(), log.watch_calls.clone())
+    };
+    cx.update(|_, cx| cx.set_reduce_motion(false));
+    cx.dispatch_action(Open);
+    cx.run_until_parked();
+    cx.dispatch_action(ToggleSignals);
+    cx.run_until_parked();
+    assert_eq!(watches(&logs[0]), (vec![true], vec![true, false]));
+    assert_eq!(readings(&logs[0]), 1);
+
+    // The account left all its rooms but one.
+    let mut fewer = snap_for_acct_1();
+    fewer.rooms.truncate(1);
+    fewer.people.clear();
+    logs[0]
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .snapshot = Some(fewer);
+    let (rooms, other) = (map_snap(&ws, cx).rooms, readings(&logs[1]));
+    ws.update(cx, |ws, cx| ws.network_map_changed(0, cx));
+    cx.executor().advance_clock(Duration::from_millis(500));
+    cx.run_until_parked();
+    assert!(map_snap(&ws, cx).rooms < rooms);
+    assert_eq!((readings(&logs[0]), readings(&logs[1])), (2, other));
+
+    ws.update_in(cx, Workspace::step_back);
+    assert_eq!(watches(&logs[0]).0, [true, false]);
+    ws.update_in(cx, Workspace::come_forward);
+    cx.dispatch_action(Toggle);
+    cx.run_until_parked();
+    assert_eq!(watches(&logs[0]).0, [true, false, true, false]);
+}
+
+/// The selected person stays on the map though others write more, and goes as
+/// the others do once nobody has them selected (D1273).
+#[gpui::test]
+fn the_selected_person_stays_on_the_map(cx: &mut TestAppContext) {
+    let (ws, _logs, cx) = setup_two_accounts(cx);
+    cx.dispatch_action(Open);
+    cx.run_until_parked();
+    let people = |ws: &Entity<Workspace>, cx: &mut VisualTestContext| {
+        ws.update(cx, |ws, _| {
+            let nodes = &ws.network_map.graph.nodes;
+            let people = nodes.iter().filter(|node| node.kind == NodeKind::Person);
+            people
+                .map(|node| (node.msgs_in_window, node.id))
+                .collect::<Vec<_>>()
+        })
+    };
+    let all = people(&ws, cx);
+    let least = all.iter().min().expect("people").1;
+    assert!(all.len() > 1);
+    let only_one = |ws: &Entity<Workspace>, selected, cx: &mut VisualTestContext| {
+        ws.update(cx, |ws, cx| {
+            ws.network_map.selected = selected;
+            ws.network_map.max_people_total = 1;
+            ws.rebuild_network_map_graph(cx);
+        });
+        cx.run_until_parked();
+    };
+    let person = NodeRef {
+        kind: NodeKind::Person,
+        id: least,
+    };
+    only_one(&ws, Some(person), cx);
+    assert_eq!(
+        people(&ws, cx).iter().map(|of| of.1).collect::<Vec<_>>(),
+        [least]
+    );
+    only_one(&ws, None, cx);
+    assert_ne!(
+        people(&ws, cx).iter().map(|of| of.1).collect::<Vec<_>>(),
+        [least]
+    );
 }

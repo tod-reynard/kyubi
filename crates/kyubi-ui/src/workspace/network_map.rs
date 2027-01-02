@@ -253,6 +253,8 @@ pub(super) struct NetworkMapUi {
     /// Each account's reading of its rooms, by 0-based index.
     reads: HashMap<usize, AccountReading>,
     pub(super) watching_pulses: HashSet<usize>,
+    /// Accounts that say when what the map reads of them changed.
+    pub(super) watching_changes: HashSet<usize>,
     pub(super) backgrounded: bool,
     /// Whether a graph is being built in the background, and another owed.
     builds: Reruns,
@@ -333,6 +335,7 @@ impl Default for NetworkMapUi {
             reduced_motion: false,
             reads: HashMap::new(),
             watching_pulses: HashSet::new(),
+            watching_changes: HashSet::new(),
             backgrounded: false,
             builds: Reruns::default(),
             build_task: None,
@@ -620,6 +623,13 @@ impl Workspace {
                     .command(Command::WatchNetworkPulses { enabled: false });
             }
         }
+        for index in self.network_map.watching_changes.drain() {
+            if let Some(account) = self.accounts.get(index) {
+                let _gone = account
+                    .handle
+                    .command(Command::WatchNetworkChanges { enabled: false });
+            }
+        }
     }
 
     /// Wires a newly started account into live pulse watching and collection.
@@ -634,6 +644,7 @@ impl Workspace {
     /// Re-watches pulses and re-collects after an account's actor is replaced (reroute).
     pub(super) fn network_map_actor_replaced(&mut self, index: usize, cx: &mut Context<'_, Self>) {
         self.network_map.watching_pulses.remove(&index);
+        self.network_map.watching_changes.remove(&index);
         self.network_map.snapshots.remove(&index);
         // The actor that read is gone, and its reading with it.
         self.network_map.reads.remove(&index);
@@ -655,6 +666,7 @@ impl Workspace {
         self.network_map.snapshots.remove(&index);
         self.network_map.reads.remove(&index);
         self.network_map.watching_pulses.remove(&index);
+        self.network_map.watching_changes.remove(&index);
         if removed && self.network_map.account_filter == Some(index) {
             self.network_map.account_filter = None;
         }
@@ -672,55 +684,46 @@ impl Workspace {
         }
     }
 
-    /// Synchronizes `Command::WatchNetworkPulses` per active-profile actor so
-    /// live message signals only stream while the map is open, foregrounded,
-    /// live, and not under reduced motion.
+    /// Tells each account of the profile what the map listens to: what
+    /// changes while it is looked at (D1272), and single messages for their
+    /// signals while those are on and motion isn't reduced.
     pub(super) fn sync_network_pulse_watch(&mut self, cx: &App) {
         let reduced = cx.reduce_motion();
         self.network_map.reduced_motion = reduced;
-        let active_open = self.network_map_is_open() && self.network_map_is_foreground();
-        if !active_open {
+        let looked_at = self.network_map_is_open() && self.network_map_is_foreground();
+        if !looked_at {
             self.network_map.anim_task = None;
             self.leave_network_reading();
         }
-        let want = active_open && self.network_map.live_signals && !reduced;
-        if !want {
-            for index in self.network_map.watching_pulses.drain() {
-                if let Some(account) = self.accounts.get(index).filter(|a| !a.removed) {
-                    let _gone = account
-                        .handle
-                        .command(Command::WatchNetworkPulses { enabled: false });
-                }
-            }
-            return;
-        }
+        let pulses = looked_at && self.network_map.live_signals && !reduced;
         let live = self.live_accounts();
-        let drop_list: Vec<usize> = self
-            .network_map
-            .watching_pulses
-            .iter()
-            .copied()
-            .filter(|idx| !live.contains(idx))
-            .collect();
-        for index in drop_list {
-            self.network_map.watching_pulses.remove(&index);
-            if let Some(account) = self.accounts.get(index).filter(|a| !a.removed) {
-                let _gone = account
-                    .handle
-                    .command(Command::WatchNetworkPulses { enabled: false });
-            }
-        }
-        for index in live {
-            if self.network_map.watching_pulses.contains(&index) {
-                continue;
-            }
-            if let Some(account) = self.accounts.get(index)
-                && account
-                    .handle
-                    .command(Command::WatchNetworkPulses { enabled: true })
-                    .is_ok()
-            {
-                self.network_map.watching_pulses.insert(index);
+        let (none, map) = (Vec::new(), &mut self.network_map);
+        for (watching, wanted, command) in [
+            (
+                &mut map.watching_changes,
+                if looked_at { &live } else { &none },
+                (|enabled| Command::WatchNetworkChanges { enabled }) as fn(bool) -> Command,
+            ),
+            (
+                &mut map.watching_pulses,
+                if pulses { &live } else { &none },
+                |enabled| Command::WatchNetworkPulses { enabled },
+            ),
+        ] {
+            let account = |index: usize| self.accounts.get(index).filter(|of| !of.removed);
+            watching.retain(|index| {
+                let goes_on = wanted.contains(index);
+                if !goes_on && let Some(account) = account(*index) {
+                    let _gone = account.handle.command(command(false));
+                }
+                goes_on
+            });
+            for &index in wanted {
+                if !watching.contains(&index)
+                    && account(index).is_some_and(|of| of.handle.command(command(true)).is_ok())
+                {
+                    watching.insert(index);
+                }
             }
         }
     }
@@ -1032,6 +1035,11 @@ impl Workspace {
             show_people: self.network_map.show_people,
             max_people_per_room: self.network_map.max_people_per_room,
             max_people_total: self.network_map.max_people_total,
+            kept: self
+                .network_map
+                .selected
+                .filter(|node| node.kind == NodeKind::Person)
+                .map(|node| node.id),
         };
 
         let build_gen = self.network_map.build_generation;

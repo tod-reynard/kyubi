@@ -4194,18 +4194,6 @@ What M6 built is under Done. What is left of the rules in
       fetches a room twice or forgets a fetched list, and passes on the
       core's.
 
-- [ ] The independent mutation pass of the profile network map,
-      component 183 (NM-1 to NM-13;
-      [verification.md §183](docs/verification.md#183-the-profile-network-map),
-      [D1070](docs/architecture.md#decision-records);
-      [D84](docs/architecture.md#decision-records)). The specification
-      is frozen and proved (`96616dd9a`), and the independent property
-      suite (`crates/kyubi-matrix/tests/network_map_properties.rs`, D77)
-      passes on CI. Left: run the mutants planned in the ledger entry
-      "The profile network map, not verified" and fix or explain any
-      surviving mutant. Done when each planned mutant is killed by Verus
-      or explained.
-
 ## Testing and automation
 
 - [ ] Two account tests that fail on a busy machine. *Problem:* seen on
@@ -7297,6 +7285,16 @@ to a verified rule begins with the verus-specifier.
   or is noted here as turned down.
 
 ## Done
+
+- [x] The independent mutation pass of the profile network map,
+      component 183 (NM-1 to NM-13;
+      [verification.md §183](docs/verification.md#183-the-profile-network-map),
+      [D84](docs/architecture.md#decision-records)), and of components
+      211 and 212, 2027-01-02. All planned mutants of 183 and 211 were
+      rejected; nineteen misreadings passed, sixteen of 183 and three of
+      212, and each has a statement now that rejects it. Evidence:
+      [the ledger](docs/verification-ledger.md), "Mutation pass of the
+      network map".
 
 - [x] The shared CI runs stay
       ([D1175](docs/architecture.md#decision-records)), decided

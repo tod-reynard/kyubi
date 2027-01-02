@@ -75,6 +75,7 @@ pub mod message_acts;
 pub mod message_index;
 mod missed;
 pub mod moderation;
+pub mod network_changes;
 pub mod network_map;
 pub mod network_members;
 pub mod new_room;
