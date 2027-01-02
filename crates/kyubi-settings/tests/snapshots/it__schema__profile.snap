@@ -1980,6 +1980,31 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
+    "appearance.identity_colours.change_names": {
+      "description": "The names of people, rooms and spaces in the lines that say what\nchanged in a room, such as who joined or which space it was put in.\nat-hand colours them while the pointer is on the line or the\nselection rests on it, so that they don't draw the eye away from the\nmessages.",
+      "type": "string",
+      "enum": [
+        "at-hand",
+        "always",
+        "never"
+      ],
+      "enumDescriptions": [
+        "While the pointer is on the line, or the selection rests on it.",
+        "At all times.",
+        "At no time: the names are muted as the words around them are."
+      ],
+      "markdownEnumDescriptions": [
+        "While the pointer is on the line, or the selection rests on it.",
+        "At all times.",
+        "At no time: the names are muted as the words around them are."
+      ],
+      "title": "Change names",
+      "markdownDescription": "The names of people, rooms and spaces in the lines that say what\nchanged in a room, such as who joined or which space it was put in.\n`at-hand` colours them while the pointer is on the line or the\nselection rests on it, so that they don't draw the eye away from the\nmessages.",
+      "default": "at-hand",
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "appearance.identity_colours.composer_accent": {
       "type": "boolean",
       "title": "Composer accent",
@@ -7872,6 +7897,31 @@ expression: s
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
+        "identity_colours.change_names": {
+          "description": "The names of people, rooms and spaces in the lines that say what\nchanged in a room, such as who joined or which space it was put in.\nat-hand colours them while the pointer is on the line or the\nselection rests on it, so that they don't draw the eye away from the\nmessages.",
+          "type": "string",
+          "enum": [
+            "at-hand",
+            "always",
+            "never"
+          ],
+          "enumDescriptions": [
+            "While the pointer is on the line, or the selection rests on it.",
+            "At all times.",
+            "At no time: the names are muted as the words around them are."
+          ],
+          "markdownEnumDescriptions": [
+            "While the pointer is on the line, or the selection rests on it.",
+            "At all times.",
+            "At no time: the names are muted as the words around them are."
+          ],
+          "title": "Change names",
+          "markdownDescription": "The names of people, rooms and spaces in the lines that say what\nchanged in a room, such as who joined or which space it was put in.\n`at-hand` colours them while the pointer is on the line or the\nselection rests on it, so that they don't draw the eye away from the\nmessages.",
+          "default": "at-hand",
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "identity_colours.composer_accent": {
           "type": "boolean",
           "title": "Composer accent",
@@ -10675,6 +10725,31 @@ expression: s
               "description": "Every fallback avatar: what stands for a person, a room, a space or\nan account without a picture, wherever it is drawn.",
               "markdownDescription": "Every fallback avatar: what stands for a person, a room, a space or\nan account without a picture, wherever it is drawn.",
               "default": true,
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "change_names": {
+              "description": "The names of people, rooms and spaces in the lines that say what\nchanged in a room, such as who joined or which space it was put in.\nat-hand colours them while the pointer is on the line or the\nselection rests on it, so that they don't draw the eye away from the\nmessages.",
+              "type": "string",
+              "enum": [
+                "at-hand",
+                "always",
+                "never"
+              ],
+              "enumDescriptions": [
+                "While the pointer is on the line, or the selection rests on it.",
+                "At all times.",
+                "At no time: the names are muted as the words around them are."
+              ],
+              "markdownEnumDescriptions": [
+                "While the pointer is on the line, or the selection rests on it.",
+                "At all times.",
+                "At no time: the names are muted as the words around them are."
+              ],
+              "title": "Change names",
+              "markdownDescription": "The names of people, rooms and spaces in the lines that say what\nchanged in a room, such as who joined or which space it was put in.\n`at-hand` colours them while the pointer is on the line or the\nselection rests on it, so that they don't draw the eye away from the\nmessages.",
+              "default": "at-hand",
               "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"

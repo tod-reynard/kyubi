@@ -65,6 +65,8 @@ pub mod actions {
             /// Show what the room in focus is: its topic, its address, who can
             /// join and read it.
             Open,
+            /// Go to the room or the space that the focused room info is of.
+            GoTo,
             /// Copy the room's address.
             CopyAddress,
             /// Copy the room's ID.
@@ -214,12 +216,23 @@ impl Workspace {
     /// `room_info::Open`: opens the info of the room in focus, through the
     /// panel's account.
     pub(super) fn open_room_info(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let from = self.layout.focused_panel();
         let Some((account, room)) = self.room_in_focus() else {
             self.status = Some("Refused: go to a room first".into());
             cx.notify();
             return;
         };
+        self.show_room_info(account, room, window, cx);
+    }
+
+    /// Opens the info of (`account`, `room`) beside the focused panel.
+    pub(super) fn show_room_info(
+        &mut self,
+        account: usize,
+        room: RoomKey,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let from = self.layout.focused_panel();
         let Ok(raw) = u32::try_from(account + 1) else {
             return;
         };
@@ -344,6 +357,35 @@ impl Workspace {
         self.room_info.rooms.contains_key(&(account, room))
     }
 
+    /// The room that room info view `panel` is of.
+    fn info_of(&self, panel: PanelId) -> Option<(usize, RoomKey)> {
+        match self.panel_kind(panel) {
+            PanelKind::RoomInfo(account, room) => Some((account, room)),
+            _ => None,
+        }
+    }
+
+    /// Whether `room_info::GoTo` has somewhere to go.
+    pub(super) fn info_goes_on(&self, panel: PanelId) -> bool {
+        self.info_of(panel)
+            .is_some_and(|(account, room)| self.membership_of(account, room).is_some())
+    }
+
+    /// `room_info::GoTo`: goes to the timeline of the room that the focused
+    /// room info view is of, or to the tab of the space.
+    pub(super) fn go_to_info(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let panel = self.layout.focused_panel();
+        let Some((account, room)) = self.info_of(panel) else {
+            return self.say("Refused: go to a room's info first", cx);
+        };
+        if !self.info_goes_on(panel) {
+            return self.say("Refused: this account no longer has the room", cx);
+        }
+        self.status = None;
+        let space = self.listed_space(account, room) && !self.not_joined_yet(account, room);
+        self.go_to_joined(account, room, space, window, cx);
+    }
+
     /// Whether the focused room info view has an address to copy.
     pub(super) fn info_has_address(&self, panel: PanelId) -> bool {
         match self.panel_kind(panel) {
@@ -416,6 +458,7 @@ impl Workspace {
                 .child(text)
                 .into_any_element();
         };
+        let space = self.listed_space(account, room);
         let name = if details.name.is_empty() {
             "A room without a name"
         } else {
@@ -445,10 +488,10 @@ impl Workspace {
                             .child(crate::emoji::text(name.to_owned())),
                     )
                     .child(div().text_size(scaled(12.)).text_color(t.text_muted).child(
-                        if details.direct {
-                            "Direct chat"
-                        } else {
-                            "Room"
+                        match (space, details.direct) {
+                            (true, _) => "Space",
+                            (false, true) => "Direct chat",
+                            (false, false) => "Room",
                         },
                     )),
             );
@@ -457,13 +500,26 @@ impl Workspace {
             .flex_row()
             .flex_wrap()
             .gap(scaled(6.))
-            .child(self.info_button(
-                (ROOM_INFO_VIEW, p),
-                "search",
-                Icon::Search,
-                "Search messages",
-                Box::new(super::search::actions::InRoom),
-            ))
+            // No way to where the user is already.
+            .children(self.panels_of(account, room).is_empty().then(|| {
+                let label = if space {
+                    "Go to the space"
+                } else {
+                    "Go to the room"
+                };
+                let (part, go) = ("go", Box::new(actions::GoTo));
+                self.info_button((ROOM_INFO_VIEW, p), part, Icon::ChevronRight, label, go)
+            }))
+            // A space has no messages to speak of.
+            .children((!space).then(|| {
+                self.info_button(
+                    (ROOM_INFO_VIEW, p),
+                    "search",
+                    Icon::Search,
+                    "Search messages",
+                    Box::new(super::search::actions::InRoom),
+                )
+            }))
             .child(self.info_button(
                 (ROOM_INFO_VIEW, p),
                 "members",
@@ -475,7 +531,7 @@ impl Workspace {
                 (ROOM_INFO_VIEW, p),
                 "manage",
                 Icon::Pencil,
-                "Manage room",
+                if space { "Manage space" } else { "Manage room" },
                 Box::new(super::manage::actions::Open),
             ))
             // An invitation has no settings of its own yet (D146).
@@ -504,7 +560,11 @@ impl Workspace {
         };
         let facts = [
             ("members", "Members", Some(members_text(details))),
-            ("messages", "Messages", Some(encrypted.to_owned())),
+            (
+                "messages",
+                "Messages",
+                (!space).then(|| encrypted.to_owned()),
+            ),
             (
                 "state",
                 "Name, topic and picture",

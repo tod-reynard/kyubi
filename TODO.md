@@ -4517,6 +4517,21 @@ What M6 built is under Done. What is left of the rules in
       audited, proved and given its exhaustive test on 2027-01-01. Done
       when no mutant is left unexplained.
 
+- [ ] The second looks at what a change names, component 236 (EL-1 to
+      EL-10;
+      [verification.md §236](docs/verification.md#236-what-a-change-names),
+      [D1406 to D1408](docs/architecture.md#decision-records)),
+      specified, audited and proved on 2027-01-02: the property test
+      that the row of that name in
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)
+      describes, by neither Verus role and by somebody who has not read
+      the specification functions of `kyubi-core::event_lines`
+      ([D77](docs/architecture.md#decision-records)), and the mutants
+      planned in its ledger entry
+      ([D84](docs/architecture.md#decision-records)). Done when the test
+      fails on the frozen spec's stub bodies and passes on the proved
+      ones, and every mutant is rejected or explained.
+
 - [ ] The tests of the limits of received media (component 197, BL-1 to
       BL-7, and with it PI-11, RF-18, TF-22, AM-12, DS-1 and DS-3;
       [D1202](docs/architecture.md#decision-records);

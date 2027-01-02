@@ -20,7 +20,7 @@ use gpui::{
     InspectorElementId, LayoutId, Pixels, Position, Role, SharedString, Style, TextLayout, Window,
     div, point,
 };
-use kyubi_matrix::account::rows::{RowKey, RowPool, SendState, TimelineRow};
+use kyubi_matrix::account::rows::{RowContent, RowKey, RowPool, SendState, TimelineRow};
 
 use super::head_line::HeadText;
 use super::id_draw::{self, Drawn};
@@ -354,6 +354,11 @@ impl Note {
         id_draw::tip_text(&self.text, &id_ranges(&self.text, &ids))
     }
 
+    /// Whether it is a red shield.
+    pub(super) const fn is_broken(&self) -> bool {
+        matches!(self.kind, Kind::Shield(Level::Red, _))
+    }
+
     /// The note's icon in row `key` of panel `p` of `view`, in the middle of
     /// a line of `high` design pixels.
     pub(super) fn element(
@@ -420,7 +425,14 @@ impl Workspace {
             };
             notes.push(Note::plain(Kind::Late, words));
         }
-        if let Some((level, words)) = trust_mark::of(r)
+        // Of a change whose kind is never encrypted there, that says nothing
+        // (D1409).
+        let says = match &r.content {
+            RowContent::Change(change) => change.guarded,
+            _ => true,
+        };
+        if says
+            && let Some((level, words)) = trust_mark::of(r)
             && let Some((text, id)) = trust_mark::said(r, reader)
         {
             // A name or a user ID that comes first stays as it is written.

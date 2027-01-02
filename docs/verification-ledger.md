@@ -94476,6 +94476,142 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `svg::sheet` module), by tests alone.
 - **Notes**: none.
 
+### 2027-01-02, What a change names, not verified
+
+- **Component and properties**:
+  [236. What a change names](verification.md#236-what-a-change-names), a
+  new component, EL-1 to EL-10, in a new module,
+  `kyubi-core::event_lines` (`coloured`, `link_deed`, `opens`), for
+  [D1406 to D1408](architecture.md#decision-records). The frozen
+  specification, with stub bodies; not proved.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds D1406 to D1408
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8.
+- **Size**: `event_lines.rs`, 349 lines with comments: 3 specification
+  functions, 5 lemmas with empty bodies and 3 exec functions, all stubs.
+- **Effort**: one session. Two runs of Verus on the module
+  (`cargo verus focus`), the second after formatting, each: 11 verified
+  and 3 errors, which are the three stubs, as expected. No lemma needs a
+  hint. The whole crate was not run.
+- **Exec bugs a failed proof exposed**: none. No body is written.
+- **Second statements**: EL-1 the last three clauses of `coloured` and
+  `lemma_el1_keys_count_as_the_pointer`; EL-2 to EL-5 the clauses of
+  `link_deed` after the first, `lemma_el4_back_again` and
+  `lemma_el4_in_values`; EL-6 to EL-9 the clauses of `opens` after the
+  first, `lemma_el7_a_space_opens_as_a_room` and `lemma_el8_in_values`;
+  EL-10 none, as the section says.
+- **Mutants**: planned for the independent pass (D84). The specifier ran
+  each in a scratch copy of the module with plain bodies, which verify
+  there, so the contracts can be met; Verus rejected all 21, each by the
+  clauses of its function and most by a lemma too. Misreadings, applied
+  to the specification function and the body together: EL-1, `always`
+  only at hand; the selection does not count; both must be on the line.
+  EL-3, a link that is sent again with another `suggested` or `order` is
+  added (the bug that led to this); an unknown one before has the link
+  changed. EL-2 and EL-5, an unknown one before counts as none, so a
+  removal says "still none"; removed where it is known that none was.
+  EL-4, the main one before recommended; the place before recommended;
+  recommended the wrong way round; the main one the wrong way round; the
+  order is not looked at. EL-7 and EL-8, an invited account gets the
+  preview; one that asks to join gets it; a space is never previewed.
+  EL-9, a room outside shows its information. EL-6, a message in a room
+  that the account is not in opens the preview. Slips, the body alone:
+  the pointer is not looked at; `StillNone` and `Removed` change places;
+  `Moved` in the place of `NotMain`; the page for a room that the
+  account is in.
+- **Second check**: none yet. The row "What a change names" of
+  *Property tests in the shell* describes it.
+- **Human help**: none. The agent that ordered the specification gave
+  the signatures and the intended rules.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: the specifier held it against D1406 to D1408, D1030,
+  D1031, D730, D740, D200 and D1230, against the Matrix specification's
+  schemas of `m.space.child`, `m.space.parent` and `prev_content`
+  (v1.19), and against `account/changes.rs` of `kyubi-matrix` and
+  `change_words.rs` of `kyubi-ui` as they are before the change. An
+  answer that is always the same one fails each contract. Not audited:
+  the verus-auditor's audit (D89) is due before the proof. EL-8 is on
+  the high-stakes list; the owner has not read its clause.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: the three bodies, and what section 236 lists
+  under "Not proved".
+- **Notes**: none.
+
+### 2027-01-02, What a change names, verified
+
+- **Component and properties**:
+  [236. What a change names](verification.md#236-what-a-change-names),
+  `kyubi-core::event_lines`: the bodies of the spec in the entry before
+  this one. Proved: EL-1 to EL-10. Not proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, as the entry before this one
+  says. The bodies, `claude-opus-5-6`, at a reasoning-effort setting of
+  8, as the verus-prover, a subagent (Claude Code harness, in a cloud
+  container). No escalation to the specifier and no switch of model.
+
+- **Size**: 38 lines added to `event_lines.rs` and 3 removed
+  (`git diff --stat`), all in the three bodies: 38 exec lines, 0 proof
+  lines, ratio 0. No lemma, hint or specification function was added.
+
+- **Effort**: one session, on the cloud machine. The bodies went through
+  on the first run, and no run failed. The module alone
+  (`cargo verus focus`, 3 min 41 s of wall clock with the build of the
+  crate): 14 verified, 0 errors. The gate, `just verus kyubi-core` with
+  `--no-cheating`: 15,066 verified, 0 errors, in 12 min 46 s. The API
+  scan passed.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as in the entry before this one.
+
+- **Mutants**: planned, not run by the prover (D84). The plan of the
+  entry before this one stands.
+
+- **Second check**: none yet. The row "What a change names" of
+  *Property tests in the shell* describes it.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the verus-auditor, 2027-01-02 (D89), before the
+  proof: no wrong clause, two weak points and three doubts. The answers:
+  1. `coloured` has no input for the switches that each element has for
+     its identity colours. The shell asks them as for every other name,
+     and D1407 now says so.
+  2. The number for `order` is equal exactly for equal texts; the
+     comment said less, and was corrected.
+  3. A link that is not there, with nothing known of before, is told as
+     removed. Kept, since it is rare; reading 4 of the section stays
+     proposed.
+  4. That a link which is sent again is never told as added holds only
+     where the homeserver sent what was before. The comment was
+     corrected, and with this entry the section's EL-3.
+  5. Servers, addresses, patterns and rooms on a ban list open nothing,
+     and D1408 now says so.
+
+  No clause of the spec frozen in `8d27d9224` changed, and the prover
+  changed no specification function, `requires` or `ensures`. EL-8 is on
+  the high-stakes list; the owner has not read its clause.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 236 lists under "Not proved".
+
+- **Notes**: none.
+
 ### 2026-12-23, Recently run commands, the mutation pass (D84), not verified
 
 - **Component and properties**:
@@ -95297,69 +95433,3 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `Clock::heard`, the last picture that waits, and `silent` only until
   sound comes or the file jumps; and that the process gives sound half a
   second ahead.
-
-### 2027-01-02, What a change names, not verified
-
-- **Component and properties**:
-  [236. What a change names](verification.md#236-what-a-change-names), a
-  new component, EL-1 to EL-10, in a new module,
-  `kyubi-core::event_lines` (`coloured`, `link_deed`, `opens`), for
-  [D1406 to D1408](architecture.md#decision-records). The frozen
-  specification, with stub bodies; not proved.
-- **Kind**: core (`kyubi-core`).
-- **Versions**: Verus `0.2026.11.22.1ce6a59`,
-  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
-- **Model and effort**: the specification, `claude-opus-5-6`, as the
-  verus-specifier, a subagent of the session that builds D1406 to D1408
-  (Claude Code harness, cloud container), at a reasoning-effort setting
-  of 8.
-- **Size**: `event_lines.rs`, 349 lines with comments: 3 specification
-  functions, 5 lemmas with empty bodies and 3 exec functions, all stubs.
-- **Effort**: one session. Two runs of Verus on the module
-  (`cargo verus focus`), the second after formatting, each: 11 verified
-  and 3 errors, which are the three stubs, as expected. No lemma needs a
-  hint. The whole crate was not run.
-- **Exec bugs a failed proof exposed**: none. No body is written.
-- **Second statements**: EL-1 the last three clauses of `coloured` and
-  `lemma_el1_keys_count_as_the_pointer`; EL-2 to EL-5 the clauses of
-  `link_deed` after the first, `lemma_el4_back_again` and
-  `lemma_el4_in_values`; EL-6 to EL-9 the clauses of `opens` after the
-  first, `lemma_el7_a_space_opens_as_a_room` and `lemma_el8_in_values`;
-  EL-10 none, as the section says.
-- **Mutants**: planned for the independent pass (D84). The specifier ran
-  each in a scratch copy of the module with plain bodies, which verify
-  there, so the contracts can be met; Verus rejected all 21, each by the
-  clauses of its function and most by a lemma too. Misreadings, applied
-  to the specification function and the body together: EL-1, `always`
-  only at hand; the selection does not count; both must be on the line.
-  EL-3, a link that is sent again with another `suggested` or `order` is
-  added (the bug that led to this); an unknown one before has the link
-  changed. EL-2 and EL-5, an unknown one before counts as none, so a
-  removal says "still none"; removed where it is known that none was.
-  EL-4, the main one before recommended; the place before recommended;
-  recommended the wrong way round; the main one the wrong way round; the
-  order is not looked at. EL-7 and EL-8, an invited account gets the
-  preview; one that asks to join gets it; a space is never previewed.
-  EL-9, a room outside shows its information. EL-6, a message in a room
-  that the account is not in opens the preview. Slips, the body alone:
-  the pointer is not looked at; `StillNone` and `Removed` change places;
-  `Moved` in the place of `NotMain`; the page for a room that the
-  account is in.
-- **Second check**: none yet. The row "What a change names" of
-  *Property tests in the shell* describes it.
-- **Human help**: none. The agent that ordered the specification gave
-  the signatures and the intended rules.
-- **Unsupported features met**: none.
-- **Trusted assumptions added**: none.
-- **Spec review**: the specifier held it against D1406 to D1408, D1030,
-  D1031, D730, D740, D200 and D1230, against the Matrix specification's
-  schemas of `m.space.child`, `m.space.parent` and `prev_content`
-  (v1.19), and against `account/changes.rs` of `kyubi-matrix` and
-  `change_words.rs` of `kyubi-ui` as they are before the change. An
-  answer that is always the same one fails each contract. Not audited:
-  the verus-auditor's audit (D89) is due before the proof. EL-8 is on
-  the high-stakes list; the owner has not read its clause.
-- **Upgrade breakage**: none yet.
-- **Left unverified**: the three bodies, and what section 236 lists
-  under "Not proved".
-- **Notes**: none.
