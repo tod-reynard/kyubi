@@ -59,6 +59,8 @@ speech_lines() {
     echo "${n:-0}"
 }
 # The utterances after line `$1` of the speech, without their voice suffix.
+# Not to be piped into `grep -q`: it leaves at the first match, and with
+# pipefail a match can then count as none (B1554).
 speech_since() {
     grep -o "SPEECH OUTPUT: '[^']*'" "$ORCA_LOG" | tail -n +"$(($1 + 1))" \
         | sed "s/^SPEECH OUTPUT: //"
@@ -133,7 +135,7 @@ gdbus call --session --dest org.gnome.Orca.Service --object-path /org/gnome/Orca
 heard=no
 for _ in $(seq 1 10); do
     sleep 0.5
-    if speech_since "$before" | grep -q "orca control message"; then
+    if grep -q "orca control message" <<<"$(speech_since "$before")"; then
         heard=yes
         break
     fi
@@ -217,7 +219,7 @@ step() {
         | first // ""')
     said=$(speech_since "$before" | tr '\n' '|' | cut -c1-240)
     steps=$((steps + 1))
-    if [ -n "$text" ] && speech_since "$before" | grep -qF "$text"; then
+    if [ -n "$text" ] && grep -qF "$text" <<<"$(speech_since "$before")"; then
         announced=$((announced + 1))
         echo "Q131: $key -> [$text] announced: $said"
     else

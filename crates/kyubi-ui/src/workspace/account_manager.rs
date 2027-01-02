@@ -48,6 +48,7 @@ use super::connection_form::ConnectionSnap;
 use super::deed_dialog::DeedSnap;
 use super::devices_sheet::DevicesSnap;
 use super::devices_sheet::device_name;
+use super::exits_sheet::ExitsSnap;
 use super::questions::Answer;
 use super::removal::RemovalSnap;
 use super::staged::InPlace as _;
@@ -283,6 +284,10 @@ pub struct ManagerSnap {
     /// The question about signing devices out or deactivating the account,
     /// while it is open.
     pub deed: Option<DeedSnap>,
+    /// The lists of VPN exits, while they are open.
+    pub exits: Option<ExitsSnap>,
+    /// Whether the selected account has a VPN exit of its own.
+    pub exit: bool,
     /// Whether the selected account is being reconnected.
     pub reconnecting: bool,
     /// Whether a change of its connection left it stopped.
@@ -751,6 +756,7 @@ impl Workspace {
         self.manager.selected.retain(|raw, _| live.contains(raw));
         self.manager.dialogs.retain(|raw, _| live.contains(raw));
         self.account_page.keep(live);
+        self.exits.keep(live);
         for panel in self.layout.panels() {
             if self.panel_kind(panel) == PanelKind::View(ViewKind::AccountManager) {
                 let last = self.manager.last;
@@ -887,6 +893,8 @@ impl Workspace {
             connection: self.connection_snap(p, cx),
             devices: self.devices_snap(p, cx),
             deed: self.deed_snap(p, cx),
+            exits: self.exits_snap(p, cx),
+            exit: selected.is_some_and(|i| self.exit_of(i, cx).is_some()),
             reconnecting: selected.is_some_and(|i| self.reroutes.runs(i)),
             left_stopped: selected.is_some_and(|i| self.reroutes.left_stopped(i)),
             circuit: selected.and_then(|i| self.circuit_snap(i, cx)),

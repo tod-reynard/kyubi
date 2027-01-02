@@ -148,8 +148,13 @@ fn none() -> Speakers {
 }
 
 fn start(source: Arc<Arrives>, speakers: Speakers) -> Playback {
+    start_in(FIT, source, speakers)
+}
+
+/// The same with room for larger pictures.
+fn start_in(fit: Size, source: Arc<Arrives>, speakers: Speakers) -> Playback {
     let players = Players::at(PathBuf::from(env!("CARGO_BIN_EXE_kyubi-player")));
-    Playback::start(players, source, FIT, speakers, || {}).expect("it has a thread")
+    Playback::start(players, source, fit, speakers, || {}).expect("it has a thread")
 }
 
 /// Looks at `playback` until `enough` says so.
@@ -325,5 +330,28 @@ fn a_finished_video_starts_again() {
         });
         until(&playback, "the second half again", is_blue);
         until(&playback, "the end again", |s| s.done);
+    }
+}
+
+/// A video of 3840 by 2160 with 60 pictures a second comes to its end though its
+/// sound ends before, with a card that is behind for longer than the few pictures
+/// last that may wait (B1683).
+#[test]
+fn a_very_large_video_ends_with_a_slow_card() {
+    let fit = Size {
+        width: 3840,
+        height: 2160,
+    };
+    for behind in [200, 400] {
+        let loud = Arc::default();
+        let file = Arrives::all("large-pictures.mp4");
+        let playback = start_in(fit, file, card_behind(&loud, behind));
+        let first = until(&playback, "the first", |s| s.picture.is_some());
+        assert_eq!(first.picture.expect("just seen").size, fit);
+        until(&playback, "the second half", is_blue);
+        let end = until(&playback, "the end", |s| s.done);
+        assert!((950_000..1_100_000).contains(&end.position), "{end:?}");
+        // The tone lasts 30 times as long as what the card takes at once.
+        assert!(loud.load(Ordering::Relaxed) >= 25, "its sound was left out");
     }
 }

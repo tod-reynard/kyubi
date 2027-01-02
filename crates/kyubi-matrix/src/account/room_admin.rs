@@ -3,7 +3,7 @@
 
 //! What a room or space is set to, for everyone in it, and the edits of it
 //! ([D471, D472](../../../../docs/architecture.md#decision-records)): name,
-//! topic, encryption, who may join and read, the public list, permissions
+//! topic, picture, encryption, who may join and read, the public list, permissions
 //! and the server access list.
 //!
 //! These are the room's own settings, which its homeservers hold and every
@@ -44,7 +44,7 @@ use matrix_sdk::ruma::events::room::server_acl::RoomServerAclEventContent;
 use matrix_sdk::ruma::events::space::child::SpaceChildEventContent;
 use matrix_sdk::ruma::events::{AnySyncStateEvent, StateEventType, SyncStateEvent};
 use matrix_sdk::ruma::room::JoinRule;
-use matrix_sdk::ruma::{OwnedRoomId, RoomId, ServerName};
+use matrix_sdk::ruma::{OwnedMxcUri, OwnedRoomId, RoomId, ServerName};
 use matrix_sdk::{Client, ROOM_VERSION_RULES_FALLBACK, Room, RoomMemberships, RoomState};
 use serde_json::{Map, Value, json};
 use tokio::sync::mpsc;
@@ -52,6 +52,7 @@ use tokio::task::JoinHandle;
 use tracing::Instrument as _;
 
 use super::actor::{AccountEvent, Busy, BusyGuard};
+use super::attachments::{NotUploaded, PictureError};
 use super::members::{Role, role};
 use super::moderation::{
     Failure, ModerationEvent, ROOM_CHANGE, Sent, Standing, Stop, Tries, failure, newest, once,
@@ -59,8 +60,9 @@ use super::moderation::{
 };
 use super::read_only::ReadOnly;
 use super::resend_state::{ResendOutcome, Why, resend};
+use super::room_picture::{self, NewPicture};
 use super::rows::{Keys, RoomKey};
-use super::state_writes::{Seals, encrypts_state};
+use super::state_writes::{Seals, StateError, encrypts_state, would_leave};
 use super::topic::{self, Topic};
 use crate::account::encrypted_state::{self, StateMarks, known_on, says_so, set_name};
 use crate::log_events;
@@ -281,6 +283,8 @@ pub enum EditKind {
     Name,
     /// The topic.
     Topic,
+    /// The picture.
+    Picture,
     /// Encryption.
     Encrypt,
     /// Encryption of the name, the topic and the rest of the state.
@@ -304,6 +308,7 @@ impl EditKind {
         match self {
             Self::Name => "name",
             Self::Topic => "topic",
+            Self::Picture => "picture",
             Self::Encrypt => "encrypt",
             Self::EncryptState => "encrypt_state",
             Self::Join => "join",
@@ -321,6 +326,7 @@ impl EditKind {
         match self {
             Self::Name => StateEventType::RoomName,
             Self::Topic => StateEventType::RoomTopic,
+            Self::Picture => StateEventType::RoomAvatar,
             Self::Encrypt | Self::EncryptState => StateEventType::RoomEncryption,
             Self::Join => StateEventType::RoomJoinRules,
             Self::History => StateEventType::RoomHistoryVisibility,
@@ -498,6 +504,8 @@ pub struct RoomAdmin {
     pub name: Option<String>,
     /// Its topic, where one is set.
     pub topic: Option<Topic>,
+    /// Whether it was given a picture.
+    pub picture: bool,
     /// How it has them, if its state is encrypted and was read.
     pub sealed: Option<StateMarks>,
     /// Whether its state is encrypted.
@@ -574,6 +582,8 @@ pub enum RoomEdit {
     Name(String),
     /// Its topic, as Markdown (D950); empty for none.
     Topic(String),
+    /// Its picture, cleaned; `None` for none.
+    Picture(Option<NewPicture>),
     /// Encryption, which cannot be turned off again.
     Encrypt,
     /// Encryption of the name, the topic and the rest of the state (D1093),
@@ -601,6 +611,7 @@ impl RoomEdit {
         match self {
             Self::Name(_) => EditKind::Name,
             Self::Topic(_) => EditKind::Topic,
+            Self::Picture(_) => EditKind::Picture,
             Self::Encrypt => EditKind::Encrypt,
             Self::EncryptState => EditKind::EncryptState,
             Self::Join(..) => EditKind::Join,
@@ -699,6 +710,8 @@ pub enum EditAnswer {
     /// Nothing was sent: the topic hides text and is too long to be sent
     /// formatted, and as it was typed it would show that text.
     SpoilerTooLong,
+    /// The room is as it was: the new picture was not uploaded.
+    Picture(PictureError),
     /// Done.
     Done,
     /// The state is encrypted from now on, but not all of what the room had
@@ -724,6 +737,7 @@ impl EditAnswer {
             Self::ShutsOutOwn => "shuts_out_own",
             Self::NoSpace => "no_space",
             Self::SpoilerTooLong => "spoiler_too_long",
+            Self::Picture(_) => "picture",
             Self::Done => "done",
             Self::StateLeft(_) => "state_left",
             Self::Failed(failure) => failure.name(),
@@ -734,7 +748,7 @@ impl EditAnswer {
     /// anything was sent and the user's own stop are none of that.
     pub(super) const fn broke(&self) -> bool {
         match self {
-            Self::StateLeft(_) => true,
+            Self::StateLeft(_) | Self::Picture(_) => true,
             Self::Failed(failure) => !matches!(failure, Failure::Stopped),
             _ => false,
         }
@@ -974,6 +988,7 @@ async fn read(client: &Client, keys: &Keys, room: &Room) -> Result<Box<RoomAdmin
         space: room.is_space(),
         name: set_name(keys, room).filter(|name| !name.is_empty()),
         topic: topic::Held::default().read(keys, room).await,
+        picture: encrypted_state::room_avatar(keys, room).is_some(),
         sealed: keys.sealed_state().marks(room.room_id()),
         state_encrypted: known_on(keys, room),
         now: now(room, public.unwrap_or(false)),
@@ -1455,6 +1470,8 @@ struct Change<'a> {
     key: RoomKey,
     standing: &'a Standing,
     agreed: Option<&'a Question>,
+    /// The address of the new picture, once it is uploaded.
+    picture: Option<&'a OwnedMxcUri>,
     dry: bool,
 }
 
@@ -1464,7 +1481,7 @@ impl Change<'_> {
         let mut now = now(self.room, false);
         // Asked only for what may have to leave encrypted.
         let sealed = match core {
-            Edit::Name | Edit::Topic if self.standing.own().joined => {
+            Edit::Name | Edit::Topic | Edit::Picture if self.standing.own().joined => {
                 encrypts_state(self.keys, self.room, &mut tries.stop)
                     .await
                     .map_err(EditAnswer::Failed)?
@@ -1482,9 +1499,11 @@ impl Change<'_> {
             let held = newest(self.room, sealed, kind, "", &mut tries.stop).await;
             content = match (held, core) {
                 (Ok(held), _) => held,
-                // Nothing in an old name or topic has to be known to give a
-                // new one, which is the way out where its key is lost.
-                (Err(Failure::Unreadable), Edit::Name | Edit::Topic) if sealed => None,
+                // Nothing in an old name, topic or picture has to be known to
+                // give a new one, which is the way out where its key is lost.
+                (Err(Failure::Unreadable), Edit::Name | Edit::Topic | Edit::Picture) if sealed => {
+                    None
+                }
                 (Err(failure), _) => return Err(EditAnswer::Failed(failure)),
             };
             match core {
@@ -1496,7 +1515,7 @@ impl Change<'_> {
                         _ => true,
                     });
                 }
-                Edit::Name | Edit::Topic | Edit::Listed(_) => {}
+                Edit::Name | Edit::Topic | Edit::Picture | Edit::Addresses | Edit::Listed(_) => {}
             }
         }
         let agreed = match self.agreed {
@@ -1529,6 +1548,7 @@ impl Change<'_> {
                 content.insert("name".to_owned(), name.trim().into());
             }
             RoomEdit::Topic(typed) => topic::write(&mut content, typed.trim())?,
+            RoomEdit::Picture(_) => room_picture::write(&mut content, self.picture),
             RoomEdit::Join(rule, rooms) => {
                 let rooms: Vec<_> = rooms
                     .iter()
@@ -1549,6 +1569,17 @@ impl Change<'_> {
             | RoomEdit::Servers(_) => {}
         }
         if self.dry {
+            // The upload that comes next can't be taken back.
+            if matches!(edit, RoomEdit::Picture(Some(_))) {
+                let (kind, gate) = (edit.kind().event_type(), self.read_only);
+                let leaves = would_leave(self.room, &kind, Seals { on: sealed, gate }).await;
+                leaves.map_err(|why| {
+                    EditAnswer::Failed(match why {
+                        StateError::HeldBack(why) => why.into(),
+                        StateError::Sdk(_) => Failure::NotEncrypted,
+                    })
+                })?;
+            }
             return Ok(Sent::Got(EditAnswer::Ready));
         }
         match permit.edit() {
@@ -1578,10 +1609,10 @@ impl Change<'_> {
                 }
             }
             Edit::Listed(listed) => made(list(self.client, self.room, listed, tries).await),
-            Edit::Name | Edit::Topic => {
+            Edit::Name | Edit::Topic | Edit::Picture => {
                 self.write(edit.kind(), &content, Some(sealed), tries).await
             }
-            Edit::Join(_) | Edit::History(_) => {
+            Edit::Join(_) | Edit::History(_) | Edit::Addresses => {
                 self.write(edit.kind(), &content, None, tries).await
             }
         }
@@ -1608,6 +1639,7 @@ impl Change<'_> {
         let core = match edit {
             RoomEdit::Name(_) => Edit::Name,
             RoomEdit::Topic(_) => Edit::Topic,
+            RoomEdit::Picture(_) => Edit::Picture,
             RoomEdit::Encrypt | RoomEdit::EncryptState => Edit::Encrypt,
             RoomEdit::Join(rule, _) => Edit::Join(*rule),
             RoomEdit::History(history) => Edit::History(*history),
@@ -1687,6 +1719,7 @@ async fn once_made(
     keys: &Keys,
     read_only: &ReadOnly,
     change: &RoomChange,
+    picture: Option<&OwnedMxcUri>,
     dry: bool,
     tries: &mut Tries,
 ) -> Made {
@@ -1718,6 +1751,7 @@ async fn once_made(
         key: change.room,
         standing: &standing,
         agreed: change.agreed.as_ref(),
+        picture,
         dry,
     }
     .make(&change.edit, tries)
@@ -1735,8 +1769,37 @@ async fn one(
     (stop, at): (&Stop, usize),
 ) -> EditAnswer {
     let mut tries = Tries::new(stop, vec![at]);
+    let new = match &change.edit {
+        RoomEdit::Picture(new) if !dry => new.as_ref(),
+        _ => None,
+    };
     loop {
-        match once_made(client, keys, read_only, change, dry, &mut tries).await {
+        // An uploaded picture stays, so first whether the room would take one.
+        let picture = new.and_then(|new| new.uploaded(change.room));
+        let look = new.is_some() && picture.is_none();
+        let dry = dry || look;
+        match once_made(
+            client,
+            keys,
+            read_only,
+            change,
+            picture.as_ref(),
+            dry,
+            &mut tries,
+        )
+        .await
+        {
+            Ok(Sent::Got(EditAnswer::Ready)) if look => {
+                let Some(new) = new else {
+                    return EditAnswer::Ready;
+                };
+                // After a pause the room is looked at again.
+                match new.upload(client, change.room, &mut tries).await {
+                    Ok(()) => {}
+                    Err(NotUploaded::Picture(why)) => return EditAnswer::Picture(why),
+                    Err(NotUploaded::Failed(failure)) => return EditAnswer::Failed(failure),
+                }
+            }
             Ok(Sent::Got(EditAnswer::Done)) if change.edit == RoomEdit::EncryptState => {
                 let why = (change.room, Why::TurnedOn);
                 let outcome = resend(client, keys, read_only, why, stop).await;
@@ -1783,7 +1846,10 @@ pub async fn run_edits(
     // the changes together, and may have meant to open the room only encrypted.
     let mut held = BTreeMap::new();
     for (at, change) in order(changes) {
-        let sealed = matches!(change.edit, RoomEdit::Name(_) | RoomEdit::Topic(_));
+        let sealed = matches!(
+            change.edit,
+            RoomEdit::Name(_) | RoomEdit::Topic(_) | RoomEdit::Picture(_)
+        );
         let answer = if stop.asked() {
             EditAnswer::Failed(Failure::Stopped)
         } else if let Some(why) = held.get(&change.room) {

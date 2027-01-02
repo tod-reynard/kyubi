@@ -40,7 +40,9 @@ use crate::assets::{Icon, icon};
 use crate::features::{self, PaletteOffer};
 use crate::live_region;
 use crate::theme::{
-    OUTLINE, RADIUS_CONTROL, RADIUS_OVERLAY, Tokens, row_height, scaled, shape::Depth as _, spaced,
+    OUTLINE, RADIUS_CONTROL, RADIUS_OVERLAY, Tokens, row_height, scaled,
+    shape::{Chosen as _, Depth as _},
+    spaced,
 };
 use crate::workspace::Workspace;
 use crate::workspace::buttons_actions::PressButton;
@@ -243,6 +245,8 @@ pub struct Offer {
     pub accounts: Vec<(usize, Text)>,
     /// Those of them that can have a new Tor circuit.
     pub over_tor: Vec<usize>,
+    /// Those of them that have a VPN exit of their own.
+    pub with_exit: Vec<usize>,
     /// Those of them that can be paused.
     pub pausable: Vec<usize>,
     /// Those of them that rest, and can be connected.
@@ -338,6 +342,7 @@ impl Offer {
             places: Places::default(),
             accounts: Vec::new(),
             over_tor: Vec::new(),
+            with_exit: Vec::new(),
             pausable: Vec::new(),
             resting: Vec::new(),
             browsed: 0,
@@ -889,7 +894,7 @@ impl Palette {
             .px(scaled(9.))
             .rounded(RADIUS_CONTROL)
             .cursor_pointer()
-            .when(selected, |d| d.bg(t.selection))
+            .when(selected, |d| d.chosen(t))
             .when(!selected, |d| d.hover(|d| d.bg(t.hover)))
     }
 

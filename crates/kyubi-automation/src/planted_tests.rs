@@ -658,7 +658,8 @@ impl Temp {
         let config = self.0.join("config");
         let profile = config.join("profiles").join(DEFAULT_PROFILE);
         std::fs::create_dir_all(&profile).expect("the profile's directory");
-        let text = json!({ "general.profile.label": PROFILE, "accounts.names.device": SETTING });
+        let text =
+            json!({ "general.profile.label": PROFILE, "messages.reactions.quick": [SETTING] });
         std::fs::write(profile.join("settings.jsonc"), text.to_string()).expect("the settings");
         Settings::load(Options {
             machine_policy: Some(config.join("machine")),

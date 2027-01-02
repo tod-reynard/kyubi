@@ -26,6 +26,8 @@ enum Then {
     Whole,
     /// No file.
     Gone,
+    /// The file is at another address.
+    Moved,
 }
 
 /// Serves one file as `then` says, gives back what was asked, and how many
@@ -42,6 +44,7 @@ async fn serve(listener: TcpListener, then: Then) -> (String, usize) {
         Then::TooLong => "200 OK\r\nContent-Length: 5001",
         Then::Whole => "200 OK\r\nContent-Length: 4",
         Then::Gone => "404 Not Found\r\nContent-Length: 0",
+        Then::Moved => "302 Found\r\nLocation: http://127.0.0.1:9/file\r\nContent-Length: 0",
     };
     let answer = format!("HTTP/1.1 {answer}\r\n\r\n");
     stream.write_all(answer.as_bytes()).await.expect("sent");
@@ -49,7 +52,7 @@ async fn serve(listener: TcpListener, then: Then) -> (String, usize) {
         Then::Endless => 100_000,
         Then::Three => 3,
         Then::Breaks => 1,
-        Then::TooLong | Then::Whole | Then::Gone => 0,
+        Then::TooLong | Then::Whole | Then::Gone | Then::Moved => 0,
     };
     let mut taken = 0;
     while taken < most && stream.write_all(&chunk).await.is_ok() {
@@ -65,6 +68,14 @@ async fn serve(listener: TcpListener, then: Then) -> (String, usize) {
 }
 
 async fn read(then: Then) -> (Result<Vec<u8>, DownloadError>, String, usize) {
+    read_as(then, Some("synthetic")).await
+}
+
+/// Reads one file with `token`, or without one as a public file is read.
+async fn read_as(
+    then: Then,
+    token: Option<&str>,
+) -> (Result<Vec<u8>, DownloadError>, String, usize) {
     let settings = EgressSettings {
         third_party_on: false,
         require_tor: false,
@@ -85,6 +96,7 @@ async fn read(then: Then) -> (Result<Vec<u8>, DownloadError>, String, usize) {
         gate: None,
         proxy: None,
         key_exchange: KeyExchange::default(),
+        no_redirects: token.is_none(),
     };
     let client = make_http_client(permit, inputs).expect("a client");
     let listener = TcpListener::bind("127.0.0.1:0").await.expect("bound");
@@ -92,7 +104,11 @@ async fn read(then: Then) -> (Result<Vec<u8>, DownloadError>, String, usize) {
     let server = tokio::spawn(serve(listener, then));
     let url = format!("http://127.0.0.1:{port}/file");
     let downloads = client.downloads();
-    let file = downloads.read(&url, "synthetic", |read| read <= 5000).await;
+    let fits = |read| read <= 5000;
+    let file = match token {
+        Some(token) => downloads.read(&url, token, fits).await,
+        None => downloads.read_public(&url, fits).await,
+    };
     let (head, taken) = server.await.expect("the server ends");
     (file, head, taken)
 }
@@ -121,4 +137,19 @@ async fn a_file_is_read_whole_or_not_at_all() {
     assert_eq!(read(Then::Whole).await.0, Ok(b"leaf".to_vec()));
     assert_eq!(read(Then::Breaks).await.0, Err(DownloadError::Failed));
     assert_eq!(read(Then::Gone).await.0, Err(DownloadError::Status(404)));
+}
+
+/// A public file is asked for without a token and without a word of what
+/// asks. A server that sends the client elsewhere gets no second request.
+#[tokio::test]
+async fn a_public_file_is_read_from_its_own_host_alone() {
+    let (file, head, _) = read_as(Then::Whole, None).await;
+    assert_eq!(file, Ok(b"leaf".to_vec()));
+    let head = head.to_ascii_lowercase();
+    assert!(head.contains("user-agent: mozilla/5.0\r\n"));
+    for word in ["authorization", "cookie", "kyubi", "matrix"] {
+        assert!(!head.contains(word), "{word}");
+    }
+    let (file, _, _) = read_as(Then::Moved, None).await;
+    assert_eq!(file, Err(DownloadError::Status(302)));
 }

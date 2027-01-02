@@ -62,8 +62,8 @@ expression: s
     "accounts.names.device": {
       "type": "string",
       "title": "Device name",
-      "description": "The display name of this account's device on this computer. Every\nuser who can see the account's keys can read it, and so can its\nhomeserver. Empty, the default, is no name: Kyubi sends none of its\nown. Not applied yet: Kyubi does not send this value, and a name\nset in the account manager's rename dialog is not kept here.",
-      "markdownDescription": "The display name of this account's device on this computer. Every\nuser who can see the account's keys can read it, and so can its\nhomeserver. Empty, the default, is no name: Kyubi sends none of its\nown. Not applied yet: Kyubi does not send this value, and a name\nset in the account manager's rename dialog is not kept here.",
+      "description": "The display name of this account's device on this computer. Every\nuser who can see the account's keys can read it, and so can its\nhomeserver. Empty, the default, is no name: Kyubi sends none of its\nown. Not applied yet: Kyubi does not send this value, and so the\nsettings editor leaves it out. \"Rename\" in the account manager names\nthe device, and that name is not kept here.",
+      "markdownDescription": "The display name of this account's device on this computer. Every\nuser who can see the account's keys can read it, and so can its\nhomeserver. Empty, the default, is no name: Kyubi sends none of its\nown. Not applied yet: Kyubi does not send this value, and so the\nsettings editor leaves it out. \"Rename\" in the account manager names\nthe device, and that name is not kept here.",
       "default": "",
       "x-kyubi-max-scope": "account",
       "x-kyubi-merge": "replace",
@@ -2230,6 +2230,43 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
+    "appearance.shape.card_borders": {
+      "description": "The line round a message that lies on a card.",
+      "type": "string",
+      "enum": [
+        "none",
+        "hairline",
+        "solid"
+      ],
+      "enumDescriptions": [
+        "No line.",
+        "A faint one.",
+        "As strong a one as a button has."
+      ],
+      "markdownEnumDescriptions": [
+        "No line.",
+        "A faint one.",
+        "As strong a one as a button has."
+      ],
+      "title": "Edges of message cards",
+      "markdownDescription": "The line round a message that lies on a card.",
+      "default": "hairline",
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.shape.card_padding": {
+      "type": "integer",
+      "minimum": 4,
+      "maximum": 24,
+      "title": "Space in message cards",
+      "description": "The room between the edge of a message's card and what is in it, from\n4 to 24.",
+      "markdownDescription": "The room between the edge of a message's card and what is in it, from\n4 to 24.",
+      "default": 10,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "appearance.shape.corners": {
       "type": "integer",
       "minimum": 0,
@@ -2238,6 +2275,52 @@ expression: s
       "description": "How round the corners of buttons and fields are, from 0 for square\nones to 32. Menus and small marks follow in proportion.",
       "markdownDescription": "How round the corners of buttons and fields are, from 0 for square\nones to 32. Menus and small marks follow in proportion.",
       "default": 5,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.shape.dialog_shade": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 80,
+      "title": "Shade behind dialogs",
+      "description": "How much black lies over the window while a dialog is open, in\npercent, from 0 for none to 80.",
+      "markdownDescription": "How much black lies over the window while a dialog is open, in\npercent, from 0 for none to 80.",
+      "default": 0,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.shape.dim_strength": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 80,
+      "title": "Strength of dimming",
+      "description": "How much dimmed panels fade or are shaded, in percent, from 0 to 80.",
+      "markdownDescription": "How much dimmed panels fade or are shaded, in percent, from 0 to 80.",
+      "default": 35,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.shape.dim_style": {
+      "description": "Whether the panels that interface.panels.focus_mark dims fade or lie in a\nshade.",
+      "type": "string",
+      "enum": [
+        "fade",
+        "shade"
+      ],
+      "enumDescriptions": [
+        "It fades into its own ground.",
+        "It lies in a shade of black."
+      ],
+      "markdownEnumDescriptions": [
+        "It fades into its own ground.",
+        "It lies in a shade of black."
+      ],
+      "title": "How dimmed panels look",
+      "markdownDescription": "Whether the panels that `interface.panels.focus_mark` dims fade or lie in a\nshade.",
+      "default": "fade",
       "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
@@ -2257,6 +2340,16 @@ expression: s
       "description": "How thick the outline is that marks the field with the keys, and in\nhigh contrast the row, from 0 for none to 6. auto is as thick as\nthe other lines, and at least 1. With 0 only the caret tells you\nwhich field you type in.",
       "markdownDescription": "How thick the outline is that marks the field with the keys, and in\nhigh contrast the row, from 0 for none to 6. `auto` is as thick as\nthe other lines, and at least 1. With 0 only the caret tells you\nwhich field you type in.",
       "default": "auto",
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.shape.focus_line_double": {
+      "type": "boolean",
+      "title": "Second outline of the focus",
+      "description": "Whether the field with the keys has a second outline inside the\nfirst, in the colour of its ground, so that one of the two stands out\non anything.",
+      "markdownDescription": "Whether the field with the keys has a second outline inside the\nfirst, in the colour of its ground, so that one of the two stands out\non anything.",
+      "default": false,
       "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
@@ -2303,6 +2396,56 @@ expression: s
       "description": "The space between messages on cards, from 0 to 24.",
       "markdownDescription": "The space between messages on cards, from 0 to 24.",
       "default": 6,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.shape.navigator_style": {
+      "description": "Whether the navigator is a panel like the others, lies on the window\nitself, or floats on a card of its own.",
+      "type": "string",
+      "enum": [
+        "panel",
+        "embedded",
+        "floating"
+      ],
+      "enumDescriptions": [
+        "As every other panel.",
+        "On the window itself, without an edge or a colour of its own.",
+        "On a card of its own, where the other panels have no gaps either."
+      ],
+      "markdownEnumDescriptions": [
+        "As every other panel.",
+        "On the window itself, without an edge or a colour of its own.",
+        "On a card of its own, where the other panels have no gaps either."
+      ],
+      "title": "Navigator",
+      "markdownDescription": "Whether the navigator is a panel like the others, lies on the window\nitself, or floats on a card of its own.",
+      "default": "panel",
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.shape.panel_borders": {
+      "description": "The line round a panel where there are gaps between panels. The frame\nthat marks the focused one is there all the same. In high contrast a\ntheme can't leave the line out, and you can.",
+      "type": "string",
+      "enum": [
+        "none",
+        "hairline",
+        "solid"
+      ],
+      "enumDescriptions": [
+        "No line.",
+        "A faint one.",
+        "As strong a one as a button has."
+      ],
+      "markdownEnumDescriptions": [
+        "No line.",
+        "A faint one.",
+        "As strong a one as a button has."
+      ],
+      "title": "Edges of panels",
+      "markdownDescription": "The line round a panel where there are gaps between panels. The frame\nthat marks the focused one is there all the same. In high contrast a\ntheme can't leave the line out, and you can.",
+      "default": "hairline",
       "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
@@ -2358,6 +2501,34 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
+    "appearance.shape.selection_style": {
+      "description": "How the chosen room, setting or other row of a list is marked.",
+      "type": "string",
+      "enum": [
+        "fill",
+        "bar",
+        "pill",
+        "outline"
+      ],
+      "enumDescriptions": [
+        "By the colour behind it.",
+        "By a short bar in the accent colour at its start as well.",
+        "By the colour behind it, with round ends.",
+        "By the colour behind it and a line in the accent colour round it."
+      ],
+      "markdownEnumDescriptions": [
+        "By the colour behind it.",
+        "By a short bar in the accent colour at its start as well.",
+        "By the colour behind it, with round ends.",
+        "By the colour behind it and a line in the accent colour round it."
+      ],
+      "title": "Mark of the chosen row",
+      "markdownDescription": "How the chosen room, setting or other row of a list is marked.",
+      "default": "fill",
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "appearance.shape.shadows": {
       "type": "integer",
       "minimum": 0,
@@ -2378,6 +2549,72 @@ expression: s
       "description": "How much room rows and messages have above and below, in percent of\nthe usual, from 50 to 200.",
       "markdownDescription": "How much room rows and messages have above and below, in percent of\nthe usual, from 50 to 200.",
       "default": 100,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.shape.tab_close_side": {
+      "description": "auto is the left for tabs as in macOS, and the right for others.",
+      "type": "string",
+      "enum": [
+        "auto",
+        "left",
+        "right"
+      ],
+      "enumDescriptions": [
+        "The side the look of the tabs has it on.",
+        "The left.",
+        "The right."
+      ],
+      "markdownEnumDescriptions": [
+        "The side the look of the tabs has it on.",
+        "The left.",
+        "The right."
+      ],
+      "title": "Side of a tab's close button",
+      "markdownDescription": "`auto` is the left for tabs as in macOS, and the right for others.",
+      "default": "auto",
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.shape.tab_style": {
+      "description": "Whether tabs look as Kyubi has them, or as those of a system do.",
+      "type": "string",
+      "enum": [
+        "kyubi",
+        "fluent",
+        "macos",
+        "adwaita",
+        "breeze"
+      ],
+      "enumDescriptions": [
+        "Kyubi's: a line in the room's colour over the one shown.",
+        "As in Windows 11: the one shown grows out of the panel under it.",
+        "As in macOS: the one shown is a raised pill, and all fill the bar.",
+        "As in GNOME: the one shown has a quiet ground, and all fill the bar.",
+        "As in KDE: a line over the one shown, and a frame round it."
+      ],
+      "markdownEnumDescriptions": [
+        "Kyubi's: a line in the room's colour over the one shown.",
+        "As in Windows 11: the one shown grows out of the panel under it.",
+        "As in macOS: the one shown is a raised pill, and all fill the bar.",
+        "As in GNOME: the one shown has a quiet ground, and all fill the bar.",
+        "As in KDE: a line over the one shown, and a frame round it."
+      ],
+      "title": "Look of tabs",
+      "markdownDescription": "Whether tabs look as Kyubi has them, or as those of a system do.",
+      "default": "kyubi",
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.shape.window_bar_line": {
+      "type": "boolean",
+      "title": "Line under the window bar",
+      "description": "Whether a line divides the window bar from what is under it.",
+      "markdownDescription": "Whether a line divides the window bar from what is under it.",
+      "default": true,
       "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
@@ -2409,6 +2646,68 @@ expression: s
       "description": "In percent, for what lies on a panel in a colour of its own: fields,\ncards, code and marked rows. auto is solid.",
       "markdownDescription": "In percent, for what lies on a panel in a colour of its own: fields,\ncards, code and marked rows. `auto` is solid.",
       "default": "auto",
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.window.controls_placement": {
+      "description": "system is where your system has them, on Linux as your desktop's\nsettings say. With none the window has none, and keys, the menu of\nKyubi's mark and your system still close it.",
+      "type": "string",
+      "enum": [
+        "system",
+        "left",
+        "right",
+        "none"
+      ],
+      "enumDescriptions": [
+        "Where your system has them.",
+        "All at the left.",
+        "All at the right.",
+        "Nowhere."
+      ],
+      "markdownEnumDescriptions": [
+        "Where your system has them.",
+        "All at the left.",
+        "All at the right.",
+        "Nowhere."
+      ],
+      "title": "Place of the window's buttons",
+      "markdownDescription": "`system` is where your system has them, on Linux as your desktop's\nsettings say. With `none` the window has none, and keys, the menu of\nKyubi's mark and your system still close it.",
+      "default": "system",
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.window.controls_style": {
+      "description": "Whether the buttons that minimize, maximize and close the window look\nas the theme has them, as your system's do, or as another system's.",
+      "type": "string",
+      "enum": [
+        "theme",
+        "system",
+        "fluent",
+        "macos",
+        "adwaita",
+        "breeze"
+      ],
+      "enumDescriptions": [
+        "Kyubi's own, in the theme's colours.",
+        "That of your system.",
+        "As in Windows 11.",
+        "The three lights of macOS.",
+        "As in GNOME.",
+        "As in KDE."
+      ],
+      "markdownEnumDescriptions": [
+        "Kyubi's own, in the theme's colours.",
+        "That of your system.",
+        "As in Windows 11.",
+        "The three lights of macOS.",
+        "As in GNOME.",
+        "As in KDE."
+      ],
+      "title": "Look of the window's buttons",
+      "markdownDescription": "Whether the buttons that minimize, maximize and close the window look\nas the theme has them, as your system's do, or as another system's.",
+      "default": "theme",
       "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
@@ -2453,6 +2752,28 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
+    "appearance.window.frame": {
+      "description": "Whether Kyubi draws the top of the window or your system puts a title\nbar of its own there. On Windows and macOS a change counts for\nwindows that open later. Some Linux desktops offer none.",
+      "type": "string",
+      "enum": [
+        "integrated",
+        "system"
+      ],
+      "enumDescriptions": [
+        "Kyubi, with the window's buttons in its own bar.",
+        "The system, in a title bar above Kyubi's."
+      ],
+      "markdownEnumDescriptions": [
+        "Kyubi, with the window's buttons in its own bar.",
+        "The system, in a title bar above Kyubi's."
+      ],
+      "title": "Title bar",
+      "markdownDescription": "Whether Kyubi draws the top of the window or your system puts a title\nbar of its own there. On Windows and macOS a change counts for\nwindows that open later. Some Linux desktops offer none.",
+      "default": "integrated",
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "appearance.window.grain": {
       "type": "integer",
       "minimum": 0,
@@ -2461,6 +2782,28 @@ expression: s
       "description": "How strong a fine grain, like that of paper, lies on the panels, from\n0 for none to 100.",
       "markdownDescription": "How strong a fine grain, like that of paper, lies on the panels, from\n0 for none to 100.",
       "default": 0,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.window.header_merge": {
+      "description": "Whether the header of a room that is alone in the window stands in\nthe window bar, which saves a row.",
+      "type": "string",
+      "enum": [
+        "separate",
+        "unified"
+      ],
+      "enumDescriptions": [
+        "Under the window bar.",
+        "In the window bar, where it has room."
+      ],
+      "markdownEnumDescriptions": [
+        "Under the window bar.",
+        "In the window bar, where it has room."
+      ],
+      "title": "Header in the window bar",
+      "markdownDescription": "Whether the header of a room that is alone in the window stands in\nthe window bar, which saves a row.",
+      "default": "separate",
       "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
@@ -2582,6 +2925,16 @@ expression: s
       "title": "How the picture fits",
       "markdownDescription": "Whether the picture fills the window or is repeated.",
       "default": "fill",
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.window.show_app_name": {
+      "type": "boolean",
+      "title": "Kyubi's name",
+      "description": "Whether the window bar says \"Kyubi\" beside its mark, where it has\nroom.",
+      "markdownDescription": "Whether the window bar says \"Kyubi\" beside its mark, where it has\nroom.",
+      "default": true,
       "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
@@ -3307,6 +3660,7 @@ expression: s
         "accent",
         "neutral",
         "dim",
+        "tab-only",
         "off"
       ],
       "enumDescriptions": [
@@ -3314,6 +3668,7 @@ expression: s
         "A border in the theme's accent.",
         "A grey border.",
         "No border. Every other panel is dimmed, and all of them while the\nnavigator or another dock has the focus.",
+        "No border. The bar over every other panel is paler, and nothing else\nof them is (D1223).",
         "No border, and nothing is dimmed."
       ],
       "markdownEnumDescriptions": [
@@ -3321,6 +3676,7 @@ expression: s
         "A border in the theme's accent.",
         "A grey border.",
         "No border. Every other panel is dimmed, and all of them while the\nnavigator or another dock has the focus.",
+        "No border. The bar over every other panel is paler, and nothing else\nof them is (D1223).",
         "No border, and nothing is dimmed."
       ],
       "title": "How the focused panel stands out",
@@ -4061,6 +4417,120 @@ expression: s
         "safe": true
       }
     },
+    "network.vpn_exits.avoid_countries": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Za-z]{2}$"
+      },
+      "title": "Countries without a VPN exit",
+      "description": "The countries no exit may stand in, by their two letters. This counts\nbefore the countries that are allowed.",
+      "markdownDescription": "The countries no exit may stand in, by their two letters. This counts\nbefore the countries that are allowed.",
+      "default": [],
+      "x-kyubi-max-scope": "account",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "network",
+        "privacy"
+      ]
+    },
+    "network.vpn_exits.change": {
+      "description": "By hand, an account keeps its exit until you press \"New exit\". When\nconnecting, it also gets another one each time its profile connects.\nAn address that changes often stands out at the homeserver. An\naccount without a VPN exit never gets one by itself.",
+      "type": "string",
+      "enum": [
+        "by-hand",
+        "when-connecting"
+      ],
+      "enumDescriptions": [
+        "When you ask for it. The homeserver sees one address until then.",
+        "Also each time the account's profile connects."
+      ],
+      "markdownEnumDescriptions": [
+        "When you ask for it. The homeserver sees one address until then.",
+        "Also each time the account's profile connects."
+      ],
+      "title": "When an account gets another VPN exit",
+      "markdownDescription": "By hand, an account keeps its exit until you press \"New exit\". When\nconnecting, it also gets another one each time its profile connects.\nAn address that changes often stands out at the homeserver. An\naccount without a VPN exit never gets one by itself.",
+      "default": "by-hand",
+      "x-kyubi-max-scope": "account",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "network",
+        "privacy"
+      ],
+      "x-kyubi-safe-order": {
+        "safest-first": [
+          "by-hand",
+          "when-connecting"
+        ]
+      }
+    },
+    "network.vpn_exits.countries": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Za-z]{2}$"
+      },
+      "title": "Countries of VPN exits",
+      "description": "The countries an exit may stand in, by their two letters, such as\nSE. Empty means any. This counts when an exit is picked; an exit\nthe account already has stays.",
+      "markdownDescription": "The countries an exit may stand in, by their two letters, such as\n`SE`. Empty means any. This counts when an exit is picked; an exit\nthe account already has stays.",
+      "default": [],
+      "x-kyubi-max-scope": "account",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "network",
+        "privacy"
+      ]
+    },
+    "network.vpn_exits.different_countries": {
+      "type": "boolean",
+      "title": "Prefer a VPN exit in a country of its own",
+      "description": "Pick an exit in a country where no other account has one, as long as\nthere is such a country.",
+      "markdownDescription": "Pick an exit in a country where no other account has one, as long as\nthere is such a country.",
+      "default": true,
+      "x-kyubi-max-scope": "account",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "network",
+        "privacy"
+      ]
+    },
+    "network.vpn_exits.fetch_lists": {
+      "description": "Whether Kyubi may ask Mullvad or IVPN for the list of their exits. It\ndoes so only when you press the button for it, and only through the\nVPN itself. With never the button does nothing, and a list can\nstill be loaded from a file.",
+      "type": "string",
+      "enum": [
+        "never",
+        "when-asked"
+      ],
+      "enumDescriptions": [
+        "Never. A list can still be loaded from a file.",
+        "When you press the button for it, and through the VPN only."
+      ],
+      "markdownEnumDescriptions": [
+        "Never. A list can still be loaded from a file.",
+        "When you press the button for it, and through the VPN only."
+      ],
+      "title": "Fetch lists of VPN exits",
+      "markdownDescription": "Whether Kyubi may ask Mullvad or IVPN for the list of their exits. It\ndoes so only when you press the button for it, and only through the\nVPN itself. With `never` the button does nothing, and a list can\nstill be loaded from a file.",
+      "default": "when-asked",
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "tighten-only",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "network",
+        "privacy"
+      ],
+      "x-kyubi-safe-order": {
+        "safest-first": [
+          "never",
+          "when-asked"
+        ]
+      }
+    },
     "notifications.details.content": {
       "description": "What a notification shows: generic (\"New message\" and the\naccount), sender (the sender's name as well) or full (the message\ntext as well, of encrypted messages too unless you turn that off\nbelow). Your operating system can read and keep what a notification\nshows, and may pass it on, for example to a linked phone.",
       "type": "string",
@@ -4613,7 +5083,7 @@ expression: s
       }
     },
     "privacy.attachments.review": {
-      "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+      "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says, and so\nthe settings editor leaves it out.",
       "type": "string",
       "enum": [
         "always",
@@ -4628,7 +5098,7 @@ expression: s
         "Only for an attachment in which Kyubi found something it could not\nremove."
       ],
       "title": "Show the review",
-      "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+      "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says, and so\nthe settings editor leaves it out.",
       "default": "always",
       "x-kyubi-max-scope": "room",
       "x-kyubi-merge": "replace",
@@ -5440,8 +5910,8 @@ expression: s
       "minimum": 1,
       "maximum": 100,
       "title": "JPEG quality",
-      "description": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
-      "markdownDescription": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
+      "description": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG.",
+      "markdownDescription": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG.",
       "default": 85,
       "x-kyubi-max-scope": "room",
       "x-kyubi-merge": "replace",
@@ -5455,8 +5925,8 @@ expression: s
       "minimum": 1,
       "maximum": 16384,
       "title": "Largest image size",
-      "description": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
-      "markdownDescription": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
+      "description": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size.",
+      "markdownDescription": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size.",
       "default": 2048,
       "x-kyubi-max-scope": "room",
       "x-kyubi-merge": "replace",
@@ -5683,8 +6153,8 @@ expression: s
         "names.device": {
           "type": "string",
           "title": "Device name",
-          "description": "The display name of this account's device on this computer. Every\nuser who can see the account's keys can read it, and so can its\nhomeserver. Empty, the default, is no name: Kyubi sends none of its\nown. Not applied yet: Kyubi does not send this value, and a name\nset in the account manager's rename dialog is not kept here.",
-          "markdownDescription": "The display name of this account's device on this computer. Every\nuser who can see the account's keys can read it, and so can its\nhomeserver. Empty, the default, is no name: Kyubi sends none of its\nown. Not applied yet: Kyubi does not send this value, and a name\nset in the account manager's rename dialog is not kept here.",
+          "description": "The display name of this account's device on this computer. Every\nuser who can see the account's keys can read it, and so can its\nhomeserver. Empty, the default, is no name: Kyubi sends none of its\nown. Not applied yet: Kyubi does not send this value, and so the\nsettings editor leaves it out. \"Rename\" in the account manager names\nthe device, and that name is not kept here.",
+          "markdownDescription": "The display name of this account's device on this computer. Every\nuser who can see the account's keys can read it, and so can its\nhomeserver. Empty, the default, is no name: Kyubi sends none of its\nown. Not applied yet: Kyubi does not send this value, and so the\nsettings editor leaves it out. \"Rename\" in the account manager names\nthe device, and that name is not kept here.",
           "default": "",
           "x-kyubi-max-scope": "account",
           "x-kyubi-merge": "replace",
@@ -5768,8 +6238,8 @@ expression: s
             "device": {
               "type": "string",
               "title": "Device name",
-              "description": "The display name of this account's device on this computer. Every\nuser who can see the account's keys can read it, and so can its\nhomeserver. Empty, the default, is no name: Kyubi sends none of its\nown. Not applied yet: Kyubi does not send this value, and a name\nset in the account manager's rename dialog is not kept here.",
-              "markdownDescription": "The display name of this account's device on this computer. Every\nuser who can see the account's keys can read it, and so can its\nhomeserver. Empty, the default, is no name: Kyubi sends none of its\nown. Not applied yet: Kyubi does not send this value, and a name\nset in the account manager's rename dialog is not kept here.",
+              "description": "The display name of this account's device on this computer. Every\nuser who can see the account's keys can read it, and so can its\nhomeserver. Empty, the default, is no name: Kyubi sends none of its\nown. Not applied yet: Kyubi does not send this value, and so the\nsettings editor leaves it out. \"Rename\" in the account manager names\nthe device, and that name is not kept here.",
+              "markdownDescription": "The display name of this account's device on this computer. Every\nuser who can see the account's keys can read it, and so can its\nhomeserver. Empty, the default, is no name: Kyubi sends none of its\nown. Not applied yet: Kyubi does not send this value, and so the\nsettings editor leaves it out. \"Rename\" in the account manager names\nthe device, and that name is not kept here.",
               "default": "",
               "x-kyubi-max-scope": "account",
               "x-kyubi-merge": "replace",
@@ -8048,6 +8518,43 @@ expression: s
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
+        "shape.card_borders": {
+          "description": "The line round a message that lies on a card.",
+          "type": "string",
+          "enum": [
+            "none",
+            "hairline",
+            "solid"
+          ],
+          "enumDescriptions": [
+            "No line.",
+            "A faint one.",
+            "As strong a one as a button has."
+          ],
+          "markdownEnumDescriptions": [
+            "No line.",
+            "A faint one.",
+            "As strong a one as a button has."
+          ],
+          "title": "Edges of message cards",
+          "markdownDescription": "The line round a message that lies on a card.",
+          "default": "hairline",
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "shape.card_padding": {
+          "type": "integer",
+          "minimum": 4,
+          "maximum": 24,
+          "title": "Space in message cards",
+          "description": "The room between the edge of a message's card and what is in it, from\n4 to 24.",
+          "markdownDescription": "The room between the edge of a message's card and what is in it, from\n4 to 24.",
+          "default": 10,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "shape.corners": {
           "type": "integer",
           "minimum": 0,
@@ -8056,6 +8563,52 @@ expression: s
           "description": "How round the corners of buttons and fields are, from 0 for square\nones to 32. Menus and small marks follow in proportion.",
           "markdownDescription": "How round the corners of buttons and fields are, from 0 for square\nones to 32. Menus and small marks follow in proportion.",
           "default": 5,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "shape.dialog_shade": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 80,
+          "title": "Shade behind dialogs",
+          "description": "How much black lies over the window while a dialog is open, in\npercent, from 0 for none to 80.",
+          "markdownDescription": "How much black lies over the window while a dialog is open, in\npercent, from 0 for none to 80.",
+          "default": 0,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "shape.dim_strength": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 80,
+          "title": "Strength of dimming",
+          "description": "How much dimmed panels fade or are shaded, in percent, from 0 to 80.",
+          "markdownDescription": "How much dimmed panels fade or are shaded, in percent, from 0 to 80.",
+          "default": 35,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "shape.dim_style": {
+          "description": "Whether the panels that interface.panels.focus_mark dims fade or lie in a\nshade.",
+          "type": "string",
+          "enum": [
+            "fade",
+            "shade"
+          ],
+          "enumDescriptions": [
+            "It fades into its own ground.",
+            "It lies in a shade of black."
+          ],
+          "markdownEnumDescriptions": [
+            "It fades into its own ground.",
+            "It lies in a shade of black."
+          ],
+          "title": "How dimmed panels look",
+          "markdownDescription": "Whether the panels that `interface.panels.focus_mark` dims fade or lie in a\nshade.",
+          "default": "fade",
           "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
@@ -8075,6 +8628,16 @@ expression: s
           "description": "How thick the outline is that marks the field with the keys, and in\nhigh contrast the row, from 0 for none to 6. auto is as thick as\nthe other lines, and at least 1. With 0 only the caret tells you\nwhich field you type in.",
           "markdownDescription": "How thick the outline is that marks the field with the keys, and in\nhigh contrast the row, from 0 for none to 6. `auto` is as thick as\nthe other lines, and at least 1. With 0 only the caret tells you\nwhich field you type in.",
           "default": "auto",
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "shape.focus_line_double": {
+          "type": "boolean",
+          "title": "Second outline of the focus",
+          "description": "Whether the field with the keys has a second outline inside the\nfirst, in the colour of its ground, so that one of the two stands out\non anything.",
+          "markdownDescription": "Whether the field with the keys has a second outline inside the\nfirst, in the colour of its ground, so that one of the two stands out\non anything.",
+          "default": false,
           "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
@@ -8121,6 +8684,56 @@ expression: s
           "description": "The space between messages on cards, from 0 to 24.",
           "markdownDescription": "The space between messages on cards, from 0 to 24.",
           "default": 6,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "shape.navigator_style": {
+          "description": "Whether the navigator is a panel like the others, lies on the window\nitself, or floats on a card of its own.",
+          "type": "string",
+          "enum": [
+            "panel",
+            "embedded",
+            "floating"
+          ],
+          "enumDescriptions": [
+            "As every other panel.",
+            "On the window itself, without an edge or a colour of its own.",
+            "On a card of its own, where the other panels have no gaps either."
+          ],
+          "markdownEnumDescriptions": [
+            "As every other panel.",
+            "On the window itself, without an edge or a colour of its own.",
+            "On a card of its own, where the other panels have no gaps either."
+          ],
+          "title": "Navigator",
+          "markdownDescription": "Whether the navigator is a panel like the others, lies on the window\nitself, or floats on a card of its own.",
+          "default": "panel",
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "shape.panel_borders": {
+          "description": "The line round a panel where there are gaps between panels. The frame\nthat marks the focused one is there all the same. In high contrast a\ntheme can't leave the line out, and you can.",
+          "type": "string",
+          "enum": [
+            "none",
+            "hairline",
+            "solid"
+          ],
+          "enumDescriptions": [
+            "No line.",
+            "A faint one.",
+            "As strong a one as a button has."
+          ],
+          "markdownEnumDescriptions": [
+            "No line.",
+            "A faint one.",
+            "As strong a one as a button has."
+          ],
+          "title": "Edges of panels",
+          "markdownDescription": "The line round a panel where there are gaps between panels. The frame\nthat marks the focused one is there all the same. In high contrast a\ntheme can't leave the line out, and you can.",
+          "default": "hairline",
           "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
@@ -8176,6 +8789,34 @@ expression: s
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
+        "shape.selection_style": {
+          "description": "How the chosen room, setting or other row of a list is marked.",
+          "type": "string",
+          "enum": [
+            "fill",
+            "bar",
+            "pill",
+            "outline"
+          ],
+          "enumDescriptions": [
+            "By the colour behind it.",
+            "By a short bar in the accent colour at its start as well.",
+            "By the colour behind it, with round ends.",
+            "By the colour behind it and a line in the accent colour round it."
+          ],
+          "markdownEnumDescriptions": [
+            "By the colour behind it.",
+            "By a short bar in the accent colour at its start as well.",
+            "By the colour behind it, with round ends.",
+            "By the colour behind it and a line in the accent colour round it."
+          ],
+          "title": "Mark of the chosen row",
+          "markdownDescription": "How the chosen room, setting or other row of a list is marked.",
+          "default": "fill",
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "shape.shadows": {
           "type": "integer",
           "minimum": 0,
@@ -8196,6 +8837,72 @@ expression: s
           "description": "How much room rows and messages have above and below, in percent of\nthe usual, from 50 to 200.",
           "markdownDescription": "How much room rows and messages have above and below, in percent of\nthe usual, from 50 to 200.",
           "default": 100,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "shape.tab_close_side": {
+          "description": "auto is the left for tabs as in macOS, and the right for others.",
+          "type": "string",
+          "enum": [
+            "auto",
+            "left",
+            "right"
+          ],
+          "enumDescriptions": [
+            "The side the look of the tabs has it on.",
+            "The left.",
+            "The right."
+          ],
+          "markdownEnumDescriptions": [
+            "The side the look of the tabs has it on.",
+            "The left.",
+            "The right."
+          ],
+          "title": "Side of a tab's close button",
+          "markdownDescription": "`auto` is the left for tabs as in macOS, and the right for others.",
+          "default": "auto",
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "shape.tab_style": {
+          "description": "Whether tabs look as Kyubi has them, or as those of a system do.",
+          "type": "string",
+          "enum": [
+            "kyubi",
+            "fluent",
+            "macos",
+            "adwaita",
+            "breeze"
+          ],
+          "enumDescriptions": [
+            "Kyubi's: a line in the room's colour over the one shown.",
+            "As in Windows 11: the one shown grows out of the panel under it.",
+            "As in macOS: the one shown is a raised pill, and all fill the bar.",
+            "As in GNOME: the one shown has a quiet ground, and all fill the bar.",
+            "As in KDE: a line over the one shown, and a frame round it."
+          ],
+          "markdownEnumDescriptions": [
+            "Kyubi's: a line in the room's colour over the one shown.",
+            "As in Windows 11: the one shown grows out of the panel under it.",
+            "As in macOS: the one shown is a raised pill, and all fill the bar.",
+            "As in GNOME: the one shown has a quiet ground, and all fill the bar.",
+            "As in KDE: a line over the one shown, and a frame round it."
+          ],
+          "title": "Look of tabs",
+          "markdownDescription": "Whether tabs look as Kyubi has them, or as those of a system do.",
+          "default": "kyubi",
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "shape.window_bar_line": {
+          "type": "boolean",
+          "title": "Line under the window bar",
+          "description": "Whether a line divides the window bar from what is under it.",
+          "markdownDescription": "Whether a line divides the window bar from what is under it.",
+          "default": true,
           "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
@@ -8227,6 +8934,68 @@ expression: s
           "description": "In percent, for what lies on a panel in a colour of its own: fields,\ncards, code and marked rows. auto is solid.",
           "markdownDescription": "In percent, for what lies on a panel in a colour of its own: fields,\ncards, code and marked rows. `auto` is solid.",
           "default": "auto",
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "window.controls_placement": {
+          "description": "system is where your system has them, on Linux as your desktop's\nsettings say. With none the window has none, and keys, the menu of\nKyubi's mark and your system still close it.",
+          "type": "string",
+          "enum": [
+            "system",
+            "left",
+            "right",
+            "none"
+          ],
+          "enumDescriptions": [
+            "Where your system has them.",
+            "All at the left.",
+            "All at the right.",
+            "Nowhere."
+          ],
+          "markdownEnumDescriptions": [
+            "Where your system has them.",
+            "All at the left.",
+            "All at the right.",
+            "Nowhere."
+          ],
+          "title": "Place of the window's buttons",
+          "markdownDescription": "`system` is where your system has them, on Linux as your desktop's\nsettings say. With `none` the window has none, and keys, the menu of\nKyubi's mark and your system still close it.",
+          "default": "system",
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "window.controls_style": {
+          "description": "Whether the buttons that minimize, maximize and close the window look\nas the theme has them, as your system's do, or as another system's.",
+          "type": "string",
+          "enum": [
+            "theme",
+            "system",
+            "fluent",
+            "macos",
+            "adwaita",
+            "breeze"
+          ],
+          "enumDescriptions": [
+            "Kyubi's own, in the theme's colours.",
+            "That of your system.",
+            "As in Windows 11.",
+            "The three lights of macOS.",
+            "As in GNOME.",
+            "As in KDE."
+          ],
+          "markdownEnumDescriptions": [
+            "Kyubi's own, in the theme's colours.",
+            "That of your system.",
+            "As in Windows 11.",
+            "The three lights of macOS.",
+            "As in GNOME.",
+            "As in KDE."
+          ],
+          "title": "Look of the window's buttons",
+          "markdownDescription": "Whether the buttons that minimize, maximize and close the window look\nas the theme has them, as your system's do, or as another system's.",
+          "default": "theme",
           "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
@@ -8271,6 +9040,28 @@ expression: s
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
+        "window.frame": {
+          "description": "Whether Kyubi draws the top of the window or your system puts a title\nbar of its own there. On Windows and macOS a change counts for\nwindows that open later. Some Linux desktops offer none.",
+          "type": "string",
+          "enum": [
+            "integrated",
+            "system"
+          ],
+          "enumDescriptions": [
+            "Kyubi, with the window's buttons in its own bar.",
+            "The system, in a title bar above Kyubi's."
+          ],
+          "markdownEnumDescriptions": [
+            "Kyubi, with the window's buttons in its own bar.",
+            "The system, in a title bar above Kyubi's."
+          ],
+          "title": "Title bar",
+          "markdownDescription": "Whether Kyubi draws the top of the window or your system puts a title\nbar of its own there. On Windows and macOS a change counts for\nwindows that open later. Some Linux desktops offer none.",
+          "default": "integrated",
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "window.grain": {
           "type": "integer",
           "minimum": 0,
@@ -8279,6 +9070,28 @@ expression: s
           "description": "How strong a fine grain, like that of paper, lies on the panels, from\n0 for none to 100.",
           "markdownDescription": "How strong a fine grain, like that of paper, lies on the panels, from\n0 for none to 100.",
           "default": 0,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "window.header_merge": {
+          "description": "Whether the header of a room that is alone in the window stands in\nthe window bar, which saves a row.",
+          "type": "string",
+          "enum": [
+            "separate",
+            "unified"
+          ],
+          "enumDescriptions": [
+            "Under the window bar.",
+            "In the window bar, where it has room."
+          ],
+          "markdownEnumDescriptions": [
+            "Under the window bar.",
+            "In the window bar, where it has room."
+          ],
+          "title": "Header in the window bar",
+          "markdownDescription": "Whether the header of a room that is alone in the window stands in\nthe window bar, which saves a row.",
+          "default": "separate",
           "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
@@ -8400,6 +9213,16 @@ expression: s
           "title": "How the picture fits",
           "markdownDescription": "Whether the picture fills the window or is repeated.",
           "default": "fill",
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "window.show_app_name": {
+          "type": "boolean",
+          "title": "Kyubi's name",
+          "description": "Whether the window bar says \"Kyubi\" beside its mark, where it has\nroom.",
+          "markdownDescription": "Whether the window bar says \"Kyubi\" beside its mark, where it has\nroom.",
+          "default": true,
           "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
@@ -10499,6 +11322,43 @@ expression: s
         "shape": {
           "type": "object",
           "properties": {
+            "card_borders": {
+              "description": "The line round a message that lies on a card.",
+              "type": "string",
+              "enum": [
+                "none",
+                "hairline",
+                "solid"
+              ],
+              "enumDescriptions": [
+                "No line.",
+                "A faint one.",
+                "As strong a one as a button has."
+              ],
+              "markdownEnumDescriptions": [
+                "No line.",
+                "A faint one.",
+                "As strong a one as a button has."
+              ],
+              "title": "Edges of message cards",
+              "markdownDescription": "The line round a message that lies on a card.",
+              "default": "hairline",
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "card_padding": {
+              "type": "integer",
+              "minimum": 4,
+              "maximum": 24,
+              "title": "Space in message cards",
+              "description": "The room between the edge of a message's card and what is in it, from\n4 to 24.",
+              "markdownDescription": "The room between the edge of a message's card and what is in it, from\n4 to 24.",
+              "default": 10,
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
             "corners": {
               "type": "integer",
               "minimum": 0,
@@ -10507,6 +11367,52 @@ expression: s
               "description": "How round the corners of buttons and fields are, from 0 for square\nones to 32. Menus and small marks follow in proportion.",
               "markdownDescription": "How round the corners of buttons and fields are, from 0 for square\nones to 32. Menus and small marks follow in proportion.",
               "default": 5,
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "dialog_shade": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 80,
+              "title": "Shade behind dialogs",
+              "description": "How much black lies over the window while a dialog is open, in\npercent, from 0 for none to 80.",
+              "markdownDescription": "How much black lies over the window while a dialog is open, in\npercent, from 0 for none to 80.",
+              "default": 0,
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "dim_strength": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 80,
+              "title": "Strength of dimming",
+              "description": "How much dimmed panels fade or are shaded, in percent, from 0 to 80.",
+              "markdownDescription": "How much dimmed panels fade or are shaded, in percent, from 0 to 80.",
+              "default": 35,
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "dim_style": {
+              "description": "Whether the panels that interface.panels.focus_mark dims fade or lie in a\nshade.",
+              "type": "string",
+              "enum": [
+                "fade",
+                "shade"
+              ],
+              "enumDescriptions": [
+                "It fades into its own ground.",
+                "It lies in a shade of black."
+              ],
+              "markdownEnumDescriptions": [
+                "It fades into its own ground.",
+                "It lies in a shade of black."
+              ],
+              "title": "How dimmed panels look",
+              "markdownDescription": "Whether the panels that `interface.panels.focus_mark` dims fade or lie in a\nshade.",
+              "default": "fade",
               "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
@@ -10526,6 +11432,16 @@ expression: s
               "description": "How thick the outline is that marks the field with the keys, and in\nhigh contrast the row, from 0 for none to 6. auto is as thick as\nthe other lines, and at least 1. With 0 only the caret tells you\nwhich field you type in.",
               "markdownDescription": "How thick the outline is that marks the field with the keys, and in\nhigh contrast the row, from 0 for none to 6. `auto` is as thick as\nthe other lines, and at least 1. With 0 only the caret tells you\nwhich field you type in.",
               "default": "auto",
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "focus_line_double": {
+              "type": "boolean",
+              "title": "Second outline of the focus",
+              "description": "Whether the field with the keys has a second outline inside the\nfirst, in the colour of its ground, so that one of the two stands out\non anything.",
+              "markdownDescription": "Whether the field with the keys has a second outline inside the\nfirst, in the colour of its ground, so that one of the two stands out\non anything.",
+              "default": false,
               "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
@@ -10572,6 +11488,56 @@ expression: s
               "description": "The space between messages on cards, from 0 to 24.",
               "markdownDescription": "The space between messages on cards, from 0 to 24.",
               "default": 6,
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "navigator_style": {
+              "description": "Whether the navigator is a panel like the others, lies on the window\nitself, or floats on a card of its own.",
+              "type": "string",
+              "enum": [
+                "panel",
+                "embedded",
+                "floating"
+              ],
+              "enumDescriptions": [
+                "As every other panel.",
+                "On the window itself, without an edge or a colour of its own.",
+                "On a card of its own, where the other panels have no gaps either."
+              ],
+              "markdownEnumDescriptions": [
+                "As every other panel.",
+                "On the window itself, without an edge or a colour of its own.",
+                "On a card of its own, where the other panels have no gaps either."
+              ],
+              "title": "Navigator",
+              "markdownDescription": "Whether the navigator is a panel like the others, lies on the window\nitself, or floats on a card of its own.",
+              "default": "panel",
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "panel_borders": {
+              "description": "The line round a panel where there are gaps between panels. The frame\nthat marks the focused one is there all the same. In high contrast a\ntheme can't leave the line out, and you can.",
+              "type": "string",
+              "enum": [
+                "none",
+                "hairline",
+                "solid"
+              ],
+              "enumDescriptions": [
+                "No line.",
+                "A faint one.",
+                "As strong a one as a button has."
+              ],
+              "markdownEnumDescriptions": [
+                "No line.",
+                "A faint one.",
+                "As strong a one as a button has."
+              ],
+              "title": "Edges of panels",
+              "markdownDescription": "The line round a panel where there are gaps between panels. The frame\nthat marks the focused one is there all the same. In high contrast a\ntheme can't leave the line out, and you can.",
+              "default": "hairline",
               "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
@@ -10627,6 +11593,34 @@ expression: s
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
+            "selection_style": {
+              "description": "How the chosen room, setting or other row of a list is marked.",
+              "type": "string",
+              "enum": [
+                "fill",
+                "bar",
+                "pill",
+                "outline"
+              ],
+              "enumDescriptions": [
+                "By the colour behind it.",
+                "By a short bar in the accent colour at its start as well.",
+                "By the colour behind it, with round ends.",
+                "By the colour behind it and a line in the accent colour round it."
+              ],
+              "markdownEnumDescriptions": [
+                "By the colour behind it.",
+                "By a short bar in the accent colour at its start as well.",
+                "By the colour behind it, with round ends.",
+                "By the colour behind it and a line in the accent colour round it."
+              ],
+              "title": "Mark of the chosen row",
+              "markdownDescription": "How the chosen room, setting or other row of a list is marked.",
+              "default": "fill",
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
             "shadows": {
               "type": "integer",
               "minimum": 0,
@@ -10647,6 +11641,72 @@ expression: s
               "description": "How much room rows and messages have above and below, in percent of\nthe usual, from 50 to 200.",
               "markdownDescription": "How much room rows and messages have above and below, in percent of\nthe usual, from 50 to 200.",
               "default": 100,
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "tab_close_side": {
+              "description": "auto is the left for tabs as in macOS, and the right for others.",
+              "type": "string",
+              "enum": [
+                "auto",
+                "left",
+                "right"
+              ],
+              "enumDescriptions": [
+                "The side the look of the tabs has it on.",
+                "The left.",
+                "The right."
+              ],
+              "markdownEnumDescriptions": [
+                "The side the look of the tabs has it on.",
+                "The left.",
+                "The right."
+              ],
+              "title": "Side of a tab's close button",
+              "markdownDescription": "`auto` is the left for tabs as in macOS, and the right for others.",
+              "default": "auto",
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "tab_style": {
+              "description": "Whether tabs look as Kyubi has them, or as those of a system do.",
+              "type": "string",
+              "enum": [
+                "kyubi",
+                "fluent",
+                "macos",
+                "adwaita",
+                "breeze"
+              ],
+              "enumDescriptions": [
+                "Kyubi's: a line in the room's colour over the one shown.",
+                "As in Windows 11: the one shown grows out of the panel under it.",
+                "As in macOS: the one shown is a raised pill, and all fill the bar.",
+                "As in GNOME: the one shown has a quiet ground, and all fill the bar.",
+                "As in KDE: a line over the one shown, and a frame round it."
+              ],
+              "markdownEnumDescriptions": [
+                "Kyubi's: a line in the room's colour over the one shown.",
+                "As in Windows 11: the one shown grows out of the panel under it.",
+                "As in macOS: the one shown is a raised pill, and all fill the bar.",
+                "As in GNOME: the one shown has a quiet ground, and all fill the bar.",
+                "As in KDE: a line over the one shown, and a frame round it."
+              ],
+              "title": "Look of tabs",
+              "markdownDescription": "Whether tabs look as Kyubi has them, or as those of a system do.",
+              "default": "kyubi",
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "window_bar_line": {
+              "type": "boolean",
+              "title": "Line under the window bar",
+              "description": "Whether a line divides the window bar from what is under it.",
+              "markdownDescription": "Whether a line divides the window bar from what is under it.",
+              "default": true,
               "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
@@ -10694,6 +11754,68 @@ expression: s
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
+            "controls_placement": {
+              "description": "system is where your system has them, on Linux as your desktop's\nsettings say. With none the window has none, and keys, the menu of\nKyubi's mark and your system still close it.",
+              "type": "string",
+              "enum": [
+                "system",
+                "left",
+                "right",
+                "none"
+              ],
+              "enumDescriptions": [
+                "Where your system has them.",
+                "All at the left.",
+                "All at the right.",
+                "Nowhere."
+              ],
+              "markdownEnumDescriptions": [
+                "Where your system has them.",
+                "All at the left.",
+                "All at the right.",
+                "Nowhere."
+              ],
+              "title": "Place of the window's buttons",
+              "markdownDescription": "`system` is where your system has them, on Linux as your desktop's\nsettings say. With `none` the window has none, and keys, the menu of\nKyubi's mark and your system still close it.",
+              "default": "system",
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "controls_style": {
+              "description": "Whether the buttons that minimize, maximize and close the window look\nas the theme has them, as your system's do, or as another system's.",
+              "type": "string",
+              "enum": [
+                "theme",
+                "system",
+                "fluent",
+                "macos",
+                "adwaita",
+                "breeze"
+              ],
+              "enumDescriptions": [
+                "Kyubi's own, in the theme's colours.",
+                "That of your system.",
+                "As in Windows 11.",
+                "The three lights of macOS.",
+                "As in GNOME.",
+                "As in KDE."
+              ],
+              "markdownEnumDescriptions": [
+                "Kyubi's own, in the theme's colours.",
+                "That of your system.",
+                "As in Windows 11.",
+                "The three lights of macOS.",
+                "As in GNOME.",
+                "As in KDE."
+              ],
+              "title": "Look of the window's buttons",
+              "markdownDescription": "Whether the buttons that minimize, maximize and close the window look\nas the theme has them, as your system's do, or as another system's.",
+              "default": "theme",
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
             "effect": {
               "description": "What shows through the parts of the window that are not solid. Your\nown choice counts even where your system's transparency is off, and a\ntheme's doesn't.",
               "type": "string",
@@ -10734,6 +11856,28 @@ expression: s
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
+            "frame": {
+              "description": "Whether Kyubi draws the top of the window or your system puts a title\nbar of its own there. On Windows and macOS a change counts for\nwindows that open later. Some Linux desktops offer none.",
+              "type": "string",
+              "enum": [
+                "integrated",
+                "system"
+              ],
+              "enumDescriptions": [
+                "Kyubi, with the window's buttons in its own bar.",
+                "The system, in a title bar above Kyubi's."
+              ],
+              "markdownEnumDescriptions": [
+                "Kyubi, with the window's buttons in its own bar.",
+                "The system, in a title bar above Kyubi's."
+              ],
+              "title": "Title bar",
+              "markdownDescription": "Whether Kyubi draws the top of the window or your system puts a title\nbar of its own there. On Windows and macOS a change counts for\nwindows that open later. Some Linux desktops offer none.",
+              "default": "integrated",
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
             "grain": {
               "type": "integer",
               "minimum": 0,
@@ -10742,6 +11886,28 @@ expression: s
               "description": "How strong a fine grain, like that of paper, lies on the panels, from\n0 for none to 100.",
               "markdownDescription": "How strong a fine grain, like that of paper, lies on the panels, from\n0 for none to 100.",
               "default": 0,
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "header_merge": {
+              "description": "Whether the header of a room that is alone in the window stands in\nthe window bar, which saves a row.",
+              "type": "string",
+              "enum": [
+                "separate",
+                "unified"
+              ],
+              "enumDescriptions": [
+                "Under the window bar.",
+                "In the window bar, where it has room."
+              ],
+              "markdownEnumDescriptions": [
+                "Under the window bar.",
+                "In the window bar, where it has room."
+              ],
+              "title": "Header in the window bar",
+              "markdownDescription": "Whether the header of a room that is alone in the window stands in\nthe window bar, which saves a row.",
+              "default": "separate",
               "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
@@ -10863,6 +12029,16 @@ expression: s
               "title": "How the picture fits",
               "markdownDescription": "Whether the picture fills the window or is repeated.",
               "default": "fill",
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "show_app_name": {
+              "type": "boolean",
+              "title": "Kyubi's name",
+              "description": "Whether the window bar says \"Kyubi\" beside its mark, where it has\nroom.",
+              "markdownDescription": "Whether the window bar says \"Kyubi\" beside its mark, where it has\nroom.",
+              "default": true,
               "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
@@ -11950,6 +13126,7 @@ expression: s
             "accent",
             "neutral",
             "dim",
+            "tab-only",
             "off"
           ],
           "enumDescriptions": [
@@ -11957,6 +13134,7 @@ expression: s
             "A border in the theme's accent.",
             "A grey border.",
             "No border. Every other panel is dimmed, and all of them while the\nnavigator or another dock has the focus.",
+            "No border. The bar over every other panel is paler, and nothing else\nof them is (D1223).",
             "No border, and nothing is dimmed."
           ],
           "markdownEnumDescriptions": [
@@ -11964,6 +13142,7 @@ expression: s
             "A border in the theme's accent.",
             "A grey border.",
             "No border. Every other panel is dimmed, and all of them while the\nnavigator or another dock has the focus.",
+            "No border. The bar over every other panel is paler, and nothing else\nof them is (D1223).",
             "No border, and nothing is dimmed."
           ],
           "title": "How the focused panel stands out",
@@ -12598,6 +13777,7 @@ expression: s
                 "accent",
                 "neutral",
                 "dim",
+                "tab-only",
                 "off"
               ],
               "enumDescriptions": [
@@ -12605,6 +13785,7 @@ expression: s
                 "A border in the theme's accent.",
                 "A grey border.",
                 "No border. Every other panel is dimmed, and all of them while the\nnavigator or another dock has the focus.",
+                "No border. The bar over every other panel is paler, and nothing else\nof them is (D1223).",
                 "No border, and nothing is dimmed."
               ],
               "markdownEnumDescriptions": [
@@ -12612,6 +13793,7 @@ expression: s
                 "A border in the theme's accent.",
                 "A grey border.",
                 "No border. Every other panel is dimmed, and all of them while the\nnavigator or another dock has the focus.",
+                "No border. The bar over every other panel is paler, and nothing else\nof them is (D1223).",
                 "No border, and nothing is dimmed."
               ],
               "title": "How the focused panel stands out",
@@ -13752,6 +14934,120 @@ expression: s
             "safe": true
           }
         },
+        "vpn_exits.avoid_countries": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z]{2}$"
+          },
+          "title": "Countries without a VPN exit",
+          "description": "The countries no exit may stand in, by their two letters. This counts\nbefore the countries that are allowed.",
+          "markdownDescription": "The countries no exit may stand in, by their two letters. This counts\nbefore the countries that are allowed.",
+          "default": [],
+          "x-kyubi-max-scope": "account",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "network",
+            "privacy"
+          ]
+        },
+        "vpn_exits.change": {
+          "description": "By hand, an account keeps its exit until you press \"New exit\". When\nconnecting, it also gets another one each time its profile connects.\nAn address that changes often stands out at the homeserver. An\naccount without a VPN exit never gets one by itself.",
+          "type": "string",
+          "enum": [
+            "by-hand",
+            "when-connecting"
+          ],
+          "enumDescriptions": [
+            "When you ask for it. The homeserver sees one address until then.",
+            "Also each time the account's profile connects."
+          ],
+          "markdownEnumDescriptions": [
+            "When you ask for it. The homeserver sees one address until then.",
+            "Also each time the account's profile connects."
+          ],
+          "title": "When an account gets another VPN exit",
+          "markdownDescription": "By hand, an account keeps its exit until you press \"New exit\". When\nconnecting, it also gets another one each time its profile connects.\nAn address that changes often stands out at the homeserver. An\naccount without a VPN exit never gets one by itself.",
+          "default": "by-hand",
+          "x-kyubi-max-scope": "account",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "network",
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safest-first": [
+              "by-hand",
+              "when-connecting"
+            ]
+          }
+        },
+        "vpn_exits.countries": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z]{2}$"
+          },
+          "title": "Countries of VPN exits",
+          "description": "The countries an exit may stand in, by their two letters, such as\nSE. Empty means any. This counts when an exit is picked; an exit\nthe account already has stays.",
+          "markdownDescription": "The countries an exit may stand in, by their two letters, such as\n`SE`. Empty means any. This counts when an exit is picked; an exit\nthe account already has stays.",
+          "default": [],
+          "x-kyubi-max-scope": "account",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "network",
+            "privacy"
+          ]
+        },
+        "vpn_exits.different_countries": {
+          "type": "boolean",
+          "title": "Prefer a VPN exit in a country of its own",
+          "description": "Pick an exit in a country where no other account has one, as long as\nthere is such a country.",
+          "markdownDescription": "Pick an exit in a country where no other account has one, as long as\nthere is such a country.",
+          "default": true,
+          "x-kyubi-max-scope": "account",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "network",
+            "privacy"
+          ]
+        },
+        "vpn_exits.fetch_lists": {
+          "description": "Whether Kyubi may ask Mullvad or IVPN for the list of their exits. It\ndoes so only when you press the button for it, and only through the\nVPN itself. With never the button does nothing, and a list can\nstill be loaded from a file.",
+          "type": "string",
+          "enum": [
+            "never",
+            "when-asked"
+          ],
+          "enumDescriptions": [
+            "Never. A list can still be loaded from a file.",
+            "When you press the button for it, and through the VPN only."
+          ],
+          "markdownEnumDescriptions": [
+            "Never. A list can still be loaded from a file.",
+            "When you press the button for it, and through the VPN only."
+          ],
+          "title": "Fetch lists of VPN exits",
+          "markdownDescription": "Whether Kyubi may ask Mullvad or IVPN for the list of their exits. It\ndoes so only when you press the button for it, and only through the\nVPN itself. With `never` the button does nothing, and a list can\nstill be loaded from a file.",
+          "default": "when-asked",
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "tighten-only",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "network",
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safest-first": [
+              "never",
+              "when-asked"
+            ]
+          }
+        },
         "connections": {
           "type": "object",
           "properties": {
@@ -13953,6 +15249,126 @@ expression: s
               ],
               "x-kyubi-safe-order": {
                 "safe": true
+              }
+            }
+          },
+          "additionalProperties": false
+        },
+        "vpn_exits": {
+          "type": "object",
+          "properties": {
+            "avoid_countries": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z]{2}$"
+              },
+              "title": "Countries without a VPN exit",
+              "description": "The countries no exit may stand in, by their two letters. This counts\nbefore the countries that are allowed.",
+              "markdownDescription": "The countries no exit may stand in, by their two letters. This counts\nbefore the countries that are allowed.",
+              "default": [],
+              "x-kyubi-max-scope": "account",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "network",
+                "privacy"
+              ]
+            },
+            "change": {
+              "description": "By hand, an account keeps its exit until you press \"New exit\". When\nconnecting, it also gets another one each time its profile connects.\nAn address that changes often stands out at the homeserver. An\naccount without a VPN exit never gets one by itself.",
+              "type": "string",
+              "enum": [
+                "by-hand",
+                "when-connecting"
+              ],
+              "enumDescriptions": [
+                "When you ask for it. The homeserver sees one address until then.",
+                "Also each time the account's profile connects."
+              ],
+              "markdownEnumDescriptions": [
+                "When you ask for it. The homeserver sees one address until then.",
+                "Also each time the account's profile connects."
+              ],
+              "title": "When an account gets another VPN exit",
+              "markdownDescription": "By hand, an account keeps its exit until you press \"New exit\". When\nconnecting, it also gets another one each time its profile connects.\nAn address that changes often stands out at the homeserver. An\naccount without a VPN exit never gets one by itself.",
+              "default": "by-hand",
+              "x-kyubi-max-scope": "account",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "network",
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safest-first": [
+                  "by-hand",
+                  "when-connecting"
+                ]
+              }
+            },
+            "countries": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z]{2}$"
+              },
+              "title": "Countries of VPN exits",
+              "description": "The countries an exit may stand in, by their two letters, such as\nSE. Empty means any. This counts when an exit is picked; an exit\nthe account already has stays.",
+              "markdownDescription": "The countries an exit may stand in, by their two letters, such as\n`SE`. Empty means any. This counts when an exit is picked; an exit\nthe account already has stays.",
+              "default": [],
+              "x-kyubi-max-scope": "account",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "network",
+                "privacy"
+              ]
+            },
+            "different_countries": {
+              "type": "boolean",
+              "title": "Prefer a VPN exit in a country of its own",
+              "description": "Pick an exit in a country where no other account has one, as long as\nthere is such a country.",
+              "markdownDescription": "Pick an exit in a country where no other account has one, as long as\nthere is such a country.",
+              "default": true,
+              "x-kyubi-max-scope": "account",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "network",
+                "privacy"
+              ]
+            },
+            "fetch_lists": {
+              "description": "Whether Kyubi may ask Mullvad or IVPN for the list of their exits. It\ndoes so only when you press the button for it, and only through the\nVPN itself. With never the button does nothing, and a list can\nstill be loaded from a file.",
+              "type": "string",
+              "enum": [
+                "never",
+                "when-asked"
+              ],
+              "enumDescriptions": [
+                "Never. A list can still be loaded from a file.",
+                "When you press the button for it, and through the VPN only."
+              ],
+              "markdownEnumDescriptions": [
+                "Never. A list can still be loaded from a file.",
+                "When you press the button for it, and through the VPN only."
+              ],
+              "title": "Fetch lists of VPN exits",
+              "markdownDescription": "Whether Kyubi may ask Mullvad or IVPN for the list of their exits. It\ndoes so only when you press the button for it, and only through the\nVPN itself. With `never` the button does nothing, and a list can\nstill be loaded from a file.",
+              "default": "when-asked",
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "tighten-only",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "network",
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safest-first": [
+                  "never",
+                  "when-asked"
+                ]
               }
             }
           },
@@ -14975,7 +16391,7 @@ expression: s
           }
         },
         "attachments.review": {
-          "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+          "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says, and so\nthe settings editor leaves it out.",
           "type": "string",
           "enum": [
             "always",
@@ -14990,7 +16406,7 @@ expression: s
             "Only for an attachment in which Kyubi found something it could not\nremove."
           ],
           "title": "Show the review",
-          "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+          "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says, and so\nthe settings editor leaves it out.",
           "default": "always",
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "replace",
@@ -15578,7 +16994,7 @@ expression: s
               }
             },
             "review": {
-              "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+              "description": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says, and so\nthe settings editor leaves it out.",
               "type": "string",
               "enum": [
                 "always",
@@ -15593,7 +17009,7 @@ expression: s
                 "Only for an attachment in which Kyubi found something it could not\nremove."
               ],
               "title": "Show the review",
-              "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says.",
+              "markdownDescription": "When the review panel appears before a file is sent. Not applied\nyet: the panel appears for every file, whatever this says, and so\nthe settings editor leaves it out.",
               "default": "always",
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
@@ -16715,8 +18131,8 @@ expression: s
           "minimum": 1,
           "maximum": 100,
           "title": "JPEG quality",
-          "description": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
-          "markdownDescription": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
+          "description": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG.",
+          "markdownDescription": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG.",
           "default": 85,
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "replace",
@@ -16730,8 +18146,8 @@ expression: s
           "minimum": 1,
           "maximum": 16384,
           "title": "Largest image size",
-          "description": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
-          "markdownDescription": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
+          "description": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size.",
+          "markdownDescription": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size.",
           "default": 2048,
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "replace",
@@ -17042,8 +18458,8 @@ expression: s
               "minimum": 1,
               "maximum": 100,
               "title": "JPEG quality",
-              "description": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
-              "markdownDescription": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG. Not applied yet: Kyubi does not encode images again,\nwhatever this says.",
+              "description": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG.",
+              "markdownDescription": "The quality, from 1 to 100, at which Kyubi writes an image it encodes\nagain as JPEG.",
               "default": 85,
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
@@ -17057,8 +18473,8 @@ expression: s
               "minimum": 1,
               "maximum": 16384,
               "title": "Largest image size",
-              "description": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
-              "markdownDescription": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size. Not applied yet: Kyubi does not encode\nimages again, whatever this says.",
+              "description": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size.",
+              "markdownDescription": "The longest edge, in pixels, of an image Kyubi encodes again to\nremove its metadata; a larger image is scaled down to it. Original\nquality keeps the image's size.",
               "default": 2048,
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",

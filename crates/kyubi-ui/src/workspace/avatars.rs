@@ -483,7 +483,14 @@ impl Workspace {
         self.room_tile(image, face, name, size)
     }
 
-    fn room_tile(&self, image: Option<Rc<Picture>>, face: Face, name: &str, size: f32) -> Div {
+    /// The avatar of a room with this image, or with its initials.
+    pub(super) fn room_tile(
+        &self,
+        image: Option<Rc<Picture>>,
+        face: Face,
+        name: &str,
+        size: f32,
+    ) -> Div {
         let shape = if face.person {
             Shape::Person
         } else {

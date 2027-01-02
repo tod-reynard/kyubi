@@ -2071,6 +2071,21 @@ Service names are from [research/matrix-sdk.md](research/matrix-sdk.md)
     has an address or a network.
   - *New Tor circuit* (`t`, `account::NewTorCircuit`), for an account
     over Tor alone.
+  - *New exit* (`e`, `account::NewExit`), for an account with a VPN exit
+    alone ([D1390](architecture.md#decision-records)). The page names
+    the exit and where it stands, and says what it hides and from whom
+    not. The name is drawn for the eye: the snapshot and the
+    accessibility tree say only that there is an exit.
+  - *VPN exits* (`v`, `vpn_exits::Open`, from anywhere by the palette).
+    The lists take the place of the whole panel, whose context is then
+    `VpnExits`, also over an open form, which has the keys again after
+    `escape`. Each list (`.exits.<mullvad|ivpn|own>`) says how many
+    exits it has, in how many countries and from when it is, with a
+    button that names the host it is asked of. Both forms that connect
+    an account have "Use a Mullvad exit" and the like below the address
+    of a proxy, one for each list that is kept, and a button that leads
+    to the lists. The exit counts as one while the address stays as it
+    was filled in.
   - *Pause* and *Connect* (`p`, `account::Pause`; `shift-p`,
     `account::Resume`; [D594](architecture.md#decision-records)).
     Pausing ends everything of the account that is connected, in its
@@ -3696,9 +3711,13 @@ the account's page, 2026-12-23.
 | `alt-enter` / `escape` at that question | take the name away (`device_rename::ConfirmRemoval`) / go back to the name field (`device_rename::Cancel`) | |
 | `enter` / `ctrl-enter` / `escape` in the name field | rename, or with an empty field ask whether to take the name away (`device_rename::Submit`) / send a flagged name as it is (`device_rename::SendAnyway`) / close the dialog (`device_rename::Cancel`) | |
 | `c` / `t` / `d` | the selected account's connection (`account::Connection`) / new Tor circuit (`account::NewTorCircuit`) / devices (`account::Devices`) | yes |
+| `e` / `v` | another VPN exit for the selected account (`account::NewExit`) / the lists of VPN exits (`vpn_exits::Open`) | yes |
 | `i` | show or hide the IP addresses and networks of the relays in the selected account's Tor circuit (`account::ToggleCircuitAddresses`) | yes |
 | `p` / `shift-p` | pause the selected account (`account::Pause`) / connect it again (`account::Resume`) | yes |
 | `alt-c` / `enter` / `escape` while `connecting` | the next connection (`account_connection::NextConnection`; `UseConnection {connection}` takes one by name) / reconnect that way (`Submit`) / close the form (`Cancel`) | |
+| `alt-m` / `alt-i` / `alt-e` / `alt-v` in either form, at the choice of a proxy | fill in a Mullvad exit (`vpn_exits::PickMullvad`) / an IVPN exit (`PickIvpn`) / an exit of the user's own list (`PickOwn`) / the lists (`Open`) | |
+| `m` / `i` / `o` in context `VpnExits` | get Mullvad's list (`vpn_exits::FetchMullvad`) / IVPN's (`FetchIvpn`) / load one's own from a file (`LoadFile`) | yes |
+| `shift-m` / `shift-i` / `shift-o` / `escape` there | forget that list (`vpn_exits::ForgetMullvad`, `ForgetIvpn`, `ForgetOwn`) / back to what the panel showed (`Close`) | yes |
 | `j` / `down`, `k` / `up` while `devices` | next / previous device (`account_devices::SelectNext`, `SelectPrev`; `Select {place}` takes one by its place) | yes |
 | `r` / `x` / `shift-x` / `i` while `devices` | rename the selected device (`account_devices::Rename`) / sign it out (`SignOut`) / sign out all but this one (`SignOutOthers`) / show or hide the addresses (`ToggleAddresses`) | yes |
 | `f5` / `alt-m` / `escape` while `devices` | ask the homeserver again (`account_devices::Refresh`) / the homeserver's page for them (`ManageOnPage`) / back to the account's page (`Close`) | |
@@ -4749,6 +4768,15 @@ nothing. Where everybody on the list is out already, the button says
 *Delete messages*. The snapshot's `acting` has `offers_delete` and
 `delete_past` (automation protocol 93).
 
+*Built (2027-01-02, [D1262, D1263](architecture.md#decision-records)):*
+`/kick` and `/ban` take `--joined` with a time, such as
+`/ban --joined 10m -d 1h`. The question then lists everybody who came
+into the room in that time, and says of how many others the homeserver
+does not say when they came, which it asks about in spite of `--yes`.
+The account itself and whoever has power in the room are left out. A
+reason goes behind `--reason` here. Changing or clearing the command
+ends the reading.
+
 #### Manage view
 
 *Built (2026-12-22, [D471, D472](architecture.md#decision-records)):*
@@ -4766,7 +4794,8 @@ line, `]`/`[` or `pagedown`/`pageup` the first of the next or previous
 section, whose heading comes to the top, `l`/`h` choose the next or
 previous value, `enter` goes into a line's field, turns it on or off, or
 opens the field for a power level of any number, `x` takes an entry off
-the server list or puts it back and shuts a server out or lets it in,
+the server list or puts it back, shuts a server out or lets it in, and
+takes the picture away, `p` chooses a picture (`manage::SetPicture`),
 `u` takes the line's change back, `shift-u` all of them, `r` reads the
 room again and `secondary-s` saves, from the fields too. In the field
 for a new entry `enter` shuts out what is typed and `secondary-enter`
@@ -4774,6 +4803,11 @@ lets it in. Each list shows 60 entries or servers at most; what is typed
 there narrows a longer one. A server with people here says how many they
 are, and how many of them are creators, admins and moderators. By mouse
 every value, box and button is a control of its own.
+
+The picture ([D1264](architecture.md#decision-records), since
+2027-01-02) is chosen from a file, and is drawn from then on as it would
+be uploaded. Nothing of it leaves this computer before the save. With
+`path`, `manage::SetPicture` takes that file instead of asking for one.
 
 The topic is written as Markdown, whatever `writing.composer.markdown`
 says of the room's messages (D950). Its field starts from the Markdown
@@ -9226,7 +9260,7 @@ bundled theme is used in its place. The file has:
 | `[from]` | `light_colours`, `dark_colours`, `shape`, `fonts`, `icons`, `window`, each the ID of a theme that gives what this one leaves out of that part, before the theme it extends does; `""` takes the part from nobody, whatever that one says ([D1210](architecture.md#decision-records)) |
 | `[fonts]` | `interface`, `messages` and `code`, each the name of a folder in the theme's `fonts/`, or of a font on the system; `messages` is `interface`, the interface's own, where it is left out |
 | `[icons]` | `lines`, the thickness of the icons in percent, and `emoji`, the emoji style |
-| `[window]` | `effect`, `opacity`, `navigator_opacity`, `messages_opacity`, `cards_opacity`, `overlays_opacity`, `keep_readable`, `in_high_contrast`, `grain`, `picture`, `picture_fit`, as the settings `appearance.window.*` have them |
+| `[window]` | `effect`, `opacity`, `navigator_opacity`, `messages_opacity`, `cards_opacity`, `overlays_opacity`, `keep_readable`, `in_high_contrast`, `grain`, `picture`, `picture_fit`, `controls_style`, `controls_placement`, `header_merge`, `show_app_name`, as the settings `appearance.window.*` have them |
 | `[platform.windows]`, `.macos`, `.gnome`, `.kde`, `.linux` | What is different on one system: another `extends`, and any of the schemes and parts above, as `[platform.kde.dark]` or `[platform.macos.window]` |
 | `icons/<name>.svg`, beside the file | Icons in the place of Kyubi's own, by the names of the files in `crates/kyubi-ui/assets/icons` |
 | `fonts/<name>/`, beside the file | One font: a file for each weight and slant, each `.ttf`, `.otf`, `.woff` or `.woff2` |
@@ -9262,6 +9296,32 @@ comes before the rest of the theme on its system. `linux` is for every
 desktop of Linux and FreeBSD, and `gnome` and `kde` come before it. The
 theme editor writes a colour where the theme has it, which can be such a
 table.
+
+**Edges, tabs and the window's buttons (D1223).** What a theme can shape
+since 2027-01-01, each also a setting of the user's. Kyubi's own theme
+has the first value of each.
+
+In a theme's file `[shape]` takes, beside those named above,
+`panel_borders`, `card_borders`, `card_padding`, `navigator_style`,
+`selection_style`, `focus_line_double`, `window_bar_line`, `tab_style`,
+`tab_close_side`, `dim_style`, `dim_strength` and `dialog_shade`.
+
+| Setting | Values | What it does |
+|---|---|---|
+| `shape.panel_borders`, `shape.card_borders` | `hairline`, `none`, `solid` | The line round a panel that has a gap round it, and round a message's card. The frame that marks the focus stays. In high contrast a theme's `none` is a faint line, and the user's own is none |
+| `shape.navigator_style` | `panel`, `embedded`, `floating` | The navigator alone beside the centre: as other panels, on the window itself, or on a card of its own |
+| `shape.selection_style` | `fill`, `bar`, `pill`, `outline` | How the chosen row of a list is marked. Every one keeps the fill |
+| `shape.tab_style` | `kyubi`, `fluent`, `macos`, `adwaita`, `breeze` | The look of tabs. The last four are drawn after Windows 11, macOS, GNOME and KDE |
+| `shape.tab_close_side` | `auto`, `left`, `right` | Where a tab's button to close it is; `auto` is where its look has it, at the left for `macos` |
+| `shape.dim_style`, `shape.dim_strength` | `fade`, `shade`; 0 to 80 | How `focus_mark = "dim"` dims: towards the panel's colour, or with black |
+| `shape.dialog_shade` | 0 to 80 | Black behind a dialog, in percent |
+| `window.controls_style` | `theme`, `system`, `fluent`, `macos`, `adwaita`, `breeze` | The look of the window's buttons; `system` is that of the system Kyubi runs on |
+| `window.controls_placement` | `system`, `left`, `right`, `none` | Where they are. With `none` the window closes by its keys, by the menu of Kyubi's mark and by the system's own ways |
+| `window.header_merge` | `separate`, `unified` | With `unified` the header of a room that is alone in the centre stands in the window's bar, where that has room |
+| `window.frame` | `integrated`, `system` | The user's alone, no theme's: `system` has a title bar of the system's above Kyubi's own. On Windows and macOS it counts from the next start |
+
+On macOS the system's own three lights stay, unless another look or the
+right end is asked for.
 
 | Token group | Tokens |
 |---|---|
@@ -9440,7 +9500,11 @@ needs no more than `[light]` and `[dark]`.
 | Catppuccin (Latte and Mocha), Dracula (with Alucard), Gruvbox, Nord, Rosé Pine (with Dawn), Solarized, Tokyo Night | Ports of editor themes |
 | Iron 98 | Grey and square, with raised buttons, sunken fields and square pictures, as desktops were in 1998 |
 | Terminal | Green phosphor, square, dense, in one width of letters |
-| System | The system's accent colour, and the wallpaper behind the navigator |
+| Fluent | As Windows 11 apps look: Mica, rounded sheets, a short bar at what is chosen |
+| macOS | As Mac apps look: glass behind a floating sidebar, filled rows, round window buttons at the left |
+| Adwaita | As GNOME apps look: flat greys without lines, round buttons, the room's header in the window bar |
+| Breeze | As KDE Plasma apps look: thin lines around everything, and the accent around what has the keys |
+| System | The one of these four that is at home on your system; on another Linux desktop, Adwaita |
 | Washi | Warm paper with its grain |
 | Clear Sight | 7:1 in the ordinary schemes too, thick lines, more room, and blue for what went well with orange-red for what failed |
 | Dusk | Low glare, without white or black |
@@ -9449,6 +9513,11 @@ needs no more than `[light]` and `[dark]`.
 | Tideline | Neighbouring hues, from moss to deep water |
 | Trine | Three hues a third of the circle apart, on grey |
 | Sumi | Greys |
+
+The four take their colours from the system where it gives them, and
+each can be chosen on any system: what a system cannot draw is drawn as
+the nearest thing it has, as the settings say
+([D1224](architecture.md#decision-records)).
 
 A port uses its original's colours where they have the contrast above,
 and otherwise the same hue, lighter or darker: Nord and Solarized set
@@ -9715,10 +9784,10 @@ the same switch (D505). While the centre is split, the focused group's
 frame, one solid pixel (D141), takes the colour of the room its active
 tab shows, or the accent where it shows none
 (`interface.panels.focus_mark`, `room` by default; `accent` or a neutral
-grey instead, D117; or no frame, with `dim` or `off`, D493, D414), mixed
-40% into the theme's `border` (D141). Round avatars, a person's, carry
-no ring. The semantic snapshot lists the switches that are on
-(`identity_colours`) and `focus_mark`.
+grey instead, D117; or no frame, with `dim`, `tab-only` or `off`, D493,
+D414, D1223), mixed 40% into the theme's `border` (D141). Round avatars,
+a person's, carry no ring. The semantic snapshot lists the switches that
+are on (`identity_colours`) and `focus_mark`.
 
 Since 2026-12-23 one switch, `avatars`, stands for every fallback
 avatar, a person's, room's, space's or account's, wherever it is drawn,
