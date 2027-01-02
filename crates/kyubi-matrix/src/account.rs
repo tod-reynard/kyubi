@@ -134,6 +134,7 @@ pub mod texts;
 pub mod threads;
 pub mod topic;
 pub mod tor_service;
+pub mod trust;
 mod typing;
 pub mod unread;
 pub mod wake;
@@ -162,6 +163,7 @@ use self::avatars::AuthenticatedMedia;
 use self::history_share::HistoryParts;
 use self::message_index::MessageIndex;
 pub use self::runtime::{of_this_thread, this_thread_is_of};
+use self::trust::TrustStore;
 use crate::storage::{AcctId, NetworkPolicy, StoreKey, StoredSession};
 
 /// What the core is told of `network.connections.default_policy` when it admits an
@@ -838,7 +840,8 @@ async fn build_client_telling(
     }
     let beside = Beside {
         index,
-        history: HistoryParts::new(crypto, downloads),
+        history: HistoryParts::new(Arc::clone(&crypto), downloads),
+        trust: crypto,
     };
     Ok((client, beside))
 }
@@ -850,6 +853,8 @@ pub struct Beside {
     pub index: MessageIndex,
     /// What sharing history needs (D1103).
     pub history: HistoryParts,
+    /// The account's key store, with Kyubi's own record of its keys (D1414).
+    pub trust: Arc<TrustStore>,
 }
 
 /// How the stores tell this process from another one with the same account:
@@ -862,7 +867,8 @@ fn store_locks() -> CrossProcessLockConfig {
 /// directory and what can be fetched again in the other: what the SDK's
 /// `sqlite_store_with_config_and_cache_path` does (matrix-sdk 0.20.1,
 /// `client/builder/mod.rs`, `build_store_config`), but that the message
-/// index stands between the event cache and its store.
+/// index stands between the event cache and its store, and Kyubi's record of
+/// the account's keys before the key store (D1415).
 ///
 /// A database from before matrix-sdk 0.21 never gives the disk space of what
 /// is deleted back. `convert_to_incremental_auto_vacuum` would write it once
@@ -870,7 +876,7 @@ fn store_locks() -> CrossProcessLockConfig {
 async fn open_stores(
     spec: &ClientSpec<'_>,
     databases: databases::Held,
-) -> Result<(StoreConfig, MessageIndex, Arc<SqliteCryptoStore>), BuildError> {
+) -> Result<(StoreConfig, MessageIndex, Arc<TrustStore>), BuildError> {
     let kept = SqliteStoreConfig::with_low_memory_config(&spec.dirs.sdk)
         .key(Some(spec.store_key.as_bytes()));
     let cached = kept.clone().path(&spec.dirs.cache);
@@ -882,7 +888,7 @@ async fn open_stores(
     )
     .map_err(|e| BuildError::Build(e.into()))?;
     let index = MessageIndex::open_held(&spec.dirs.cache, Some(databases)).await;
-    let crypto = Arc::new(crypto);
+    let crypto = Arc::new(TrustStore::new(crypto, spec.store_key.again()));
     let stores = StoreConfig::new(store_locks())
         .state_store(state)
         .crypto_store(Arc::clone(&crypto))

@@ -47,6 +47,7 @@ use super::crypto::{CryptoError, CryptoOutcome};
 use super::notify::encryption;
 use super::read_only::HeldBack;
 use super::rows::{Keys, Person, RoomKey, UserKey};
+use super::trust::TrustStore;
 use crate::fault::{self, Cause};
 use crate::log_events;
 use crate::storage::StoreKey;
@@ -267,6 +268,8 @@ pub struct Identities {
     send_to: SendTo,
     events: mpsc::UnboundedSender<AccountEvent>,
     key: Arc<StoreKey>,
+    /// Kyubi's own record of whom the account verified (D1414).
+    trust: Option<Arc<TrustStore>>,
     state: Arc<Mutex<State>>,
     /// Held while a person's identity is read and acted on, so that what an
     /// answer does is done to the identity it was decided about.
@@ -310,6 +313,7 @@ impl Identities {
         send_to: super::SendTo,
         events: mpsc::UnboundedSender<AccountEvent>,
         key: Arc<StoreKey>,
+        trust: Option<Arc<TrustStore>>,
     ) -> (Self, Watch) {
         let (look, looks) = mpsc::unbounded_channel();
         let (loads, to_load) = mpsc::unbounded_channel();
@@ -320,6 +324,7 @@ impl Identities {
             send_to: super::person::rule(send_to),
             events,
             key,
+            trust,
             state: Arc::default(),
             turn: Arc::default(),
             look,
@@ -683,6 +688,9 @@ impl Identities {
                     .await
                     .map_err(CryptoError::at(SETTLING))?;
                 self.owe(user, None).await?;
+                if let Some(trust) = &self.trust {
+                    trust.let_go(user).await;
+                }
             }
             // Written first, so that nothing opens in between.
             Settlement::Owe(owed) => {

@@ -612,6 +612,19 @@ impl Account {
             .expect("the step was seen")
     }
 
+    /// Says yes to the emoji the flow showed last.
+    async fn confirm(&mut self, flow: FlowKey) {
+        let shown = self.steps.iter().rev().find_map(|(f, step)| match step {
+            VerificationStep::Emoji(emoji) if *f == flow => {
+                Some(emoji.iter().map(|emoji| emoji.number).collect())
+            }
+            _ => None,
+        });
+        let shown = shown.expect("the flow shows emoji");
+        self.flow_command(|done| Command::ConfirmSas { flow, shown, done })
+            .await;
+    }
+
     async fn flow_command(&mut self, make: impl FnOnce(oneshot::Sender<CryptoOutcome>) -> Command) {
         let outcome: CryptoOutcome = self.ask(make).await;
         outcome.expect("the verification command succeeds");
@@ -930,6 +943,7 @@ async fn sas_verification_between_a_peer_device_and_kyubi_ends_trusted() {
     let missing: CryptoOutcome = kyubi
         .ask(|done| Command::ConfirmSas {
             flow: unknown,
+            shown: Vec::new(),
             done,
         })
         .await;
@@ -949,7 +963,11 @@ async fn sas_verification_between_a_peer_device_and_kyubi_ends_trusted() {
         .await;
     kyubi
         .refused("confirming before there are emoji", |done| {
-            Command::ConfirmSas { flow, done }
+            Command::ConfirmSas {
+                flow,
+                shown: Vec::new(),
+                done,
+            }
         })
         .await;
     kyubi
@@ -971,7 +989,11 @@ async fn sas_verification_between_a_peer_device_and_kyubi_ends_trusted() {
         .await;
     kyubi
         .refused("confirming before the keys are exchanged", |done| {
-            Command::ConfirmSas { flow, done }
+            Command::ConfirmSas {
+                flow,
+                shown: Vec::new(),
+                done,
+            }
         })
         .await;
     kyubi
@@ -1005,9 +1027,7 @@ async fn sas_verification_between_a_peer_device_and_kyubi_ends_trusted() {
     assert_eq!(kyubi_emoji.len(), 7, "seven emoji");
     assert_eq!(kyubi_emoji, peer_emoji, "both sides show the same emoji");
 
-    kyubi
-        .flow_command(|done| Command::ConfirmSas { flow, done })
-        .await;
+    kyubi.confirm(flow).await;
     sas.confirm().await.expect("the peer confirms");
     peer_until(&peer, "the peer's SAS to finish", async || sas.is_done()).await;
     kyubi
@@ -1241,9 +1261,7 @@ async fn verify_each_other(
     assert_eq!(kyubi_emoji.len(), 7, "seven emoji");
     assert_eq!(kyubi_emoji, peer_emoji, "both sides show the same emoji");
 
-    kyubi
-        .flow_command(|done| Command::ConfirmSas { flow, done })
-        .await;
+    kyubi.confirm(flow).await;
     sas.confirm().await.expect("the peer confirms");
     peer_until_within(peer, "the peer's SAS to finish", IN_ROOM_STEP, async || {
         sas.is_done()
@@ -1450,9 +1468,7 @@ async fn a_ready_that_comes_before_its_key_is_read_again() {
 
     // So is its signature of the peer's identity, after the last step.
     sas.confirm().await.expect("the peer confirms");
-    kyubi
-        .flow_command(|done| Command::ConfirmSas { flow, done })
-        .await;
+    kyubi.confirm(flow).await;
     peer_until_within(&peer, "kyubi's signature", soon, async || {
         relay.count("POST", "/_matrix/client/v3/keys/signatures/upload") > signed
     })
@@ -1790,9 +1806,7 @@ async fn a_peer_user_asks_kyubi_to_verify_in_the_room_they_share() {
             .expect("kyubi's emoji");
         assert_eq!(kyubi_emoji.len(), 7, "seven emoji");
         assert_eq!(kyubi_emoji, peer_emoji, "both sides show the same emoji");
-        kyubi
-            .flow_command(|done| Command::ConfirmSas { flow, done })
-            .await;
+        kyubi.confirm(flow).await;
         flow
     };
     let (verified, flow) = tokio::join!(peer_side, kyubi_side);
@@ -2105,9 +2119,7 @@ async fn a_second_device_verified_by_the_first_reads_old_messages() {
             })
             .expect("the flow's emoji");
         compared.push(shown);
-        account
-            .flow_command(|done| Command::ConfirmSas { flow, done })
-            .await;
+        account.confirm(flow).await;
     }
     assert_eq!(compared.first().map(Vec::len), Some(7), "seven emoji");
     assert_eq!(compared.first(), compared.last(), "the same on both");

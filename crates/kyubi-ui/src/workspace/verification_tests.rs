@@ -46,6 +46,8 @@ struct Verifying {
     asked: Arc<Mutex<Vec<u64>>>,
     /// Whether the account has no other device to ask.
     alone: bool,
+    /// The emoji each `ConfirmSas` said yes to, by number.
+    agreed: Arc<Mutex<Vec<Vec<u8>>>>,
 }
 
 impl AccountHandle for Verifying {
@@ -58,7 +60,12 @@ impl AccountHandle for Verifying {
             Command::AcceptVerification { done, .. } => ("accept", Some(done)),
             Command::StartSas { done, .. } => ("start_sas", Some(done)),
             Command::AcceptSas { done, .. } => ("accept_sas", Some(done)),
-            Command::ConfirmSas { done, .. } => ("confirm", Some(done)),
+            Command::ConfirmSas { shown, done, .. } => {
+                if let Ok(mut agreed) = self.agreed.lock() {
+                    agreed.push(shown);
+                }
+                ("confirm", Some(done))
+            }
             Command::CancelVerification { done, .. } => ("cancel", Some(done)),
             Command::Recover { done, .. } => ("recover", Some(done)),
             Command::RequestMemberVerification { user, done, .. } => {
@@ -160,7 +167,9 @@ fn emoji() -> Vec<SasEmoji> {
     ["Dog", "Cat", "Lion", "Horse", "Unicorn", "Pig", "Elephant"]
         .iter()
         .zip(["🐶", "🐱", "🦁", "🐎", "🦄", "🐷", "🐘"])
-        .map(|(description, symbol)| SasEmoji {
+        .zip(0..)
+        .map(|((description, symbol), number)| SasEmoji {
+            number,
             symbol: symbol.to_owned(),
             description: (*description).to_owned(),
         })
@@ -193,6 +202,7 @@ fn a_verification_is_accepted_and_its_emoji_confirmed(cx: &mut TestAppContext) {
         seen: Arc::clone(&sent),
         asked: Arc::default(),
         alone: false,
+        agreed: Arc::default(),
     });
     let (workspace, cx) = workspace(cx, handle);
     open(&workspace, cx);
@@ -268,6 +278,38 @@ fn a_verification_is_accepted_and_its_emoji_confirmed(cx: &mut TestAppContext) {
     assert_eq!(seen(&sent), ["accept", "start_sas", "confirm"]);
 }
 
+/// A yes gives back the emoji the panel shows, and those stay the first that
+/// the flow had: a second comparison in the place of the first is never drawn,
+/// so that a yes to what was seen can't count for it (KV-26).
+#[gpui::test]
+fn a_yes_is_for_the_emoji_that_were_shown_first(cx: &mut TestAppContext) {
+    let sent = Seen::default();
+    let agreed = Arc::new(Mutex::new(Vec::new()));
+    let handle: Arc<dyn AccountHandle> = Arc::new(Verifying {
+        acct: AcctId::new_random(),
+        seen: Arc::clone(&sent),
+        asked: Arc::default(),
+        alone: false,
+        agreed: Arc::clone(&agreed),
+    });
+    let (workspace, cx) = workspace(cx, handle);
+    open(&workspace, cx);
+    step(&workspace, cx, VerificationStep::Ready);
+    step(&workspace, cx, VerificationStep::Emoji(emoji()));
+    let shown = panel(&workspace, cx).flows[0].emoji.clone();
+    let mut others = emoji();
+    others.reverse();
+    step(&workspace, cx, VerificationStep::Emoji(others));
+    assert_eq!(panel(&workspace, cx).flows[0].emoji, shown);
+
+    cx.dispatch_action(verification::Confirm);
+    cx.run_until_parked();
+    assert_eq!(
+        *agreed.lock().expect("no panic"),
+        [[0, 1, 2, 3, 4, 5, 6].to_vec()]
+    );
+}
+
 /// The copied recovery key is cleared after
 /// `privacy.clipboard.secret_clear_secs`, read from the settings at the
 /// copy (privacy-and-security.md, Clipboard): with 5 seconds set, the
@@ -310,6 +352,7 @@ fn the_secret_clear_step_reads_its_setting(cx: &mut TestAppContext) {
         seen: Seen::default(),
         asked: Arc::default(),
         alone: false,
+        agreed: Arc::default(),
     });
     let (workspace, cx) = workspace(cx, handle);
     // The account is of another profile than the window (D145).
@@ -356,6 +399,7 @@ fn the_recovery_key_is_shown_once_and_never_snapshotted(cx: &mut TestAppContext)
         seen: Arc::clone(&sent),
         asked: Arc::default(),
         alone: false,
+        agreed: Arc::default(),
     });
     let (workspace, cx) = workspace(cx, handle);
     let clipboard = Rc::new(FakeClipboard::default());
@@ -423,6 +467,7 @@ fn a_withheld_recovery_key_is_refused_and_an_earlier_copy_cleared(cx: &mut TestA
         seen: Seen::default(),
         asked: Arc::default(),
         alone: false,
+        agreed: Arc::default(),
     });
     let (workspace, cx) = workspace(cx, handle);
     let clipboard = Rc::new(FakeClipboard::default());
@@ -467,6 +512,7 @@ fn this_device_asks_the_accounts_others_to_verify_it(cx: &mut TestAppContext) {
         seen: Arc::clone(&sent),
         asked: Arc::default(),
         alone: false,
+        agreed: Arc::default(),
     });
     let (workspace, cx) = workspace(cx, handle);
     open(&workspace, cx);
@@ -492,6 +538,7 @@ fn an_only_device_is_told_to_use_the_recovery_key(cx: &mut TestAppContext) {
         seen: Seen::default(),
         asked: Arc::default(),
         alone: true,
+        agreed: Arc::default(),
     });
     let (workspace, cx) = workspace(cx, handle);
     open(&workspace, cx);
@@ -519,6 +566,7 @@ fn the_window_leads_to_an_unverified_device(cx: &mut TestAppContext) {
         seen: Seen::default(),
         asked: Arc::default(),
         alone: false,
+        agreed: Arc::default(),
     });
     let (workspace, cx) = workspace(cx, handle);
     let banner = |cx: &mut VisualTestContext| cx.update(|_, cx| workspace.read(cx).verify_banner());
@@ -564,6 +612,7 @@ fn a_replaced_identity_is_said_until_it_is_settled(cx: &mut TestAppContext) {
         seen: Arc::clone(&seen),
         asked: Arc::default(),
         alone: false,
+        agreed: Arc::default(),
     });
     let (workspace, cx) = workspace(cx, handle);
     let own = |replaced: Option<u64>, cx: &mut VisualTestContext| {
@@ -617,6 +666,7 @@ fn an_arriving_request_opens_the_panel_behind_the_room(cx: &mut TestAppContext) 
         seen: Seen::default(),
         asked: Arc::default(),
         alone: false,
+        agreed: Arc::default(),
     });
     let (workspace, cx) = workspace(cx, handle);
     let requested = || VerificationStep::Requested { own_user: true };
@@ -682,6 +732,7 @@ fn an_arriving_request_takes_an_unfocused_start_panels_place(cx: &mut TestAppCon
         seen: Seen::default(),
         asked: Arc::default(),
         alone: false,
+        agreed: Arc::default(),
     });
     let (workspace, cx) = workspace(cx, handle);
     let before = cx.update(|_, cx| workspace.read(cx).layout.focused_panel());
@@ -718,6 +769,7 @@ fn a_member_is_asked_to_verify_from_the_members_view(cx: &mut TestAppContext) {
         seen: Arc::clone(&sent),
         asked: Arc::clone(&asked),
         alone: false,
+        agreed: Arc::default(),
     });
     let (workspace, cx) = workspace(cx, handle);
     workspace.update_in(cx, |ws, window, cx| {

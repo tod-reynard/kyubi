@@ -1,8 +1,9 @@
 # A second check on encryption trust
 
 **Written on 2027-01-02. Steps 1 to 3 of [the order](#the-order) were
-approved the same day (Q1604). The rules of step 1 are proved and
-nothing calls them yet.** The specification is now
+approved the same day (Q1604), and step 1 is built: it compares and
+logs, and holds nothing back but a yes to other emoji than those that
+were shown.** The specification is now
 [sections 238 and 239](../verification.md#238-the-own-master-key) of
 verification.md, which win over the draft. Kyubi relies on
 matrix-sdk-crypto for who is trusted and who gets a key. This plan has

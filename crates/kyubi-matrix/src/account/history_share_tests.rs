@@ -1307,6 +1307,7 @@ async fn a_verification_that_was_only_asked_for_opens_nothing() {
         SendTo::CrossSignedDevices,
         events,
         Arc::clone(&hana.store_key),
+        None,
     );
     let reader = Reader {
         read_only: None,
