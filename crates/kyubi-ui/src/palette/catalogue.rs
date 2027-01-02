@@ -1101,6 +1101,25 @@ pub(crate) const ROWS: &[Row] = &[
         "Take note of a changed identity",
         "reset key warning dismiss go on without verifying accept",
     ),
+    found_by(
+        MESSAGE,
+        "Timeline || ThreadPanel",
+        "timeline::BlockIdentity",
+        "Block all devices of who changed their identity",
+        "reset key warning block person",
+    ),
+    one(
+        MESSAGE,
+        "identity_blocking",
+        "timeline::ConfirmBlock",
+        "Block the people this room asks about",
+    ),
+    one(
+        MESSAGE,
+        "identity_blocking",
+        "timeline::CancelBlock",
+        "Block nobody",
+    ),
     on_message("timeline::SelectText", "Select part of the message's text"),
     on_message(
         "timeline::CopyPermalink",
@@ -1959,9 +1978,15 @@ pub(crate) const ROWS: &[Row] = &[
     ),
     one(
         MEMBERS,
+        IN_PERSON,
+        "person::BlockPerson",
+        "Block all of this person's devices, or lift the block",
+    ),
+    one(
+        MEMBERS,
         "Person && block_asking",
         "person::BlockHere",
-        "Block or unblock the device for this account",
+        "Block or unblock what is asked about, for this account",
     ),
     one(
         MEMBERS,
@@ -1979,7 +2004,7 @@ pub(crate) const ROWS: &[Row] = &[
         MEMBERS,
         "Person && block_asking",
         "person::CancelBlock",
-        "Leave the device as it is",
+        "Leave what is asked about as it is",
     ),
     // The navigator.
     each(NAVIGATOR, ANYWHERE, "navigator::SetSort", room_orders),

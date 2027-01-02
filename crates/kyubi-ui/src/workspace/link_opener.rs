@@ -594,6 +594,7 @@ impl Workspace {
         self.link_asking(panel)
             || self.edits.is_asking(panel)
             || self.thread_send_confirming(panel)
+            || self.identity_asking(panel)
             || self
                 .timeline_ui
                 .get(&panel)

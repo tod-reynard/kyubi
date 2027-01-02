@@ -842,6 +842,16 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare("g x", unsent::GiveUp, row),
             bare("g shift-v", identity::VerifyIdentity, row),
             bare("g y", identity::AcceptIdentity, row),
+            bare("g shift-b", identity::BlockIdentity, row),
+        ]);
+    }
+    {
+        const ASKING: &str = "identity_blocking && !Input";
+        rows.extend([
+            all("enter", identity::ConfirmBlock, ASKING),
+            bare("y", identity::ConfirmBlock, ASKING),
+            all("escape", identity::CancelBlock, ASKING),
+            bare("n", identity::CancelBlock, ASKING),
         ]);
     }
     for asking in [
@@ -1360,6 +1370,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             all("alt-shift-up", person::SelectPreviousDevice, PERSON),
             bare("shift-b", person::BlockDevice::default(), PERSON),
             all("shift-delete", person::BlockDevice::default(), PERSON),
+            bare("g shift-b", person::BlockPerson, PERSON),
+            all("alt-shift-delete", person::BlockPerson, PERSON),
             all("enter", person::BlockHere, BLOCKING),
             bare("y", person::BlockHere, BLOCKING),
             all("alt-enter", person::BlockForAll, BLOCKING),

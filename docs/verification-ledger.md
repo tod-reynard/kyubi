@@ -90510,7 +90510,9 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Mutants**: planned, not run by the prover (D84). The plan is in the
   specifier's entry, and the independent pass is still owed.
 
-- **Second check**: missing; an open item of [TODO.md](../TODO.md).
+- **Second check**: `tests/person_block_props.rs` of `kyubi-matrix`, by
+  the author of D1301 and by neither Verus role, from D1301 and the
+  prose of section 218 (2027-01-02); passed on the proved bodies.
 
 - **Human help**: none.
 

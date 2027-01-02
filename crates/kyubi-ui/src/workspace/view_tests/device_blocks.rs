@@ -146,7 +146,10 @@ fn a_device_is_blocked_by_key(cx: &mut TestAppContext) {
     assert_eq!(selected, Some(devices[0].device));
     assert_eq!(devices[0].button, Some("block"));
     let block = block.expect("a question");
-    assert_eq!((block.device, block.act), (devices[0].device, "block"));
+    assert_eq!(
+        (block.device, block.act),
+        (Some(devices[0].device), "block")
+    );
     assert_eq!((block.all, block.others), (vec![1], Vec::new()));
     let start = "Block “Kitchen tablet” of Hana? From your next message on, it gets no key";
     assert!(block.text.starts_with(start), "{}", block.text);
@@ -184,6 +187,128 @@ fn a_device_is_blocked_by_key(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("shift-b enter");
     settle(cx);
     assert_eq!(said(&heard[0]), ["unblock 2"]);
+}
+
+/// What the view says of a block of all devices: whether there is one, and
+/// what its button does.
+fn blocked(
+    workspace: &Entity<Workspace>,
+    cx: &mut VisualTestContext,
+) -> (Option<bool>, Option<&'static str>) {
+    match model(workspace, cx) {
+        ModelSnap::Person {
+            blocked,
+            block_button,
+            ..
+        } => (blocked, block_button),
+        other => panic!("{other:?}"),
+    }
+}
+
+/// `g shift-b` asks about all devices of the person, those they add later
+/// too. `escape` does nothing and `enter` blocks; then the same keys ask to
+/// lift the block. An answer that a device's question has is none of this
+/// one's.
+#[gpui::test]
+fn a_person_is_blocked_by_key(cx: &mut TestAppContext) {
+    let (workspace, heard, cx) = viewed(cx, 1);
+    tell(&workspace, cx, trusting(Trust::Unset));
+    said(&heard[0]);
+    assert_eq!(blocked(&workspace, cx), (Some(false), Some("block")));
+    cx.simulate_keystrokes("g shift-b");
+    settle(cx);
+    let block = asked(&workspace, cx);
+    assert_eq!((block.device, block.act), (None, "block"));
+    assert_eq!((block.all, block.others), (vec![1], Vec::new()));
+    let start = "Block all devices of Hana? From your next message on, none of them gets a key";
+    assert!(block.text.starts_with(start), "{}", block.text);
+    for word in [
+        "add later",
+        "could already read",
+        "told that you",
+        "pass on",
+    ] {
+        assert!(block.text.contains(word), "{word}: {}", block.text);
+    }
+    cx.simulate_keystrokes("a");
+    settle(cx);
+    assert_eq!(
+        status(&workspace, cx).as_deref(),
+        Some("Refused: the question has no such answer")
+    );
+    cx.simulate_keystrokes("escape");
+    settle(cx);
+    assert!(shown(&workspace, cx).2.is_none());
+    assert_eq!(said(&heard[0]), Vec::<String>::new(), "nothing was done");
+
+    cx.simulate_keystrokes("g shift-b enter");
+    settle(cx);
+    assert!(shown(&workspace, cx).2.is_none());
+    assert_eq!(said(&heard[0]), ["block all of 5"]);
+    assert_eq!(status(&workspace, cx).as_deref(), Some("The block is set"));
+    let after = PersonDetails {
+        blocked: Some(true),
+        ..trusting(Trust::Blocked)
+    };
+    tell(&workspace, cx, after);
+    assert_eq!(blocked(&workspace, cx), (Some(true), Some("unblock")));
+    cx.simulate_keystrokes("g shift-b enter");
+    settle(cx);
+    assert_eq!(said(&heard[0]), ["unblock all of 5"]);
+}
+
+/// The button under the devices asks, and the question's answers are
+/// buttons. It takes the place of a question about one device, and the
+/// reverse.
+#[gpui::test]
+fn a_person_is_blocked_by_mouse(cx: &mut TestAppContext) {
+    let (workspace, heard, cx) = viewed(cx, 1);
+    tell(&workspace, cx, trusting(Trust::Unset));
+    said(&heard[0]);
+    let panel = focused(&workspace, cx).0.raw();
+    let (devices, ..) = shown(&workspace, cx);
+    let phone = devices[1].device;
+    let all = format!("kyubi.panel.person.{panel}.block_person");
+    click(cx, format!("person-{panel}-block-{phone}"));
+    click(cx, all.clone());
+    assert_eq!(asked(&workspace, cx).device, None);
+    click(cx, format!("person-{panel}-block-{phone}"));
+    assert_eq!(asked(&workspace, cx).device, Some(phone));
+    click(cx, all.clone());
+    click(cx, format!("kyubi.panel.person.{panel}.block.cancel"));
+    assert!(shown(&workspace, cx).2.is_none());
+    assert_eq!(said(&heard[0]), Vec::<String>::new());
+    click(cx, all);
+    click(cx, format!("kyubi.panel.person.{panel}.block.here"));
+    assert_eq!(said(&heard[0]), ["block all of 5"]);
+}
+
+/// Where the account does not know whether it blocks the person there is no
+/// button. A question that no longer fits does nothing.
+#[gpui::test]
+fn a_person_whose_block_is_unknown_has_no_button(cx: &mut TestAppContext) {
+    let (workspace, heard, cx) = viewed(cx, 1);
+    let unknown = PersonDetails {
+        blocked: None,
+        ..trusting(Trust::Unset)
+    };
+    tell(&workspace, cx, unknown.clone());
+    said(&heard[0]);
+    assert_eq!(blocked(&workspace, cx), (None, None));
+    cx.simulate_keystrokes("g shift-b");
+    settle(cx);
+    assert!(shown(&workspace, cx).2.is_none());
+    assert_eq!(
+        status(&workspace, cx).as_deref(),
+        Some("Refused: whether this person is blocked is not known")
+    );
+    tell(&workspace, cx, trusting(Trust::Unset));
+    cx.simulate_keystrokes("g shift-b");
+    tell(&workspace, cx, unknown);
+    cx.simulate_keystrokes("enter");
+    settle(cx);
+    assert_eq!(said(&heard[0]), Vec::<String>::new());
+    assert!(shown(&workspace, cx).2.is_none());
 }
 
 /// The account answers that there is no direct chat while the question about
@@ -227,11 +352,11 @@ fn a_device_is_blocked_by_mouse(cx: &mut TestAppContext) {
     let phone = devices[1].device;
     click(cx, format!("person-{panel}-block-{phone}"));
     let block = asked(&workspace, cx);
-    assert_eq!(block.device, phone);
+    assert_eq!(block.device, Some(phone));
     assert!(block.text.contains("“Old phone”"), "{}", block.text);
     // Another device's button asks about that one instead.
     click(cx, format!("person-{panel}-block-{}", devices[0].device));
-    assert_eq!(asked(&workspace, cx).device, devices[0].device);
+    assert_eq!(asked(&workspace, cx).device, Some(devices[0].device));
     click(cx, format!("kyubi.panel.person.{panel}.block.cancel"));
     assert!(shown(&workspace, cx).2.is_none());
     click(cx, format!("person-{panel}-block-{phone}"));

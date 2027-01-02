@@ -495,41 +495,64 @@ impl Identities {
     ///
     /// # Errors
     ///
-    /// As those of [`Self::answer`]. Who could not be blocked is still said
-    /// to have changed.
+    /// [`CryptoError::NobodyBlocked`] where what was said of them no longer
+    /// holds, [`CryptoError::BlockedInPart`] where that, or a failure, is so
+    /// for some of them, and [`CryptoError::BlockedNotSettled`] where they
+    /// are all blocked and something is still said of them. Else why the
+    /// first could not be blocked.
     pub(super) async fn block(&self, people: Vec<(UserKey, Seen)>) -> CryptoOutcome {
-        let mut outcome = Ok(());
+        let (mut blocked, mut settled, mut failed) = (0_usize, Ok(()), Ok(()));
         for (user, shown) in people {
-            let done = self.block_for(user, shown).await;
-            outcome = outcome.and(done);
+            match self.block_for(user, shown).await {
+                Ok(done) => {
+                    blocked += 1;
+                    settled = settled.and(done);
+                }
+                Err(error) => failed = failed.and(Err(error)),
+            }
         }
-        outcome
+        match (failed, settled) {
+            (Ok(()), Ok(())) => Ok(()),
+            (Ok(()), Err(_)) => Err(CryptoError::BlockedNotSettled),
+            (Err(_), _) if blocked > 0 => Err(CryptoError::BlockedInPart),
+            (Err(error), _) => Err(error),
+        }
     }
 
-    async fn block_for(&self, user: UserKey, shown: Seen) -> CryptoOutcome {
+    /// Blocks one of them. An error says that they are not blocked, and the
+    /// outcome within whether what was said of them is settled.
+    async fn block_for(&self, user: UserKey, shown: Seen) -> Result<CryptoOutcome, CryptoError> {
         let user = self.keys.user_id(user).ok_or(CryptoError::UnknownUser)?;
         let turn = self.turn.lock().await;
-        let Some((_, mut now)) = self.read(&user).await? else {
-            return Ok(());
+        let now = self.read(&user).await?.map(|(_, now)| now);
+        let wanted = now.is_some_and(|now| settled_by_block(shown, now) != Settlement::Nothing);
+        let blocked = if wanted {
+            self.set_block(&user, BlockAct::Set).await
+        } else {
+            Err(CryptoError::NobodyBlocked)
         };
-        let mut done = Ok(());
-        if settled_by_block(shown, now) != Settlement::Nothing {
-            self.set_block(&user, BlockAct::Set).await?;
-            // Another identity may have come in while the block was stored:
-            // that one the user was not shown.
-            let Some((identity, after)) = self.read(&user).await? else {
-                return Ok(());
-            };
-            now = after;
-            let settlement = settled_by_block(shown, now);
-            done = self.carry_out(&user, &identity, settlement).await;
-        }
+        let settled = match blocked {
+            Ok(()) => Ok(self.settle_blocked(&user, shown).await),
+            Err(error) => Err(error),
+        };
         drop(turn);
         self.ask(Look::Person(user));
+        settled
+    }
+
+    /// Settles what was said of somebody who is blocked by now. Another
+    /// identity may have come in while the block was stored, which the user
+    /// was not shown, so how they stand is read again. The caller holds the
+    /// turn.
+    async fn settle_blocked(&self, user: &UserId, shown: Seen) -> CryptoOutcome {
+        let Some((identity, now)) = self.read(user).await? else {
+            return Ok(());
+        };
         if shown != now && now.standing != Standing::Fine {
             return Err(HeldBack::IdentityMoved.into());
         }
-        done
+        self.carry_out(user, &identity, settled_by_block(shown, now))
+            .await
     }
 
     /// Blocks a person for the account, or lifts the block, whatever is said
@@ -559,7 +582,11 @@ impl Identities {
                 BlockAct::Set => "block_all",
                 BlockAct::Lift => "unblock_all",
             },
-            outcome = if done.is_ok() { "done" } else { "store" }
+            outcome = match &done {
+                Ok(()) => "done",
+                Err(CryptoError::Failed { .. }) => "store",
+                Err(_) => "no_identity",
+            }
         );
         // Also where it failed: some devices may be blocked by then.
         self.owing.send_replace(());

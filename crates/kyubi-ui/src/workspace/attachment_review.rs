@@ -682,6 +682,7 @@ impl Workspace {
             || self.link_asking(panel)
             || self.edits.is_asking(panel)
             || self.threads.waits(panel)
+            || self.identity_asking(panel)
         {
             return None;
         }

@@ -4293,11 +4293,18 @@ What M6 built is under Done. What is left of the rules in
       [D1301](docs/architecture.md#decision-records)). Specified on
       2027-01-01 with stub bodies, audited, and frozen again on
       2027-01-02, and proved the same day: `kyubi-core` verifies with it
-      (ledger entry "Person block, verified"). Left: the exhaustive test
-      in `kyubi-matrix` that the row "Person block" of
-      *Property tests in the shell* describes, and the mutation pass
-      (D84). Done when the test fails on the frozen stubs and passes on
-      the proved bodies, and no mutant is left unexplained.
+      (ledger entry "Person block, verified"). Its exhaustive test is
+      `kyubi-matrix`'s `tests/person_block_props.rs`. Left: the mutation
+      pass (D84). Done when no mutant is left unexplained.
+
+- [ ] Block a person for all accounts of the profile at once. *Problem:*
+      the block of all devices of a person
+      ([D1301](docs/architecture.md#decision-records)) is the view's
+      account's alone, while that of one device can be set for every
+      account that shares a room with them (D444). *Outcome:* the
+      question has the same second answer, each account acting at a turn
+      of its own where it has to ask its homeserver (D332). *Done when:*
+      a view test with three accounts shows it for both acts.
 
 - [ ] The mutation pass (D84) of device trust, component 217 (DV-1 to
       DV-8;

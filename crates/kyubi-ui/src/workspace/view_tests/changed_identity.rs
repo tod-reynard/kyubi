@@ -26,7 +26,7 @@ use super::super::context_menu_tests::{click, drawn};
 use super::super::identity_notice::said;
 use super::super::people::tests::person;
 use super::composer::composer_focused;
-use super::workspace;
+use super::{workspace, workspace_of};
 use crate::a11y::Pressables;
 use crate::snapshot::{IdentitySnap, ModelSnap};
 
@@ -35,6 +35,7 @@ use crate::snapshot::{IdentitySnap, ModelSnap};
 enum Asked {
     Settle(Answer, Vec<(UserKey, Seen)>),
     Verify(UserKey, Option<Seen>),
+    Block(Vec<(UserKey, Seen)>),
 }
 
 type Log = Arc<Mutex<Vec<Asked>>>;
@@ -76,6 +77,10 @@ impl AccountHandle for Fake {
                     Ok(())
                 });
                 Asked::Settle(answer, people)
+            }
+            Command::Identities(IdentityCommand::Block { people, done }) => {
+                let _answered = done.send(Ok(()));
+                Asked::Block(people)
             }
             Command::RequestMemberVerification { user, shown, done } => {
                 let _answered = done.send(Ok(FlowKey(9)));
@@ -197,6 +202,8 @@ fn a_changed_identity_is_verified_or_taken_note_of(cx: &mut TestAppContext) {
             change: change.name(),
             people: 1,
             holds,
+            blockable: usize::from(change != IdentityChange::Lapsed),
+            asks: None,
         };
         assert_eq!(snap(&workspace, cx, panel), Some(told.clone()));
         let settled = Asked::Settle(answer, vec![(UserKey(4), seen(40, standing))]);
@@ -260,7 +267,7 @@ fn several_changed_identities_are_said_together(cx: &mut TestAppContext) {
         cx,
         Some(notice(IdentityChange::Reset, &[1, 2, 3], false)),
     );
-    assert_eq!(buttons(cx), ["accept"]);
+    assert_eq!(buttons(cx), ["block", "accept"]);
     cx.simulate_keystrokes("g shift-v");
     cx.run_until_parked();
     assert_eq!(log(&asked), []);
@@ -271,6 +278,143 @@ fn several_changed_identities_are_said_together(cx: &mut TestAppContext) {
         log(&asked),
         [Asked::Settle(Answer::Dismiss, people.to_vec())]
     );
+}
+
+/// `g shift-b` asks whether to block them, and so does the button. While it
+/// asks, the question alone has the keys, whoever was writing. `escape` does
+/// nothing; `enter` blocks those whom the notice showed, and the one who
+/// writes goes on.
+#[gpui::test]
+fn who_changed_an_identity_is_blocked_once_asked(cx: &mut TestAppContext) {
+    let (handle, asked) = Fake::start(false);
+    let (workspace, cx) = workspace(cx, handle);
+    let panel = open(&workspace, cx);
+    let asks = |workspace: &Entity<Workspace>, cx: &mut VisualTestContext| {
+        snap(workspace, cx, panel).and_then(|identity| identity.asks)
+    };
+    let two = notice(IdentityChange::Reset, &[1, 2], false);
+    say(&workspace, cx, Some(two.clone()));
+    cx.simulate_keystrokes("g shift-b");
+    cx.run_until_parked();
+    let text = asks(&workspace, cx).expect("a question");
+    let start = "Block all devices of Person 1 and Person 2? From your next message on";
+    assert!(text.starts_with(start), "{text}");
+    assert_eq!(buttons(cx), ["confirm", "cancel"]);
+    cx.simulate_keystrokes("g y");
+    cx.run_until_parked();
+    assert_eq!(log(&asked), [], "the question has the keys");
+    cx.simulate_keystrokes("g shift-b escape");
+    cx.run_until_parked();
+    assert_eq!(asks(&workspace, cx), None);
+    assert_eq!(log(&asked), []);
+
+    let at = drawn(cx, "kyubi.panel.timeline.", ".identity.block");
+    cx.simulate_keystrokes("a");
+    cx.run_until_parked();
+    assert!(composer_focused(&workspace, cx));
+    click(cx, at);
+    assert!(!composer_focused(&workspace, cx));
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    let people = [1, 2].map(|key| (UserKey(key), seen(key * 10, Standing::Reset)));
+    assert_eq!(log(&asked), [Asked::Block(people.to_vec())]);
+    assert_eq!(status(&workspace, cx), "The block is set");
+    assert!(composer_focused(&workspace, cx));
+
+    // By the mouse alone.
+    let at = drawn(cx, "kyubi.panel.timeline.", ".identity.block");
+    click(cx, at);
+    let at = drawn(cx, "kyubi.panel.timeline.", ".identity.ask.cancel");
+    click(cx, at);
+    assert_eq!(log(&asked), []);
+    let at = drawn(cx, "kyubi.panel.timeline.", ".identity.block");
+    click(cx, at);
+    let at = drawn(cx, "kyubi.panel.timeline.", ".identity.ask.confirm");
+    click(cx, at);
+    assert_eq!(log(&asked), [Asked::Block(people.to_vec())]);
+}
+
+/// A question about an identity that has changed once more is gone, and so
+/// is one whose notice is. Where nobody can be blocked there is no button.
+#[gpui::test]
+fn a_question_about_what_was_shown_before_is_none(cx: &mut TestAppContext) {
+    let (handle, asked) = Fake::start(false);
+    let (workspace, cx) = workspace(cx, handle);
+    let panel = open(&workspace, cx);
+    let first = notice(IdentityChange::Broken, &[4], true);
+    let mut later = first.clone();
+    later.people[0].seen.key += 1;
+    for now in [Some(later), None] {
+        say(&workspace, cx, Some(first.clone()));
+        cx.simulate_keystrokes("g shift-b");
+        cx.run_until_parked();
+        assert!(snap(&workspace, cx, panel).is_some_and(|now| now.asks.is_some()));
+        say(&workspace, cx, now);
+        assert!(snap(&workspace, cx, panel).is_none_or(|now| now.asks.is_none()));
+        say(&workspace, cx, Some(first.clone()));
+        let back = snap(&workspace, cx, panel).expect("the notice");
+        assert_eq!(back.asks, None, "it does not come back");
+        workspace.update_in(cx, Workspace::block_identity);
+        cx.run_until_parked();
+        assert_eq!(log(&asked), []);
+    }
+    let lapsed = notice(IdentityChange::Lapsed, &[4], true);
+    say(&workspace, cx, Some(lapsed));
+    assert_eq!(buttons(cx), ["verify", "accept"]);
+    cx.simulate_keystrokes("g shift-b");
+    cx.run_until_parked();
+    assert!(status(&workspace, cx).starts_with("Refused"));
+}
+
+/// A notice can be about another account of the profile, which is never
+/// blocked: the question leaves it out, and where nobody else is left there is
+/// no button. The block is the account's whose room it is.
+#[gpui::test]
+fn an_account_of_the_profile_is_left_out(cx: &mut TestAppContext) {
+    let (first, other) = Fake::start(false);
+    let (second, asked) = Fake::start(false);
+    let (workspace, cx) = workspace_of(cx, vec![first, second]);
+    workspace.update(cx, |ws, _| {
+        ws.accounts[0].user_id = Some("@ada:example.org".to_owned());
+        ws.accounts[1].user_id = Some("@eve:example.org".to_owned());
+    });
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_room(1, RoomKey(1), OpenKind::Target, window, cx);
+    });
+    cx.run_until_parked();
+    let panel = cx.update(|_, cx| workspace.read(cx).layout.focused_panel());
+    let says = |cx: &mut VisualTestContext, notice| {
+        workspace.update(cx, |ws, cx| {
+            ws.accounts[1].apply(AccountEvent::IdentityNotice {
+                room: RoomKey(1),
+                notice: Some(notice),
+            });
+            cx.notify();
+        });
+        cx.run_until_parked();
+        snap(&workspace, cx, panel).expect("a notice").blockable
+    };
+    let mut both = notice(IdentityChange::Reset, &[1, 2], false);
+    both.people[0].person = person(1, Some("Ada"), "@ada:example.org");
+    let mut alone = both.clone();
+    alone.people.truncate(1);
+    assert_eq!(says(cx, alone), 0);
+    assert!(!buttons(cx).contains(&"block".to_owned()));
+    assert_eq!(says(cx, both), 1);
+    cx.simulate_keystrokes("g shift-b");
+    cx.run_until_parked();
+    let text = snap(&workspace, cx, panel).and_then(|now| now.asks);
+    let text = text.expect("a question");
+    let start = "Block all devices of Person 2 for account 2?";
+    assert!(
+        text.to_lowercase().starts_with(&start.to_lowercase()),
+        "{text}"
+    );
+    cx.simulate_keystrokes("y");
+    cx.run_until_parked();
+    let stranger = (UserKey(2), seen(20, Standing::Reset));
+    assert_eq!(log(&asked), [Asked::Block(vec![stranger])]);
+    assert_eq!(log(&other), []);
 }
 
 /// A thread's panel says what its room does. An answer about an identity

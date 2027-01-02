@@ -828,3 +828,30 @@ async fn an_unreadable_list_of_blocked_people_lets_nobody_in() {
     let kept = store.store().get_custom_value(key).await;
     assert_eq!(kept.expect("the store is open").as_deref(), Some(&b"?"[..]));
 }
+
+/// A change that stops half way, at the list of blocked people, leaves every
+/// device blocked and never the person without their devices: blocking writes
+/// the devices first, and lifting the list.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_block_that_stops_half_way_leaves_the_devices_blocked() {
+    let w = World::new(SendTo::CrossSignedDevices).await;
+    let file = w.store.0.join("matrix-sdk-crypto.sqlite3");
+    let database = rusqlite::Connection::open(file).expect("the store is a file");
+    let refuse = |what: &str, row: &str| {
+        database.execute_batch(&format!(
+            "DROP TRIGGER IF EXISTS refuse; CREATE TRIGGER refuse BEFORE {what} ON kv \
+             WHEN {row}.key = 'blocked_users.v1' BEGIN SELECT RAISE(ABORT, 'full'); END;"
+        ))
+    };
+    refuse("INSERT", "NEW").expect("it is not encrypted");
+    let blocks = w.blocks().await;
+    assert!(blocks.set(bob_id(), true).await.is_err());
+    assert!(!w.bob_blocked().await);
+    assert_eq!(w.bobs().await, [Some(true); 2], "the devices come first");
+
+    refuse("DELETE", "OLD").expect("it is not encrypted");
+    w.block_bob(true).await;
+    assert!(blocks.set(bob_id(), false).await.is_err());
+    assert!(w.bob_blocked().await);
+    assert_eq!(w.bobs().await, [Some(true); 2], "the devices come last");
+}

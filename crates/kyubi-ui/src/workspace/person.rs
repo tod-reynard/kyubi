@@ -199,14 +199,18 @@ pub mod actions {
             SelectNextDevice,
             /// Select the person's previous device.
             SelectPreviousDevice,
-            /// Block the device the person view asks about, or lift its block,
-            /// for the view's own account.
+            /// Block all devices of the person, those they add later too, so
+            /// that none gets a key to what you send any more, or lift the
+            /// block of them all. It asks first.
+            BlockPerson,
+            /// Block what the person view asks about, a device or all of them,
+            /// or lift the block, for the view's own account.
             BlockHere,
             /// The same for every account of yours it could be done for.
             BlockForAll,
             /// Do the reverse for your other accounts alone.
             BlockForOthers,
-            /// Leave the device the person view asks about as it is.
+            /// Leave what the person view asks about as it is.
             CancelBlock,
         ]
     );
@@ -221,6 +225,20 @@ const CHAT_STARTING: &str = "Refused: a direct chat is being started from this p
 const NOT_HERE: &str = "Refused: go to a person's profile first";
 /// What it says before the account answered.
 const NOT_READ: &str = "Refused: the person is not read yet";
+
+/// What the devices' heading says of a person who is blocked: not that all
+/// their devices are, where the user let one in again (D1301).
+fn blocked_note(details: &PersonDetails) -> &'static str {
+    let blocked = |device: &DeviceOf| device.facts.trust == Trust::Blocked;
+    if details.devices.iter().all(blocked) {
+        BLOCKED_NOTE
+    } else {
+        "You block this person with the devices they add later too, but not each of these"
+    }
+}
+
+/// What it says while none is let in.
+const BLOCKED_NOTE: &str = "You block all devices of this person, those they add later too";
 
 /// A followed person.
 pub(super) enum Followed {
@@ -263,6 +281,8 @@ struct View {
     chat: Chat,
     /// The question about a device, while it waits.
     block: Option<BlockAsk>,
+    /// The question about all devices of the person, in its place.
+    block_all: Option<BlockAct>,
 }
 
 /// Whom a view shows: the account's index, and the person.
@@ -1073,14 +1093,68 @@ impl Workspace {
         self.select_device(key, number);
         if let Some(view) = self.person.views.get_mut(&key) {
             view.block = Some(ask);
+            view.block_all = None;
         }
         self.status = None;
         cx.notify();
     }
 
+    /// `person::BlockPerson`: asks whether to block all devices of the
+    /// person, or to lift the block of them all.
+    pub(super) fn ask_to_block_all(&mut self, cx: &mut Context<'_, Self>) {
+        let Some((panel, whom, details)) = self.chosen_person(cx) else {
+            return;
+        };
+        if self.person_chat_asking(panel) || self.report_snap(panel, cx).is_some() {
+            return self.say(super::link_opener::LINK_WAITS, cx);
+        }
+        let Some(act) = self.block_all_act(&details) else {
+            return self.say(
+                if details.own || details.blocked.is_some() {
+                    OWN_DEVICE
+                } else {
+                    "Refused: whether this person is blocked is not known"
+                },
+                cx,
+            );
+        };
+        if let Some(view) = self.person.views.get_mut(&(panel, whom)) {
+            view.block = None;
+            view.block_all = Some(act);
+        }
+        self.status = None;
+        self.data_revision += 1;
+        cx.notify();
+    }
+
+    /// Answers the question about all devices of view `key`'s person. What
+    /// was asked is done only while it is still what the button does.
+    fn answer_block_all(&mut self, whom: Whom, act: BlockAct, cx: &mut Context<'_, Self>) {
+        let now = self
+            .person_details(whom)
+            .and_then(|details| self.block_all_act(details));
+        if now == Some(act) {
+            self.status = None;
+            self.block_all(whom, act, cx);
+            self.data_revision += 1;
+            cx.notify();
+        } else {
+            self.say("Refused: this has changed since you were asked", cx);
+        }
+    }
+
     /// Answers the focused view's question about a device.
     pub(super) fn answer_block(&mut self, answer: BlockAnswer, cx: &mut Context<'_, Self>) {
         let key = self.focused_person();
+        let all = key.and_then(|key| {
+            let view = self.person.views.get_mut(&key)?;
+            let act = view.block_all.filter(|_| answer == BlockAnswer::Here)?;
+            view.block_all = None;
+            Some((key.1, act))
+        });
+        if let Some((whom, act)) = all {
+            return self.answer_block_all(whom, act, cx);
+        }
         let ask = key.and_then(|key| {
             let ask = self.person.views.get_mut(&key)?.block.take()?;
             Some((key, ask))
@@ -1107,8 +1181,7 @@ impl Workspace {
     pub(super) fn cancel_block(&mut self, cx: &mut Context<'_, Self>) {
         if self
             .person_view()
-            .and_then(|view| view.block.take())
-            .is_some()
+            .is_some_and(|view| view.block.take().is_some() | view.block_all.take().is_some())
         {
             self.status = None;
             self.data_revision += 1;
@@ -1116,10 +1189,11 @@ impl Workspace {
         }
     }
 
-    /// Whether person view `panel` asks about a device.
+    /// Whether person view `panel` asks about a device, or about all of them.
     pub(super) fn person_block_asking(&self, panel: u64) -> bool {
         let mut views = self.person.views.iter();
-        views.any(|((p, _), view)| *p == panel && view.block.is_some())
+        views
+            .any(|((p, _), view)| *p == panel && (view.block.is_some() || view.block_all.is_some()))
     }
 
     /// `person::NextAccount`: has the selected room open as the next of the
@@ -1408,6 +1482,7 @@ impl Workspace {
                 let device = self.drawn_devices(key).get(at).map(|(_, device)| *device);
                 device.is_some_and(|device| self.block_act(details, device).is_some())
             }),
+            blocks_all: self.block_all_act(details).is_some(),
             asks_all: self.block_offered(key, BlockAnswer::All),
             asks_others: self.block_offered(key, BlockAnswer::Others),
         }
@@ -1988,6 +2063,10 @@ impl Workspace {
             .flex_col()
             .child(self.person_heading(p, "devices", "Devices", Some(details.devices.len())))
             .children(note.map(|note| self.person_note(p, "devices_state", note).py(spaced(4.))))
+            .children((details.blocked == Some(true)).then(|| {
+                self.person_note(p, "blocked", blocked_note(details))
+                    .py(spaced(4.))
+            }))
             .children(names)
     }
 
@@ -2020,6 +2099,10 @@ impl Workspace {
         // Of a device that is not drawn, or not listed any more.
         if let Some(ask) = ask.filter(|_| !asked) {
             lines.push(self.draw_block_ask(p, whom, details, ask));
+            follow = Some(lines.len());
+        }
+        if let Some(act) = self.person.views.get(&key).and_then(|v| v.block_all) {
+            lines.push(self.draw_block_all(p, whom, details, act));
             follow = Some(lines.len());
         }
         (lines, follow)
@@ -2057,6 +2140,18 @@ impl Workspace {
                     Icon::Key,
                     "Ask for the devices",
                     Box::new(actions::CheckDevices),
+                )
+            }))
+            .children(self.block_all_act(details).map(|act| {
+                self.info_button(
+                    (PERSON_VIEW, p),
+                    "block_person",
+                    Icon::ShieldWarning,
+                    match act {
+                        BlockAct::Set => "Block all devices",
+                        BlockAct::Lift => "Unblock all devices",
+                    },
+                    Box::new(actions::BlockPerson),
                 )
             }))
     }
@@ -2356,6 +2451,8 @@ impl Workspace {
                     })
                     .collect()
             }),
+            blocked: details.and_then(|d| d.blocked),
+            block_button: details.and_then(|d| self.block_all_act(d)).map(act_name),
             devices_followed: details.is_some_and(|d| d.devices_followed),
             devices_asked: details.map(|d| d.devices_asked.name()),
             names_through: details
@@ -2380,7 +2477,17 @@ impl Workspace {
                 .and_then(|at| self.drawn_devices(key).get(at).map(|(number, _)| *number)),
             block: details
                 .zip(view.and_then(|v| v.block.as_ref()))
-                .map(|(details, ask)| self.block_ask_snap(whom, details, ask)),
+                .map(|(details, ask)| self.block_ask_snap(whom, details, ask))
+                .or_else(|| {
+                    let (details, act) = details.zip(view.and_then(|v| v.block_all))?;
+                    Some(crate::snapshot::BlockAskSnap {
+                        device: None,
+                        act: act_name(act),
+                        all: vec![account + 1],
+                        others: Vec::new(),
+                        text: self.block_all_words(whom, details, act).label,
+                    })
+                }),
         })
     }
 }
@@ -2420,6 +2527,8 @@ pub(super) struct PersonOffers {
     pub devices: bool,
     /// The selected device has a button that blocks it or lifts its block.
     pub blocks: bool,
+    /// All their devices can be blocked, or the block of them all lifted.
+    pub blocks_all: bool,
     /// The question about a device has an answer for all accounts.
     pub asks_all: bool,
     /// It has one for the others alone.

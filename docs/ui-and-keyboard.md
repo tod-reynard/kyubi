@@ -3841,6 +3841,7 @@ Context `TimelineEvent`, on the selected row. The row's context carries
 | `g x` | give that up: drop the edit, the deletion, the reaction or the vote, or take the message back after a question (`timeline::GiveUp`, D251) | yes |
 | `g shift-v` | verify the person of whom the notice over the composer says that their identity changed (`timeline::VerifyIdentity`, D870) | yes |
 | `g y` | take note of the changed identities the notice tells of: dismiss a reset, or go on without verifying (`timeline::AcceptIdentity`, D870) | yes |
+| `g shift-b` | block all devices of the people that notice is about, those they add later too (`timeline::BlockIdentity`, D1301), which asks: `enter` or `y` blocks them (`timeline::ConfirmBlock`), `escape` or `n` does not (`timeline::CancelBlock`) | yes |
 | `g f` | forward the message: choose a room of any account, where it waits in the composer, or its file in the attachment review, to be sent (`timeline::Forward`, D252; [Forwarding a message](#forwarding-a-message)) | yes |
 | `+` | open the [emoji picker](#the-emoji-picker) for a reaction (`timeline::PickReaction`) | yes |
 | `1` … `9`, not with Vim keys, where digits are a count | toggle the nth existing reaction | yes |
@@ -3959,6 +3960,20 @@ and says so. A message that is held back stays in the composer, with the
 reason in the status line. The snapshot has the timeline's and the
 thread's `identity`: `change`, `people` as a number and `holds`
 (automation protocol 84).
+
+*Built (2027-01-02, [D1301](architecture.md#decision-records)):* for a
+reset and a broken identity the bar has a third button, "Block their
+devices" (`.identity.block`, `g shift-b`). It asks below the bar
+(`.identity.ask`), whose own buttons are gone meanwhile, says what the
+block does and what it does not, and takes the keys from the message
+field; whoever was writing has them back with the answer. The block
+covers everybody the bar is about but the user's own accounts, and there
+is no such button where nobody else is left. A question about an
+identity that has changed once more is gone. The key context is
+`Timeline dialog_open identity_blocking`, or `ThreadPanel` with the same
+two. The snapshot's `identity` has `blockable`, how many the button
+covers, and `asks`, the question's text (protocol 92).
+
 *Built (2026-12-26, [D1110](architecture.md#decision-records)):* what
 does not go out (`workspace/outages.rs`). Where that bar tells of no
 failure, a `Status` in its place (`kyubi.panel.<view>.<p>.outage`) says
@@ -4936,6 +4951,14 @@ said in the status line. The user's own devices cannot be blocked. One
 that was, while the account it belongs to was locked or had not joined
 the profile, has *Unblock*.
 
+Since 2027-01-02 a button under the devices blocks them all, those the
+person adds later too, or lifts the block of them all
+([D1301](architecture.md#decision-records)). It asks in the same place,
+for the view's own account alone. While the person is blocked a line
+over the devices says so. There is no button for the user's own
+accounts, nor where the account can't tell whether it blocks the person,
+as where it knows no identity of theirs and has none of its own.
+
 | Keys | Action |
 |---|---|
 | `m` | open the direct chat with them, or ask whether to start one (`person::Message`): `enter` starts it (`person::StartChat`), `escape` drops the question (`person::CancelChat`) |
@@ -4951,19 +4974,21 @@ the profile, has *Unblock*.
 | `a` | have the selected one open as the next of your accounts in it (`person::NextAccount`); a click on a badge opens it as that account at once |
 | `]` / `[`, `alt-shift-down` / `alt-shift-up` | select a device (`person::SelectNextDevice`, `SelectPreviousDevice`); the keys are on a device or on a room, never on both |
 | `shift-b`, `shift-delete` | block the selected device or lift its block (`person::BlockDevice`), which asks: `enter` or `y` for this account (`person::BlockHere`), `a` or `alt-enter` for all of them (`person::BlockForAll`), `o` or `shift-enter` for the reverse for the others alone (`person::BlockForOthers`), `escape` or `n` for neither (`person::CancelBlock`) |
+| `g shift-b`, `alt-shift-delete` | block all devices of the person, those they add later too, or lift the block of them all (`person::BlockPerson`, D1301), which asks: `enter` or `y` does it, `escape` or `n` does not |
 | `space r u` | report them to the account's homeserver (`reporting::ReportUser`; reporting module), as the *Report* button does |
 | `j` / `k`, `g g` / `shift-g`, and their other keys | scroll, as in [Room info](#room-info) |
 
 Key context `Navigation Person`, `Navigation Person chat_asking` while
 it asks about the chat, and `Navigation Person block_asking` while it
-asks about a device. The snapshot's `person` model (automation protocol
-51; the accounts, the roles and the spaces since 64, the blocks since
-65) names the person by key, the shared rooms and the devices by numbers
-of the window's own, and has the texts, redacted unless values are asked
-for. The user ID and the device IDs are drawn and copied and are in no
-label, accessibility ID or snapshot, and the snapshot only counts the
-fields kyubi does not know (D92). A saved window names the person by
-their user ID, in the sealed file alone, as it names rooms.
+asks about a device or about all of them. The snapshot's `person` model
+(automation protocol 51; the accounts, the roles and the spaces since
+64, the blocks since 65, those of a person since 92) names the person by
+key, the shared rooms and the devices by numbers of the window's own,
+and has the texts, redacted unless values are asked for. The user ID and
+the device IDs are drawn and copied and are in no label, accessibility
+ID or snapshot, and the snapshot only counts the fields kyubi does not
+know (D92). A saved window names the person by their user ID, in the
+sealed file alone, as it names rooms.
 
 #### Verification panel
 

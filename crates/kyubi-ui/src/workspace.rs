@@ -2951,6 +2951,7 @@ impl Workspace {
             || self.deleting.question(panel).is_some()
             || self.knocking.question(panel).is_some()
             || self.share_history.question(panel).is_some()
+            || self.identity_asking(panel)
     }
 
     /// Runs one core edit, as [`Self::edited`] does.
@@ -3944,6 +3945,9 @@ impl Workspace {
                     ],
                     panel.raw(),
                 ),
+                PanelKind::Timeline(..) if self.identity_asking(panel.raw()) => {
+                    "Timeline dialog_open identity_blocking"
+                }
                 PanelKind::Timeline(..) if self.dialog_open(panel.raw()) => "Timeline dialog_open",
                 PanelKind::Timeline(..) if self.topics.is_open(panel.raw()) => {
                     "Timeline topic_open"
@@ -3984,6 +3988,9 @@ impl Workspace {
                     ],
                     panel.raw(),
                 ),
+                PanelKind::Thread(..) if self.identity_asking(panel.raw()) => {
+                    "ThreadPanel dialog_open identity_blocking"
+                }
                 PanelKind::Thread(..) if self.buttons.forms.contains_key(&panel.raw()) => {
                     "ThreadPanel dialog_open"
                 }
@@ -4788,6 +4795,7 @@ impl Render for Workspace {
         self.reconcile_navigator(window, cx);
         self.follow_open_room(None, cx);
         self.reconcile_composers(window, cx);
+        self.reconcile_identity_asks(window, cx);
         self.reconcile_new_tabs(window, cx);
         self.reconcile_lists(cx);
         let live: Vec<u64> = self.layout.panels().iter().map(PanelId::raw).collect();
@@ -5829,6 +5837,21 @@ impl Render for Workspace {
                     this.accept_identity(cx);
                 },
             ))
+            .on_action(
+                cx.listener(|this, _: &identity_notice::actions::BlockIdentity, w, cx| {
+                    this.ask_to_block_identity(w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &identity_notice::actions::ConfirmBlock, w, cx| {
+                    this.block_identity(w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &identity_notice::actions::CancelBlock, w, cx| {
+                    this.drop_identity_ask(w, cx);
+                }),
+            )
             .on_action(cx.listener(|this, _: &accounts::Quote, w, cx| {
                 this.row_action(Act::Quote, w, cx);
             }))
@@ -6421,6 +6444,11 @@ impl Render for Workspace {
             .on_action(
                 cx.listener(|this, a: &person::actions::BlockDevice, _, cx| {
                     this.ask_to_block(a.device, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &person::actions::BlockPerson, _, cx| {
+                    this.ask_to_block_all(cx);
                 }),
             )
             .on_action(cx.listener(|this, _: &person::actions::BlockHere, _, cx| {

@@ -145,6 +145,7 @@ impl Workspace {
             || self.deleting.question(panel).is_some()
             || self.knocking.question(panel).is_some()
             || self.share_history.question(panel).is_some()
+            || self.identity_asking(panel)
             || self.manage.busy(panel)
             || self.several_asks(self.layout.focused_panel())
             || (self.inbox.asking.is_some()

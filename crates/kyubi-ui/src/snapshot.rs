@@ -700,6 +700,11 @@ pub enum ModelSnap {
         fields_open: bool,
         /// Their devices.
         devices: Vec<PersonDeviceSnap>,
+        /// Whether the account blocks them with all their devices, those they
+        /// add later too; none where that is not known.
+        blocked: Option<bool>,
+        /// What the button for all devices does: `block` or `unblock`.
+        block_button: Option<&'static str>,
         /// Whether the account keeps the list of devices up to date.
         devices_followed: bool,
         /// How far asking for the devices got.
@@ -1554,6 +1559,10 @@ pub struct IdentitySnap {
     pub people: usize,
     /// Whether nothing encrypted is sent into the room meanwhile.
     pub holds: bool,
+    /// How many of them the answer that blocks covers.
+    pub blockable: usize,
+    /// The question before they are blocked, while it waits.
+    pub asks: Option<String>,
 }
 
 /// The confirmation `composer.confirm_send` asks for before a send.
@@ -1613,11 +1622,12 @@ pub struct BlockFailedSnap {
     pub why: &'static str,
 }
 
-/// A person view's question about a device (D444).
+/// A person view's question about a device (D444), or about all of them
+/// (D1301).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BlockAskSnap {
-    /// The device's number.
-    pub device: u64,
+    /// The device's number; none where it is about all of them.
+    pub device: Option<u64>,
     /// `block` or `unblock`.
     pub act: &'static str,
     /// The positions of the accounts it could be done for.

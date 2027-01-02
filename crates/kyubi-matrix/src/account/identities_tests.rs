@@ -448,10 +448,10 @@ async fn a_block_that_does_not_come_about_settles_nothing() {
         ..seen
     };
     let moved = rig.identities.block(vec![(bob, stale)]).await;
-    assert!(matches!(
-        moved,
-        Err(CryptoError::HeldBack(HeldBack::IdentityMoved))
-    ));
+    assert!(
+        matches!(moved, Err(CryptoError::NobodyBlocked)),
+        "{moved:?}"
+    );
     assert_eq!(rig.identities.blocks(pair.bob()).await, Some(false));
     assert!(!pair.bob_gets_nothing().await);
 
@@ -470,6 +470,57 @@ async fn a_block_that_does_not_come_about_settles_nothing() {
         rig.check(Outgoing::Message).await,
         Err(HeldBack::IdentityBroken)
     );
+}
+
+/// The user took note of the change and then answered the same notice with a
+/// block, before it went: nobody is blocked, and that is what they are told.
+/// So they are where nothing is known of the person. Of two people the one who
+/// stands as shown is blocked, and the answer says that it is not both.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_block_that_comes_too_late_is_not_said_to_be_set() {
+    let pair = Pair::new(true).await;
+    let mut rig = pair.start(SendTo::AllDevices);
+    rig.quiet().await;
+    pair.bob_resets().await;
+    let seen = rig.about_bob(IdentityChange::Reset, false).await;
+    let bob = rig.keys.user(pair.bob());
+    let stranger = rig.keys.user(ruma::user_id!("@nobody:example.org"));
+    rig.answer(Answer::Dismiss, pair.bob(), seen).await;
+    for who in [bob, stranger] {
+        let late = rig.identities.block(vec![(who, seen)]).await;
+        assert!(matches!(late, Err(CryptoError::NobodyBlocked)), "{late:?}");
+    }
+    assert_eq!(rig.identities.blocks(pair.bob()).await, Some(false));
+    assert!(!pair.bob_gets_nothing().await);
+
+    pair.bob_resets().await;
+    let seen = rig.about_bob(IdentityChange::Reset, false).await;
+    let both = vec![(stranger, seen), (bob, seen)];
+    let part = rig.identities.block(both).await;
+    assert!(matches!(part, Err(CryptoError::BlockedInPart)), "{part:?}");
+    assert_eq!(rig.identities.blocks(pair.bob()).await, Some(true));
+}
+
+/// Another identity of Bob's that came in while the block was stored is not
+/// settled with it: the user was not shown that one.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_identity_that_comes_in_during_the_block_is_not_settled() {
+    let pair = Pair::new(true).await;
+    pair.verify().await;
+    let mut rig = pair.start(SendTo::AllDevices);
+    rig.quiet().await;
+    pair.bob_resets().await;
+    let seen = rig.about_bob(IdentityChange::Broken, true).await;
+    pair.bob_resets().await;
+    let settled = rig.identities.settle_blocked(pair.bob(), seen).await;
+    assert!(
+        matches!(settled, Err(CryptoError::HeldBack(HeldBack::IdentityMoved))),
+        "{settled:?}"
+    );
+    let now = rig.about_bob(IdentityChange::Broken, true).await;
+    assert_ne!(now, seen);
+    let settled = rig.identities.settle_blocked(pair.bob(), now).await;
+    settled.expect("it is the one shown");
 }
 
 /// D873: once a new verification is asked for, matrix-sdk no longer refuses
