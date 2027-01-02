@@ -2184,8 +2184,8 @@ line) is on it too: OL-2, what is covered on the line over a reply,
 OL-3, what is left out of it, and OL-7, when the plain body may stand
 there instead. Component 234 (VPN exits) is on it too: VX-1, which
 addresses an account may be sent to, VX-3 and VX-4, which exit is never
-given to it, VX-7, when its address changes without a press, and VX-8,
-when and how a list is fetched.
+given to it, VX-7, when its address changes without a press, VX-8, when
+and how a list is fetched, and VX-10, which list is refused.
 
 ### Checking a spec by mutating it
 

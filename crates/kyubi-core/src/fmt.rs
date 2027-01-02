@@ -14078,7 +14078,7 @@ impl fmt::Debug for crate::several_rooms::OwnWrite {
     }
 }
 
-// VPN exits (VX-1 to VX-9). Which server an account leaves by, and in which
+// VPN exits (VX-1 to VX-10). Which server an account leaves by, and in which
 // country, is not written: an endpoint and a country are only named.
 debug_variants!(crate::vpn_exits::ExitList { Mullvad, Ivpn, Own });
 debug_variants!(crate::vpn_exits::ExitChange {
@@ -14092,14 +14092,15 @@ debug_variants!(crate::vpn_exits::FetchLists {
     Unread
 });
 
-impl fmt::Debug for crate::vpn_exits::Moment {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Activated(begin) => f.debug_tuple("Activated").field(begin).finish(),
-            Self::Otherwise => f.write_str("Otherwise"),
-        }
-    }
-}
+debug_variants!(crate::vpn_exits::Moment {
+    Activated,
+    Otherwise
+});
+debug_variants!(crate::vpn_exits::Intake {
+    TooLarge,
+    NothingUsable,
+    Taken
+});
 
 impl fmt::Debug for crate::vpn_exits::Endpoint {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

@@ -276,7 +276,8 @@
 //!
 //! For the exit of a VPN that an account has of its own: which addresses a list
 //! of exits may hold, which one is drawn, whether it changes without a press,
-//! and by which proxy a list is fetched ([`vpn_exits`]).
+//! by which proxy a list is fetched, and whether what came is taken
+//! ([`vpn_exits`]).
 //!
 //! For the profile network map: profile-isolated graph unification,
 //! canonical vs. listed space edges, opposing-arc detection, shared-room

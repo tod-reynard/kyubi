@@ -89282,9 +89282,10 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Component and properties**:
   [234. VPN exits](verification.md#234-vpn-exits), a new component, VX-1
-  to VX-9, in a new module, `kyubi-core::vpn_exits`, for D1390 and D1391
-  ([decision records](architecture.md#decision-records)). This is the
-  frozen specification with stub bodies. Nothing is proved.
+  to VX-10, in a new module, `kyubi-core::vpn_exits`, for D1390 and
+  D1391 ([decision records](architecture.md#decision-records)). This is
+  the frozen specification with stub bodies, frozen twice, the second
+  time after its audit. Nothing is proved.
 
 - **Kind**: core (`kyubi-core`).
 
@@ -89295,15 +89296,16 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   its definition sets it (Claude Code harness, cloud container), as the
   verus-specifier.
 
-- **Size**: `vpn_exits.rs` with stubs: 657 lines, 18 specification
-  functions, eight lemmas and seven exec functions.
+- **Size**: `vpn_exits.rs` with stubs: 713 lines, 19 specification
+  functions, eight lemmas and eight exec functions.
 
-- **Effort**: one session. Verus takes the module as well formed: of its
-  25 functions 14 pass and 11 fail, the seven public functions with a
-  stub, each by its own contract, and four of the lemmas, whose bodies
-  are empty. To see that the lemmas are true, they were proved once in a
-  copy outside the repository, each with a few `assert`s; that proof is
-  not kept, and the prover starts from the empty bodies.
+- **Effort**: one session, and a second turn of it after the audit.
+  Verus takes the module as well formed: of its 29 functions 17 pass and
+  12 fail, the eight public functions with a stub, each by its own
+  contract, and four of the lemmas, whose bodies are empty. To see that
+  the lemmas are true, they were proved once in a copy outside the
+  repository, each with a few `assert`s; that proof is not kept, and the
+  prover starts from the empty bodies. The audit changed no lemma.
 
 - **Exec bugs a failed proof exposed**: none; there is no code yet.
 
@@ -89314,7 +89316,8 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `still_free`, and `lemma_vx4_two_accounts`. VX-5:
   `lemma_vx5_in_other_words` and `lemma_vx5_in_values`. VX-6:
   `lemma_vx6_each_can_be_drawn` and `lemma_vx6_in_values`. VX-7 and
-  VX-8: the clauses case by case. VX-9: the signatures.
+  VX-8: the clauses case by case. VX-9: the signatures. VX-10: the
+  clauses at the limits.
 
 - **Mutants**: planned, for the independent pass (D84); each misreading
   is applied to the body and the specification function together.
@@ -89338,13 +89341,17 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   - VX-6. Misreading: the seed modulo the length of the list, and the
     first of the best from there. Slip: the seed modulo *n* counts from
     the end.
-  - VX-7. Misreadings: an account that is locked counts as one that
-    connects; any start counts as its profile's. Slip: `from_list` is
+  - VX-7. Misreadings: any start counts as its profile's; a setting that
+    could not be read counts as `when-connecting`. Slip: `from_list` is
     not looked at.
   - VX-8. Misreadings: a press goes before `never`; the user's own list
-    is fetched by Mullvad's gateway. Slip: `pressed` is not looked at.
+    is fetched by Mullvad's gateway; a permit for the homeserver by the
+    proxy is enough. Slips: `pressed` is not looked at; the permit is
+    not.
   - VX-9. Slip: the seed modulo *n* is taken before *n* is known not to
     be 0.
+  - VX-10. Misreadings: the limits are those of the usable entries; 4
+    MiB are 4,000,000 bytes. Slip: `>=` for `>` at a limit.
 
   Eleven misreadings of VX-1 to VX-6 were tried by the specifier on the
   copy with the proved lemmas, in the specification functions alone. Ten
@@ -89365,9 +89372,28 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Spec review**: the specifier checked it against D1390 and D1391, and
   the ranges against both providers' lists as they were on 2027-01-02.
   That the two write their countries differently came out there, and is
-  why `Country` has a checked constructor. Not audited yet (D89). The
-  component is on the high-stakes list, and the owner has not read its
-  top-level statements.
+  why `Country` has a checked constructor. The verus-auditor (Fable 5.2)
+  read the first frozen spec, `04cdab35`, the same day. Its findings, as
+  the author of the two records passed them on, and the answers, which
+  that author gave and the specifier carried out:
+  1. VX-7 kept the exit of an account that rests or is locked when its
+     profile is activated. Changed: every account of the profile with an
+     exit from a list gets another. `changes_itself` no longer asks how
+     the account begins, and D1390 says so now.
+  2. 100.64.0.0/10 in the user's own list was not in D1391. The spec
+     stays, and D1391 names the range now.
+  3. `fetch_route` was not tied to the egress decision. Changed: it
+     takes the permit, which `network.require_tor` refuses.
+  4. D1391's limits, 4 MiB and 20,000 entries, were left to the shell.
+     Changed: VX-10, `take_list`, for files too.
+  5. and 6., on what the shell makes of the lists' fields (country, port
+     and whether an exit is up) and on what it says of a refused address
+     of the user's own list: no change of the spec. Section 234 says how
+     the fields are read. The message is to name the addresses that are
+     taken and not to say that the refused one is public.
+
+  The changed spec has not been audited again. The component is on the
+  high-stakes list, and the owner has not read its top-level statements.
 
 - **Upgrade breakage**: none yet.
 

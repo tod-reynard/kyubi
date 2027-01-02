@@ -4,21 +4,31 @@
 //! those servers come from (D1391).
 //!
 //! Component 234 of [verification.md](../../../docs/verification.md),
-//! properties VX-1 to VX-9.
+//! properties VX-1 to VX-10.
 //!
 //! - [`belongs`] and [`gateway`]: which addresses a list may hold, and the
 //!   proxy of the server the computer is connected to;
 //! - [`draw`] and [`still_free`]: the exit an account gets;
 //! - [`changes_itself`]: whether it gets another without a press;
-//! - [`fetch_route`]: whether a list is fetched, and by which proxy.
+//! - [`fetch_route`]: whether a list is fetched, and by which proxy;
+//! - [`take_list`]: whether what came, or a file, takes the place of a list.
 //!
 //! An exit is drawn among entries of the shell's list and answered as an index
 //! into it. The shell gives every other account of every profile, paused ones
 //! included, and never the account itself as another.
-use crate::connect_when::Begin;
+use crate::egress::EgressPermit;
+#[cfg(verus_only)]
+use crate::egress::{Destination, NetworkPolicy, PermitFacts, Route, Transport};
 use vstd::prelude::*;
 
 verus! {
+
+/// VX-10. The most bytes of an answer or a file with a list: 4 MiB. The shell
+/// reads no more than one byte past it.
+pub const LIST_BYTES: u64 = 4_194_304;
+
+/// VX-10. The most entries of a list, usable or not.
+pub const LIST_ENTRIES: u64 = 20_000;
 
 /// Where a list of exits is from (D1391).
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -100,10 +110,10 @@ pub enum ExitChange {
 /// When [`changes_itself`] is asked.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Moment {
-    /// The account's profile is being activated, and the account begins so.
-    Activated(Begin),
-    /// Anything else: the account is connected, or connects or starts again
-    /// for another reason.
+    /// The account's profile is being activated, and no account of it connects
+    /// yet. Whether this one will then, or rests, is no matter.
+    Activated,
+    /// Anything else: the account connects, starts again or was moved.
     Otherwise,
 }
 
@@ -116,6 +126,17 @@ pub enum FetchLists {
     WhenAsked,
     /// The setting could not be read.
     Unread,
+}
+
+/// What becomes of a list that was fetched or loaded.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Intake {
+    /// It is refused: it is too large. The old list stays.
+    TooLarge,
+    /// It has no usable entry. The old list stays.
+    NothingUsable,
+    /// It takes the old list's place, with its usable entries.
+    Taken,
 }
 
 /// The address written `a.b.c.d`.
@@ -157,6 +178,14 @@ pub closed spec fn spec_gateway_addr(list: ExitList) -> Option<int> {
         ExitList::Ivpn => Some(spec_ip(10, 1, 0, 1)),
         ExitList::Own => None,
     }
+}
+
+/// VX-8. Whether a permit is one for a third party by a proxy.
+pub closed spec fn spec_by_proxy(facts: PermitFacts) -> bool {
+    &&& facts.policy is Proxy
+    &&& facts.dest is ThirdParty
+    &&& facts.route is UserProxy
+    &&& facts.transport is Tcp
 }
 
 /// An ASCII letter as a capital, and nothing for any other byte.
@@ -395,16 +424,11 @@ pub fn still_free(at: Endpoint, others: &[Other]) -> (free: bool)
 /// `from_list` says that the exit it has was drawn from a list, not typed.
 pub fn changes_itself(setting: ExitChange, from_list: bool, moment: Moment) -> (changes: bool)
     ensures
-        changes <==> setting == ExitChange::WhenConnecting && from_list && moment
-            == Moment::Activated(Begin::Starts),
+        changes <==> setting is WhenConnecting && from_list && moment is Activated,
         // Case by case.
         setting is ByHand || setting is Unread ==> !changes,
         !from_list ==> !changes,
         moment is Otherwise ==> !changes,
-        moment matches Moment::Activated(Begin::Rests(_)) ==> !changes,
-        moment matches Moment::Activated(Begin::Locked) ==> !changes,
-        setting is WhenConnecting && from_list && moment is Activated
-            && moment->Activated_0 is Starts ==> changes,
 {
     // The stub of the frozen spec.
     let _ = (setting, from_list, moment);
@@ -412,11 +436,22 @@ pub fn changes_itself(setting: ExitChange, from_list: bool, moment: Moment) -> (
 }
 
 /// VX-8. The proxy by which `list` is fetched now, or nothing where it is not
-/// fetched. `pressed` says that the user pressed the button for this list.
-/// There is no other way to it than this proxy.
-pub fn fetch_route(setting: FetchLists, pressed: bool, list: ExitList) -> (route: Option<Endpoint>)
+/// fetched. `pressed` says that the user pressed the button for this list, and
+/// `permit` is the one the request then goes out under. There is no other way
+/// to a list than this proxy.
+pub fn fetch_route(
+    setting: FetchLists,
+    pressed: bool,
+    list: ExitList,
+    permit: &EgressPermit,
+) -> (route: Option<Endpoint>)
     ensures
-        route is Some <==> setting is WhenAsked && pressed && spec_gateway_addr(list) is Some,
+        route is Some <==> {
+            &&& setting is WhenAsked
+            &&& pressed
+            &&& spec_gateway_addr(list) is Some
+            &&& spec_by_proxy(permit@)
+        },
         route matches Some(at) ==> at.port == 1080 && Some(at.addr as int) == spec_gateway_addr(
             list,
         ),
@@ -424,16 +459,37 @@ pub fn fetch_route(setting: FetchLists, pressed: bool, list: ExitList) -> (route
         setting is Never || setting is Unread ==> route is None,
         !pressed ==> route is None,
         list is Own ==> route is None,
-        setting is WhenAsked && pressed && list is Mullvad ==> route == Some(
+        permit@.policy != NetworkPolicy::Proxy ==> route is None,
+        permit@.dest != Destination::ThirdParty ==> route is None,
+        permit@.route != Route::UserProxy ==> route is None,
+        permit@.transport != Transport::Tcp ==> route is None,
+        route is Some && list is Mullvad ==> route == Some(
             Endpoint { addr: 171_966_465, port: 1080 },
         ),
-        setting is WhenAsked && pressed && list is Ivpn ==> route == Some(
-            Endpoint { addr: 167_837_697, port: 1080 },
-        ),
+        route is Some && list is Ivpn ==> route == Some(Endpoint { addr: 167_837_697, port: 1080 }),
 {
     // The stub of the frozen spec.
-    let _ = (setting, pressed, list);
+    let _ = (setting, pressed, list, permit);
     None
+}
+
+/// VX-10. What becomes of a list that was fetched or loaded from a file, by the
+/// `bytes` that were read of it, all its `entries` and the `usable` ones among
+/// them: those with an address that [`belongs`] allows.
+pub fn take_list(bytes: u64, entries: u64, usable: u64) -> (intake: Intake)
+    ensures
+        intake is TooLarge <==> bytes > LIST_BYTES || entries > LIST_ENTRIES,
+        intake is NothingUsable <==> bytes <= LIST_BYTES && entries <= LIST_ENTRIES && usable == 0,
+        intake is Taken <==> bytes <= LIST_BYTES && entries <= LIST_ENTRIES && usable > 0,
+        // At the limits, in values.
+        bytes == 4 * 1024 * 1024 && entries == 20_000 && usable == 1 ==> intake is Taken,
+        bytes == 4 * 1024 * 1024 + 1 ==> intake is TooLarge,
+        entries == 20_001 ==> intake is TooLarge,
+        bytes == 0 && entries == 0 && usable == 0 ==> intake is NothingUsable,
+{
+    // The stub of the frozen spec.
+    let _ = (bytes, entries, usable);
+    Intake::TooLarge
 }
 
 /// VX-1 in octets: what each list may hold, for every address `a.b.c.d`.
