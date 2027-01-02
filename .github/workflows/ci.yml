@@ -11,9 +11,10 @@
 #   runs them once across 4 parallel shards (`ITERATIONS=1`).
 # - `verify` (Verus) is path-gated by `plan` (`check-plan.py`) so UI-only
 #   changes skip Verus while verified-crate/island/build changes still run it.
-# - Windows CI (`ci-windows.yml`), Linux E2E/GUI/leak-os (`ci-e2e.yml`),
-#   50-seed GPUI stress testing (`ci-ui-stress.yml`), and macOS (`ci-macos.yml`)
-#   run post-landing on `master` / nightly and surface in `just attention`.
+# - Windows CI (`ci-windows.yml`) and Linux E2E/GUI/leak-os (`ci-e2e.yml`) run
+#   on the newest `master` every four hours (D1177), 50-seed GPUI stress testing
+#   (`ci-ui-stress.yml`) and macOS (`ci-macos.yml`) nightly; all surface in
+#   `just attention`.
 #
 # Actions are pinned by commit SHA; each comment names the tag the SHA was
 # read from.
@@ -199,7 +200,7 @@ jobs:
 
   # What plays a received video, with FFmpeg in it and real files (D851). Every
   # other job builds `kyubi-player` without, since a check of the workspace
-  # needs no C library. ci-windows.yml runs it on Windows after a landing.
+  # needs no C library. ci-windows.yml runs it on Windows.
   player:
     needs: plan
     if: needs.plan.outputs.run == 'all'
