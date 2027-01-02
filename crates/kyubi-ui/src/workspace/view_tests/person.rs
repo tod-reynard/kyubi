@@ -10,6 +10,7 @@
 use std::sync::{Arc, Mutex};
 
 use gpui::{Context, Entity, Modifiers, TestAppContext, VisualTestContext};
+use kyubi_core::device_trust::DeviceTrust;
 use kyubi_core::layout::{NodeView, OpenKind, PanelId, Region};
 use kyubi_core::membership::JoinRule;
 use kyubi_core::person::{Cause, DeviceReads};
@@ -115,8 +116,15 @@ impl AccountHandle for Knowing {
             }
             Command::RequestMemberVerification { user, .. } => format!("verify {}", user.0),
             Command::ViewImage { file, .. } => format!("view {}", file.0),
-            Command::LoadAvatars { wants } => {
-                let wants: Vec<String> = wants.iter().map(|w| w.avatar.0.to_string()).collect();
+            Command::LoadAvatars { asks } => {
+                let wants: Vec<String> = asks
+                    .iter()
+                    .filter(|ask| ask.anew)
+                    .map(|ask| ask.want.avatar.0.to_string())
+                    .collect();
+                if wants.is_empty() {
+                    return Ok(());
+                }
                 format!("pictures {}", wants.join(" "))
             }
             Command::LoadPreviews { wants } => {
@@ -199,9 +207,10 @@ pub(in crate::workspace) fn details() -> PersonDetails {
         name: text("org.example.colour"),
         value: text("@hana:example.org"),
     }];
-    let device = |name, id: &str, reads| DeviceOf {
+    let device = |name, id: &str, trust, reads| DeviceOf {
         name: Some(text(name)),
         id: id.to_owned(),
+        trust,
         reads,
         this: false,
         facts: super::device_blocks::facts(kyubi_core::person::Trust::Unset),
@@ -218,8 +227,18 @@ pub(in crate::workspace) fn details() -> PersonDetails {
         membership: Some(Membership::Joined),
         verified: Verified::No,
         devices: vec![
-            device("Kitchen tablet", "TABLETID", DeviceReads::Reads),
-            device("Old phone", "PHONEID", DeviceReads::NotSigned),
+            device(
+                "Kitchen tablet",
+                "TABLETID",
+                DeviceTrust::Signed,
+                DeviceReads::Reads,
+            ),
+            device(
+                "Old phone",
+                "PHONEID",
+                DeviceTrust::NotSigned,
+                DeviceReads::NotSigned,
+            ),
         ],
         devices_followed: true,
         devices_askable: false,
@@ -501,6 +520,44 @@ fn a_persons_ids_are_drawn_and_copied_and_nowhere_else(cx: &mut TestAppContext) 
     settle(cx);
     let copied = cx.update(|_, cx| cx.read_from_clipboard().and_then(|c| c.text()));
     assert_eq!(copied.as_deref(), Some("@hana:example.org"));
+}
+
+/// Under `all-devices` every device reads what is sent. One that its owner
+/// did not confirm says so beside that, and is not drawn as one that
+/// somebody vouches for (D1300).
+#[gpui::test]
+fn a_device_that_reads_says_who_vouches_for_it(cx: &mut TestAppContext) {
+    let (workspace, _heard, _, cx) = in_room(cx);
+    cx.simulate_keystrokes("u");
+    settle(cx);
+    let mut read = details();
+    for device in &mut read.devices {
+        device.reads = DeviceReads::Reads;
+    }
+    tell(&workspace, cx, read);
+    let ModelSnap::Person { devices, .. } = model(&workspace, cx) else {
+        panic!("it is the person's view");
+    };
+    let says = devices.iter().map(|device| (device.trust, device.reads));
+    assert_eq!(
+        says.collect::<Vec<_>>(),
+        [("signed", "reads"), ("not_signed", "reads")]
+    );
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let tree = cx.update(|window, _| window.debug_a11y_tree_json());
+    let tree = tree.expect("a frame is drawn");
+    for line in [
+        "Kitchen tablet: Confirmed by its owner. Reads what you send",
+        "Old phone: Not confirmed by its owner. Reads what you send",
+    ] {
+        assert!(tree.contains(line), "{line}");
+    }
+    for mark in [
+        "device-mark-0-Lock-Safe",
+        "device-mark-1-ShieldWarning-Careful",
+    ] {
+        assert!(cx.debug_bounds(mark).is_some(), "{mark}");
+    }
 }
 
 /// The rooms both are in are walked by key among those drawn, the first ones

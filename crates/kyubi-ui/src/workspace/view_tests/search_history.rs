@@ -6,15 +6,18 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 use gpui::{BorrowAppContext as _, Entity, TestAppContext, VisualTestContext};
 use kyubi_core::account_state::AccountState;
 use kyubi_core::history::Cover;
 use kyubi_matrix::account::actor::{AccountEvent, AccountHandle};
-use kyubi_matrix::account::history::{HistoryNow, HistoryStands};
+use kyubi_matrix::account::history::{HistoryNow, HistoryStands, RoomHistory};
+use kyubi_matrix::account::rows::RoomKey;
 use kyubi_matrix::account::search::{Older, Reaches, SearchEvent, SearchResults};
 use kyubi_matrix::storage::AcctId;
 use kyubi_settings::edit::EditOp;
+use kyubi_settings::groups::AppearanceShape;
 use kyubi_settings::schema::FileFormat;
 use kyubi_settings::store::{AccountInfo, Context, Options, Place, Settings};
 use kyubi_settings::write::{Edit, Target};
@@ -28,6 +31,7 @@ use super::workspace_of;
 use crate::a11y::Pressables;
 use crate::settings::SettingsGlobal;
 use crate::snapshot::ModelSnap;
+use crate::theme::shape;
 
 /// The settings of a profile with `accounts`, over a user file and a machine
 /// policy that hold `file` and `policy`.
@@ -195,6 +199,33 @@ fn how_far_back_is_answered_by_the_mouse_alone(cx: &mut TestAppContext) {
     assert_eq!(said(&heard), ["query 1 t"]);
 }
 
+/// In a theme without outlines each choice keeps its ring, since an empty one
+/// would be nothing at all (D1133, B1481).
+#[gpui::test]
+fn a_choice_keeps_its_ring_without_outlines(cx: &mut TestAppContext) {
+    let (_workspace, cx) = undecided(cx, "rings", vec![fake().0], None);
+    cx.dispatch_action(search::InRoom);
+    shape::set(&AppearanceShape {
+        lines: 0.try_into().unwrap_or_default(),
+        ..AppearanceShape::default()
+    });
+    let (quads, _, scale) = crate::paint::redraw(cx);
+    let rows = cx.update(|window, cx| Pressables::drawn(window, cx));
+    for depth in ["arriving", "90-days"] {
+        let end = format!(".depth.{depth}");
+        let row = rows.iter().find(|row| row.id.ends_with(&end));
+        let row = row.expect("the choice is drawn").bounds.scale(scale);
+        let rings = quads.iter().filter(|q| {
+            row.contains(&q.bounds.center())
+                && q.bounds.size.width.0 < 20. * scale
+                && q.border_widths.top.0 > 0.
+                && q.border_color.a > 0.
+        });
+        assert!(rings.count() > 0, "{depth}");
+    }
+    shape::set(&AppearanceShape::default());
+}
+
 /// What a policy holds is not written over, and an account's own `ask` is
 /// said to stand.
 #[gpui::test]
@@ -324,7 +355,7 @@ fn a_search_says_what_is_not_here(cx: &mut TestAppContext) {
 }
 
 /// While old messages are fetched for an account the search looks in, a
-/// button says so and leads to the tasks.
+/// button says so and leads to the tasks, and there to the account's own.
 #[gpui::test]
 fn the_fetching_is_said_and_leads_to_the_tasks(cx: &mut TestAppContext) {
     let (workspace, cx) = undecided(cx, "tasks", vec![fake().0, fake().0], None);
@@ -333,6 +364,7 @@ fn the_fetching_is_said_and_leads_to_the_tasks(cx: &mut TestAppContext) {
         let now = HistoryNow {
             stands,
             rooms: Vec::new(),
+            cancels: 0,
         };
         workspace.update(cx, |ws, cx| {
             ws.account_event(account, AccountEvent::History(now), cx);
@@ -358,6 +390,39 @@ fn the_fetching_is_said_and_leads_to_the_tasks(cx: &mut TestAppContext) {
         ws.panel_kind(ws.layout.focused_panel())
     });
     assert_eq!(focused, PanelKind::View(ViewKind::Tasks));
+
+    // Once the tasks are listed, it is the row the keys are on.
+    let ids = [1, 0].map(|account| {
+        let now = HistoryNow {
+            stands: HistoryStands::Fetches,
+            rooms: vec![(RoomKey(1), RoomHistory::Since(1_741_953_600_000))],
+            cancels: 0,
+        };
+        workspace.update(cx, |ws, cx| {
+            ws.account_event(account, AccountEvent::History(now), cx);
+        });
+        cx.executor().advance_clock(Duration::from_secs(6));
+        cx.run_until_parked();
+        let task = workspace.read_with(cx, |ws, _| ws.fetching_task(account));
+        task.expect("a listed task")
+    });
+    for (account, id) in [(1, ids[0]), (0, ids[1])] {
+        let other = ids.iter().find(|other| **other != id).copied();
+        workspace.update(cx, |ws, cx| {
+            ws.select_task_row(other.expect("two tasks"), None, cx);
+        });
+        if account == 1 {
+            cx.dispatch_action(search::InAllAccounts);
+            stands(0, HistoryStands::Done, cx);
+        } else {
+            stands(0, HistoryStands::Fetches, cx);
+        }
+        let at = drawn(cx, "kyubi.panel.search.", ".here.tasks");
+        click(cx, at);
+        let row = workspace.read_with(cx, |ws, _| ws.tasks.selected_row());
+        assert_eq!(row.map(|row| row.task), Some(id), "account {account}");
+    }
+    stands(1, HistoryStands::Done, cx);
     workspace.update(cx, |ws, _| ws.searches_stopped(0));
     workspace.update(cx, |_, cx| cx.notify());
     assert_eq!(drawn_ids(cx, ".here.tasks"), 0, "a stopped account");

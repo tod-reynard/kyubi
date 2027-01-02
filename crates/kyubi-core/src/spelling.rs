@@ -6,7 +6,7 @@
 //! (D1382 to D1386).
 //!
 //! Component 233 of [verification.md](../../../docs/verification.md),
-//! properties WD-1 to WD-9. The shell says of each character only what kind
+//! properties SP-1 to SP-9. The shell says of each character only what kind
 //! it is, asks the dictionaries, and never gives a word here as text.
 use vstd::prelude::*;
 
@@ -54,15 +54,15 @@ pub struct Heard {
 }
 
 // ---------------------------------------------------------------------
-// Words (WD-1 to WD-4)
+// Words (SP-1 to SP-4)
 // ---------------------------------------------------------------------
-/// WD-1. Whether place `i` lies in one of the `closed` stretches, which hold
+/// SP-1. Whether place `i` lies in one of the `closed` stretches, which hold
 /// no word: a mention, a link, code, markup.
 pub open spec fn spec_closed(closed: Seq<Span>, i: int) -> bool {
     exists|c: int| 0 <= c < closed.len() && (#[trigger] closed[c]).from <= i < closed[c].to
 }
 
-/// WD-1. What character `i` counts as: what is closed, and what is no place
+/// SP-1. What character `i` counts as: what is closed, and what is no place
 /// of the text, is a gap.
 pub open spec fn spec_kind(kinds: Seq<Kind>, closed: Seq<Span>, i: int) -> Kind {
     if 0 <= i < kinds.len() && !spec_closed(closed, i) {
@@ -77,7 +77,7 @@ pub open spec fn spec_letter(kinds: Seq<Kind>, closed: Seq<Span>, i: int) -> boo
     spec_kind(kinds, closed, i) is Small || spec_kind(kinds, closed, i) is Large
 }
 
-/// WD-2. Whether character `i` belongs to a word: a letter, or an apostrophe
+/// SP-2. Whether character `i` belongs to a word: a letter, or an apostrophe
 /// between two letters.
 pub open spec fn spec_inner(kinds: Seq<Kind>, closed: Seq<Span>, i: int) -> bool {
     ||| spec_letter(kinds, closed, i)
@@ -93,7 +93,7 @@ pub open spec fn spec_named(kinds: Seq<Kind>, closed: Seq<Span>, i: int) -> bool
     spec_letter(kinds, closed, i) || spec_kind(kinds, closed, i) is Tie
 }
 
-/// WD-3. Whether character `i` makes what it is joined to no word.
+/// SP-3. Whether character `i` makes what it is joined to no word.
 pub open spec fn spec_ties(kinds: Seq<Kind>, closed: Seq<Span>, i: int) -> bool {
     ||| spec_kind(kinds, closed, i) is Tie
     ||| {
@@ -103,12 +103,12 @@ pub open spec fn spec_ties(kinds: Seq<Kind>, closed: Seq<Span>, i: int) -> bool 
     }
 }
 
-/// WD-3. Whether no gap stands from `a` to before `b`.
+/// SP-3. Whether no gap stands from `a` to before `b`.
 pub open spec fn spec_joined(kinds: Seq<Kind>, closed: Seq<Span>, a: int, b: int) -> bool {
     forall|i: int| a <= i < b ==> !(#[trigger] spec_kind(kinds, closed, i) is Gap)
 }
 
-/// WD-3. Whether the run from `a` to before `b` is a part of something with a
+/// SP-3. Whether the run from `a` to before `b` is a part of something with a
 /// character that [`spec_ties`], on either side, with no gap between the two.
 pub open spec fn spec_tied(kinds: Seq<Kind>, closed: Seq<Span>, a: int, b: int) -> bool {
     exists|t: int| #[trigger]
@@ -116,7 +116,7 @@ pub open spec fn spec_tied(kinds: Seq<Kind>, closed: Seq<Span>, a: int, b: int) 
             && spec_joined(kinds, closed, b, t)))
 }
 
-/// WD-2. Whether the characters from `a` to before `b` are a whole run of
+/// SP-2. Whether the characters from `a` to before `b` are a whole run of
 /// those that belong to words.
 pub open spec fn spec_run(kinds: Seq<Kind>, closed: Seq<Span>, a: int, b: int) -> bool {
     &&& 0 <= a < b <= kinds.len()
@@ -125,7 +125,7 @@ pub open spec fn spec_run(kinds: Seq<Kind>, closed: Seq<Span>, a: int, b: int) -
     &&& !spec_inner(kinds, closed, b)
 }
 
-/// WD-3. Whether the run from `a` to before `b` is written as a word is: no
+/// SP-3. Whether the run from `a` to before `b` is written as a word is: no
 /// part of a name or a path, two characters or more, a small letter in it,
 /// and a capital only at its start or behind an apostrophe.
 pub open spec fn spec_plain(kinds: Seq<Kind>, closed: Seq<Span>, a: int, b: int) -> bool {
@@ -140,7 +140,7 @@ pub open spec fn spec_plain(kinds: Seq<Kind>, closed: Seq<Span>, a: int, b: int)
         ) is Joint
 }
 
-/// WD-4. Whether the word that ends before `b` is still being typed: the
+/// SP-4. Whether the word that ends before `b` is still being typed: the
 /// caret is at its end, or behind an apostrophe there, as in `didn'`.
 pub open spec fn spec_typed(
     kinds: Seq<Kind>,
@@ -151,7 +151,7 @@ pub open spec fn spec_typed(
     caret is Some && (caret->0 == b || (caret->0 == b + 1 && spec_kind(kinds, closed, b) is Joint))
 }
 
-/// WD-1 to WD-4. Whether the characters from `a` to before `b` are a word to
+/// SP-1 to SP-4. Whether the characters from `a` to before `b` are a word to
 /// check, while the caret stands at `caret`, if it does.
 pub open spec fn spec_word(
     kinds: Seq<Kind>,
@@ -217,12 +217,12 @@ spec fn spec_beside(kinds: Seq<Kind>, closed: Seq<Span>, caret: Option<usize>, w
     &&& caret is Some ==> w.to != caret->0
 }
 
-/// WD-3. Whether character `i` is no capital, or one behind an apostrophe.
+/// SP-3. Whether character `i` is no capital, or one behind an apostrophe.
 spec fn spec_cased(kinds: Seq<Kind>, closed: Seq<Span>, i: int) -> bool {
     spec_kind(kinds, closed, i) is Large ==> spec_kind(kinds, closed, i - 1) is Joint
 }
 
-/// WD-3. What [`spec_plain`] asks of a run but that it is not tied.
+/// SP-3. What [`spec_plain`] asks of a run but that it is not tied.
 spec fn spec_shape(kinds: Seq<Kind>, closed: Seq<Span>, a: int, b: int) -> bool {
     &&& b - a >= 2
     &&& exists|i: int| a <= i < b && #[trigger] spec_kind(kinds, closed, i) is Small
@@ -383,7 +383,7 @@ proof fn lemma_tied_in_stretch(
     }
 }
 
-/// WD-1. What each character counts as: `kinds` with a gap for each one that
+/// SP-1. What each character counts as: `kinds` with a gap for each one that
 /// is closed.
 fn effective(kinds: &[Kind], closed: &[Span]) -> (r: Vec<Kind>)
     ensures
@@ -485,7 +485,7 @@ fn letter(
     i < seen.len() && matches!(seen[i], Kind::Small | Kind::Large)
 }
 
-/// WD-2. Whether character `i` belongs to a word.
+/// SP-2. Whether character `i` belongs to a word.
 fn inner(
     seen: &[Kind],
     i: usize,
@@ -525,7 +525,7 @@ fn named(
     i < seen.len() && matches!(seen[i], Kind::Small | Kind::Large | Kind::Tie)
 }
 
-/// WD-3. Whether character `i` makes what it is joined to no word.
+/// SP-3. Whether character `i` makes what it is joined to no word.
 fn ties(
     seen: &[Kind],
     i: usize,
@@ -585,7 +585,7 @@ fn stretch(
     (i, tied)
 }
 
-/// WD-4. Whether the word that ends before `b` is still being typed.
+/// SP-4. Whether the word that ends before `b` is still being typed.
 fn typed(
     seen: &[Kind],
     caret: Option<usize>,
@@ -604,7 +604,7 @@ fn typed(
     }
 }
 
-/// WD-2, WD-3. Where the run that starts at `a` ends, and whether it is
+/// SP-2, SP-3. Where the run that starts at `a` ends, and whether it is
 /// written as a word is.
 fn run(
     seen: &[Kind],
@@ -657,7 +657,7 @@ fn run(
     (b, b - a >= 2 && small && cased)
 }
 
-/// WD-2 to WD-4. Adds the words between `lo` and `end` to `r`, where no
+/// SP-2 to SP-4. Adds the words between `lo` and `end` to `r`, where no
 /// character of that stretch ties.
 fn runs(
     seen: &[Kind],
@@ -776,7 +776,7 @@ proof fn lemma_next_run(
     }
 }
 
-/// WD-1 to WD-4. The words to check of a draft, in their order. `kinds` says
+/// SP-1 to SP-4. The words to check of a draft, in their order. `kinds` says
 /// what each of its characters is, `closed` which stretches hold no word, in
 /// any order and overlapping or past the end as they may, and `caret` where
 /// the caret stands while nothing is selected.
@@ -796,28 +796,28 @@ pub fn words(kinds: &[Kind], closed: &[Span], caret: Option<usize>) -> (r: Vec<S
             spec_word(kinds@, closed@, caret, a, b) ==> r@.contains(
                 Span { from: a as usize, to: b as usize },
             ),
-        // WD-2. In their order, with a character between any two.
+        // SP-2. In their order, with a character between any two.
         forall|j: int, k: int|
             0 <= j < k < r@.len() ==> (#[trigger] r@[j]).to < (#[trigger] r@[k]).from,
-        // WD-1. In the text, and no word touches what is closed.
+        // SP-1. In the text, and no word touches what is closed.
         forall|k: int| 0 <= k < r@.len() ==> (#[trigger] r@[k]).from < r@[k].to <= kinds@.len(),
         forall|k: int, c: int, i: int|
             #![trigger r@[k], closed@[c], kinds@[i]]
             0 <= k < r@.len() && 0 <= c < closed@.len() && r@[k].from <= i < r@[k].to ==> !(
             closed@[c].from <= i < closed@[c].to),
-        // WD-2, WD-3. Only letters and apostrophes, whatever stands around.
+        // SP-2, SP-3. Only letters and apostrophes, whatever stands around.
         forall|k: int, i: int|
             0 <= k < r@.len() && (#[trigger] r@[k]).from <= i < r@[k].to ==> !((
             #[trigger] kinds@[i]) is Tie || kinds@[i] is Stop || kinds@[i] is Gap
                 || kinds@[i] is Dash),
-        // WD-3. Neither a digit nor a name's sign beside it, unless closed.
+        // SP-3. Neither a digit nor a name's sign beside it, unless closed.
         forall|k: int|
             0 <= k < r@.len() && (#[trigger] r@[k]).to < kinds@.len()
                 && kinds@[r@[k].to as int] is Tie ==> spec_closed(closed@, r@[k].to as int),
         forall|k: int|
             0 <= k < r@.len() && 0 < (#[trigger] r@[k]).from && kinds@[r@[k].from - 1] is Tie
                 ==> spec_closed(closed@, r@[k].from - 1),
-        // WD-4.
+        // SP-4.
         caret is Some ==> forall|k: int| 0 <= k < r@.len() ==> (#[trigger] r@[k]).to != caret->0,
 {
     hide(spec_plain);
@@ -927,7 +927,7 @@ proof fn lemma_is_word(
     lemma_word_parts(kinds, closed, caret, a, b);
 }
 
-/// WD-2 to WD-4. The six texts of [`lemma_wd3_in_values`] with words.
+/// SP-2 to SP-4. The six texts of [`lemma_sp3_in_values`] with words.
 proof fn lemma_words_in_values(
     dont: Seq<Kind>,
     oneil: Seq<Kind>,
@@ -984,7 +984,7 @@ proof fn lemma_none_in_capitals(kinds: Seq<Kind>, a: int, b: int)
     lemma_word_parts(kinds, Seq::empty(), None, a, b);
 }
 
-/// WD-3. `GitHub` has no word.
+/// SP-3. `GitHub` has no word.
 proof fn lemma_none_within_small(kinds: Seq<Kind>, a: int, b: int)
     requires
         kinds == seq![Kind::Large, Kind::Small, Kind::Small, Kind::Large, Kind::Small, Kind::Small],
@@ -1016,11 +1016,11 @@ proof fn lemma_none_beside_a_tie(kinds: Seq<Kind>, t: int, a: int, b: int)
     }
 }
 
-/// WD-2 to WD-4. Thirteen texts in values, with nothing closed: `don't` and
+/// SP-2 to SP-4. Thirteen texts in values, with nothing closed: `don't` and
 /// `O'Neil` are words, `'tis` is one from its second character, `me. So` and
 /// `ab-cd` have two, and `didn'` has one unless the caret is at its end;
 /// `GitHub`, `NASA`, `a1b`, `ab.cd`, `I`, `#ab-cd` and `ab-1` have none.
-pub proof fn lemma_wd3_in_values(k: Seq<Seq<Kind>>)
+pub proof fn lemma_sp3_in_values(k: Seq<Seq<Kind>>)
     requires
         k.len() == 13,
         k[0] == seq![Kind::Small, Kind::Small, Kind::Small, Kind::Joint, Kind::Small],
@@ -1081,10 +1081,10 @@ pub proof fn lemma_wd3_in_values(k: Seq<Seq<Kind>>)
     }
 }
 
-/// WD-1. A closed stretch cuts in values: in `ab cd` with `cd` closed only
+/// SP-1. A closed stretch cuts in values: in `ab cd` with `cd` closed only
 /// `ab` is a word, and in `ab_cd` with the `_` closed, as Markdown's markup
 /// is, both are.
-pub proof fn lemma_wd1_in_values(spaced: Seq<Kind>, tied: Seq<Kind>, end: Seq<Span>, mid: Seq<Span>)
+pub proof fn lemma_sp1_in_values(spaced: Seq<Kind>, tied: Seq<Kind>, end: Seq<Span>, mid: Seq<Span>)
     requires
         spaced == seq![Kind::Small, Kind::Small, Kind::Gap, Kind::Small, Kind::Small],
         tied == seq![Kind::Small, Kind::Small, Kind::Tie, Kind::Small, Kind::Small],
@@ -1113,9 +1113,9 @@ pub proof fn lemma_wd1_in_values(spaced: Seq<Kind>, tied: Seq<Kind>, end: Seq<Sp
 }
 
 // ---------------------------------------------------------------------
-// What is marked (WD-5)
+// What is marked (SP-5)
 // ---------------------------------------------------------------------
-/// WD-5. Whether a word is marked as misspelled: a dictionary that reads its
+/// SP-5. Whether a word is marked as misspelled: a dictionary that reads its
 /// alphabet is there, none has it, and the user did not add it.
 pub open spec fn spec_marked(heard: Seq<Heard>, own: bool, own_small: bool) -> bool {
     &&& !own
@@ -1124,7 +1124,7 @@ pub open spec fn spec_marked(heard: Seq<Heard>, own: bool, own_small: bool) -> b
     &&& forall|d: int| 0 <= d < heard.len() ==> !(#[trigger] heard[d]).knows
 }
 
-/// WD-5. Whether a word is marked, by what each dictionary says of it, `own`
+/// SP-5. Whether a word is marked, by what each dictionary says of it, `own`
 /// whether the user's own words have it as it is typed, and `own_small`
 /// whether they have it with a small first letter.
 pub fn marked(heard: &[Heard], own: bool, own_small: bool) -> (r: bool)
@@ -1159,15 +1159,15 @@ pub fn marked(heard: &[Heard], own: bool, own_small: bool) -> (r: bool)
 }
 
 // ---------------------------------------------------------------------
-// Which marked word is meant (WD-6, WD-7)
+// Which marked word is meant (SP-6, SP-7)
 // ---------------------------------------------------------------------
-/// WD-6. Whether the caret at `at` touches `word`: it stands in it or at
+/// SP-6. Whether the caret at `at` touches `word`: it stands in it or at
 /// either end.
 pub open spec fn spec_touches(word: Span, at: int) -> bool {
     word.from <= at <= word.to
 }
 
-/// WD-6. The place in `found` of the marked word that is meant where the
+/// SP-6. The place in `found` of the marked word that is meant where the
 /// caret or the pointer is at `at`: the first that it touches. With `near`,
 /// as for a key, it is else the last one that ends before it, and else, with
 /// every one behind it, the first; without, as for a click, it is none.
@@ -1223,7 +1223,7 @@ pub fn meant(found: &[Span], at: usize, near: bool) -> (r: Option<usize>)
     }
 }
 
-/// WD-7. The place in `found` of the next marked word from a caret at `at`,
+/// SP-7. The place in `found` of the next marked word from a caret at `at`,
 /// `ahead` or back. Ahead it is the first that starts behind the caret, and
 /// with none there the first of all; back it is the last that starts before
 /// the caret, and with none there the last of all.
@@ -1284,7 +1284,7 @@ pub fn next(found: &[Span], at: usize, ahead: bool) -> (r: Option<usize>)
 }
 
 // ---------------------------------------------------------------------
-// Which dictionaries (WD-8)
+// Which dictionaries (SP-8)
 // ---------------------------------------------------------------------
 /// A byte of a language tag for comparing: small, and `-` for `_`, which
 /// systems write in its place.
@@ -1298,7 +1298,7 @@ pub open spec fn spec_tag_byte(b: u8) -> u8 {
     }
 }
 
-/// WD-8. Whether two tags are one, but for case and `_`.
+/// SP-8. Whether two tags are one, but for case and `_`.
 pub open spec fn spec_same_tag(a: Seq<u8>, b: Seq<u8>) -> bool {
     a.len() == b.len() && forall|i: int|
         0 <= i < a.len() ==> spec_tag_byte(#[trigger] a[i]) == spec_tag_byte(b[i])
@@ -1316,7 +1316,7 @@ pub open spec fn spec_language(tag: Seq<u8>, from: int) -> int
     }
 }
 
-/// WD-8. Whether two tags name one language, whatever the country.
+/// SP-8. Whether two tags name one language, whatever the country.
 pub open spec fn spec_same_language(a: Seq<u8>, b: Seq<u8>) -> bool {
     spec_language(a, 0) > 0 && spec_same_tag(
         a.take(spec_language(a, 0)),
@@ -1324,7 +1324,7 @@ pub open spec fn spec_same_language(a: Seq<u8>, b: Seq<u8>) -> bool {
     )
 }
 
-/// WD-8. The dictionary for the tag `want` among those `have` names: the
+/// SP-8. The dictionary for the tag `want` among those `have` names: the
 /// first of that very tag, else the first of its language.
 pub open spec fn spec_dictionary(want: Seq<u8>, have: Seq<Vec<u8>>, r: Option<usize>) -> bool {
     if exists|k: int| 0 <= k < have.len() && spec_same_tag(want, (#[trigger] have[k])@) {
@@ -1401,7 +1401,7 @@ fn language(tag: &[u8]) -> (r: usize)
     i
 }
 
-/// WD-8. The dictionary for one language tag, by its place in `have`.
+/// SP-8. The dictionary for one language tag, by its place in `have`.
 pub fn dictionary(want: &[u8], have: &[Vec<u8>]) -> (r: Option<usize>)
     ensures
         spec_dictionary(want@, have@, r),
@@ -1448,10 +1448,10 @@ pub fn dictionary(want: &[u8], have: &[Vec<u8>]) -> (r: Option<usize>)
     None
 }
 
-/// WD-8. Tags in values: `en_gb` is `en-GB`; `de` and `de-CH` name one
+/// SP-8. Tags in values: `en_gb` is `en-GB`; `de` and `de-CH` name one
 /// language and are two tags; `de` and `den` share nothing, and an empty tag
 /// names no language.
-pub proof fn lemma_wd8_tags_in_values(
+pub proof fn lemma_sp8_tags_in_values(
     en: Seq<u8>,
     gb: Seq<u8>,
     de: Seq<u8>,
@@ -1479,7 +1479,7 @@ pub proof fn lemma_wd8_tags_in_values(
     assert(spec_tag_byte(en.take(2)[0]) != spec_tag_byte(de.take(2)[0]));
 }
 
-/// WD-8. Whether `tag` is one that is asked for: one of those `set`, or,
+/// SP-8. Whether `tag` is one that is asked for: one of those `set`, or,
 /// where none is set, the `system`'s.
 pub open spec fn spec_wanted(set: Seq<Vec<u8>>, system: Seq<u8>, tag: Seq<u8>) -> bool {
     if set.len() == 0 {
@@ -1489,7 +1489,7 @@ pub open spec fn spec_wanted(set: Seq<Vec<u8>>, system: Seq<u8>, tag: Seq<u8>) -
     }
 }
 
-/// WD-8. For each dictionary of `have`, whether a tag that is asked for has
+/// SP-8. For each dictionary of `have`, whether a tag that is asked for has
 /// it.
 fn asked(set: &[Vec<u8>], system: &[u8], have: &[Vec<u8>]) -> (used: Vec<bool>)
     ensures
@@ -1580,7 +1580,7 @@ fn asked(set: &[Vec<u8>], system: &[u8], have: &[Vec<u8>]) -> (used: Vec<bool>)
     used
 }
 
-/// WD-8. The dictionaries that check a draft, each once and in the order of
+/// SP-8. The dictionaries that check a draft, each once and in the order of
 /// `have`, by their places there: none while checking is off; else that of each language `set`, or,
 /// where none is set, that of the `system`'s language.
 pub fn chosen(on: bool, set: &[Vec<u8>], system: &[u8], have: &[Vec<u8>]) -> (r: Vec<usize>)
@@ -1648,9 +1648,9 @@ pub fn chosen(on: bool, set: &[Vec<u8>], system: &[u8], have: &[Vec<u8>]) -> (r:
 }
 
 // ---------------------------------------------------------------------
-// Suggestions (WD-9)
+// Suggestions (SP-9)
 // ---------------------------------------------------------------------
-/// WD-9. `offered` with `word` behind it, unless it is there already or
+/// SP-9. `offered` with `word` behind it, unless it is there already or
 /// `most` are.
 pub open spec fn spec_add(offered: Seq<u64>, word: u64, most: int) -> Seq<u64> {
     if offered.len() < most && !offered.contains(word) {
@@ -1660,7 +1660,7 @@ pub open spec fn spec_add(offered: Seq<u64>, word: u64, most: int) -> Seq<u64> {
     }
 }
 
-/// WD-9. `offered` with the suggestion at place `turn` of each of the first
+/// SP-9. `offered` with the suggestion at place `turn` of each of the first
 /// `upto` lists added, where the list has one.
 pub open spec fn spec_turn(
     offered: Seq<u64>,
@@ -1683,7 +1683,7 @@ pub open spec fn spec_turn(
     }
 }
 
-/// WD-9. What is offered after the first `turns` turns.
+/// SP-9. What is offered after the first `turns` turns.
 pub open spec fn spec_turns(lists: Seq<Vec<u64>>, turns: int, most: int) -> Seq<u64>
     decreases turns,
 {
@@ -1694,12 +1694,12 @@ pub open spec fn spec_turns(lists: Seq<Vec<u64>>, turns: int, most: int) -> Seq<
     }
 }
 
-/// WD-9. Whether no list has more than `turns` suggestions.
+/// SP-9. Whether no list has more than `turns` suggestions.
 pub open spec fn spec_enough_turns(lists: Seq<Vec<u64>>, turns: int) -> bool {
     forall|l: int| 0 <= l < lists.len() ==> (#[trigger] lists[l])@.len() <= turns
 }
 
-/// WD-9. What holds of `r` after `turn` turns and the first `upto` lists of
+/// SP-9. What holds of `r` after `turn` turns and the first `upto` lists of
 /// the next: no more than `most`, nothing twice, nothing made up, nothing
 /// left out while there is room, and the first list's best first.
 spec fn spec_offered(r: Seq<u64>, lists: Seq<Vec<u64>>, turn: int, upto: int, most: int) -> bool {
@@ -1826,7 +1826,7 @@ fn holds(list: &[u64], word: u64) -> (r: bool)
     false
 }
 
-/// WD-9. The suggestions that are offered, at most `most`, each by a number:
+/// SP-9. The suggestions that are offered, at most `most`, each by a number:
 /// the best of each dictionary in turn, then the second of each, and so on,
 /// none twice.
 pub fn offered(lists: &[Vec<u64>], most: usize) -> (r: Vec<u64>)
@@ -1906,8 +1906,8 @@ pub fn offered(lists: &[Vec<u64>], most: usize) -> (r: Vec<u64>)
     r
 }
 
-/// WD-9. The values of [`lemma_wd9_in_values`], turn by turn.
-proof fn lemma_wd9_by_turns(lists: Seq<Vec<u64>>, most: int)
+/// SP-9. The values of [`lemma_sp9_in_values`], turn by turn.
+proof fn lemma_sp9_by_turns(lists: Seq<Vec<u64>>, most: int)
     requires
         lists.len() == 2,
         lists[0]@ == seq![1u64, 2, 4],
@@ -1929,9 +1929,9 @@ proof fn lemma_wd9_by_turns(lists: Seq<Vec<u64>>, most: int)
     }
 }
 
-/// WD-9. Two lists in values: of `[1, 2, 4]` and `[3, 1]` the first of each
+/// SP-9. Two lists in values: of `[1, 2, 4]` and `[3, 1]` the first of each
 /// comes first, a repeated one once, and `most` cuts the end.
-pub proof fn lemma_wd9_in_values(lists: Seq<Vec<u64>>)
+pub proof fn lemma_sp9_in_values(lists: Seq<Vec<u64>>)
     requires
         lists.len() == 2,
         lists[0]@ == seq![1u64, 2, 4],
@@ -1941,9 +1941,9 @@ pub proof fn lemma_wd9_in_values(lists: Seq<Vec<u64>>)
         spec_turns(lists, 3, 3) == seq![1u64, 3, 2],
         spec_turns(lists, 3, 0) == Seq::<u64>::empty(),
 {
-    lemma_wd9_by_turns(lists, 5);
-    lemma_wd9_by_turns(lists, 3);
-    lemma_wd9_by_turns(lists, 0);
+    lemma_sp9_by_turns(lists, 5);
+    lemma_sp9_by_turns(lists, 3);
+    lemma_sp9_by_turns(lists, 0);
 }
 
 } // verus!

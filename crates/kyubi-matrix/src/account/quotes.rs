@@ -61,7 +61,9 @@ use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::ruma::{EventId, OwnedEventId, OwnedRoomId, OwnedUserId, RoomId, UserId};
 use matrix_sdk::{Client, Room, RoomState};
 use matrix_sdk_base::check_validity_of_replacement_events;
-use matrix_sdk_ui::timeline::{EmbeddedEvent, MsgLikeContent, MsgLikeKind, TimelineItemContent};
+use matrix_sdk_ui::timeline::{
+    EmbeddedEvent, MsgLikeContent, MsgLikeKind, Profile, TimelineDetails, TimelineItemContent,
+};
 use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio::task::JoinSet;
 use tokio::time::Sleep;
@@ -73,8 +75,8 @@ use super::notify::html_body;
 use super::one_line::{Lines, OneLine, Run, one_line};
 use super::readers::{MemberChanges, Members, next_members, person_in};
 use super::rows::{
-    self, Keys, Person, PoolEntry, PoolMark, ReplyPreview, RoomKey, RowKey, SPOILER_TEXT,
-    may_hold_spoiler, quoted_text,
+    self, ContentKind, Keys, Person, PoolEntry, PoolMark, ReplyPreview, RoomKey, RowContent,
+    RowKey, RowPool, SPOILER_TEXT, TimelineRow, may_hold_spoiler, quoted_text,
 };
 use crate::fault;
 use crate::key_pool::{self, PooledContent, Seat, item_own};
@@ -158,8 +160,59 @@ impl QuoteText {
     }
 
     /// What a poll says, given as the JSON of its event: its question.
-    pub(super) fn of_poll(keys: &Keys, json: &str) -> Self {
-        serde_json::from_str(json).map_or(Self::Wordless, |event| Self::of_event(keys, &event))
+    pub(super) fn of_poll(json: &str) -> Self {
+        match serde_json::from_str(json) {
+            Ok(AnySyncTimelineEvent::MessageLike(event)) => match event.original_content() {
+                Some(AnyMessageLikeEventContent::UnstablePollStart(poll)) => Self::of_start(&poll),
+                _ => Self::Wordless,
+            },
+            _ => Self::Wordless,
+        }
+    }
+
+    /// The question that a poll's event or an edit of it asks.
+    fn of_start(poll: &UnstablePollStartEventContent) -> Self {
+        let question = match poll {
+            UnstablePollStartEventContent::New(poll) => &poll.poll_start.question,
+            UnstablePollStartEventContent::Replacement(edit) => {
+                &edit.relates_to.new_content.poll_start.question
+            }
+            _ => return Self::Wordless,
+        };
+        Self::said(question.text.clone(), Self::Wordless)
+    }
+
+    /// What the message of `row` says, of the custom emoji that the row
+    /// shows. It parses the message's HTML.
+    fn of_row(row: &TimelineRow) -> Self {
+        let source = row.source.as_deref();
+        let body = match &row.content {
+            RowContent::Message { body, .. } | RowContent::UnknownMsgType { body, .. } => body,
+            RowContent::Typed {
+                kind: ContentKind::Poll,
+            } => {
+                let json = source.and_then(|s| s.latest_edit.as_ref().or(s.original.as_ref()));
+                return json.map_or(Self::Wordless, |json| Self::of_poll(json));
+            }
+            RowContent::Typed {
+                kind: ContentKind::LiveLocation,
+            } => return Self::Location,
+            _ => return Self::Wordless,
+        };
+        let html = row.rich_html();
+        let emoji = source.map_or(&[][..], |source| &*source.emoji);
+        let picture = |address: &str| {
+            let shown = emoji.iter().find(|emoji| &*emoji.uri == address);
+            shown.map(|emoji| emoji.preview)
+        };
+        let plain = || {
+            if html.is_some_and(|html| may_hold_spoiler(html)) {
+                SPOILER_TEXT.to_owned()
+            } else {
+                body.clone()
+            }
+        };
+        Self::of_line(html.map(|html| one_line(html, picture)), plain)
     }
 
     /// What a loaded item says.
@@ -204,16 +257,7 @@ impl QuoteText {
                 },
                 _ => Self::of_message(keys, &message.msgtype),
             },
-            Some(AnyMessageLikeEventContent::UnstablePollStart(poll)) => {
-                let question = match &poll {
-                    UnstablePollStartEventContent::New(poll) => &poll.poll_start.question,
-                    UnstablePollStartEventContent::Replacement(edit) => {
-                        &edit.relates_to.new_content.poll_start.question
-                    }
-                    _ => return Self::Wordless,
-                };
-                Self::said(question.text.clone(), Self::Wordless)
-            }
+            Some(AnyMessageLikeEventContent::UnstablePollStart(poll)) => Self::of_start(&poll),
             _ => Self::Wordless,
         }
     }
@@ -241,6 +285,47 @@ impl QuoteText {
                 Self::said(said.unwrap_or_default(), Self::Wordless)
             }
             PooledContent::Other => Self::Wordless,
+        }
+    }
+}
+
+impl ReplyPreview {
+    /// The message of `row`, as a quote of it would show it (D1251), from
+    /// what the row itself shows. It parses the row's HTML, so the window
+    /// doesn't call it on its own thread where there is any.
+    #[must_use]
+    pub fn of_row(row: &TimelineRow) -> Self {
+        let quote = Self::unread(row);
+        let text = matches!(quote.shown, QuoteShown::Own | QuoteShown::Pooled)
+            .then(|| QuoteText::of_row(row));
+        Self { text, ..quote }
+    }
+
+    /// As [`Self::of_row`], without what the message says: nothing is
+    /// parsed.
+    #[must_use]
+    pub fn unread(row: &TimelineRow) -> Self {
+        let (shown, by) = match (&row.content, row.pool) {
+            (RowContent::Other, _) => (QuoteShown::Deleted, None),
+            (RowContent::Undecryptable, _) => (QuoteShown::Undecryptable, None),
+            (_, Some(RowPool::Shown { by, room, .. })) => (QuoteShown::Pooled, Some((by, room))),
+            _ => (QuoteShown::Own, None),
+        };
+        if shown == QuoteShown::Deleted {
+            // Nobody hears whose a deleted message was, as in a quote.
+            return Self {
+                shown,
+                ..Self::default()
+            };
+        }
+        Self {
+            shown,
+            sender: row.sender,
+            sender_name: row.sender_name.clone(),
+            named_by_id: row.named_by_id(),
+            face: row.face,
+            by,
+            ..Self::default()
         }
     }
 }
@@ -484,6 +569,64 @@ fn found(event: &TimelineEvent) -> Found {
         Found::Undecryptable
     } else {
         Found::Readable
+    }
+}
+
+/// How a message that a timeline holds stands.
+fn stage_of(content: &TimelineItemContent) -> Stage {
+    if content.is_redacted() {
+        Stage::Deleted
+    } else if content.is_unable_to_decrypt() {
+        Stage::Undecryptable
+    } else {
+        Stage::Readable
+    }
+}
+
+/// The latest reply of a thread, as the account has it.
+#[derive(Clone, Copy)]
+pub(super) enum LatestReply<'a> {
+    /// As matrix-sdk-ui tells of it.
+    Item {
+        /// Its event ID, unless it is on its way.
+        event: Option<&'a EventId>,
+        /// Who sent it.
+        sender: &'a UserId,
+        /// Their profile in the room.
+        profile: &'a TimelineDetails<Profile>,
+        /// What it says; `None` for an event the SDK makes nothing of.
+        content: Option<&'a TimelineItemContent>,
+    },
+    /// As the account's event cache holds it.
+    Event(&'a HeldReply),
+}
+
+/// A reply that the account's event cache holds.
+#[derive(Clone, PartialEq, Eq)]
+pub(super) struct HeldReply {
+    event: OwnedEventId,
+    pub(super) sender: OwnedUserId,
+    stage: Stage,
+    text: QuoteText,
+}
+
+impl HeldReply {
+    /// `event`, with when it was sent; `None` for one that cannot be read at
+    /// all.
+    pub(super) fn of(keys: &Keys, event: &TimelineEvent) -> Option<(u64, Self)> {
+        let says = event.raw().deserialize().ok()?;
+        let stage = match found(event) {
+            Found::Readable => Stage::Readable,
+            Found::Undecryptable => Stage::Undecryptable,
+            Found::Deleted => Stage::Deleted,
+        };
+        let held = Self {
+            event: says.event_id().to_owned(),
+            sender: says.sender().to_owned(),
+            stage,
+            text: QuoteText::of_event(keys, &says),
+        };
+        Some((says.origin_server_ts().get().into(), held))
     }
 }
 
@@ -770,26 +913,63 @@ impl Quotes {
         event: &EventId,
         loaded: &EmbeddedEvent,
     ) -> ReplyPreview {
-        let stage = if loaded.content.is_redacted() {
-            Stage::Deleted
-        } else if loaded.content.is_unable_to_decrypt() {
-            Stage::Undecryptable
-        } else {
-            Stage::Readable
-        };
+        let stage = stage_of(&loaded.content);
+        let person = rows::person_of(keys, &loaded.sender, &loaded.sender_profile);
+        let sender = self.named(room, &loaded.sender, person);
+        self.held(Some(event), &loaded.sender, sender, stage, || {
+            QuoteText::of_item(keys, &loaded.content)
+        })
+    }
+
+    /// The quote of a message that is held and stands at `stage`, by `user`,
+    /// whom the quote names as `sender`. Nothing is read of one whose words
+    /// are not shown.
+    fn held(
+        &self,
+        event: Option<&EventId>,
+        user: &UserId,
+        sender: Person,
+        stage: Stage,
+        text: impl FnOnce() -> QuoteText,
+    ) -> ReplyPreview {
         let (seat, ignored) = {
             let inner = self.lock();
-            (inner.seat.clone(), inner.ignored.contains(&loaded.sender))
+            (inner.seat.clone(), inner.ignored.contains(user))
         };
         let pool = seat
             .filter(|_| stage == Stage::Undecryptable)
-            .and_then(|seat| seat.entry(event));
-        let person = rows::person_of(keys, &loaded.sender, &loaded.sender_profile);
-        let sender = self.named(room, &loaded.sender, person);
-        // Nothing is read of a message whose words are not shown.
-        let text = (stage == Stage::Readable && !ignored)
-            .then(|| QuoteText::of_item(keys, &loaded.content));
+            .zip(event)
+            .and_then(|(seat, event)| seat.entry(event));
+        let text = (stage == Stage::Readable && !ignored).then(text);
         show(stage, ignored, pool, Some(sender), text)
+    }
+
+    /// The latest reply of a thread, as the line under the thread's root and
+    /// the thread list show it (D1250). Whoever shows the line names its
+    /// sender anew when their profile comes.
+    pub(super) fn latest_reply(&self, keys: &Keys, reply: LatestReply<'_>) -> ReplyPreview {
+        match reply {
+            LatestReply::Item {
+                event,
+                sender,
+                profile,
+                content,
+            } => {
+                let person = rows::person_of(keys, sender, profile);
+                let stage = content.map_or(Stage::Readable, stage_of);
+                self.held(event, sender, person, stage, || {
+                    content.map_or(QuoteText::Wordless, |content| {
+                        QuoteText::of_item(keys, content)
+                    })
+                })
+            }
+            LatestReply::Event(held) => {
+                let person = Person::new(keys, &held.sender, None, None);
+                self.held(Some(&held.event), &held.sender, person, held.stage, || {
+                    held.text.clone()
+                })
+            }
+        }
     }
 
     /// The message a stored draft answers, whose composer hears of each
@@ -854,6 +1034,14 @@ impl Quotes {
         };
         let shown = self.shown(keys, room, &event).shown;
         Some(Answered { shown, message })
+    }
+
+    /// The event of `room` that `row` stands for, if it is one of these.
+    pub(super) fn event_of(&self, room: RoomKey, row: RowKey) -> Option<OwnedEventId> {
+        let inner = self.lock();
+        let held = inner.held.iter();
+        let held = held.filter(|held| held.row == row && held.room == room);
+        held.map(|held| held.event.clone()).next()
     }
 
     /// Makes the account's runner and has it hear of what a sync brings.

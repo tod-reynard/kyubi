@@ -199,6 +199,16 @@ Function NameShortcut
   ${EndIf}
 FunctionEnd
 
+; The icon's own menu, which kyubi writes at each start (D1341). Windows keeps
+; it by the application's name and not by the program.
+Function un.DeleteIconMenu
+  !insertmacro ComHlpr_CreateInProcInstance ${CLSID_DestinationList} ${IID_ICustomDestinationList} r0 ""
+  ${If} $0 P<> 0
+    ${ICustomDestinationList::DeleteList} $0 '("${APP_ID}")'
+    ${IUnknown::Release} $0 ""
+  ${EndIf}
+FunctionEnd
+
 Function .onInit
   ${IfNot} ${RunningX64}
   ${OrIfNot} ${AtLeastWin10}
@@ -278,6 +288,7 @@ Section "Uninstall"
   ; Only when empty: a file of the user's own stays.
   RMDir "$INSTDIR"
   Delete "$SMPROGRAMS\Kyubi.lnk"
+  Call un.DeleteIconMenu
   DeleteRegKey HKCU "${APP_ID_KEY}"
   DeleteRegKey HKCU "${UNINSTALL_KEY}"
   !insertmacro DeleteLinkTypes

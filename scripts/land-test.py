@@ -382,6 +382,12 @@ def test_free() -> None:
            sorted(name for name, text in workflows.items() if re.search(r'^    branches: \[.*"ci/\*\*"\]$', text, re.M)
                   and "branches-ignore: [main, master" not in text))
 
+    mine = {name: re.findall(r"^  [\w-]+:\n(.*)", text[text.index("\njobs:"):], re.M) for name, text in workflows.items()
+            if "branches-ignore: [main, master" in text}
+    expect("a cloud thread's push takes no runner from the landings (D1176)", (
+        sorted(mine), {first for jobs in mine.values() for first in jobs}),
+        (["check", "check-verus"], {"    if: github.event.head_commit.author.email != 'noreply@anthropic.com'"}))
+
     with sandbox() as box:
         expect("freeing a free lock does nothing", free(box), (0, True))
         deletes(box, False)

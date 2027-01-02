@@ -37,7 +37,7 @@ SOURCE = f"https://raw.githubusercontent.com/LibreOffice/dictionaries/{COMMIT}"
 TARGET = pathlib.Path(__file__).parent.parent / "crates/kyubi-spelling/assets"
 
 # In the order in which a language without a country finds its dictionary
-# (WD-8), so the first of each language is the one of most people.
+# (SP-8), so the first of each language is the one of most people.
 DICTIONARIES = [
     ("en-US", "en/en_US", "LicenseRef-SCOWL"),
     ("en-GB", "en/en_GB", "LGPL-2.1-or-later"),

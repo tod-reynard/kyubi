@@ -33,11 +33,11 @@ use crate::a11y::Pressable as _;
 use crate::accounts::Reader;
 use crate::assets::Icon;
 use crate::scroll::scrolled;
-use crate::theme::{FOCUS, Mark, OUTLINE, RADIUS_CONTROL, fonts, mark_icon, scaled, spaced};
+use crate::theme::{
+    FOCUS, Mark, OUTLINE, OnPage as _, RADIUS_CONTROL, fonts, mark_icon, scaled, spaced,
+};
 use crate::views::ViewKind;
 
-/// The widest the dashboard's lines are drawn, in design pixels.
-const WIDTH: f32 = 880.;
 /// What stands for an address that is hidden: the same for every address,
 /// so that its length says nothing.
 const HIDDEN: &str = "••••••••••";
@@ -297,7 +297,7 @@ impl Workspace {
         div()
             .flex_none()
             .w_full()
-            .max_w(scaled(WIDTH))
+            .on_page(self.page_width)
             .flex()
             .flex_row()
             .rounded(RADIUS_CONTROL)
@@ -589,7 +589,7 @@ impl Workspace {
                 ))
                 .accessibility_id(id.clone())
                 .flex_none()
-                .max_w(scaled(WIDTH))
+                .on_page(self.page_width)
                 .mt(scaled(4.))
                 .mr(gpui::px(1.))
                 .pl(scaled(35.))
@@ -920,7 +920,7 @@ impl Workspace {
         let dismissals = privacy.dismissals();
         div()
             .flex_none()
-            .max_w(scaled(WIDTH))
+            .on_page(self.page_width)
             .pt(spaced(14.))
             .flex()
             .flex_col()

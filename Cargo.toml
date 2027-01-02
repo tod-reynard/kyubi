@@ -115,13 +115,13 @@ unicode_names2 = "4.0.0"
 
 # The Matrix stack (D4).
 # `experimental-encrypted-state-events` is for sending alone (D1095).
-matrix-sdk = { version = "0.20.1", features = ["bundled-sqlite", "experimental-encrypted-state-events", "experimental-send-custom-to-device", "qrcode", "sso-login"] }
+matrix-sdk = { version = "0.21.0", features = ["bundled-sqlite", "experimental-encrypted-state-events", "experimental-send-custom-to-device", "qrcode", "sso-login"] }
 # matrix-sdk-base writes its store traits with it, and the message index
 # (D890) stands in for one of them.
 async-trait = "0.1.92"
-matrix-sdk-base = "0.20.1"
-matrix-sdk-test = "0.20.1"
-matrix-sdk-ui = "0.20.1"
+matrix-sdk-base = "0.21.0"
+matrix-sdk-test = "0.21.0"
+matrix-sdk-ui = "0.21.0"
 ruma = "0.18.0"
 rpassword = "7.5.5"
 eyeball = "0.8.8"
@@ -210,8 +210,8 @@ cc = "1.11.3"
 # and WASAPI or Core Audio elsewhere.
 cpal = "0.18.2"
 pulseaudio = "0.3.2"
-libsqlite3-sys = "0.39.1"
-rusqlite = "0.41.1"
+libsqlite3-sys = "0.40.0"
+rusqlite = "0.43.0"
 sqlite3mc-src = "=208.0.0"
 
 # Errors, logging, directories.

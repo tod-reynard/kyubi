@@ -16,6 +16,7 @@ use std::time::Duration;
 
 use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext};
 use kyubi_core::account_state::AccountState;
+use kyubi_core::device_trust::DeviceTrust;
 use kyubi_core::person::{DeviceReads, Trust};
 use kyubi_matrix::account::avatars::{AvatarKey, Face};
 use kyubi_matrix::account::members::{Membership, Power, Role};
@@ -465,6 +466,7 @@ fn names_come_through_an_account_on_the_persons_server(cx: &mut TestAppContext) 
     read.devices.push(DeviceOf {
         name: Some(text("Own name")),
         id: "THIRD".to_owned(),
+        trust: DeviceTrust::Signed,
         reads: DeviceReads::Reads,
         this: false,
         facts: facts(Trust::Unset),
@@ -507,6 +509,7 @@ fn names_come_through_an_account_on_the_persons_server(cx: &mut TestAppContext) 
         read.devices.push(DeviceOf {
             name: Some(text("Own name")),
             id: "THIRD".to_owned(),
+            trust: DeviceTrust::Signed,
             reads: DeviceReads::Reads,
             this: false,
             facts: facts(Trust::Unset),

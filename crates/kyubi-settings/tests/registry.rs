@@ -48,6 +48,7 @@ fn inventory_collects_every_first_setting() {
         "broadcast.preselect",
         "links.open_with",
         "links.leave_unasked",
+        "links.own_server",
         "links.browsers",
         "privacy.device_name",
         "privacy.expect_vpn",
@@ -96,6 +97,7 @@ fn inventory_collects_every_first_setting() {
         "notifications.quiet_whole_days",
         "notifications.badge",
         "notifications.badge_profiles",
+        "notifications.badge_unread",
         "notifications.flash",
     ] {
         assert!(keys.contains(&key), "{key} is not registered");
@@ -114,11 +116,13 @@ fn defaults_are_the_documented_ones() {
         ("log.filter", json!("warn,kyubi=info")),
         ("links.open_with", json!("ask")),
         ("links.leave_unasked", json!("never")),
+        ("links.own_server", json!("ask")),
         ("links.browsers", json!([])),
         ("appearance.mode", json!("system")),
         ("appearance.contrast", json!("system")),
         ("appearance.zoom", json!(100)),
         ("appearance.focus_mark", json!("room")),
+        ("appearance.page_width", json!("auto")),
         ("appearance.expand_palette", json!(true)),
         ("appearance.emoji", json!("system")),
         ("appearance.icon_stroke", json!(100)),
@@ -224,6 +228,7 @@ fn defaults_are_the_documented_ones() {
         ("notifications.quiet_whole_days", json!([])),
         ("notifications.badge", json!("number")),
         ("notifications.badge_profiles", json!("active")),
+        ("notifications.badge_unread", json!(false)),
         ("notifications.flash", json!("brief")),
     ];
     for (key, value) in expect {
@@ -252,6 +257,7 @@ fn documented_scopes_and_merge_kinds() {
         "network.tor.detect_environment",
         "notifications.badge",
         "notifications.badge_profiles",
+        "notifications.badge_unread",
         "notifications.flash",
         "privacy.timing.startup_delay_max_secs",
         "privacy.timing.apart",

@@ -44,6 +44,8 @@ use matrix_sdk::{Client, Room, RoomState};
 use serde::Serialize;
 
 use super::facts::{SendType, room_facts, room_facts_under};
+use super::link_servers::Purpose;
+use super::rows::Keys;
 use super::spaces::SpaceRef;
 use super::state_writes::send_plain_state;
 use crate::log_events;
@@ -179,6 +181,7 @@ async fn may_send(room: Option<&Room>, event_type: &str) -> EditorLocal {
 /// [`SpaceEditError::Parent`] when only the child's then does.
 pub async fn edit(
     client: &Client,
+    keys: &Keys,
     space: &SpaceRef,
     child: &SpaceRef,
     edit: SpaceEdit,
@@ -187,7 +190,7 @@ pub async fn edit(
         return Err(SpaceEditError::Unknown);
     };
     let (add, result) = match edit {
-        SpaceEdit::Add(permit) => (true, add_child(client, &space, child, permit).await),
+        SpaceEdit::Add(permit) => (true, add_child(client, keys, &space, child, permit).await),
         SpaceEdit::Remove(permit) => (false, remove_child(&space, child, permit).await),
     };
     log_events::ended!(
@@ -252,6 +255,7 @@ async fn child_event(
 
 async fn add_child(
     client: &Client,
+    keys: &Keys,
     space: &Room,
     child: &SpaceRef,
     permit: SpaceAddPermit,
@@ -261,14 +265,19 @@ async fn add_child(
         .ok_or(SpaceEditError::Unknown)?;
     let permit = add_permit_now(space, &room, permit).await?;
     let failed = |e| SpaceEditError::Edit(Box::new(e));
-    let via = room.route().await.map_err(failed)?;
+    // Not the SDK's `Room::route`: of a room whose members were loaded as they
+    // wrote it names the servers of the user's other accounts (D1320).
+    let servers = keys.link_servers();
+    let via = servers.of_room(&room, Purpose::Listed).await;
+    let via = via.map_err(failed)?.servers;
     let content = child_event(space, &room, via).await;
     write(space, SpaceChildEventContent::TYPE, &room, &content)
         .await
         .map_err(failed)?;
     if permit.parent() {
         let failed = |e| SpaceEditError::Parent(Box::new(e));
-        let mut parent = SpaceParentEventContent::new(space.route().await.map_err(failed)?);
+        let via = servers.of_room(space, Purpose::Listed).await;
+        let mut parent = SpaceParentEventContent::new(via.map_err(failed)?.servers);
         parent.canonical = true;
         write(&room, SpaceParentEventContent::TYPE, space, &parent)
             .await

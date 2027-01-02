@@ -19,7 +19,9 @@ use kyubi_core::egress::NetworkPolicy;
 use kyubi_core::layout::OpenKind;
 use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command};
 use kyubi_matrix::account::focused::{FocusCommand, FocusTarget};
-use kyubi_matrix::account::links::{LinkCommand, LinkTarget, LinkedEvent, PermalinkError};
+use kyubi_matrix::account::links::{
+    LinkCommand, LinkTarget, LinkedEvent, Permalink, PermalinkError, Through,
+};
 use kyubi_matrix::account::rows::{
     RoomKey, RowContent, RowKey, RowSource, SendState, SentAs, Shield, TimelineRow,
 };
@@ -373,6 +375,8 @@ fn a_matrix_link_to_an_unjoined_room_asks_then_joins(cx: &mut TestAppContext) {
 /// other row, recording the rows it was asked for.
 struct Permalinking {
     acct: AcctId,
+    /// Which servers its links are said to name.
+    through: Through,
     asked: Arc<Mutex<Vec<(RoomKey, RowKey)>>>,
 }
 
@@ -387,7 +391,10 @@ impl AccountHandle for Permalinking {
                 asked.push((room, row));
             }
             let answer = if (room, row) == (RoomKey(1), RowKey(5)) {
-                Ok(PERMALINK.to_owned())
+                Ok(Permalink {
+                    link: PERMALINK.to_owned(),
+                    through: self.through,
+                })
             } else {
                 Err(PermalinkError::NoSuchRow)
             };
@@ -408,6 +415,7 @@ pub(super) const PERMALINK: &str = "https://matrix.to/#/!room:example.org/$event
 pub(super) fn permalinking() -> Arc<dyn AccountHandle> {
     Arc::new(Permalinking {
         acct: AcctId::new_random(),
+        through: Through::Servers,
         asked: Arc::default(),
     })
 }
@@ -421,6 +429,7 @@ fn the_selected_rows_permalink_is_copied(cx: &mut TestAppContext) {
     let asked = Arc::new(Mutex::new(Vec::new()));
     let handle: Arc<dyn AccountHandle> = Arc::new(Permalinking {
         acct: AcctId::new_random(),
+        through: Through::Servers,
         asked: Arc::clone(&asked),
     });
     let (workspace, cx) = workspace(cx, handle);
@@ -465,6 +474,67 @@ fn the_selected_rows_permalink_is_copied(cx: &mut TestAppContext) {
     assert!(
         !snap.contains(PERMALINK),
         "the snapshot never holds the link"
+    );
+}
+
+/// A permalink that names no server but the user's own is shown in a question
+/// first (D1320): nothing is copied before the yes, and nothing after a no.
+/// One that names no server at all is copied, and the status line says what it
+/// is good for.
+#[gpui::test]
+fn a_permalink_with_the_users_own_server_asks_first(cx: &mut TestAppContext) {
+    let shown = |cx: &mut TestAppContext, through| {
+        let handle: Arc<dyn AccountHandle> = Arc::new(Permalinking {
+            acct: AcctId::new_random(),
+            through,
+            asked: Arc::default(),
+        });
+        let (workspace, cx) = workspace(cx, handle);
+        workspace.update_in(cx, |ws, window, cx| {
+            ws.open_room(0, RoomKey(1), OpenKind::Target, window, cx);
+            let panel = ws.layout.focused_panel().raw();
+            ws.timeline_ui.entry(panel).or_default().selected = Some(RowKey(5));
+        });
+        cx.run_until_parked();
+        cx.write_to_clipboard(gpui::ClipboardItem::new_string("before".to_owned()));
+        cx.dispatch_action(link::CopyPermalink);
+        cx.run_until_parked();
+        (workspace, cx.clone())
+    };
+    let held = |cx: &mut VisualTestContext| cx.read_from_clipboard().and_then(|c| c.text());
+    let asked = |workspace: &Entity<Workspace>, cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            let ws = workspace.read(cx);
+            let panel = ws.layout.focused_panel().raw();
+            ws.link_snap(panel).map(|snap| snap.ask)
+        })
+    };
+
+    let (workspace, mut window) = shown(cx, Through::OwnOnly);
+    assert_eq!(asked(&workspace, &mut window), Some("own-server"));
+    assert_eq!(held(&mut window).as_deref(), Some("before"));
+    window.dispatch_action(link::Cancel);
+    window.run_until_parked();
+    assert_eq!(asked(&workspace, &mut window), None);
+    assert_eq!(held(&mut window).as_deref(), Some("before"));
+    window.dispatch_action(link::CopyPermalink);
+    window.run_until_parked();
+    window.dispatch_action(link::Confirm);
+    window.run_until_parked();
+    assert_eq!(held(&mut window).as_deref(), Some(PERMALINK));
+    assert_eq!(
+        status(&workspace, &mut window).as_deref(),
+        Some("Permalink copied")
+    );
+
+    let (workspace, mut window) = shown(cx, Through::Nobody);
+    assert_eq!(asked(&workspace, &mut window), None);
+    assert_eq!(held(&mut window).as_deref(), Some(PERMALINK));
+    assert_eq!(
+        status(&workspace, &mut window).as_deref(),
+        Some(
+            "Permalink copied. It names no server to join through, so it opens only for those in the room"
+        )
     );
 }
 

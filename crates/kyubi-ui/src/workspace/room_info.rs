@@ -50,7 +50,9 @@ use crate::assets::{Icon, icon};
 use crate::clipboard;
 use crate::scroll::scrolled;
 use crate::snapshot::ModelSnap;
-use crate::theme::{OUTLINE, RADIUS_CONTROL, fonts, scaled, shape::Depth as _, spaced};
+use crate::theme::{
+    OUTLINE, OnPage as _, RADIUS_CONTROL, fonts, scaled, shape::Depth as _, spaced,
+};
 
 /// The view name in accessibility IDs and saved layouts.
 pub(super) const ROOM_INFO_VIEW: &str = "room_info";
@@ -371,7 +373,7 @@ impl Workspace {
         self.status = Some(match text {
             Some(text) => StatusLine::copied(
                 if address { "Room address" } else { "Room ID" },
-                clipboard::copy(&text, None, cx),
+                clipboard::copy(&text, self.origin(account).as_ref(), cx),
             ),
             None if address => "Refused: the room has no address".into(),
             None => "Refused: the room is not read yet".into(),
@@ -522,7 +524,7 @@ impl Workspace {
             .id(SharedString::from(format!("room-info-{p}-body")))
             .child(
                 div()
-                    .max_w(scaled(620.))
+                    .on_page(self.page_width)
                     .p(scaled(16.))
                     .flex()
                     .flex_col()
