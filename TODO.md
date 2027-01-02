@@ -6174,19 +6174,33 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       and Olm's part
       [matrix-spec#2492](https://github.com/matrix-org/matrix-spec/issues/2492)
       (both opened 2026-12-04; upstream wait `matrix-post-quantum`).
-      Kyubi follows matrix-sdk there, unless the owner accepts the
-      [plan](docs/plans/post-quantum-sessions.md) for sessions between
-      Kyubi devices (Q1610). (b) `tor/` keeps rustls 0.23.46: it prefers
-      the hybrid already, but a newer one sends a P-384 share instead of
-      an X25519 one, which changes how the helper looks to relays and to
-      whoever watches the line, so it moves with arti (upstream wait
-      `arti-rustls`). (c) *Proposal:* a third value of
-      `network.connections.key_exchange` that refuses a server without
-      the hybrid. Done when each has its decision, (a) with a matrix-sdk
-      release that has it, (b) with an arti release that takes a newer
-      rustls, and (c) only with a message that says why the server was
-      refused: today a failed handshake looks like a server out of
-      reach.
+      Kyubi follows matrix-sdk there, and builds sessions between its
+      own devices meanwhile (next item). (b) `tor/` keeps rustls
+      0.23.46: it prefers the hybrid already, but a newer one sends a
+      P-384 share instead of an X25519 one, which changes how the helper
+      looks to relays and to whoever watches the line, so it moves with
+      arti (upstream wait `arti-rustls`). (c) *Proposal:* a third value
+      of `network.connections.key_exchange` that refuses a server
+      without the hybrid. Done when each has its decision, (a) with a
+      matrix-sdk release that has it, (b) with an arti release that
+      takes a newer rustls, and (c) only with a message that says why
+      the server was refused: today a failed handshake looks like a
+      server out of reach.
+
+- [ ] Post-quantum sessions between Kyubi devices
+      ([D1420](docs/architecture.md#decision-records),
+      [plan](docs/plans/post-quantum-sessions.md),
+      [protocol](docs/plans/post-quantum-sessions-protocol.md)).
+      *Problem:* room keys reach other devices and the server's backup
+      under Curve25519 alone, so recorded ones open if it breaks.
+      *Intended outcome:* two Kyubi devices mix an ML-KEM secret into
+      their session, the SDK never goes back to another for them, and
+      the interface claims it only where the core allows. Done so far:
+      the formal model and the exact exchange (2027-01-02).
+      *Left, in order:* the specifications of components 240 and 241;
+      rooms left out of the key backup; own devices; a look at Matrix's
+      own; direct chats; rooms. *Done* when the owner stops it at a step
+      or the last one is built. On by default is no part of it.
 
 - [ ] A second check on encryption trust
       ([plan](docs/plans/trust-check.md), D1414 to D1416; Q1605 and

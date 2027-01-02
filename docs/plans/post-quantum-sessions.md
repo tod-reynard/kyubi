@@ -2,9 +2,12 @@
 
 How two Kyubi devices could add a post-quantum secret to the encrypted
 session they already have, while Matrix has no such protocol. Written
-2027-01-02. **Everything here is proposed.** Nothing is built before the
-owner has read this and said yes, and no decision record exists yet
-(D1420 to D1429 are kept for it).
+2027-01-02. Accepted by the owner the same day, to be built in
+[steps](#steps-each-with-a-place-to-stop)
+([D1420](../architecture.md#decision-records)). Nothing is built yet.
+The exact exchange is
+[its own document](post-quantum-sessions-protocol.md), and where the two
+differ that one is right.
 
 Code was read in vodozemac 0.12.0 and in the vendored matrix-sdk-crypto
 0.21.0. The upgrade itself was tried in a throwaway program with
@@ -121,8 +124,11 @@ number that signs, not the seed it was hashed from. Two limits. A device
 that was given the seed by another device over classical Olm gains
 nothing, since a recording of that opens later. And an attacker in the
 middle can claim that the other device lacks it, so a device that has it
-doesn't go on without it until the user has said so. The formal model
-has to cover it before it is used. The idea is from the
+doesn't go on without it until the user has said so. The
+[formal model](../models/post-quantum-sessions/README.md) shows both:
+with devices that insist on the secret it finds no attack by somebody
+who can break the curve, and with devices that go on without it, it
+finds one. The idea is from the
 [wider research](#compared-with-the-wider-research).
 
 **The new session.** vodozemac 0.12.0 has `from_root_key_material` and
@@ -481,11 +487,11 @@ Funds such as NLnet and OSTIF pay for such reviews for free software
 
 ## Steps, each with a place to stop
 
-0. **Model and specification.** The protocol in ProVerif, this text made
-   exact, and the specifications of c240 and c241 frozen. Read
-   vodozemac#477. *Stop if* the model finds something that needs
-   published keys, or upstream has an MSC by then that Kyubi could
-   follow.
+0. **Model and specification.** The protocol in ProVerif and this text
+   made exact (both done 2027-01-02), and the specifications of c240 and
+   c241 frozen. Read vodozemac#477 (left). *Stop if* the model finds
+   something that needs published keys, or upstream has an MSC by then
+   that Kyubi could follow.
 1. **The backup, and the truth about today.** Room info says what
    protects a room's keys now. A setting leaves chosen rooms out of the
    backup, with the encrypted export beside it. *Useful even if* nothing
