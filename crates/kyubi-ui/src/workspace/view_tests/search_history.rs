@@ -205,10 +205,11 @@ fn how_far_back_is_answered_by_the_mouse_alone(cx: &mut TestAppContext) {
 fn a_choice_keeps_its_ring_without_outlines(cx: &mut TestAppContext) {
     let (_workspace, cx) = undecided(cx, "rings", vec![fake().0], None);
     cx.dispatch_action(search::InRoom);
-    shape::set(&AppearanceShape {
+    let thin = AppearanceShape {
         lines: 0.try_into().unwrap_or_default(),
         ..AppearanceShape::default()
-    });
+    };
+    shape::set(&thin, shape::OwnEdges::default());
     let (quads, _, scale) = crate::paint::redraw(cx);
     let rows = cx.update(|window, cx| Pressables::drawn(window, cx));
     for depth in ["arriving", "90-days"] {
@@ -223,7 +224,7 @@ fn a_choice_keeps_its_ring_without_outlines(cx: &mut TestAppContext) {
         });
         assert!(rings.count() > 0, "{depth}");
     }
-    shape::set(&AppearanceShape::default());
+    shape::set(&AppearanceShape::default(), shape::OwnEdges::default());
 }
 
 /// What a policy holds is not written over, and an account's own `ask` is
