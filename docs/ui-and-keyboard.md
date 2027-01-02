@@ -709,7 +709,7 @@ cannot do yet"):
 | Where | Shown | Hints |
 |---|---|---|
 | The centre with nothing open | the **start panel**: "No room open", or "Welcome to Kyubi" with no account, where to click, and buttons to find a room in the [quick switcher](#quick-switcher), create or join one, and open the settings, the accounts and all commands; with no account the first adds one, and none needs a room (D205) | the key of each button's action, beside it |
-| A shown dock with no panels (shown with `space d shift-h/l/j`; a dock that empties is hidden) | "Empty dock"; it cannot take focus, so `space d h` and `ctrl-w d` on it say "Left dock is empty" in the status line | `space m l` or `space m j` moves the focused panel there |
+| A dock with no panels | nothing of it is drawn, but its button stays in the window bar: a press opens the view that belongs there ([D1211](architecture.md#decision-records)), the inbox below and the theme editor at the right; the left dock's is faint and says that the dock is empty, as `space d h/l/j` do | `space m l` or `space m j` moves the focused panel there |
 | The navigator with no account | its empty account strip with the `+`, the space rail, the filter field, and "No accounts yet" with an "Add an account" button | the `+` and the button open the account manager's form (`account_manager::Add`) |
 | The account manager with no account | the form for a new account; once it is closed, "No accounts" and an "Add an account" button | `a` opens the form again |
 | A list whose filter matches nothing | "Nothing matches" and the active filters | `escape` clears the text filter, `space l c` clears links |
@@ -2047,6 +2047,24 @@ Service names are from [research/matrix-sdk.md](research/matrix-sdk.md)
     place in the list stay. An account that the change left stopped says
     so and offers "Connect as before" (`account::ConnectAsBefore`);
     Kyubi never goes back by itself.
+  - *The Tor circuit* (`account::TorCircuit {account}` opens the page
+    from anywhere; [D1350](architecture.md#decision-records)).
+    *Built, 2027-01-01.* Under the connection of an account over Kyubi's
+    own Tor stands the way its open connections take, from this computer
+    over each relay to the homeserver, each stop
+    `.connection.circuit.<n>.stop.<m>`. A relay has its country, and its
+    IP address and network as dots; a press on any of them, or `i`
+    (`account::ToggleCircuitAddresses`), shows or hides them for the
+    whole page, and they are hidden again when the window loses the
+    focus or the page is left. [`privacy.tor_circuit`](configuration.md)
+    says what is drawn without a press. The user's own bridge never has
+    an address here. Of an onion homeserver's own relays the page says
+    that nobody here can see them. Where there is no circuit to draw, it
+    says why, and for the Tor the user runs that Kyubi cannot show it.
+    It is asked again every three seconds while the window is in front,
+    and never over the network. The snapshot has what the stops are and
+    whether addresses are drawn; neither it nor the accessibility tree
+    has an address or a network.
   - *New Tor circuit* (`t`, `account::NewTorCircuit`), for an account
     over Tor alone.
   - *Pause* and *Connect* (`p`, `account::Pause`; `shift-p`,
@@ -2093,11 +2111,11 @@ Service names are from [research/matrix-sdk.md](research/matrix-sdk.md)
 
 - **The account's menu** is one menu, for a right click on the account
   in the rail and for a click on it in the status bar: browse its rooms,
-  "Pause" or, while it rests, "Connect", "New Tor circuit" for an
-  account over Tor, its connection, its devices, verification, mute,
-  then "Edit account", "Move to another profile" where there are
-  profiles, and "Remove from Kyubi…", which asks first. Deactivating is
-  not in it (D540).
+  "Pause" or, while it rests, "Connect", "Show the Tor circuit" and "New
+  Tor circuit" for an account over Tor, its connection, its devices,
+  verification, mute, then "Edit account", "Move to another profile"
+  where there are profiles, and "Remove from Kyubi…", which asks first.
+  Deactivating is not in it (D540).
 
 - **Settings that name kyubi to the homeserver.** Turning on a setting
   whose data sits in kyubi's own namespace, such as
@@ -2428,11 +2446,13 @@ right dock beside what it changes. "Edit the theme" in the palette and
 beside the theme in the settings, the new-tab panel and, with Vim keys,
 `space o shift-t` open it.
 
-- **The head** has every theme with four of its colours, "Light", "Dark"
-  and "High contrast", and "Point at a colour". Choosing there is saved
-  at once.
-- **Four tabs** hold the values: Colours, Shape, Text and Icons. The
-  first line of each says which theme the part comes from.
+- **The head** is one line: the theme in use with four of its colours,
+  and buttons for light, dark, high contrast and "Point at a colour",
+  whose tooltips name them. A press on the theme, or `t`, opens the list
+  of all themes, each with its colours, where one is found by typing.
+  Choosing there is saved at once.
+- **Five tabs** hold the values: Colours, Shape, Text, Icons and Window.
+  The first line of each says which theme the part comes from.
 - **A colour** opens into three sliders, for lightness, colourfulness
   and hue, and a field for its text. Below stands its lowest contrast
   and the one it needs. "Fix it" makes it readable with the least change
@@ -2440,11 +2460,16 @@ beside the theme in the settings, the new-tab panel and, with Vim keys,
 - **Every change is drawn at once** and is in no file. The foot counts
   the changes and says where saving puts them: in a copy of the user's
   own for a theme that comes with Kyubi. "Undo all" drops them.
+- **Nothing moves when a value changes.** The button at a value's end
+  that takes its change back has its place there before it is drawn, and
+  the foot's buttons are faint while there is nothing to save, never
+  gone. A slider that moved under the pointer would take another value
+  (B1571).
 - **Point at a colour** frames what the pointer is on and names its
   colour. A click selects that colour and does nothing else. `escape` or
   the button ends it.
-- **"Put your copy aside"** goes back to the theme that comes with Kyubi
-  and keeps the files in `themes/.aside`.
+- **"Put aside"** goes back to the theme that comes with Kyubi and keeps
+  the files in `themes/.aside`.
 
 *Built (2026-12-26)* in `workspace/theme_editor.rs`,
 `theme_editor_view.rs` and `pointing.rs`; what is written is
@@ -3629,6 +3654,7 @@ the account's page, 2026-12-23.
 | `alt-enter` / `escape` at that question | take the name away (`device_rename::ConfirmRemoval`) / go back to the name field (`device_rename::Cancel`) | |
 | `enter` / `ctrl-enter` / `escape` in the name field | rename, or with an empty field ask whether to take the name away (`device_rename::Submit`) / send a flagged name as it is (`device_rename::SendAnyway`) / close the dialog (`device_rename::Cancel`) | |
 | `c` / `t` / `d` | the selected account's connection (`account::Connection`) / new Tor circuit (`account::NewTorCircuit`) / devices (`account::Devices`) | yes |
+| `i` | show or hide the IP addresses and networks of the relays in the selected account's Tor circuit (`account::ToggleCircuitAddresses`) | yes |
 | `p` / `shift-p` | pause the selected account (`account::Pause`) / connect it again (`account::Resume`) | yes |
 | `alt-c` / `enter` / `escape` while `connecting` | the next connection (`account_connection::NextConnection`; `UseConnection {connection}` takes one by name) / reconnect that way (`Submit`) / close the form (`Cancel`) | |
 | `j` / `down`, `k` / `up` while `devices` | next / previous device (`account_devices::SelectNext`, `SelectPrev`; `Select {place}` takes one by its place) | yes |
@@ -3799,6 +3825,7 @@ The theme editor ([The theme editor](#the-theme-editor), D889).
 | `s` / `shift-s`, `shift-down` / `shift-up` | the next or previous slider of the colour (`theme_editor::NextSlider`, `PrevSlider`) |
 | `]` / `[`, `pagedown` / `pageup` | the next or previous tab (`theme_editor::NextTab`, `PrevTab`; `theme_editor::ShowTab {tab}`) |
 | `enter`, `e` | type the value, or choose it from its list; in the field or list, `enter` takes it and `escape` doesn't (`theme_editor::Edit`, `Apply`, `Cancel`; `theme_editor::Set {row, value}`) |
+| `t` | open the list of themes, where `enter` takes one (`theme_editor::ChooseTheme`) |
 | `f` | make the colour readable (`theme_editor::Fix`) |
 | `x`, `delete` | take back the change of the value (`theme_editor::Reset`) |
 | `u` | take back every change that is not saved (`theme_editor::UndoAll`) |
@@ -8183,9 +8210,11 @@ handling, and stable accessibility IDs.
   Over a reply's head stands the message it answers, its sender in their
   colour and its text, on one small faint line, with a thin curve from
   the replier's avatar up to it
-  ([D693](architecture.md#decision-records), built 2026-12-25). The text
-  keeps what of its formatting fits on a line: custom emoji as pictures,
-  bold, italic and struck-through text, code and mentions
+  ([D693](architecture.md#decision-records), built 2026-12-25). The line
+  stands in a box, so that it is not taken for the sender's line below
+  it (D1252, built 2027-01-01). The text keeps what of its formatting
+  fits on a line: custom emoji as pictures, bold, italic and
+  struck-through text, code and mentions
   ([D696](architecture.md#decision-records), built 2026-12-26). A
   spoiler in it is covered and stays so, whatever is revealed in the
   message; what the message quotes itself or folds away is left out, and
@@ -8987,6 +9016,12 @@ forward again, which it does after a visit to the settings.
   Segoe UI and Cascadia Mono on Windows, San Francisco and SF Mono or
   Menlo on macOS. Where none is installed, Kyubi's own is drawn.
 
+**Messages can have a font of their own**, `appearance.fonts.messages`,
+which also draws the field they are written in. It is the interface's
+until one is named. What stands on a line with a name, as the quote
+above a reply and the previews in lists do, keeps the interface's font
+([D1212](architecture.md#decision-records)).
+
 ### Theme files and tokens
 
 *Built 2026-12-25 for colours, and 2026-12-26 for shape, icons, fonts
@@ -9008,7 +9043,7 @@ bundled theme is used in its place. The file has:
 | `[light]`, `[dark]`, `[light_high_contrast]`, `[dark_high_contrast]` | The tokens below for each scheme, and `identity`, 1 to 24 colours for people, rooms and spaces |
 | `[identity]` | How the identity colours grow into more: `grow`, `lightness_band`, `chroma_band`, `gap`, in OKLab |
 | `[shape]` | `corners`, `panel_corners`, `round_people`, `spacing`, `gaps`, `message_cards`, `message_gaps`, `lines`, `focus_line`, `shadows`, `panel_shadows`, `raised`, `focus_mark`, as the settings `appearance.shape.*` and `appearance.focus_mark` have them |
-| `[fonts]` | `interface` and `code`, each the name of a folder in the theme's `fonts/`, or of a font on the system |
+| `[fonts]` | `interface`, `messages` and `code`, each the name of a folder in the theme's `fonts/`, or of a font on the system; `messages` is `interface`, the interface's own, where it is left out |
 | `[icons]` | `lines`, the thickness of the icons in percent, and `emoji`, the emoji style |
 | `[window]` | `effect`, `opacity`, `navigator_opacity`, `messages_opacity`, `cards_opacity`, `overlays_opacity`, `keep_readable`, `in_high_contrast`, `system_accent`, `grain`, `picture`, `picture_fit`, as the settings `appearance.window.*` have them |
 | `icons/<name>.svg`, beside the file | Icons in the place of Kyubi's own, by the names of the files in `crates/kyubi-ui/assets/icons` |

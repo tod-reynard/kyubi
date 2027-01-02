@@ -7,7 +7,10 @@
 //! over the user's own value, and the editor can be used with the mouse
 //! alone and with the keys alone.
 
-use gpui::{Entity, Modifiers, MouseButton, TestAppContext, VisualTestContext, point, px, size};
+use gpui::{
+    Bounds, Entity, Modifiers, MouseButton, Pixels, TestAppContext, VisualTestContext, point, px,
+    size,
+};
 use kyubi_core::layout::Region;
 use kyubi_settings::theme::{Colour, Token};
 
@@ -20,6 +23,7 @@ use super::theme_editor::actions::{
     UndoAll,
 };
 use super::{PanelKind, Workspace};
+use crate::a11y::Pressables;
 use crate::settings_editor;
 use crate::snapshot::ModelSnap;
 use crate::views::ViewKind;
@@ -198,7 +202,7 @@ fn the_keys_do_all_of_it(cx: &mut TestAppContext) {
     // The other tabs hold numbers, choices and switches.
     press(cx, "pagedown");
     assert_eq!(snap(&ws, cx).tab, "shape");
-    run(cx, select("appearance.shape.radius"));
+    run(cx, select("appearance.shape.corners"));
     let radius = selected(cx).value;
     press(cx, "right");
     assert_ne!(selected(cx).value, radius);
@@ -377,4 +381,114 @@ fn a_number_can_be_left_to_kyubi(cx: &mut TestAppContext) {
     assert_eq!(value(cx), "auto");
     run(cx, super::theme_editor::actions::Adjust { by: -10 });
     assert_eq!(value(cx), "90");
+}
+
+/// Nothing beside or above a value moves when it is changed or put back,
+/// whether by dragging its slider or with the button: a slider that moves
+/// under the pointer takes another value (B1571).
+#[gpui::test]
+fn a_change_moves_no_slider(cx: &mut TestAppContext) {
+    const KEY: &str = "appearance.shape.corners";
+    let config = Config::new(&[("default", PROFILE)]);
+    let (ws, cx) = editor(&config, cx);
+    let places = |cx: &mut VisualTestContext| -> Vec<(String, Bounds<Pixels>)> {
+        let all = cx.update(|window, cx| Pressables::drawn(window, cx));
+        let fixed = |id: &str| {
+            [".slider.", ".value.", ".save", ".folder", ".tab."]
+                .iter()
+                .any(|part| id.contains(part))
+        };
+        let of_it = all.into_iter().filter(|drawn| {
+            drawn.id.starts_with("kyubi.panel.theme_editor.") && fixed(drawn.id.as_ref())
+        });
+        let mut places: Vec<_> = of_it.map(|d| (d.id.to_string(), d.bounds)).collect();
+        places.sort_by(|a, b| a.0.cmp(&b.0));
+        assert!(places.len() > 8, "{places:?}");
+        places
+    };
+    // The width the editor gives the dock, and the least a dock has.
+    for width in [WIDTH, 22] {
+        ws.update_in(cx, |ws, window, cx| {
+            let by = i64::from(width) - i64::from(ws.layout.dock_size(Region::Right));
+            ws.edit(window, cx, |l| l.resize_dock(Region::Right, by));
+        });
+        cx.run_until_parked();
+        for (row, slider) in [(KEY, KEY), ("accent", "lightness")] {
+            run(cx, select(row));
+            let before = places(cx);
+            let at = drawn(
+                cx,
+                "kyubi.panel.theme_editor.",
+                &format!(".slider.{slider}"),
+            );
+            drag(cx, at, at + point(px(20.), px(0.)));
+            assert_eq!(snap(&ws, cx).unsaved, 1, "{row} at {width}");
+            assert_eq!(places(cx), before, "{row} changed at {width}");
+            let reset = drawn(cx, "kyubi.panel.theme_editor.", &format!(".reset.{row}"));
+            click(cx, reset);
+            assert_eq!(snap(&ws, cx).unsaved, 0, "{row} at {width}");
+            assert_eq!(places(cx), before, "{row} put back at {width}");
+        }
+    }
+}
+
+/// The themes are one row until their list is opened, by the mouse or a key.
+/// There one is found by typing or pressed, and the list closes.
+#[gpui::test]
+fn a_theme_is_chosen_from_a_list(cx: &mut TestAppContext) {
+    let config = Config::new(&[("default", PROFILE)]);
+    let (ws, cx) = editor(&config, cx);
+    let head = drawn(cx, "kyubi.panel.theme_editor.", ".tab.colours");
+    let top = bounds(cx, "region-right").top();
+    assert!(head.y - top < px(110.), "the head is {} high", head.y - top);
+
+    press(cx, "t");
+    assert_eq!(snap(&ws, cx).open, Some("themes"));
+    cx.simulate_input("dracu");
+    press(cx, "enter");
+    let now = snap(&ws, cx);
+    assert_eq!((now.theme.as_str(), now.open), ("dracula", None));
+
+    let chooser = drawn(cx, "kyubi.panel.theme_editor.", ".themes");
+    click(cx, chooser);
+    assert_eq!(snap(&ws, cx).open, Some("themes"));
+    let nord = drawn(cx, "kyubi.panel.theme_editor.", ".choice.nord");
+    click(cx, nord);
+    let now = snap(&ws, cx);
+    assert_eq!((now.theme.as_str(), now.open), ("nord", None));
+
+    press(cx, "t");
+    press(cx, "escape");
+    let now = snap(&ws, cx);
+    assert_eq!((now.theme.as_str(), now.open), ("nord", None));
+}
+
+/// Every profile has the buttons of all docks beside the window's own, also
+/// one that never had anything in them, and each brings in what belongs
+/// there and puts it away again (B1572, D1211).
+#[gpui::test]
+fn every_profile_has_every_docks_button(cx: &mut TestAppContext) {
+    let config = Config::new(&[("default", PROFILE), ("second", "")]);
+    let (ws, cx) = editor(&config, cx);
+    assert!(ws.read_with(cx, |ws, _| ws.dock_is_drawn(Region::Right)));
+    let (stage, cx) = staged(cx, &config, None);
+    cx.simulate_resize(size(px(1400.), px(1000.)));
+    let second = show(&stage, cx, "second");
+    for (name, dock, view) in [
+        ("right", Region::Right, ViewKind::ThemeEditor),
+        ("bottom", Region::Bottom, ViewKind::Notifications),
+    ] {
+        let has = second.read_with(cx, |ws, _| ws.layout.root(dock).is_some());
+        assert!(!has, "the {name} dock is empty");
+        for shown in [true, false, true] {
+            let button = drawn(cx, "kyubi.bar.dock.", name);
+            click(cx, button);
+            second.read_with(cx, |ws, _| {
+                assert_eq!(ws.dock_is_drawn(dock), shown, "{name}");
+                let panels = ws.layout.panels().into_iter();
+                let of_it = panels.filter(|p| ws.panel_kind(*p) == PanelKind::View(view));
+                assert_eq!(of_it.count(), 1, "{name}");
+            });
+        }
+    }
 }
