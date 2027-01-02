@@ -96,7 +96,8 @@ message a reply answers (component 139) is `replied`'s. Vim keys
 `sums`'s. Long messages (component 135) are `long_message`'s. Deleting
 many messages (component 176) is `sweep`'s. The account's own name and
 picture in one room (component 182) are `own_member`'s. The profile
-network map (component 183) is `network_map`'s. The redacted source
+network map (component 183) is `network_map`'s, and the numbers of its
+controls (component 215) are `map_controls`'s. The redacted source
 (component 188) is `source_copy`'s. One run at a time (component 211) is
 `reruns`'s. The message index (component 157) is `message_index`'s.
 Beyond the two crates, [D18](../architecture.md#decision-records) has
@@ -342,6 +343,8 @@ From
   `CW-`. It decides what connects, so it is on the list of
   [high-stakes components](#specifications-that-catch-a-wrong-rule):
   CW-1, CW-3 to CW-5, CW-9 to CW-15, CW-17 and CW-18.
+- **`TR-`** is the prefix of the picture of an account's Tor circuit
+  (component 227, the module `tor_circuit`).
 - **`BQ-`** is the prefix of a broadcast's message in the send queue
   (component 91).
 - **`KW-`** is the prefix of the operating system in a key binding's
@@ -383,7 +386,8 @@ From
 - **`OM-`** is the prefix of the account's own name and picture in one
   room (component 182).
 - **`NM-`** is the prefix of the profile network map (component 183,
-  module `network_map`).
+  module `network_map`), and **`MC-`** of the numbers of its controls
+  (component 215).
 - **`RC-`** is the prefix of the redacted source (component 188).
 - **`TQ-`** is the prefix of an account's line (component 229, module
   `task_line`).

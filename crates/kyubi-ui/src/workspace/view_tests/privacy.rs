@@ -406,7 +406,7 @@ fn it_opens_as_the_preview(cx: &mut TestAppContext) {
 
 /// A check asks the selected account alone. What comes is listed, the
 /// address is hidden until the user shows it and again when the window
-/// loses the focus, and it is never in the snapshot.
+/// loses the focus or shows another profile, and it is never in the snapshot.
 #[gpui::test]
 fn a_check_asks_one_account_and_hides_its_address(cx: &mut TestAppContext) {
     let (workspace, logs, cx) = window(cx, links(2, false));
@@ -448,6 +448,12 @@ fn a_check_asks_one_account_and_hides_its_address(cx: &mut TestAppContext) {
     act(cx, ToggleAddresses);
     assert!(snap(&workspace, cx).shows_addresses);
     cx.deactivate_window();
+    cx.run_until_parked();
+    assert!(!snap(&workspace, cx).shows_addresses, "hidden again");
+    // And when another profile takes the window (B1710).
+    act(cx, ToggleAddresses);
+    workspace.update_in(cx, Workspace::step_back);
+    workspace.update_in(cx, Workspace::come_forward);
     cx.run_until_parked();
     assert!(!snap(&workspace, cx).shows_addresses, "hidden again");
 }
