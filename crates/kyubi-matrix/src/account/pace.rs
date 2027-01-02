@@ -81,19 +81,17 @@ const fn pace(command: &Command) -> Pace<'_> {
         // fetched to be forwarded is not yet (`TODO.md`).
         Command::FetchFile { .. } => Pace::Step,
 
-        // An upload, the keys of a whole backup, a space that is left with
-        // its rooms, and the member lists of many rooms. The last is
-        // listed, and steered apart from the others.
-        Command::SendAttachment { .. }
-        | Command::EnableRecovery { .. }
+        // The keys of a whole backup, and the member lists of many rooms.
+        // The last is listed, and steered apart from the others.
+        Command::EnableRecovery { .. }
         | Command::Recover { .. }
-        | Command::LeaveSpace { .. }
         | Command::SyncNetworkMembers { .. } => Pace::NotYet,
 
         // Read and written on this computer, and what begins or ends.
         Command::CloseTimeline { .. }
         | Command::PrepareAttachment { .. }
         | Command::DiscardAttachment { .. }
+        | Command::CancelUpload { .. }
         | Command::PlayAttachment { .. }
         | Command::DrawCode { .. }
         | Command::ViewDrawing { .. }
@@ -118,7 +116,6 @@ const fn pace(command: &Command) -> Pace<'_> {
         | Command::StopServices { .. }
         | Command::OpenHierarchy { .. }
         | Command::CloseHierarchy { .. }
-        | Command::CancelLeave { .. }
         | Command::JoinedRooms { .. }
         | Command::SpaceEditor { .. }
         | Command::SpaceParentEditor { .. }
@@ -138,8 +135,10 @@ const fn pace(command: &Command) -> Pace<'_> {
         | Command::Wake => Pace::Here,
 
         // A message goes to its room's send queue, which is not Tasks'
-        // (D1360), and is answered once it is in it.
+        // (D1360), and is answered once it is in it. Tasks lists the upload
+        // of a file by what the queue says (D1365).
         Command::SendText { .. }
+        | Command::SendAttachment { .. }
         | Command::SendSticker(_)
         | Command::SendToBot(_)
         | Command::SendReply { .. }

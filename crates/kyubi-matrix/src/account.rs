@@ -133,6 +133,7 @@ pub mod topic;
 pub mod tor_service;
 mod typing;
 pub mod unread;
+pub mod uploads;
 pub mod wake;
 
 use std::fmt;

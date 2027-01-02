@@ -45,7 +45,6 @@ use matrix_sdk::ruma::api::error::ErrorKind;
 use matrix_sdk::ruma::room::{JoinRuleSummary, RoomType};
 use matrix_sdk::ruma::{OwnedRoomId, OwnedServerName, RoomId, RoomOrAliasId};
 use matrix_sdk::{Client, RoomState};
-use matrix_sdk_ui::spaces::leave::LeaveSpaceHandle;
 use matrix_sdk_ui::spaces::room_list::{SpaceRoomList, SpaceRoomListPaginationState};
 use matrix_sdk_ui::spaces::{SpaceRoom, SpaceService};
 use tokio::sync::mpsc;
@@ -54,12 +53,10 @@ use tokio::task::JoinHandle;
 use super::actor::AccountEvent;
 use super::avatars::Face;
 use super::encrypted_state::room_name;
-use super::membership::MembershipError;
 use super::room_preview::{PreviewError, PreviewOutcome, Target};
 use super::rows::{Keys, RoomKey};
 use crate::fault;
 use crate::log_events;
-use crate::reason::Reason;
 
 /// A space, or a space's child, as the UI may hold it: an opaque handle
 /// with equality, so one room seen through two accounts is recognised as
@@ -371,15 +368,11 @@ pub enum HierarchyError {
     /// The account has not joined the space, so it has nothing to leave.
     #[error("the account has not joined the space")]
     NotJoined,
-    /// No leave question is open for the browser.
-    #[error("no leave was asked for")]
-    NoLeave,
     /// The homeserver does not allow the account to join the room. It may be
     /// one that takes requests to join (D740).
     #[error("the room does not let this account join")]
     Forbidden,
-    /// The server refused or failed the request. A failed leave may have
-    /// left some of the chosen rooms already.
+    /// The server refused or failed the request.
     #[error("the request failed")]
     Failed,
 }
@@ -393,7 +386,6 @@ impl HierarchyError {
             Self::WrongPermit => "wrong_permit",
             Self::UnknownChild => "unknown_child",
             Self::NotJoined => "not_joined",
-            Self::NoLeave => "no_leave",
             Self::Forbidden => "forbidden",
             Self::Failed => "request",
         }
@@ -408,8 +400,6 @@ struct Open {
     list: Arc<SpaceRoomList>,
     /// The browser's space.
     space: OwnedRoomId,
-    /// The SDK's leave handle while the leave question is open.
-    leave: Option<LeaveSpaceHandle>,
     /// The account and space the browser's context names, as the UI's
     /// layout interns them: what a permit must name.
     context: BrowserContext,
@@ -617,7 +607,6 @@ impl Hierarchies {
             Open {
                 list,
                 space: room_id,
-                leave: None,
                 context,
                 vias,
                 task,
@@ -800,22 +789,24 @@ impl Hierarchies {
         })
     }
 
-    /// Opens the leave question for browser `browser`'s space: the SDK's
+    /// What the leave question of browser `browser`'s space lists: the SDK's
     /// list of the space and the rooms and subspaces under it that the
     /// account has joined, each with whether the account is its last
-    /// owner. Kept until [`Self::leave`] or [`Self::cancel_leave`].
+    /// owner. The user's answer leaves each as any other room, since the
+    /// SDK's own `LeaveSpaceHandle::leave` would also leave whatever rooms
+    /// their creators named as predecessors (D281, B220).
     ///
     /// # Errors
     ///
     /// [`HierarchyError::NotOpen`], or [`HierarchyError::NotJoined`] when the
     /// account has not joined the space.
     pub async fn prepare_leave(
-        &mut self,
+        &self,
         spaces: &SpaceService,
         keys: &Keys,
         browser: u64,
     ) -> Result<Vec<LeaveRoom>, HierarchyError> {
-        let open = self.open.get_mut(&browser).ok_or(HierarchyError::NotOpen)?;
+        let open = self.open.get(&browser).ok_or(HierarchyError::NotOpen)?;
         let handle = spaces
             .leave_space(&open.space)
             .await
@@ -831,57 +822,7 @@ impl Hierarchies {
                 last_owner: r.is_last_owner,
             })
             .collect();
-        open.leave = Some(handle);
         Ok(rooms)
-    }
-
-    /// Leaves browser `browser`'s space and, with it, the rooms of the
-    /// leave question that `rooms` names, through this account, in the
-    /// SDK's order: the deepest first, the space last. The space is always
-    /// left; a room the question did not list is not. Each is left by
-    /// `super::membership::leave_listed`, since the SDK's own
-    /// `LeaveSpaceHandle::leave` would also leave whatever rooms their
-    /// creators named as predecessors (D281, B220). `reason` goes with each
-    /// (D463).
-    ///
-    /// # Errors
-    ///
-    /// [`HierarchyError::NotOpen`], [`HierarchyError::NoLeave`] when no
-    /// question is open, or [`HierarchyError::Failed`] when a leave failed:
-    /// leaving stops at the first failure, so the rooms before it are left.
-    pub async fn leave(
-        &mut self,
-        client: &Client,
-        keys: &Keys,
-        browser: u64,
-        rooms: &[RoomKey],
-        reason: Option<&Reason>,
-    ) -> Result<(), HierarchyError> {
-        let open = self.open.get_mut(&browser).ok_or(HierarchyError::NotOpen)?;
-        let handle = open.leave.take().ok_or(HierarchyError::NoLeave)?;
-        let space = keys.room(&open.space);
-        for listed in handle.rooms() {
-            let room = keys.room(&listed.space_room.room_id);
-            if room == space || rooms.contains(&room) {
-                super::membership::leave_listed(client, keys, room, reason)
-                    .await
-                    .map_err(|e| {
-                        // A request that failed was logged where it was made.
-                        if e == MembershipError::UnknownRoom {
-                            fault::failed_by("leave_space", "unknown_room");
-                        }
-                        HierarchyError::Failed
-                    })?;
-            }
-        }
-        Ok(())
-    }
-
-    /// Drops browser `browser`'s leave question, if it has one.
-    pub fn cancel_leave(&mut self, browser: u64) {
-        if let Some(open) = self.open.get_mut(&browser) {
-            open.leave = None;
-        }
     }
 
     /// Closes browser `browser`, if it is open, and stops forwarding.

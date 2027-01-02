@@ -2028,6 +2028,7 @@ mod fetching;
 /// The inbox (`view_tests/inbox.rs`, D430).
 mod inbox;
 mod tasks;
+mod uploads;
 
 /// The 2D profile network map (`view_tests/network_map.rs`, D1070).
 mod network_map;

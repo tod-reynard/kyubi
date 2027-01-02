@@ -23,6 +23,7 @@ use kyubi_feature_api::host::{HostError, HostRequest};
 use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command};
 use kyubi_matrix::account::avatars::{Face, Profile};
 use kyubi_matrix::account::knocking::KnockCommand;
+use kyubi_matrix::account::membership::MembershipChange;
 use kyubi_matrix::account::rows::{Keys, RoomKey};
 use kyubi_matrix::account::space_edits::{EditorLocal, SpaceEdit, SpaceEditError};
 use kyubi_matrix::account::spaces::{
@@ -53,6 +54,8 @@ struct Heard {
     edits: Vec<(Sent, SpaceRef, u32)>,
     /// The rooms the next question before a leave lists.
     leaves: Vec<LeaveRoom>,
+    /// The rooms that were left, in order, each with why.
+    left: Vec<(RoomKey, String)>,
     /// Joins the homeserver has not answered: each is to be refused.
     joins: Vec<Box<dyn FnOnce() + Send>>,
 }
@@ -120,16 +123,10 @@ impl AccountHandle for Editing {
             Command::PrepareLeave { done, .. } => {
                 let _answered = done.send(Ok(std::mem::take(&mut heard.leaves)));
             }
-            Command::LeaveSpace {
-                browser,
-                rooms,
-                reason,
-                ..
-            } => {
-                let why = reason.map_or_default(|why| why.text().to_owned());
-                heard
-                    .said
-                    .push(format!("leave {browser}, {} rooms: {why}", rooms.len()));
+            Command::ChangeMembership(change) => {
+                let why = change.reason.map_or_default(|why| why.text().to_owned());
+                heard.left.push((change.room, why));
+                let _answered = change.done.send(Ok(MembershipChange::Left));
             }
             Command::JoinChild { done, .. } => heard.joins.push(Box::new(move || {
                 let _answered = done.send(Err(HierarchyError::Forbidden));
@@ -537,7 +534,8 @@ fn a_subspace_shown_in_place_draws_its_rows_one_level_deeper(cx: &mut TestAppCon
 }
 
 /// The question before a space is left takes a reason, which goes with the
-/// one request for the space and all of its chosen rooms. The keys come back
+/// space and each of its chosen rooms. They are left one after another, the
+/// space last, as a task that ends by saying how many. The keys come back
 /// from the field, and with them the answers.
 #[gpui::test]
 fn a_space_is_left_with_a_reason(cx: &mut TestAppContext) {
@@ -562,8 +560,8 @@ fn a_space_is_left_with_a_reason(cx: &mut TestAppContext) {
     };
     let listed = || {
         vec![
-            leave_room(team, "team", true),
             leave_room(lobby, "lobby", false),
+            leave_room(team, "team", true),
         ]
     };
     heard.lock().expect("one test").leaves = listed();
@@ -579,7 +577,6 @@ fn a_space_is_left_with_a_reason(cx: &mut TestAppContext) {
         })
     };
     assert!(has_the_keys(cx), "the question, not the field");
-    request(cx, HostRequest::SelectNextSpaceChild);
     request(cx, HostRequest::ToggleLeaveRoom);
     // Also when a button is pressed while the field has the keys.
     cx.simulate_keystrokes("tab");
@@ -587,16 +584,23 @@ fn a_space_is_left_with_a_reason(cx: &mut TestAppContext) {
     request(cx, HostRequest::ConfirmLeaveSpace);
     assert!(has_the_keys(cx));
     assert_eq!(reason_chars(cx), None);
-    let sent = format!("leave {BROWSER}, 1 rooms: we moved");
-    assert_eq!(said(&heard).last(), Some(&sent));
+    let left = |cx: &mut VisualTestContext| {
+        cx.run_until_parked();
+        let left = std::mem::take(&mut heard.lock().expect("one test").left);
+        let said = workspace.read_with(cx, |ws, _| ws.notice.clone());
+        (left, said.map(|said| said.to_string()))
+    };
+    let why = || "we moved".to_owned();
+    let said = Some("Left the space and 1 of its rooms".to_owned());
+    assert_eq!(left(cx), (vec![(lobby, why()), (team, why())], said));
 
     // The next question starts empty.
     heard.lock().expect("one test").leaves = listed();
     request(cx, HostRequest::LeaveSpace);
     assert_eq!(reason_chars(cx), Some(0));
     request(cx, HostRequest::ConfirmLeaveSpace);
-    let sent = format!("leave {BROWSER}, 0 rooms: ");
-    assert_eq!(said(&heard).last(), Some(&sent));
+    let said = Some("Left the space".to_owned());
+    assert_eq!(left(cx), (vec![(team, String::new())], said));
 }
 
 /// Each question of the browser stands beside the header's buttons, which

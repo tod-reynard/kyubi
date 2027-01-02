@@ -15347,11 +15347,11 @@ simpler second check. It stands in the rest.
 - **`Command::pace` names one of six.** Beside the four there are a step
   of a job, for what Tasks asks for one by one, such as each file of
   several that are saved, and *not yet*, for what may take long and is
-  not in Tasks: uploads, the setting up of recovery and its key, a space
-  that is left with its rooms, the check of older photos and the member
-  lists of the network map. Nothing new may say *not yet*, and each is
-  an open item of `TODO.md`. What follows the screen also covers what is
-  told of it, such as that a message was read.
+  not in Tasks: the setting up of recovery and its key, the check of
+  older photos and the member lists of the network map. Nothing new may
+  say *not yet*, and each is an open item of `TODO.md`. What follows the
+  screen also covers what is told of it, such as that a message was
+  read.
 - **The inventory test alone looks for who makes a `Stopper`**, in the
   code that ships, and names each place, how often and what for. It does
   the same for `unlisted`, by which the interface runs what Tasks does
@@ -15362,6 +15362,32 @@ simpler second check. It stands in the rest.
 
 Reason: an answer that doesn't fit would be given wrongly, and a check
 with sixty exceptions is read by nobody.
+
+### D1365. An upload is listed by what the send queue says of it (accepted)
+
+2027-01-02. A file waits in its room's send queue, which uploads it,
+keeps it over a restart and tries it again (D320). Tasks lists each one,
+with how much of it is sent, and lets the user cancel it.
+
+- **The queue still decides what goes out when.** An upload takes no
+  turn in the account's line (D1360): it would hold up the bulk work
+  while it waits for a network. It can't be paused alone, since the
+  messages behind it in its room would wait too.
+- **It counts as a file for the settings of the list**: it comes on the
+  list once it is slow, unless it is smaller than
+  `interface.tasks.list_files_from_mb`.
+- **It is over once the homeserver has the file.** Its message follows
+  at once, and the room shows that.
+- **One the homeserver refuses ends as not done.** What becomes of it is
+  decided in its room, as for any message (D251). Sent again from there,
+  it is a new task.
+- **A file to several rooms stays one task**, that of the message, whose
+  rooms are its steps.
+- **A cancel takes the whole message back**, as deleting it in its room
+  does.
+
+Reason: an upload is the slow work a user meets most, and the room that
+shows it may be closed.
 
 ### D690. A replied-to message that is not loaded is looked for (accepted as a feature; the choices listed as proposed are proposed)
 

@@ -132,6 +132,7 @@ impl super::Actor {
         if switch_due(state) {
             tracing::debug!(name: log_events::ACCOUNT_SEND_QUEUE_ENABLED, state = super::state_name(state));
             self.client.send_queue().set_enabled(true).await;
+            self.uploads.look();
         }
     }
 }

@@ -594,6 +594,10 @@ fn ask_to_leave(
     handle.command(command).is_ok().then_some(answer)
 }
 
+/// In the place of a question's number, for the rooms of a space: its
+/// browser asks about them. Questions count from 1.
+const OF_A_SPACE: u64 = 0;
+
 /// Said of a room whose account stopped before it was asked for.
 const STOPPED: &str = "the account is not connected";
 
@@ -1305,6 +1309,40 @@ impl Workspace {
         if let Some(before) = before {
             self.drop_task(before, cx);
         }
+        let task = self.send_rooms(id, (account, act, reason), rooms, others, window, cx);
+        if let Some(question) = self.room_commands.question.as_mut() {
+            question.task = Some(task);
+        }
+    }
+
+    /// Leaves `rooms` of account `account`, one after another, as a
+    /// background task: what the user agreed to in the question of a space,
+    /// which is the last of them.
+    pub(super) fn leave_space_and(
+        &mut self,
+        account: usize,
+        rooms: Vec<RoomKey>,
+        reason: Option<Reason>,
+        window: &Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let rooms = rooms.into_iter().map(Which::Room).enumerate().collect();
+        let what = (account, Act::Leave, reason);
+        let _task = self.send_rooms(OF_A_SPACE, what, rooms, Vec::new(), window, cx);
+    }
+
+    /// Carries out `act` on `rooms`, each with its place in question `id`,
+    /// as a background task, and lists the `others` in it, which can't be.
+    /// Answers with the task.
+    fn send_rooms(
+        &mut self,
+        id: u64,
+        (account, act, reason): (usize, Act, Option<Reason>),
+        rooms: Vec<(usize, Which)>,
+        others: Vec<(Which, String)>,
+        window: &Window,
+        cx: &mut Context<'_, Self>,
+    ) -> u64 {
         let (ready, mut stop) = Ready::new();
         let steps = rooms.iter().map(|(_, which)| which);
         let steps = steps.chain(others.iter().map(|(which, _)| which));
@@ -1396,9 +1434,7 @@ impl Workspace {
         for (at, (_, why)) in others.into_iter().enumerate() {
             self.task_heard(task, asked + at, Item::Failed, Some(why), cx);
         }
-        if let Some(question) = self.room_commands.question.as_mut() {
-            question.task = Some(task);
-        }
+        task
     }
 
     /// Asks what the act would do to each room of question `id`.
@@ -1507,6 +1543,11 @@ impl Workspace {
         };
         let mut said = match done {
             0 => format!("{verb} no room"),
+            // All of them, or the question would have to say which is missing.
+            1 if id == OF_A_SPACE && failed + skipped == 0 => "Left the space".to_owned(),
+            _ if id == OF_A_SPACE && failed + skipped == 0 => {
+                format!("Left the space and {} of its rooms", done - 1)
+            }
             _ => format!("{verb} {}", counted(done)),
         };
         if failed > 0 {
