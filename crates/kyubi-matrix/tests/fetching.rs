@@ -1341,21 +1341,21 @@ async fn only_what_arrives_asks_for_nothing_older() {
 async fn only_what_arrives_counts_from_when_it_is_chosen() {
     let home = Home::new("ask").await;
     home.room(TEA, 250);
-    home.sync(&[(TEA, 5, true)]);
     let mut run = home.start().await;
     run.until(HistoryStands::Unasked).await;
-    run.found("tea", 5).await;
+    let began = now_ms();
+    home.sync(&[(TEA, 5, true)]);
     // One first read after the choice counts from when it was followed.
     home.setting_read(TEA).await;
-    // After the room was followed, which is as far back as is said till then.
-    tokio::time::sleep(Duration::from_millis(200)).await;
-    let grew = now_ms() - 100;
+    // The messages of a sync can be found before what it left out is on
+    // record, which counts from that moment: so each sync is waited for until
+    // it is, the first too, or it would be taken for the second.
+    run.lacks_before(began).await;
+    let grew = now_ms();
     home.grows(TEA, 50);
     home.sync(&[(TEA, 5, true)]);
-    // The messages can be found before what is missing is on record, which
-    // would count as of after the choice.
-    run.found("tea", 10).await;
     run.lacks_before(grew).await;
+    run.found("tea", 10).await;
     locked(&home.chosen).history = "arriving";
     run.say(Command::RefreshRoomSettings);
     run.until(HistoryStands::Done).await;
