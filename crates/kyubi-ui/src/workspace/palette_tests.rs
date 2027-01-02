@@ -21,7 +21,7 @@ use kyubi_core::quiet::{PushRule, RoomPush};
 use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command};
 use kyubi_matrix::account::avatars::Face;
 use kyubi_matrix::account::quiet::{MessageNotifies, QuietCommand, RoomNotifies};
-use kyubi_matrix::account::rows::{Reaction, RoomKey, SpaceTab};
+use kyubi_matrix::account::rows::{Reaction, RoomKey, SpaceTab, UserKey};
 use kyubi_matrix::account::threads::{ThreadEvent, ThreadKey};
 use kyubi_matrix::storage::AcctId;
 use kyubi_settings::edit::EditOp;
@@ -144,6 +144,17 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("privacy::SelectLast", &[]),
     ("privacy::NextFilter", &["privacy::SetFilter"]),
     ("privacy::PrevFilter", &["privacy::SetFilter"]),
+    ("network_map::NextNumber", &[]),
+    ("network_map::PrevNumber", &[]),
+    ("network_map::LeaveNumbers", &[]),
+    // The keys themselves.
+    ("network_map::StepNumber", &["network_map::EditNumber"]),
+    ("network_map::ApplyNumber", &[]),
+    ("network_map::CancelNumber", &[]),
+    (
+        "network_map::ResetNumber",
+        &["network_map::ResetLimits", "network_map::ResetForces"],
+    ),
     ("network_map::StepNext", &[]),
     ("network_map::StepPrev", &[]),
     ("network_map::StepSpaceNext", &[]),
@@ -685,6 +696,14 @@ struct Counting {
 }
 
 impl AccountHandle for Counting {
+    fn shared_room(&self, room: RoomKey) -> Option<u64> {
+        Some(room.0)
+    }
+
+    fn shared_user(&self, user: UserKey) -> Option<u64> {
+        Some(user.0)
+    }
+
     fn acct(&self) -> AcctId {
         self.acct
     }
