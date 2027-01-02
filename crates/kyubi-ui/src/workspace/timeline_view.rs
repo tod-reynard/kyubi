@@ -1459,7 +1459,9 @@ impl Workspace {
                                         "Send",
                                         vec![
                                             Box::new(accounts::FocusComposer),
-                                            Box::new(composer::Send::default()),
+                                            Box::new(composer::Send {
+                                                secondary: self.enter_breaks(p, cx),
+                                            }),
                                         ],
                                     )),
                             ),

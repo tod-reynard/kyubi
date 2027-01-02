@@ -507,7 +507,13 @@ impl Workspace {
             })
             .filter_map(|lead| {
                 let action = shown.action_of(lead, cx)?;
-                Some((a11y::shortcut(&*action, &handle, window, cx)?, lead))
+                let keys = a11y::shortcut(&*action, &handle, window, cx).or_else(|| {
+                    // Where `enter` starts a new line (D1193).
+                    let sends = accounts::composer::Send { secondary: true };
+                    let other = lead == Lead::Send;
+                    other.then(|| a11y::shortcut(&sends, &handle, window, cx))?
+                });
+                Some((keys?, lead))
             })
             .collect()
     }

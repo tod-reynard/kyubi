@@ -4344,7 +4344,8 @@ answered by a test on 2026-12-14;
 
 | Keys | Predicate | Action |
 |---|---|---|
-| `enter` | `Composer > Input` | send; with `completing`, accept the completion |
+| `enter` | `(Composer && (completing \|\| !enter_breaks)) > Input` | send; with `completing`, accept the completion |
+| `enter` | `Input` (gpui-base default), with `writing.composer.send_key` at `ctrl-enter` and no menu open | new line ([D1193](architecture.md#decision-records)) |
 | `shift-enter` | `Input` (gpui-base default) | new line |
 | `secondary-enter` | `Composer > Input` | send |
 | `escape` | `Composer > Input` | in order: close the completion menu, cancel the edit, cancel the reply, leave the composer for the newest event on screen, scrolling nothing (D863); with Vim keys [the modes](#modes) come first and it never leaves, nor does it in [`standard`](#the-arrow-keys-and-the-composer) (`composer::Cancel`) |
@@ -8515,9 +8516,9 @@ in Insert ([Other text fields](#other-text-fields)).
   file and `ctrl-w` closes the tab, which the buttons and the palette
   still do.
 - **`enter` in Insert sends**, with `shift-enter` for a new line, as
-  without Vim's keys. `writing.composer.send_key`, once it is built
-  ([Q318](open-questions.md)), says so there too.
-  **`enter` in Normal sends**, whatever the setting.
+  without Vim's keys. With `writing.composer.send_key` at `ctrl-enter`
+  it starts a new line there too (D1193). **`enter` in Normal sends**,
+  whatever the setting.
 - **`escape`** leads from Insert and Replace to Normal, whether a
   completion menu is open or not, and closes the menu; it drops a
   command that is not complete; it leads from Visual to Normal. In

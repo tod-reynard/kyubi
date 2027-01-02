@@ -330,6 +330,8 @@ mod reading;
 mod removal_tests;
 mod reply_bell;
 pub(crate) use reply_bell::NOTIFY_ON_REPLY;
+mod send_key;
+pub(crate) use send_key::SEND_KEY;
 mod reporting;
 mod requests;
 mod require_tor;

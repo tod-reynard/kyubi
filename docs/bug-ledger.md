@@ -19502,9 +19502,8 @@ found is answered under I or V, which would have come before it.
 - **Regression test**: `readers::every_setting_is_read_by_something` in
   `kyubi-settings`, which is that check, with what is not built yet on a
   list.
-- **Fixed by**: nothing yet for the two: spell checking is being built,
-  and the send key has an item in `TODO.md`. This entry's commit takes
-  `mark_messages` out of the editor.
+- **Fixed by**: D1193 for the send key. Spell checking is being built.
+  This entry's commit takes `mark_messages` out of the editor.
 
 ### B1580. 2027-01-01, a system that asks for less motion gets none of it
 

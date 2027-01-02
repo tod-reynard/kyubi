@@ -2920,6 +2920,11 @@ document in brackets at the end of an entry is the one that raised it.
      `secondary-enter` (`cmd-enter` on macOS), as the bindings name it?
   3. Or is the setting dropped until something needs it?
 
+  *Decided by recommendation, 2027-01-02, open to change*
+  ([D1193](architecture.md#decision-records)): with `ctrl-enter`,
+  `enter` starts a new line, and `secondary-enter` sends as it always
+  has, which is `cmd-enter` on macOS.
+
   [TODO.md, the composer's send key; configuration.md, composer]
 
 - **Q319. A poll response the send queue may have cancelled.** After the

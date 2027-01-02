@@ -423,6 +423,9 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     const SET_SEARCH: &str = "SettingsSearch > Input";
     const TL: &str = "Timeline && !Input";
     const COMPLETING: &str = "(Composer && completing) > Input";
+    // Where `enter` starts a new line, the field's own binding does it
+    // (D1193).
+    const SENDS: &str = "(Composer && (completing || !enter_breaks)) > Input";
     // While the card of who reacted, or of the emoji, is open and no dialog
     // is.
     const REACTED: &str = "(Timeline || ThreadPanel) && reactions_open && !Input";
@@ -786,11 +789,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         bare("s", navigator::OpenBelow, NAV),
         bare("i", accounts::FocusComposer, TL),
         bare("a", accounts::FocusComposer, TL),
-        all(
-            "enter",
-            accounts::composer::Send::default(),
-            "Composer > Input",
-        ),
+        all("enter", accounts::composer::Send::default(), SENDS),
         all(
             "secondary-enter",
             accounts::composer::Send { secondary: true },

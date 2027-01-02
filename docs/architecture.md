@@ -12980,9 +12980,9 @@ engine's properties are in
   it: there is no mode of the window. Each composer has its own.
 - **A composer starts in Insert** (**proposed**), and `enter` there
   sends, as without Vim's keys (**proposed**; the plan proposed a new
-  line). iamb, siggy and vimgram send with it. `composer.send_key`,
-  which is not built yet (Q318), is for those who want the new line, and
-  `enter` in Normal always sends.
+  line). iamb, siggy and vimgram send with it.
+  `writing.composer.send_key` (D1193) is for those who want the new
+  line, and `enter` in Normal always sends.
 - **`escape` goes to Normal even while a completion menu is open**
   (**proposed**): Vim leaves Insert so, and a menu that opens by itself
   must not swallow the key. In Normal it cancels an edit or a reply and
@@ -20564,6 +20564,26 @@ stand together under a bold heading that folds in the list at the left.
 - **What the list shows is the core's**
   ([verification.md](verification.md#195-the-settings-outline)), as is
   what a fold changes.
+
+### D1193. With Ctrl+Enter as the key that sends, Enter starts a new line (accepted as a feature; the choices listed as proposed are proposed)
+
+2027-01-02. `writing.composer.send_key` had a row in the settings editor
+and no reader (B1552, [Q318](open-questions.md#for-the-user)).
+
+- **With `ctrl-enter`, `enter` starts a new line** in the composer of a
+  room and of a thread, as in the chat programs that offer the choice
+  (**proposed**). `shift-enter` does too, as before.
+- **`secondary-enter` sends**, which it does with `enter` as well:
+  `cmd-enter` on macOS, `ctrl-enter` elsewhere (**proposed**). The
+  setting has one value for every platform.
+- **`enter` still takes an entry of an open completion menu**, and
+  `enter` in Vim's Normal mode still sends (D561).
+- **The keymap does it.** The composer's key context has `enter_breaks`,
+  and the binding of `enter` asks for its absence, so that the text
+  field's own `enter` is left. A user's keymap can use the word too.
+- **A room's value counts for the room**, and until it is read the
+  profile's does.
+- **The dialogs with a field of their own** keep the keys they say.
 
 ### D1230. The user's own accounts are shown by name, like anybody else (accepted; the choices listed as proposed are proposed)
 

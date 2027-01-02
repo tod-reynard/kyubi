@@ -48,6 +48,7 @@ use super::messages_at::MessagesAt;
 use super::read_only::REFUSED;
 use super::row_actions::provenance;
 use super::send_as::{PendingSend, SEND_WAITS, hold_in};
+use super::send_key::ENTER_BREAKS;
 use super::several_messages::MessageAct;
 use super::staged::InPlace as _;
 use super::status::StatusLine;
@@ -1008,6 +1009,7 @@ impl Workspace {
 
     /// The key context of `composer`, panel `panel`'s: `empty` while `up`
     /// there edits the latest message, `completing` while the menu is open,
+    /// `enter_breaks` while `enter` starts a new line,
     /// and what Vim's modes add.
     pub(super) fn composer_context(
         &self,
@@ -1021,6 +1023,9 @@ impl Workspace {
             context.add("completing");
         } else if composer.read(cx).value().is_empty() && !self.is_editing(panel) {
             context.add("empty");
+        }
+        if self.enter_breaks(panel, cx) {
+            context.add(ENTER_BREAKS);
         }
         self.vim_context(composer, &mut context);
         context

@@ -1508,7 +1508,7 @@ security-ordered, with the safe end first.
 | `messages.reactions.quick` | list of emoji or their names, default 👍 ❤️ 👎 | room | replace | [D515](architecture.md#decision-records): the reactions in a message's menu and under an image; `QuickReact` sends the nth; the first eight count |
 | `messages.reactions.most_used` | integer, 0 to 6, default 3 | room | replace | [D515, D516](architecture.md#decision-records): how many of the most used stand behind them; 0 counts nothing, and for an account deletes its counts |
 | `timeline.group_window_minutes` | integer, bounded | room | replace | |
-| `writing.composer.send_key` | **`enter`**, `ctrl-enter` | room | replace | |
+| `writing.composer.send_key` | **`enter`**, `ctrl-enter` | room | replace | [D1193](architecture.md#decision-records): with `ctrl-enter`, `enter` starts a new line in the composer of a room or a thread. Read since 2027-01-02 |
 | `writing.composer.silly_commands` | `true`, **`false`** | account | replace | offers `/shrug`, `/tableflip`, `/unflip` and `/lenny` ([D469](architecture.md#decision-records)); built 2026-12-26 |
 | `writing.composer.markdown` | **`true`**, `false` | room | replace | |
 | `writing.composer.notify_on_reply` | **`true`**, `false` | room | replace | whether the bell of a new reply is on, so that the reply mentions the person it answers ([D695](architecture.md#decision-records)); built 2026-12-26 |

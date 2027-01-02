@@ -1947,10 +1947,10 @@ impl Default for NetworkMap {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum SendKey {
-    /// Enter sends; Shift+Enter starts a new line.
+    /// Enter sends, and so does Ctrl+Enter, or Cmd+Enter on macOS.
     #[default]
     Enter,
-    /// Ctrl+Enter sends; Enter starts a new line.
+    /// Ctrl+Enter sends, or Cmd+Enter on macOS. Enter starts a new line.
     CtrlEnter,
 }
 
@@ -2016,8 +2016,10 @@ pub struct Composer {
     /// private. Joining, leaving and verifying still work.
     #[setting(safe = true, tags = ["privacy"], keywords = ["read-only", "read only", "lurk", "watch", "wrong account"])]
     pub read_only: bool,
-    /// The key that sends the message you are writing.
-    #[setting(keywords = ["enter", "send"])]
+    /// # Key that sends a message
+    /// The key that sends what you are writing in a room or a thread.
+    /// Shift+Enter always starts a new line.
+    #[setting(keywords = ["enter", "send", "new line", "ctrl"])]
     pub send_key: SendKey,
     /// # Silly commands
     /// Offer `/shrug`, `/tableflip`, `/unflip` and `/lenny`, which put a

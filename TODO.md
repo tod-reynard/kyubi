@@ -2921,17 +2921,6 @@ What M6 built is under Done. What is left of the rules in
       each, or its message is refused, and the owner has said whether a
       reason is wanted and how it is typed.
 
-- [ ] The composer's send key setting. `writing.composer.send_key` (room
-      scope, `enter` or `ctrl-enter`,
-      [configuration.md](docs/configuration.md)) is registered, has a
-      schema and settings-editor row, and is read by nothing: the
-      composer's keys are the keymap's whatever its value (found
-      2026-12-14 by plan task 18D). What `ctrl-enter` makes `enter` do,
-      and which key then sends, is
-      [Q318](docs/open-questions.md#for-the-user). Done when Q318 is
-      answered and the composer follows the setting in a view test, or
-      the setting is removed.
-
 - [ ] Custom-event edits and reaction rows (CE-1 to CE-13,
       [verification.md §39](docs/verification.md#39-custom-event-edits-and-reaction-rows)):
       proved, with no caller, since no module needs them. When one does:
@@ -5453,10 +5442,10 @@ What is left:
       account actors is on a list with its reason. Done when removing an
       entry of the list fails the check. That every registered setting
       is read by something at all (B1180) has its test since 2027-01-02:
-      `readers.rs` in `kyubi-settings`. It lists the three that nothing
-      reads: `privacy.clipboard.mark_messages` and
-      `writing.composer.send_key`, which have items of their own, and
-      `writing.spelling.languages`, which waits for spell checking.
+      `readers.rs` in `kyubi-settings`. It lists the two that nothing
+      reads: `privacy.clipboard.mark_messages`, which has an item of its
+      own, and `writing.spelling.languages`, which waits for spell
+      checking.
 
 - [ ] The settings store over the core's layer model. Built (M3,
       2026-12-01): `kyubi_settings::store::Settings` reads every scope
@@ -7487,6 +7476,13 @@ to a verified rule begins with the verus-specifier.
   or is noted here as turned down.
 
 ## Done
+
+- [x] 2027-01-02: The composer's send key setting
+      ([D1193](docs/architecture.md#decision-records)). With
+      `writing.composer.send_key` at `ctrl-enter`, `enter` starts a new
+      line in a room's or a thread's composer and `secondary-enter`
+      sends; the view test is
+      `enter_starts_a_new_line_where_the_other_key_sends`.
 
 - [x] An encrypted change of the room in the timeline says what it
       changed ([D1098](docs/architecture.md#decision-records)), done

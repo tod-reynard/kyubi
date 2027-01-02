@@ -80,8 +80,8 @@ use kyubi_settings::store::{Context as SettingsContext, Place};
 
 use crate::paste_check::PASTE_CHECK;
 use crate::settings::SettingsGlobal;
-use crate::workspace::NOTIFY_ON_REPLY;
 use crate::workspace::link_settings::{LEAVE_UNASKED, OPEN_WITH};
+use crate::workspace::{NOTIFY_ON_REPLY, SEND_KEY};
 
 pub mod diagnostics;
 
@@ -1306,6 +1306,7 @@ fn room_setting_keys(modules: &Modules) -> Vec<String> {
                 READ_ONLY,
                 PASTE_CHECK,
                 NOTIFY_ON_REPLY,
+                SEND_KEY,
             ]
             .map(str::to_owned),
         )

@@ -22,10 +22,6 @@ const UNREAD: &[(&str, &str)] = &[
         "not in the settings editor; TODO.md, read when message text is copied",
     ),
     (
-        "writing.composer.send_key",
-        "TODO.md, the composer's send key setting",
-    ),
-    (
         "writing.spelling.languages",
         "TODO.md, spell checking in the composer",
     ),
