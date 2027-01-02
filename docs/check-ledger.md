@@ -11731,8 +11731,7 @@ Backfilled on 2026-12-19 (issue 2).
   after 161 seconds, as the last of 59 tests.
 - **Cause**: not found. It passed on the next master, run 53161821215.
 - **Bug**: none known.
-- **Follow-up**: none yet. If it comes back, look at what the second
-  room waits for.
+- **Follow-up**: it came back once; see the entry of 2027-01-02.
 - **Model**: Claude Opus 5.6 in T3 Code.
 
 ### 2027-01-01, "Show in network map" in the menus and the palette, slip
@@ -12135,6 +12134,41 @@ Backfilled on 2026-12-19 (issue 2).
   was made.
 - **Bug**: none.
 - **Follow-up**: the dot's line is a `MARK`.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, `a_space_invitation_shares_the_history_of_its_rooms` timed out again, bug
+
+- **Check**: `e2e` of `ci-e2e.yml`, run 53214086035, on master, as in
+  run 53005966453. Seven other runs since 2026-12-31 passed, the newest
+  master's (53221689634) among them.
+- **Change under test**: none that touches the sharing of history.
+- **What failed**: "timed out waiting for the second room to be read",
+  after 162 seconds.
+- **Cause**: not proved, since CI keeps no log of the accounts. More
+  than 200 repeats in a cloud thread passed, with delays of the network
+  and inside the task, under load and beside the rest of the tier. What
+  gives exactly this failure is one broken connection while the file
+  with the second room's keys is fetched, which was not tried again.
+- **Bug**: B1498.
+- **Follow-up**: the file is fetched again, and the test passes with
+  that connection cut. A step of `e2ee.rs` that times out now says how
+  many rows the open rooms show, how many are locked, and where their
+  offers stand. If it comes back, that tells a failed fetch from a
+  message that never came to the timeline.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, `a_space_invitation_shares_the_history_of_its_rooms` waits for a message that was sent, wrong check
+
+- **Check**: the same test in a cloud thread, through a proxy that holds
+  each piece back for up to half a second: 10 of 16 rounds.
+- **Change under test**: none.
+- **What failed**: "timed out waiting for the message to be sent".
+- **Cause**: the helper waited for `SendState::Sent`. Where a sync
+  brings the message before the send is answered, its row goes from
+  `Sending` to `Remote` and never is `Sent`.
+- **Bug**: none.
+- **Follow-up**: the four places that wait for a sent message in
+  `e2ee.rs` and `e2ee_mock.rs` take either. 12 of 12 rounds passed.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
 ### 2027-01-01, the first rule for a room's number was one short in a random world, slip

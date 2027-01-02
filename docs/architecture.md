@@ -22652,7 +22652,11 @@ the room lets in the members of that space, and nobody invited the
 account to the room itself. The day counts from the joining on this
 device, by its clock. The file is fetched when the user opens the room,
 or in the first hour after the joining while the room is open, never
-otherwise, since fetching shows that the account is online. While the
+otherwise, since fetching shows that the account is online. Where the
+connection breaks or the homeserver fails, it is fetched again every
+five seconds, up to five times, each time only if it would still be
+taken by these rules, and then the notice asks (B1498). A homeserver
+that asks for a pause, or takes too long, isn't asked again. While the
 user is not in the room it says nothing about such a bundle, since it is
 taken once they are, and neither does it while the homeserver is asked
 who the inviter is (B1428). It asks after 30 seconds without an answer.
