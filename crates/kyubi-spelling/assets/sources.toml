@@ -1,0 +1,131 @@
+# Written by scripts/build-dictionaries.py (D1383).
+commit = "79195b017e6d70151337856c59e7d13d311d6630"
+day = "2026-11-24"
+
+[[dictionary]]
+tag = "en-US"
+licence = "LicenseRef-SCOWL"
+aff = "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/en/en_US.aff"
+aff_sha256 = "e746c882dd6f303c2c46e7452804b9201115a6942cfeb15f18f8edf774d2e24e"
+dic = "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/en/en_US.dic"
+dic_sha256 = "f0b1a234bd178bdd01875b2a392a9647f888b8fe879f79c52aae62c2759b3647"
+
+[[dictionary]]
+tag = "en-GB"
+licence = "LGPL-2.1-or-later"
+aff = "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/en/en_GB.aff"
+aff_sha256 = "0fd6ed120ef28957847d98ba5149b117e27116cf81b5aa36208453f6755a36fd"
+dic = "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/en/en_GB.dic"
+dic_sha256 = "04e90f34f5263bf26780e9c4a442e9ad16584e227af49ddd1b3b21b01df5b29c"
+
+[[dictionary]]
+tag = "en-AU"
+licence = "LicenseRef-SCOWL"
+aff = "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/en/en_AU.aff"
+aff_sha256 = "e746c882dd6f303c2c46e7452804b9201115a6942cfeb15f18f8edf774d2e24e"
+dic = "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/en/en_AU.dic"
+dic_sha256 = "aa07c46571f306b79fc1bc534357ed357af15687381b26f891ba66e8a2caed89"
+
+[[dictionary]]
+tag = "en-CA"
+licence = "LicenseRef-SCOWL"
+aff = "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/en/en_CA.aff"
+aff_sha256 = "e746c882dd6f303c2c46e7452804b9201115a6942cfeb15f18f8edf774d2e24e"
+dic = "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/en/en_CA.dic"
+dic_sha256 = "53096689870246a78fa408b1e7a8c49bc140bd466a84a384cfb509445fff7173"
+
+[[dictionary]]
+tag = "de-DE"
+licence = "GPL-3.0-only"
+aff = "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/de/de_DE_frami.aff"
+aff_sha256 = "646bf3333ac69c23e9d794533ee5241d6f755c359e8fe10a648f87613743d594"
+dic = "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/de/de_DE_frami.dic"
+dic_sha256 = "4ca3c958b0e5545910999bc246f668840bf8ede3df8e5e6790d05edd5a586c38"
+
+[[dictionary]]
+tag = "de-AT"
+licence = "GPL-3.0-only"
+aff = "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/de/de_AT_frami.aff"
+aff_sha256 = "8b428f6215e36e145626e3d150cd0ffe273e1ad9a9ec0a1bbd31ee468ee39edc"
+dic = "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/de/de_AT_frami.dic"
+dic_sha256 = "d821e0a5a029b66df696c982a4cd55eb792139c33716ccbde364941db2448cbb"
+
+[[dictionary]]
+tag = "de-CH"
+licence = "GPL-3.0-only"
+aff = "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/de/de_CH_frami.aff"
+aff_sha256 = "d86884be4c3f07e5e08057884856feabf2872b4e2f90a587a11376082bc4126b"
+dic = "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/de/de_CH_frami.dic"
+dic_sha256 = "80a4df38cdc3e16d2f042f8eba4a99668ab9c075662e4262c62f8bba46c7bd16"
+
+[[dictionary]]
+tag = "fr-FR"
+licence = "MPL-2.0"
+aff = "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/fr_FR/dictionaries/fr.aff"
+aff_sha256 = "c176610cd5dc4846806a65ddd029f422d87978bf58f224aa44222662a16a2de5"
+dic = "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/fr_FR/dictionaries/fr.dic"
+dic_sha256 = "b78a868e31dd6e373b6c3217969afb898a9acde828a5e7ef97308da42218c88c"
+
+[[dictionary]]
+tag = "es-ES"
+licence = "GPL-3.0-or-later"
+aff = "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/es/es_ES.aff"
+aff_sha256 = "e73a9bf8e1383f4986a5dc9e2fbed49371c0c61f511c626d15586bd433c1cad9"
+dic = "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/es/es_ES.dic"
+dic_sha256 = "6975dddec3d5d2c676069537bc67b4b5f786c65c5d4cf6703a82acf779ac9ec1"
+
+[[dictionary]]
+tag = "pt-BR"
+licence = "LGPL-3.0-only"
+aff = "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/pt_BR/pt_BR.aff"
+aff_sha256 = "21d8ad2a769a60e17e2b5ea4ef11d4d593a58b9e2a82d642ef82d6a4c5523865"
+dic = "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/pt_BR/pt_BR.dic"
+dic_sha256 = "a38bfb26b68ece2834e79fe83e48d5792652970ace12db89d1b9674bf9933183"
+
+[[dictionary]]
+tag = "pt-PT"
+licence = "LGPL-2.1-only"
+aff = "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/pt_PT/pt_PT.aff"
+aff_sha256 = "975a209fcc892cb382fa5f34a28c391a39668661ce373ae071287809c5fcae24"
+dic = "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/pt_PT/pt_PT.dic"
+dic_sha256 = "e29ba2d7aa8a2ad43e9cb46ac6473064b661545c87002aea90e18899d98d3cc9"
+
+[[dictionary]]
+tag = "it-IT"
+licence = "GPL-3.0-only"
+aff = "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/it_IT/it_IT.aff"
+aff_sha256 = "951afaa19272f13555b8823e8bcf9ccf78f8fe1a07835bdfb912ab3e4d537c2b"
+dic = "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/it_IT/it_IT.dic"
+dic_sha256 = "bae1e3501dcd2a923669592493b3fde6c02aae7c7aab83bf5e5b49077e73dd64"
+
+[[dictionary]]
+tag = "nl-NL"
+licence = "BSD-3-Clause"
+aff = "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/nl_NL/nl_NL.aff"
+aff_sha256 = "f0233d4f721f4661cf5f4d05ed2739549322bf3b6b66764b55a38257e1e16e6f"
+dic = "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/nl_NL/nl_NL.dic"
+dic_sha256 = "bc28af45307700a9927ad5719184da44dfd7eed4f707b8c1477f6d8a21b586a6"
+
+[[dictionary]]
+tag = "pl-PL"
+licence = "Apache-2.0"
+aff = "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/pl_PL/pl_PL.aff"
+aff_sha256 = "82973651651aa930335c865b339b98db376ca3dbf3a661b70b9eeb71fdf41dca"
+dic = "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/pl_PL/pl_PL.dic"
+dic_sha256 = "c0848440599eb88e5aca500418d5f389e562ec2c157b63dbe39d354658ffba49"
+
+[[dictionary]]
+tag = "ru-RU"
+licence = "LicenseRef-Lebedev"
+aff = "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/ru_RU/ru_RU.aff"
+aff_sha256 = "38ce7d4af78e211e9bafe4bf7e3d6a2c420591136cb738ec6648f8fdf6524cd7"
+dic = "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/ru_RU/ru_RU.dic"
+dic_sha256 = "f6047416a0204adbecf3a451b874ec8a97ee37e2cbc714466ef04d8dbcc0d6fc"
+
+[[dictionary]]
+tag = "sv-SE"
+licence = "LGPL-3.0-only"
+aff = "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/sv_SE/dictionaries/sv_SE.aff"
+aff_sha256 = "97fc1a3cd998f62ba48366ac13398b919a17e991cb69115fa60bb861093406b9"
+dic = "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/sv_SE/dictionaries/sv_SE.dic"
+dic_sha256 = "bd44b19cd8c061fb1d2504dc676adc3a68d41a866c99d10c8163fc396049fcad"

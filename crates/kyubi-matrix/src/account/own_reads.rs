@@ -391,7 +391,7 @@ pub(super) async fn room_counts(room: &Room) -> UnreadCounts {
 /// The events the cache holds of `thread`, oldest first: of the whole room,
 /// its threads included, where it is no single one. `None` where the cache
 /// cannot be read.
-async fn held(room: &Room, thread: &ReceiptThread) -> Option<Vec<TimelineEvent>> {
+pub(super) async fn held(room: &Room, thread: &ReceiptThread) -> Option<Vec<TimelineEvent>> {
     let client = room.client();
     let caches = client.event_cache()?;
     if let ReceiptThread::Thread(root) = thread {
@@ -407,6 +407,13 @@ async fn held(room: &Room, thread: &ReceiptThread) -> Option<Vec<TimelineEvent>>
 pub(super) fn counts_as_message(event: &TimelineEvent, own: &UserId) -> bool {
     let seen = seen(event, None, None, Some(own));
     seen.message && !seen.own
+}
+
+/// Whether the user would miss an event that is passed as read: matrix-sdk
+/// counts it, or it notifies, as a call does, or an edit that mentions them.
+pub(super) fn would_be_missed(event: &TimelineEvent, own: &UserId) -> bool {
+    let seen = seen(event, None, None, Some(own));
+    (seen.message || seen.notifies) && !seen.own
 }
 
 /// An event as the core counts it: `kept` and `known` are the events the

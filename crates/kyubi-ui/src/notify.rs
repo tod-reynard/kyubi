@@ -85,12 +85,17 @@ pub mod actions {
     #[derive(Clone, Copy, PartialEq, Eq, Debug, Deserialize, JsonSchema)]
     #[serde(rename_all = "snake_case")]
     pub enum TabArg {
-        /// The messages that would have notified.
-        Notifications,
+        /// The messages that would have notified. It was called
+        /// `notifications` until 2027, and key bindings may say so still.
+        #[serde(alias = "notifications")]
+        Messages,
         /// The invitations.
         Invites,
         /// Who asks to join a room (D742).
         Requests,
+        /// The rooms an account was removed or banned from, and its messages
+        /// that somebody else deleted (D1247).
+        Removals,
     }
 
     /// Show a tab of the inbox, and open the inbox where it is not shown.
@@ -141,6 +146,9 @@ pub mod actions {
         /// The folded line of the bans from other rooms, which goes without
         /// a room.
         Bans,
+        /// The line of the rooms that were not looked through, which goes
+        /// without a room, too.
+        Unchecked,
     }
 
     /// List all messages the inbox holds of a room, or only the newest five
@@ -192,6 +200,29 @@ pub mod actions {
         pub room: Option<u64>,
     }
 
+    /// Mark a room of the inbox read for its own account only: the other
+    /// accounts that have its messages keep them unread, whatever
+    /// `notifications.messages.read_together` says (D1249).
+    #[derive(Clone, Default, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+    #[action(namespace = notifications)]
+    pub struct MarkReadAlone {
+        /// The room, by its interned (account, room) key; the selected
+        /// row's when absent.
+        #[serde(default)]
+        pub room: Option<u64>,
+    }
+
+    /// Open the message of the inbox's selected row in another account that
+    /// has it too (D1249).
+    #[derive(Clone, Default, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+    #[action(namespace = notifications)]
+    pub struct OpenAs {
+        /// The account, by its number in the window, from 1; the first other
+        /// one that has the message when absent.
+        #[serde(default)]
+        pub account: Option<u64>,
+    }
+
     gpui::actions!(
         notifications,
         [
@@ -233,6 +264,9 @@ pub mod actions {
             ToggleRead,
             /// Show or hide the bans from rooms you were never in (D439).
             ToggleBans,
+            /// Look further back in all rooms that were not looked through
+            /// (D1244).
+            CheckRooms,
             /// Let the person of the selected request into the room (D742).
             LetIn,
             /// Turn the selected request down, after a question that takes a
@@ -410,6 +444,14 @@ pub(crate) fn post(notification: gpui::SystemNotification, cx: &mut App) {
         deliveries.posted = deliveries.posted.saturating_add(1);
     } else {
         deliveries.withheld = deliveries.withheld.saturating_add(1);
+    }
+}
+
+/// Takes the notification of `tag` off the desktop, where the process
+/// delivers to the operating system. One that is gone already stays so.
+pub(crate) fn dismiss(tag: &str, cx: &App) {
+    if delivery(cx) == Delivery::System {
+        cx.dismiss_system_notification(tag).detach();
     }
 }
 

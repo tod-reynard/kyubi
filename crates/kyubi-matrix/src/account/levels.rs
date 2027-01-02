@@ -56,6 +56,9 @@ pub const LEVEL: &str = "notifications.messages.level";
 /// The one of direct rooms' (D500).
 pub const DIRECT_LEVEL: &str = "notifications.messages.direct_level";
 
+/// Whether a room follows the level that another client set for it (D1444).
+pub const FOLLOW: &str = "notifications.messages.follow_other_apps";
+
 /// A level by the name `notifications.messages.level` gives it.
 #[must_use]
 pub fn level_named(name: &str) -> Option<Level> {
@@ -87,29 +90,39 @@ struct Answer {
     rooms: Vec<Option<RoomsOwn>>,
     /// What `@room` counts as in each room.
     mentions: Vec<RoomMentions>,
+    /// Whether each room follows what another client set for it.
+    follows: Vec<bool>,
     /// `notifications.messages.direct_level`.
     direct: Option<Level>,
     /// Whether `notifications.messages.level` is `mute` in the account as a whole.
     muted: bool,
 }
 
-/// The core's answer for one room.
-fn level_of(
+/// What the core is asked with for the room at place `at` of the answer.
+fn facts_of(
     answer: &Answer,
-    own: &RoomsOwn,
+    at: usize,
     rule: Option<RoomMode>,
     direct: bool,
-) -> Option<RoomLevel> {
+) -> Option<LevelFacts> {
+    let own = answer.rooms.get(at)?.as_ref()?;
     let level = level_named(own.value.as_str()?)?;
-    Some(room_level(LevelFacts {
+    Some(LevelFacts {
         own: own.own.then_some(level),
         rule,
+        follows: *answer.follows.get(at)?,
         direct,
         direct_level: answer.direct,
         outer: level,
         account_muted: answer.muted,
         pinned: own.locked,
-    }))
+    })
+}
+
+/// Whether a room follows other clients, by the store's answer for it: it
+/// does where that could not be read, as it does by default.
+fn follows_of(own: Option<&RoomsOwn>) -> bool {
+    own.and_then(|own| own.value.as_bool()).unwrap_or(true)
 }
 
 /// What `@room` counts as by the store's answer for a room: a mention where
@@ -179,15 +192,30 @@ impl Levels {
         if known.is_some() {
             return known;
         }
+        let (facts, mentions) = self.read_facts(room).await?;
+        Some(Known {
+            level: room_level(facts),
+            mentions,
+        })
+    }
+
+    /// What decides the level of `room` now, for its menu. Where the room
+    /// sets a level itself, `outer` is that one: the settings' own report has
+    /// what is under it. `None` where something could not be read.
+    pub async fn facts(&self, room: &Room) -> Option<LevelFacts> {
+        Some(self.read_facts(room).await?.0)
+    }
+
+    async fn read_facts(&self, room: &Room) -> Option<(LevelFacts, RoomMentions)> {
         let inputs = ManyInputs::from(read_inputs(&self.client, room).await);
         let answer = self.ask(&inputs).await?;
         let rules = self.client.account().push_rules().await.ok()?;
         let rule = room_modes(&rules).get(room.room_id()).copied();
         let direct = room.is_direct().await.unwrap_or(false);
-        Some(Known {
-            level: level_of(&answer, answer.rooms.first()?.as_ref()?, rule, direct)?,
-            mentions: *answer.mentions.first()?,
-        })
+        Some((
+            facts_of(&answer, 0, rule, direct)?,
+            *answer.mentions.first()?,
+        ))
     }
 
     /// What the settings say for the rooms of `inputs`; `None` where nothing
@@ -203,6 +231,7 @@ impl Levels {
             return Some(Answer {
                 rooms: vec![Some(default); inputs.len()],
                 mentions: vec![RoomMentions::Mention; inputs.len()],
+                follows: vec![true; inputs.len()],
                 direct: Some(Level::All),
                 muted: false,
             });
@@ -210,6 +239,7 @@ impl Levels {
         let account = self.acct.to_string();
         let rooms = lookups.ask_rooms(&account, inputs, LEVEL).await?;
         let mentions = lookups.ask_rooms(&account, inputs, ROOM_MENTIONS).await?;
+        let follows = lookups.ask_rooms(&account, inputs, FOLLOW).await?;
         let whole = lookups
             .ask_account(&account, &[DIRECT_LEVEL.to_owned(), LEVEL.to_owned()])
             .await?;
@@ -220,6 +250,7 @@ impl Levels {
                 .iter()
                 .map(|own| mentions_of(own.as_ref()))
                 .collect(),
+            follows: follows.iter().map(|own| follows_of(own.as_ref())).collect(),
             direct: direct_level(whole.first()?.as_ref())?.0,
             muted: level == Level::Mute,
         })
@@ -393,11 +424,11 @@ impl Reporter {
             .collect();
         let levels: BTreeMap<OwnedRoomId, RoomLevel> = asked
             .rooms()
-            .zip(&answer.rooms)
-            .filter_map(|((room, direct), own)| {
+            .enumerate()
+            .filter_map(|(at, (room, direct))| {
                 let rule = state.modes.get(room).copied();
-                let level = level_of(answer, own.as_ref()?, rule, direct)?;
-                Some((room.to_owned(), level))
+                let facts = facts_of(answer, at, rule, direct)?;
+                Some((room.to_owned(), room_level(facts)))
             })
             .collect();
         *self.levels.all_known() = levels
@@ -534,7 +565,7 @@ impl Drop for LevelWatch {
 mod tests {
     use std::time::Duration;
 
-    use kyubi_core::levels::LevelFrom;
+    use kyubi_core::levels::{LevelFrom, unset};
     use matrix_sdk::ruma::events::AnySyncStateEvent;
     use matrix_sdk::ruma::{RoomVersionId, room_id, user_id};
     use matrix_sdk::test_utils::mocks::MatrixMockServer;
@@ -688,6 +719,8 @@ mod tests {
         let now = Arc::clone(&outer);
         let everyone = Arc::new(Mutex::new("mention"));
         let counts = Arc::clone(&everyone);
+        let following = Arc::new(Mutex::new(true));
+        let follow = Arc::clone(&following);
         let (route, mut asked) = RoomSettingsLookups::channel();
         tokio::spawn(async move {
             while let Some(request) = asked.recv().await {
@@ -701,6 +734,16 @@ mod tests {
                             };
                             Some(RoomsOwn {
                                 value: Value::from(value),
+                                own: false,
+                                locked: false,
+                            })
+                        });
+                        let _gone = lookup.reply.send(answer.collect());
+                    }
+                    RoomRequest::Rooms(lookup) if lookup.key == FOLLOW => {
+                        let answer = lookup.rooms.iter().map(|_| {
+                            Some(RoomsOwn {
+                                value: Value::from(*follow.lock().unwrap()),
                                 own: false,
                                 locked: false,
                             })
@@ -813,6 +856,19 @@ mod tests {
         let direct = at(Level::All, LevelFrom::Direct);
         let after = vec![(one.to_owned(), direct), (two.to_owned(), ruled)];
         assert_eq!(told(&mut rx, &keys).await, Some(after));
+
+        // What the other client set is left behind (D1444), and counts again.
+        let room = client.get_room(two).expect("the room");
+        for (on, level) in [(false, muted), (true, ruled)] {
+            *following.lock().unwrap() = on;
+            generation.send_modify(|at| *at += 1);
+            let after = vec![(one.to_owned(), direct), (two.to_owned(), level)];
+            assert_eq!(told(&mut rx, &keys).await, Some(after));
+            let facts = levels.facts(&room).await.expect("they can be read");
+            assert_eq!((facts.rule, facts.follows), (Some(RoomMode::Mentions), on));
+            let unset = unset(facts);
+            assert_eq!((unset.default, unset.other), (muted, Some(Level::Mentions)));
+        }
 
         // The account muted: neither the direct room nor the one that has a
         // rule on the homeserver is spared (D504).

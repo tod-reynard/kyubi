@@ -3736,7 +3736,7 @@ an existing one ([Q81](open-questions.md#for-the-user)).
 | leak in-process | yes | yes | yes | every PR |
 | leak OS-level (built 2026-12-14; trial jobs `leak-os-windows` and `leak-os-linux`, outside `gate`) | trial, every push: Filtering Platform auditing and a block rule | trial, every push: sudo netns, tcpdump, strace | | every push |
 | fuzz smoke, then long runs | | yes | | PRs touching a parser; nightly |
-| CodeQL code scanning (Actions, Python, Rust; no build) | | yes | | every four hours where master changed (D1177); weekly |
+| CodeQL code scanning (Actions, Python, Rust; no build) | | yes | | every few hours where master changed, and weekly (D1179) |
 | Kani (`kani.yml`, built 2026-12-18) | | yes | | nightly; on demand |
 | a11y smoke over AT-SPI | | NixOS VM; built as the GitHub Actions variant in `a11y-linux.yml` (2026-12-03) | | nightly |
 | a11y smoke over UIA (the `a11y` tier) | trial, every push: a step of `gui-windows` since 2026-12-14, expecting UIA's refusal at the divider move until [Q314](open-questions.md#waiting-on-upstream); by hand before (2026-12-03) | | | every push |
@@ -3777,7 +3777,7 @@ on Linux and Windows on every push and pull request that changes a
 manifest, the lockfile, the automation crates, the check or its
 workflow, and on macOS too on a version tag and when started by hand.
 Since 2027-01-02 a push to master no longer starts it; it looks every
-few hours instead (D1177). A release build takes long (thin LTO, one
+few hours instead (D1179). A release build takes long (thin LTO, one
 codegen unit), so it is not a job of `ci.yml`. Its control builds the
 automation binary after the release build, and whether both fit a hosted
 runner's disk is untested: the workflow had not run when it was
@@ -4121,7 +4121,7 @@ landing.
 **Windows in a landing.** Since 2027-01-02 the job `clippy-windows`
 compiles and lints everything on Windows, tests too, and `gate` needs it
 ([D1178](architecture.md#decision-records)). The tests themselves run
-there every four hours (D1177).
+there every few hours (D1179).
 
 **What a full run skips.** `ci.yml` has no path filter, so `gate` always
 reports; its `plan` job (`.github/scripts/ci-plan.sh`) decides instead.
@@ -4146,15 +4146,15 @@ own (`test-ui`); it had held the gate back by seven minutes. Since
 2026-12-23 it is two on each system, each with half of the tests
 ([D227](architecture.md#decision-records)). CodeQL and
 `release-check.yml` run on master every few hours when what they read
-changed ([D1177](architecture.md#decision-records)): they take 20 and 44
+changed ([D1179](architecture.md#decision-records)): they take 20 and 44
 minutes, and did not gate before either.
 
 **In a fork** the same workflows run in the fork, on its own allowance,
 once its owner has enabled Actions on the Actions tab
 ([Workflows in forked repositories](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflows-in-forked-repositories),
 read 2026-12-17). A workflow with a schedule (`fuzz`, `a11y-linux`,
-`codeql`, `ci-macos`, `ci-windows`, `ci-e2e`, `release-check`) has to be
-enabled there by itself
+`kani`, `ci-macos`, `ci-ui-stress`, `upstream`) has to be enabled there
+by itself
 ([Disabling and enabling a workflow](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/disable-and-enable-workflows),
 read 2026-12-17); landing works without them. Every script takes the
 repository from this clone's `origin` (`scripts/origin_repo.py`),
@@ -4305,11 +4305,13 @@ build. Master can therefore pass `gate` and still be broken on macOS or
 Windows.
 
 Only the app build follows each landing. Since 2027-01-02 the Windows,
-end-to-end, CodeQL and release checks run every four hours on the newest
-master, if it changed since their last good run
-([D1177](architecture.md#decision-records)): each landing's own runs
-took the runners that the next landing waited for. To check one commit
-sooner, start the workflow by hand:
+end-to-end, CodeQL and release checks run one at a time on the newest
+master, each at most every four hours and only if it changed since their
+last good run ([D1177, D1179](architecture.md#decision-records)): each
+landing's own runs took the runners that the next landing waited for.
+`master-checks.yml` starts them after a landing, after one another and
+at night; `python3 scripts/start_checks.py --dry-run` says which is due.
+To check one commit sooner, start the workflow by hand:
 `just gh workflow run ci-windows.yml --ref <branch>`.
 
 `just attention` (`scripts/attention.py`) lists what they found: each
@@ -4329,6 +4331,9 @@ Asked to clear the list, take each entry in turn:
   Check a fix where it failed:
   `just gh workflow run ci-macos.yml --ref <branch>` for macOS, and for
   a fuzz crash its input as a seed of the target.
+- **A schedule GitHub starts no run on.** A new or changed `cron` line
+  may never start, and GitHub doesn't say so. Let the workflow follow
+  one that runs (`workflow_run`), as `master-checks.yml` does.
 - **The `ci-macos` issue** closes itself at the next nightly run that
   passes.
 - **A security alert.** Read the code it names. Fix a real one; its

@@ -21,7 +21,7 @@ use kyubi_core::attachment::{
 };
 use kyubi_core::key_pool::AcctId;
 
-const MIMES: [Option<MimeKey>; 18] = [
+const MIMES: [Option<MimeKey>; 19] = [
     Some(MimeKey::Jpeg),
     Some(MimeKey::Png),
     Some(MimeKey::Gif),
@@ -39,6 +39,7 @@ const MIMES: [Option<MimeKey>; 18] = [
     Some(MimeKey::Pdf),
     Some(MimeKey::Zip),
     Some(MimeKey::Text),
+    Some(MimeKey::Svg),
     None,
 ];
 
@@ -96,6 +97,16 @@ fn processed(facts: ActionFacts, parse_ok: bool) -> Option<Action> {
         // file that moves is not to become a still without a word (Q335 (d)).
         MimeKey::Heic | MimeKey::Avif => {
             (facts.decoder && !facts.animated).then_some(Action::ReEncode)
+        }
+        // "By default a picture of it is sent"; "at original quality the SVG
+        // itself is sent, cleaned"; "one that cannot be drawn goes as a file,
+        // cleaned" (D1375).
+        MimeKey::Svg => {
+            if facts.decoder && !facts.original_quality {
+                Some(Action::ReEncode)
+            } else {
+                parse_ok.then_some(Action::Strip)
+            }
         }
         // Cleaned in place, by the keep lists of their parts.
         MimeKey::Mp4
@@ -177,7 +188,7 @@ fn at9_at10_the_action_follows_the_type_the_settings_and_the_parse() {
             }
         }
     }
-    assert_eq!(cases, 18 * 2 * 2 * 2 * 2 * 2 * 5);
+    assert_eq!(cases, 19 * 2 * 2 * 2 * 2 * 2 * 5);
 }
 
 /// AT-9: the design's sentences, one case each.

@@ -147,10 +147,7 @@ fn each_tab_lists_and_counts_its_own(cx: &mut TestAppContext) {
     let messages = ["1 room general", "  second", "  first"];
     assert_eq!(rows(&workspace, cx), messages);
     let snap = inbox(&workspace, cx);
-    assert_eq!(
-        (snap.tab, snap.waiting, snap.invites),
-        ("notifications", 4, 2)
-    );
+    assert_eq!((snap.tab, snap.waiting, snap.invites), ("messages", 4, 2));
 
     cx.simulate_keystrokes("j j ]");
     cx.run_until_parked();
@@ -167,17 +164,20 @@ fn each_tab_lists_and_counts_its_own(cx: &mut TestAppContext) {
     assert_eq!(inbox(&workspace, cx).tab, "requests");
     cx.simulate_keystrokes("]");
     cx.run_until_parked();
+    assert_eq!(inbox(&workspace, cx).tab, "removals");
+    cx.simulate_keystrokes("]");
+    cx.run_until_parked();
     let snap = inbox(&workspace, cx);
-    assert_eq!((snap.tab, snap.filter), ("notifications", "all"));
+    assert_eq!((snap.tab, snap.filter), ("messages", "all"));
     assert_eq!(snap.selected, Some(2), "as it was left");
-    cx.simulate_keystrokes("[ [");
+    cx.simulate_keystrokes("[ [ [");
     cx.run_until_parked();
     assert_eq!(inbox(&workspace, cx).selected, Some(1), "as it was left");
 
     let filter = FilterArg::Threads;
     act(cx, SetFilter { filter });
     let snap = inbox(&workspace, cx);
-    assert_eq!((snap.tab, snap.filter), ("notifications", "threads"));
+    assert_eq!((snap.tab, snap.filter), ("messages", "threads"));
     assert_eq!(snap.waiting, 4, "whatever is shown");
 
     let (panel, _) = numbers(&workspace, cx, (0, 1));
@@ -391,7 +391,7 @@ fn an_invitation_says_who_sent_it(cx: &mut TestAppContext) {
         assert!(id.size.width > gpui::px(0.));
     }
 
-    let tab = TabArg::Notifications;
+    let tab = TabArg::Messages;
     act(cx, SetTab { tab });
     assert_eq!(words(cx, (0, 2)), None, "nothing is kept");
 }

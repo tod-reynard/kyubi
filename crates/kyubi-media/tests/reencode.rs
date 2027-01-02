@@ -252,8 +252,8 @@ fn at20_at21_at23_the_designs_cases() {
 /// (step 6, D85), and each sent as its own type, so no output is a PNG.
 #[test]
 fn at32_both_formats_and_what_they_are_sent_as() {
-    assert!(matches!(image_encoding(false), Encoding::Jpeg));
-    assert!(matches!(image_encoding(true), Encoding::Webp));
+    assert!(matches!(image_encoding(false, false), Encoding::Jpeg));
+    assert!(matches!(image_encoding(true, false), Encoding::Webp));
 
     let jpeg = encoded_as(Encoding::Jpeg);
     let webp = encoded_as(Encoding::Webp);
@@ -277,7 +277,7 @@ fn at32_both_formats_and_what_they_are_sent_as() {
     // Through both functions, as the re-encode will ask them: an opaque
     // image is a JPEG and a transparent one a WebP, and neither is a PNG.
     for transparent in [false, true] {
-        let sent_as = encoded_as(image_encoding(transparent));
+        let sent_as = encoded_as(image_encoding(transparent, false));
         assert!(matches!(sent_as.stem, Stem::Image));
         assert!(!matches!(sent_as.mime, Some(MimeKey::Png)));
         let name = neutral_name(sent_as);

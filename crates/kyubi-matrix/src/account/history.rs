@@ -75,6 +75,7 @@ use super::room_settings::{ManyInputs, RoomSettingsLookups};
 use super::rows::{Keys, RoomKey};
 use super::shared_rooms::{Board, Wants, stands};
 use super::steer::{self, Stop, Stopper, Turns, stopper};
+use super::waits::{SlowWaits, Wait, WaitsFor};
 use crate::fault::Fault;
 use crate::key_pool;
 use crate::log_events;
@@ -132,6 +133,7 @@ const LAST_COMMANDS: Duration = Duration::from_secs(2);
 pub struct Loads {
     loading: Arc<Mutex<Loading>>,
     turns: Turns,
+    waits: SlowWaits,
 }
 
 #[derive(Debug, Default)]
@@ -141,21 +143,25 @@ struct Loading {
 }
 
 impl Loads {
-    /// Those of the account whose turns `turns` are.
-    pub(super) fn at(turns: &Turns) -> Self {
+    /// Those of the account whose turns `turns` are, and which says in
+    /// `waits` what its user waits for.
+    pub(super) fn at(turns: &Turns, waits: &SlowWaits) -> Self {
         Self {
             loading: Arc::default(),
             turns: turns.clone(),
+            waits: waits.clone(),
         }
     }
 
-    /// Loading begins, until what this returns is dropped.
+    /// Loading messages of `room` for `what` begins, until what this returns
+    /// is dropped.
     #[must_use]
-    pub fn begin(&self) -> Load {
+    pub(super) fn begin(&self, what: WaitsFor, room: RoomKey) -> Load {
         self.with(|loading| loading.now += 1);
         Load {
             loads: self.clone(),
             _awaited: self.turns.awaited(),
+            _wait: self.waits.begin(what, Some(room)),
         }
     }
 
@@ -218,6 +224,7 @@ impl Clock {
 pub struct Load {
     loads: Loads,
     _awaited: steer::Awaited,
+    _wait: Wait,
 }
 
 impl Drop for Load {

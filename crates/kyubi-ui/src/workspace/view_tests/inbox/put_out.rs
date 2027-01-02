@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! View tests of being removed from a room or banned from it (D438): the
-//! inbox lists it as a mention, with who and why; the room's panel says it
+//! inbox lists it on the Removals tab as a mention, with who and why (D1247);
+//! the room's panel says it
 //! in place of the message field and lets the account join again; and what
 //! was seen is told to the account alone, never to the homeserver.
 
@@ -17,7 +18,7 @@ use kyubi_matrix::account::rows::Person;
 
 use super::super::click;
 use super::*;
-use crate::notify::actions::{MarkRead as MarkRoomRead, WriteSelected};
+use crate::notify::actions::{MarkRead as MarkRoomRead, SetTab, TabArg, WriteSelected};
 use crate::workspace::PutOutSnap;
 use crate::workspace::knocking_actions::question::Cancel as CancelKnock;
 use crate::workspace::membership_actions::JoinAgain;
@@ -118,7 +119,7 @@ pub(in crate::workspace::view_tests) fn out(
     }
 }
 
-/// A window with one account and its open inbox.
+/// A window with one account and its open inbox, at the Removals tab.
 fn window(
     cx: &mut TestAppContext,
 ) -> (Entity<Workspace>, Arc<Mutex<Asked>>, &mut VisualTestContext) {
@@ -128,7 +129,8 @@ fn window(
         asked: Arc::clone(&asked),
     });
     let (workspace, cx) = workspace_of(cx, vec![handle]);
-    act(cx, OpenInbox);
+    let tab = TabArg::Removals;
+    act(cx, SetTab { tab });
     list(&workspace, cx, 0, vec![room(1, "general", 0, 0)]);
     (workspace, asked, cx)
 }
@@ -169,10 +171,8 @@ fn it_is_listed_as_a_mention_with_who_and_why(cx: &mut TestAppContext) {
             out(2, How::Removed, Some(warden()), Some("Off\ntopic")),
         ],
     );
-    let filter = FilterArg::Mentions;
-    act(cx, SetFilter { filter });
     let snap = inbox(&workspace, cx);
-    assert_eq!(snap.waiting, 3);
+    assert_eq!((snap.tab, snap.waiting, snap.removals), ("removals", 3, 3));
     let said: Vec<_> = snap
         .rows
         .iter()
@@ -200,6 +200,15 @@ fn it_is_listed_as_a_mention_with_who_and_why(cx: &mut TestAppContext) {
     assert_eq!(rooms.len(), 3);
     assert_eq!(rooms[2].name, "room 2");
     assert!(!format!("{snap:?}").contains("@nameless"));
+    // None of it is among the messages, whatever the filter.
+    for filter in [FilterArg::All, FilterArg::Mentions] {
+        act(cx, SetFilter { filter });
+        let snap = inbox(&workspace, cx);
+        assert_eq!(
+            (snap.tab, snap.rows.len(), snap.waiting),
+            ("messages", 0, 3)
+        );
+    }
 }
 
 /// The homeserver refuses the one way back that was asked for, and says
@@ -312,7 +321,7 @@ fn a_ban_offers_no_way_back(cx: &mut TestAppContext) {
 }
 
 /// Marking the room read, or all of them, tells the account that it was
-/// seen, and asks for no receipt in a room it is out of.
+/// seen. It asks nothing first, and asks for no receipt in a room it is out of.
 #[gpui::test]
 fn marking_it_read_sends_nothing(cx: &mut TestAppContext) {
     let (workspace, asked, cx) = window(cx);
@@ -328,7 +337,7 @@ fn marking_it_read_sends_nothing(cx: &mut TestAppContext) {
     act(cx, MarkRoomRead::default());
     assert_eq!(seen(&asked), [RoomKey(2)]);
     act(cx, MarkAllRead);
-    act(cx, ConfirmMarkAll);
+    assert_eq!(inbox(&workspace, cx).asking, None);
     assert_eq!(seen(&asked), [RoomKey(3)], "each is told once");
     let receipts = asked
         .lock()
@@ -350,7 +359,6 @@ fn a_paused_account_is_told_later(cx: &mut TestAppContext) {
     };
     pause(true);
     act(cx, MarkAllRead);
-    act(cx, ConfirmMarkAll);
     assert_eq!(inbox(&workspace, cx).waiting, 0);
     pause(false);
     put_out(&workspace, cx, vec![entry.clone()]);
@@ -370,13 +378,15 @@ fn what_waited_in_the_room_is_read_with_it(cx: &mut TestAppContext) {
     let mut waiting = message(2, 1, "hello");
     waiting.at = NOON;
     arrive(&workspace, cx, 0, waiting);
-    assert_eq!(inbox(&workspace, cx).waiting, 1);
+    let snap = inbox(&workspace, cx);
+    assert_eq!((snap.waiting, snap.removals), (1, 0));
     list(&workspace, cx, 0, Vec::new());
     let entry = out(2, How::Removed, Some(warden()), None);
     put_out(&workspace, cx, vec![entry]);
     let snap = inbox(&workspace, cx);
     let kinds: Vec<_> = snap.rows.iter().map(|row| row.kind).collect();
     assert_eq!(kinds, ["room", "put_out"]);
+    assert_eq!((snap.waiting, snap.removals), (1, 1));
 }
 
 /// The notification says at `full` what happened, after the name of who did

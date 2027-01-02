@@ -242,6 +242,10 @@
 //! text is cut into pieces, which of them are copied, whether the real text stays,
 //! and how a time is told from the event's own ([`source_copy`]).
 //!
+//! For spell checking: which stretches of a draft are words, which are
+//! marked, which one a caret means, which dictionaries are used and how
+//! their suggestions are put together ([`spelling`]).
+//!
 //! For deleting many messages: how far back a room is read, which of its events
 //! are deleted, when enough was read, and whether one message is deleted, asked
 //! about or left ([`sweep`]).
@@ -313,8 +317,9 @@
 //! canonical vs. listed space edges, opposing-arc detection, shared-room
 //! max merging, filtering, people capping, integer log scores, multi-account
 //! room opening, canonical space hulls and keyboard stepping
-//! ([`network_map`]), and the steps and sliders of the numbers in its
-//! controls ([`map_controls`]).
+//! ([`network_map`]), the steps and sliders of the numbers in its controls
+//! ([`map_controls`]), and which nodes a narrowed map shows and which direct
+//! chats are lines in it ([`map_view`]).
 //!
 //! For the settings of several rooms together: whether the rooms agree and
 //! which has what, the list of changes the user agrees to, and what may still
@@ -461,6 +466,8 @@ pub mod inbox;
 
 pub mod invite;
 
+pub mod invite_notice;
+
 pub mod kept_read;
 
 pub mod key_pool;
@@ -504,6 +511,8 @@ pub mod long_message;
 pub mod member_lists;
 
 pub mod map_controls;
+
+pub mod map_view;
 
 pub mod media_limits;
 
@@ -566,6 +575,8 @@ pub mod reactions;
 pub mod readers;
 
 pub mod reading;
+
+pub mod read_together;
 
 pub mod received;
 
@@ -630,6 +641,8 @@ pub mod status_bar;
 pub mod stills;
 
 pub mod storage;
+
+pub mod spelling;
 
 pub mod strong_scheme;
 

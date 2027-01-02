@@ -100,8 +100,11 @@ kinds, room metrics, space hierarchy, and live traffic never compete:
 | **Outer square side (rooms)** | Total memberships (`joined_members_count`) | Log-scaled width so 10-member and 1,000-member rooms both fit comfortably |
 | **Inner core fill, border weight & radial halo (rooms)** | Activity (`msgs/day` in active window) | Log-scaled inner rounded square + opacity + soft radial glow (glow omitted in high-contrast schemes). Large quiet rooms appear as wide hollow squares; small busy rooms appear as tight saturated squares |
 | **Multi-account pip** | Shared visibility within profile | Small corner dot in the theme's `link` colour on any room or space seen by 2+ accounts of the active profile |
-| **Solid curved directed arc** | Canonical parent (`m.space.parent`, `canonical: true`, validated) | Parent-coloured curved arc with arrowhead; drives stronger layout clustering and bounds each space's optional soft hull |
-| **Dashed curved directed arc** | Non-canonical listing (`m.space.child` without canonical parent) | Lighter dashed curved arc with arrowhead; gentler spring tension, excluded from space hulls |
+| **Solid curved directed arc** | Canonical parent (`m.space.parent`, `canonical: true`, validated) | Parent-coloured curved arc with arrowhead; drives stronger layout clustering and holds rooms close to their space |
+| **Dashed curved directed arc** | Non-canonical listing (`m.space.child` without canonical parent) | Lighter dashed curved arc with arrowhead; gentler spring tension |
+| **Outline of a space** | What is in the space, at any depth | A Venn diagram: two outlines overlap only around what is in both spaces (D1292) |
+| **Line between two people** | A direct chat, or replies and mentions | Wider for more messages, fainter without a direct chat (D1291, D1295) |
+| **Size of people and spaces** | Messages in the active window; members | Log-scaled. A space counts its rooms' members too where the user wants that (D1294) |
 | **Symmetric opposite arcs** | Mutual or cyclic space listings | Opposing directed arcs curve apart symmetrically with clear arrowheads; treated as normal directed Matrix state without warning chrome |
 | **Hairline edge + moving comet + arrival ripple** | Membership + live message | Quiet hairline between person (or own account) and room; incoming synced messages launch a sender-coloured comet along the edge that triggers a brief room flash and rounded-square ripple on arrival |
 
@@ -341,9 +344,10 @@ and audited under D71/D89):
   account filter); when 2+ accounts observe the room under
   `All accounts`, it returns `ChooseAccount(seen_by)` so the shell never
   silently picks an account.
-- **NM-11 (Hull membership):** Optional hull inputs for a space `S`
-  contain only `S` and its direct `Canonical` children (never `Listed`
-  children or non-adjacent nodes).
+- **NM-11 (Hull membership; without a caller since D1292, whose outlines
+  hold all that is below a space):** Optional hull inputs for a space
+  `S` contain only `S` and its direct `Canonical` children (never
+  `Listed` children or non-adjacent nodes).
 - **NM-12 (Deterministic keyboard step):** `step_selection` always
   returns either `None` (only when the filtered node list is empty) or a
   valid `NodeId` present in the filtered graph.
@@ -361,6 +365,8 @@ Lives in `crates/kyubi-ui/src/workspace/network_map/`, apart from
 - **Steps (`layout.rs`).** Repulsion (Barnes–Hut, `theta` 0.9), springs,
   a pull to the middle and a pass that parts overlaps. Each kind of line
   has its own length and strength.
+- **Outlines (`regions.rs`).** A grid of points, each with the room it
+  is nearest to, and the borders followed through it (D1292).
 - **Drawing (`draw.rs`, `draw/ink.rs`).** One function for each kind of
   thing in the map. Lines and people are sprites, arcs and outlines are
   paths, everything else is quads.
@@ -390,6 +396,13 @@ now, the default of `interface.network_map.max_lines`; before, all were.
 | The same, after closing | 196 MB | 98 MB | 853 MB | 140 to 163 MB |
 
 What the drawing costs on a graphics card isn't in these numbers.
+
+With the outlines of D1292 a moving frame on the default limits held the
+interface for 22 ms, half of it for the outlines (2027-01-02, built with
+eight codegen units where the table had one). Since they are made with
+the layout's steps, with fewer points, it is 16 ms, and 9 ms of steps on
+the other thread. With a picture on every room and on 600 of 1,500
+people it is 21 ms. Resizing those pictures happens on other threads.
 
 Of what is left after closing, 21 MB is in use on the default limits and
 43 MB on the highest. All but 5 MB of that goes with the window: GPUI
@@ -442,7 +455,8 @@ registered in the command palette and usable via `kyubi-ctl do`):
 |---|---|---|
 | `network_map::Open` / `network_map::Toggle` | palette / global binding | Open or focus the active profile's Network Map panel |
 | `network_map::SelectNode` | click / `/` jump | Select a node by opaque index and open inspector |
-| `network_map::StepFocus` (`Up`/`Down`/`Left`/`Right`/`Next`/`Prev`) | arrows, `h`/`j`/`k`/`l`, `Tab` | Move keyboard selection across visible nodes |
+| `network_map::StepTowards` | arrows, `j`/`k` | Select the nearest node that way (D1296) |
+| `network_map::StepNext` / `StepPrev` | `n`, `p` | Step through all nodes |
 | `network_map::OpenSelected` | `Enter` | Open selected room in target group (or prompt account when shared) |
 | `network_map::TogglePin` | `x` | Pin or unpin selected node |
 | `network_map::SetAccountFilter` | toolbar / palette | Filter to `all` or one active-profile account |
@@ -463,6 +477,14 @@ scopes):**
 - `interface.network_map.show_hierarchy`: `true` (default)
 - `interface.network_map.show_hulls`: `true` (default)
 - `interface.network_map.show_people`: `true` (default)
+- `interface.network_map.direct_chats`: `"lines"` (default) |
+  `"rooms"` | `"hidden"` (D1291)
+- `interface.network_map.talk_lines`: `true` (default; D1295)
+- `interface.network_map.node_shape`: `"type"` (default) | `"circle"`
+  (D1294)
+- `interface.network_map.node_colour`: `"own"` (default) | `"type"`
+- `interface.network_map.pictures`: `true` (default)
+- `interface.network_map.count_space_rooms`: `false` (default)
 - `interface.network_map.labels`: `"auto"` (default) | `"all"` |
   `"none"`
 - `interface.network_map.live_signals`: `true` (default; overridden to
@@ -525,19 +547,20 @@ is built names its record; the rest is planned in this order.
 1. *Built:* controls that can be typed, dragged, held and put back,
    panning that grabs no node, and "Show in network map" from the menus
    and info of rooms, spaces and people (D1293).
-2. Filters for rooms, spaces and people, with what they are connected
-   to. Direct chats as a line between two people, as rooms, or left out.
-   Replies and mentions as lines between people.
-3. Avatars on the nodes. Arrows on the lines between spaces and rooms,
-   solid where canonical and dashed where not. People sized by activity,
-   spaces by members, with their canonical children if chosen. Circles
-   for everything, with a colour for the kind of node, as another look.
-4. Outlines of spaces as a Venn diagram: also for spaces without
-   subspaces, and overlapping only around rooms that are in both. No
-   node over another. People closer to the rooms they write in more.
-5. What the audit of 2027-01-01 found in this part: the inspector lists
-   the most active people and not the lowest numbers; the arrow keys go
-   to the nearest node in their direction; `/` searches.
+2. *Built:* filters for rooms, spaces and people, with what they are
+   connected to (D1290), where the limits leave out nobody who is chosen
+   (D1298), and direct chats as a line between two people, as rooms, or
+   left out (D1291). Replies and mentions are lines between people
+   (D1295).
+3. *Built:* pictures on the nodes, people sized by activity, spaces by
+   members, with those of their rooms if chosen, and circles for
+   everything or a colour for the kind of node as other looks (D1294).
+4. *Built:* outlines of spaces as a Venn diagram, no node over another,
+   and people closer to the rooms they write in more (D1292).
+5. *Built*, from the audit of 2027-01-01: the inspector lists the most
+   active people and rooms first, and the arrow keys go to the nearest
+   node in their direction (D1296). `/` finds a node by its name
+   (D1297).
 
 ## 7. Candidate open questions
 
@@ -559,11 +582,12 @@ Not yet assigned `Q`-numbers in
    always ask which account to open it with (proposed, matching D11 /
    wrong-account safety), or remember the last account used for that
    room and offer "Open as…" in the inspector and context menu?
-4. **1-on-1 DM representation:** Should direct-message rooms appear as
-   ordinary rounded-square room nodes between your account chip and the
-   other person (consistent with Matrix's room model and dual sizing),
-   or collapse into a direct edge between your account and the person
-   with an option to expand?
+4. **1-on-1 DM representation** (answered by D1291: a line, unless the
+   user wants rooms): Should direct-message rooms appear as ordinary
+   rounded-square room nodes between your account chip and the other
+   person (consistent with Matrix's room model and dual sizing), or
+   collapse into a direct edge between your account and the person with
+   an option to expand?
 5. **Persisting pinned positions:** Should manually pinned node
    coordinates save per profile inside sealed `session/windows.enc`
    (D32, never writing room IDs in plain text), or stay session-only and

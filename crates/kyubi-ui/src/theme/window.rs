@@ -33,6 +33,9 @@ use crate::os_window::SystemWindow;
 /// sees it repeat.
 const TILE: u32 = 256;
 
+/// How many percent of its colour a menu over a blur has, where nobody says.
+const MENU_OVER_BLUR: u8 = 60;
+
 /// A part of the window, for how opaque it is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Place {
@@ -96,6 +99,9 @@ pub(crate) struct Made {
     /// How many percent of [`Tokens::surface`] cover the bar under the tab
     /// that is shown.
     tab: u8,
+    /// How many percent of [`Tokens::overlay`] cover the blur behind a menu
+    /// in a window of its own, where there is one (D1225).
+    menu: Option<u8>,
 }
 
 impl Made {
@@ -119,6 +125,7 @@ impl Made {
         on_background: ANYTHING,
         under_cards: ANYTHING,
         tab: 100,
+        menu: None,
     };
 
     /// Whether anything shows through some part of the window: what is
@@ -342,10 +349,33 @@ impl Tokens {
         made.panel = covered(panel_opacity(parts, false, false, menus), behind);
         // Any message or picture can lie under these two.
         made.over = covered(panel_opacity(parts, false, true, menus), ANYTHING);
+        // The blur behind a menu of its own window is no wish of the user's,
+        // so what the system says of transparency counts.
+        let blurred = Wanted {
+            effect: Effect::Acrylic,
+            own: false,
+            in_high_contrast: wanted.in_high_contrast,
+        };
+        let lifted = window_effect(blurred, high, false, making.menus.transparency, can);
+        made.menu = (lifted == Drawn::Blur).then(|| {
+            let opacity = wanted
+                .overlays_opacity
+                .get()
+                .map_or(MENU_OVER_BLUR, percent);
+            reading.cover(to_rgb(self.overlay), opacity, ANYTHING)
+        });
         self.overlay.a = f32::from(reading.cover(to_rgb(self.overlay), menus, ANYTHING)) / 100.;
         self.made = made.seen_with(grounds);
         self.cover_cards(parts.cards, &reading);
         self
+    }
+
+    /// The ground of a menu in a window of its own, and whether the blur
+    /// behind it is seen (D1225).
+    pub(crate) fn menu_sheet(&self) -> (Hsla, bool) {
+        let cover = self.made.menu.unwrap_or(100);
+        let a = f32::from(cover) / 100.;
+        (Hsla { a, ..self.overlay }, cover < 100)
     }
 
     /// The contrast that text needs.

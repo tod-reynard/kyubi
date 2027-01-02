@@ -71,7 +71,7 @@ mod tests {
     use tokio::net::TcpListener;
     use tokio::time::Instant;
 
-    use super::{ANSWER_WITHIN, ANSWER_WITHIN_OVER_TOR, EVERY, answer_within, pinging, with_pings};
+    use super::{ANSWER_WITHIN, ANSWER_WITHIN_OVER_TOR, EVERY, answer_within, pinging};
     use crate::cleartext_http2;
 
     const DATA: u8 = 0;
@@ -124,9 +124,9 @@ mod tests {
                 HEADERS => {
                     // `:status: 200` from HPACK's static table, then an empty
                     // body that ends the stream.
+                    since = Instant::now();
                     send(&mut socket, HEADERS, 4, stream, &[0x88]).await;
                     send(&mut socket, DATA, 1, stream, &[]).await;
-                    since = Instant::now();
                 }
                 PING if flags & ACK == 0 => {
                     pings.push(since.elapsed());
@@ -140,14 +140,24 @@ mod tests {
         (pings, since.elapsed())
     }
 
+    /// How many times as fast as it says everything here runs. It runs by the
+    /// real clock: a paused one jumps to the next timer while the kernel
+    /// still carries bytes between the two ends, which on macOS made pings
+    /// come half a minute late (B1523).
+    const SPEED: u32 = 10;
+
     /// What a server sees of an idle client on `route` that it answers two
     /// pings of.
     async fn seen(route: Route) -> (Vec<Duration>, Duration) {
         let listener = TcpListener::bind("127.0.0.1:0").await.expect("a port");
         let url = format!("http://{}/", listener.local_addr().expect("an address"));
-        let client = with_pings(cleartext_http2(), route)
-            .build()
-            .expect("a client");
+        let client = pinging(
+            cleartext_http2(),
+            EVERY / SPEED,
+            answer_within(route) / SPEED,
+        )
+        .build()
+        .expect("a client");
         let server = tokio::spawn(serve(listener, 2));
         let answer = client.get(url).send().await.expect("an answer");
         assert!(answer.bytes().await.expect("a body").is_empty());
@@ -156,28 +166,34 @@ mod tests {
         seen
     }
 
-    fn about(seen: Duration, expected: Duration) -> bool {
-        seen.abs_diff(expected) < Duration::from_millis(500)
+    /// Checks the pings on `route`, whose answer may take `within`. A busy
+    /// machine makes each step late and none early, so the lower bounds are
+    /// exact, each counted from what the client had to hear before. The upper
+    /// one tells the wait of one route from the other's.
+    async fn pinged_and_closed(route: Route, within: Duration) {
+        let (pings, closed) = seen(route).await;
+        let [first, second, third] = pings[..] else {
+            panic!("{pings:?}")
+        };
+        let (every, within) = (EVERY / SPEED, within / SPEED);
+        assert!(first >= every, "{pings:?}");
+        assert!(second >= first + every, "{pings:?}");
+        assert!(third >= second + every, "{pings:?}");
+        assert!(closed >= second + every + within, "{pings:?} {closed:?}");
+        assert!(closed < third + within * 2, "{pings:?} {closed:?}");
     }
 
     /// D1170: an idle connection is pinged every ten seconds on every route,
     /// as matrix-sdk's own client pings it, and one that no longer answers is
     /// closed: after thirty seconds, over Tor after sixty.
-    #[tokio::test(start_paused = true)]
+    #[tokio::test]
     async fn an_idle_connection_is_pinged_and_closed_once_it_is_dead() {
-        for (route, within) in [
-            (Route::Direct, ANSWER_WITHIN),
-            (Route::UserProxy, ANSWER_WITHIN),
-            (Route::Tor(Slot::Account), ANSWER_WITHIN_OVER_TOR),
-            (Route::Tor(Slot::Throwaway), ANSWER_WITHIN_OVER_TOR),
-        ] {
-            let (pings, closed) = seen(route).await;
-            assert_eq!(pings.len(), 3, "{pings:?}");
-            for (ping, at) in pings.iter().zip([EVERY, EVERY * 2, EVERY * 3]) {
-                assert!(about(*ping, at), "{pings:?}");
-            }
-            assert!(about(closed, EVERY * 3 + within), "{closed:?}");
-        }
+        tokio::join!(
+            pinged_and_closed(Route::Direct, ANSWER_WITHIN),
+            pinged_and_closed(Route::UserProxy, ANSWER_WITHIN),
+            pinged_and_closed(Route::Tor(Slot::Account), ANSWER_WITHIN_OVER_TOR),
+            pinged_and_closed(Route::Tor(Slot::Throwaway), ANSWER_WITHIN_OVER_TOR),
+        );
     }
 
     /// How much a homeserver lets a client send ahead of what it has read:
@@ -187,8 +203,8 @@ mod tests {
     /// Reads one upload at `rate` bytes a second, as a slow line would bring
     /// it, and answers pings when it comes to them. Says how much it read.
     ///
-    /// The line is a queue in memory: the kernel's timers know nothing of the
-    /// paused clock, so its buffers must not fill.
+    /// The line is a queue in memory, so that only `rate` and the window slow
+    /// the client down, and not the kernel's buffers, which differ.
     async fn read_slowly(listener: TcpListener, rate: u32) -> usize {
         const WINDOW_UPDATE: u8 = 8;
         let (socket, _) = listener.accept().await.expect("a connection");
@@ -231,16 +247,14 @@ mod tests {
     }
 
     /// Whether an upload of 3 MiB ends well on a line of `rate` bytes a
-    /// second, if the answer to a ping may take `within`. All of it runs ten
-    /// times as fast as it says, and by the real clock: with a paused one,
-    /// time passes while the kernel still carries bytes.
+    /// second, if the answer to a ping may take `within`.
     async fn uploads(rate: u32, within: Duration) -> bool {
         let listener = TcpListener::bind("127.0.0.1:0").await.expect("a port");
         let url = format!("http://{}/", listener.local_addr().expect("an address"));
-        let client = pinging(cleartext_http2(), EVERY / 10, within / 10)
+        let client = pinging(cleartext_http2(), EVERY / SPEED, within / SPEED)
             .build()
             .expect("a client");
-        let server = tokio::spawn(read_slowly(listener, rate * 10));
+        let server = tokio::spawn(read_slowly(listener, rate * SPEED));
         let size = 3 * 1024 * 1024;
         let answer = client.post(url).body(vec![0; size]).send().await;
         let whole = answer.is_ok();

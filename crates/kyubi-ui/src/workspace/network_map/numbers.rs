@@ -27,9 +27,10 @@ use kyubi_core::map_controls::{kept_within, number_at, place_of, stepped};
 use kyubi_core::navigator::Step;
 
 use super::actions::{
-    ApplyNumber, CancelNumber, EditNumber, LeaveNumbers, NextNumber, NumberArg, PrevNumber,
-    ResetForces, ResetLimits, ResetNumber, SelectNumber, SetNumber, StepNumber,
+    ApplyNumber, CancelNumber, ClearFilter, EditNumber, LeaveNumbers, NextNumber, NumberArg,
+    PrevNumber, ResetForces, ResetLimits, ResetNumber, SelectNumber, SetNumber, StepNumber,
 };
+use super::filter::USUAL_STEPS;
 use super::sim::ForceConfig;
 use crate::a11y::Pressable as _;
 use crate::actions::ActivatePanel;
@@ -53,6 +54,7 @@ enum Unit {
     People,
     Percent,
     Pixels,
+    Steps,
 }
 
 /// What a number of the controls is.
@@ -69,7 +71,8 @@ struct Facts {
 
 impl NumberArg {
     /// The numbers, in the order of the controls.
-    pub(super) const ALL: [Self; 7] = [
+    pub(super) const ALL: [Self; 8] = [
+        Self::Connections,
         Self::PeoplePerRoom,
         Self::PeopleTotal,
         Self::CenterForce,
@@ -78,6 +81,7 @@ impl NumberArg {
         Self::LinkDistance,
         Self::NodeSpacing,
     ];
+    const FILTER: [Self; 1] = [Self::Connections];
     const LIMITS: [Self; 2] = [Self::PeoplePerRoom, Self::PeopleTotal];
     const FORCES: [Self; 5] = [
         Self::CenterForce,
@@ -89,6 +93,7 @@ impl NumberArg {
 
     const fn facts(self) -> Facts {
         let (title, slug, [least, most], unit) = match self {
+            Self::Connections => ("Connections", "filter.steps", [0, 5], Unit::Steps),
             Self::PeoplePerRoom => ("Per room", "cap.room", [0, 5000], Unit::People),
             Self::PeopleTotal => ("Total shown", "cap.total", [0, 20_000], Unit::People),
             Self::CenterForce => ("Center force", "force.center", [0, 600], Unit::Percent),
@@ -120,7 +125,7 @@ impl NumberArg {
     /// `n` of this, as the controls write it.
     fn text(self, n: u32) -> String {
         match self.facts().unit {
-            Unit::People => n.to_string(),
+            Unit::People | Unit::Steps => n.to_string(),
             Unit::Percent => format!("{n}%"),
             Unit::Pixels => format!("{n} px"),
         }
@@ -132,7 +137,7 @@ impl NumberArg {
 fn read(text: &str, unit: Unit) -> Option<u32> {
     let text = text.trim();
     let text = match unit {
-        Unit::People => Some(text),
+        Unit::People | Unit::Steps => Some(text),
         Unit::Percent => text.strip_suffix('%'),
         Unit::Pixels => text.strip_suffix("px"),
     }
@@ -261,6 +266,7 @@ impl Workspace {
         let (now, usual) = (nm.force_config(), ForceConfig::default());
         let people = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
         match number {
+            NumberArg::Connections => nm.choice.steps,
             NumberArg::PeoplePerRoom => people(nm.max_people_per_room),
             NumberArg::PeopleTotal => people(nm.max_people_total),
             NumberArg::CenterForce => in_percent(now.center_strength, usual.center_strength),
@@ -275,6 +281,7 @@ impl Workspace {
     /// and the strength the forces were made for.
     fn usual_map_number(&self, number: NumberArg, cx: &App) -> u32 {
         match number {
+            NumberArg::Connections => USUAL_STEPS,
             NumberArg::PeoplePerRoom => self.network_map_settings(cx).max_people_per_room.get(),
             NumberArg::PeopleTotal => self.network_map_settings(cx).max_people_total.get(),
             NumberArg::NodeSpacing => in_percent(ForceConfig::default().collide_padding, 100.),
@@ -297,6 +304,7 @@ impl Workspace {
         let usual = ForceConfig::default();
         let mut forces = self.network_map.force_config();
         match number {
+            NumberArg::Connections => self.network_map.choice.steps = to,
             NumberArg::PeoplePerRoom => self.network_map.max_people_per_room = people,
             NumberArg::PeopleTotal => self.network_map.max_people_total = people,
             NumberArg::CenterForce => forces.center_strength = of_usual(to, usual.center_strength),
@@ -305,7 +313,7 @@ impl Workspace {
             NumberArg::LinkDistance => forces.link_distance = of_usual(to, usual.link_distance),
             NumberArg::NodeSpacing => forces.collide_padding = of_usual(to, 100.),
         }
-        if NumberArg::LIMITS.contains(&number) {
+        if NumberArg::LIMITS.contains(&number) || NumberArg::FILTER.contains(&number) {
             self.map_limit_changed(cx);
         } else {
             self.network_map.sim.set_force_config(forces);
@@ -468,11 +476,14 @@ impl Workspace {
         panel: PanelId,
         cx: &App,
     ) -> Option<FocusHandle> {
+        if self.panel_kind(panel) != PanelKind::View(ViewKind::NetworkMap) {
+            return None;
+        }
+        if let Some(find) = self.map_find_handle(cx) {
+            return Some(find);
+        }
         let numbers = &self.network_map.numbers;
-        if !numbers.typed
-            || !self.network_map.controls_open
-            || self.panel_kind(panel) != PanelKind::View(ViewKind::NetworkMap)
-        {
+        if !numbers.typed || !self.network_map.controls_open {
             return None;
         }
         Some(numbers.typing.as_ref()?.input.read(cx).focus_handle(cx))
@@ -510,8 +521,14 @@ impl Workspace {
         p: u64,
         base: &str,
         cx: &Context<'_, Self>,
-    ) -> [AnyElement; 2] {
+    ) -> [AnyElement; 3] {
         [
+            (
+                "Filter",
+                "filter",
+                &NumberArg::FILTER[..],
+                Box::new(ClearFilter) as Box<dyn Action>,
+            ),
             (
                 "People limits",
                 "limits",
@@ -528,7 +545,8 @@ impl Workspace {
         .map(|(title, slug, numbers, reset)| {
             let changed = numbers
                 .iter()
-                .any(|number| self.map_number(*number) != self.usual_map_number(*number, cx));
+                .any(|number| self.map_number(*number) != self.usual_map_number(*number, cx))
+                || (slug == "filter" && self.network_map.choice.narrows());
             let rows: Vec<_> = numbers
                 .iter()
                 .map(|number| self.render_map_number(p, base, *number, cx))

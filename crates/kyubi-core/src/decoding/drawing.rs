@@ -938,6 +938,15 @@ proof fn lemma_declared_so(declared: Seq<char>, from: int, to: int, end: int)
     lemma_type_parts(declared, from, to, end);
 }
 
+/// DS-7. What a type declares in the words of TF-3, for component 232 (SG-7).
+pub(crate) proof fn lemma_drawing_type(declared: Seq<char>)
+    ensures
+        spec_declares_drawing(declared) <==> spec_folded(
+            spec_without_last_spaces(spec_without_first_spaces(spec_before_parameters(declared))),
+        ) == "image/svg+xml"@,
+{
+}
+
 /// DS-7, in values: the type as it is and in capitals, with parameters and with
 /// spaces about it; and what is none: no type, others that are near it, a type
 /// after a semicolon or with another before or behind it, a tab for a space, a

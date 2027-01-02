@@ -2235,10 +2235,10 @@ messages that would have notified, and each opens where it stands.
 bottom dock, and the button in the [status bar](#the-status-bar) shows
 it there and puts it away again.
 
-- **The tabs** are Notifications, Invites and Requests (D437, D1080),
-  each with the number that waits on it where any does. Each comes back
-  as it was left, with its filter and its selected row.
-- **The head** of Notifications also holds the filters (All, Mentions,
+- **The tabs** are Messages, Invites, Requests and Removals (D437,
+  D1080, D1247), each with the number that waits on it where any does.
+  Each comes back as it was left, with its filter and its selected row.
+- **The head** of Messages also holds the filters (All, Mentions,
   Direct, Threads), "Show read" and "Mark all read", on a line of their
   own where the panel is narrow. Marking twenty rooms or more, or one
   that takes more than five seconds, is a [background task](#tasks)
@@ -2247,9 +2247,8 @@ it there and puts it away again.
 - **A group** is one (account, room). Its line shows the account's
   marker, the room's avatar and name, `@` with the number of unread
   mentions, the number of unread messages, and a button that marks it
-  read. Where none of its messages is held, as after a restart, the line
-  also shows the room's latest message, with its sender as the navigator
-  names them (D452).
+  read. Where none of its messages is held, as after a restart, only the
+  row about those that are not loaded stands under it (D1244).
 - **A message** under it is one line: the sender's name, "In a thread"
   where it is in one, its text and its time. One that mentions the user
   has the mention's colour at its edge. A message with a spoiler shows
@@ -2259,13 +2258,17 @@ it there and puts it away again.
 - **"Show 12 more"** stands under the fifth message of a room that has
   more, and shows them all. Used again, it shows five. `e` does the same
   for the selected row's room.
-- **"There may be older unread messages"** stands last under a room that
-  was not looked through back to where the user stopped reading (D434),
-  where its account counts messages there that notify (D1145), and looks
-  further back when used; `o` does so for the selected row's room. It
-  goes once the room was read past that point. It also stands under a
-  room whose mute has just ended, if messages may have waited there
-  since before kyubi started.
+- **"3 unread messages not loaded. Look for them"** stands last under a
+  room that was not looked through back to where the user stopped
+  reading (D434), where its account counts more messages that notify
+  than it has heard (D1145, D1244), and looks further back when used;
+  `o` does so for the selected row's room. It goes once the room was
+  read past that point. It also stands under a room whose mute has just
+  ended, if messages waited there since before kyubi started.
+- **"12 rooms were not checked further back"** is the last line of the
+  tab, for the rooms of which nothing is known to be missing (D1244).
+  "Check them", or `O`, looks through them one after another as a
+  [background task](#tasks), which can be paused and cancelled.
 - **An invitation** is a line on the Invites tab, the latest first. It
   opens its page (D280), and has buttons to accept and to decline; `a`
   and `d` do so for the selected one, and `shift-d` declines it with a
@@ -2276,7 +2279,10 @@ it there and puts it away again.
   account. Where several accounts are live, the row says in bold which
   one is invited. If the list has moved under the selection since it was
   drawn, the answer is refused. Invitations of a muted account, and to a
-  muted room, are listed and not counted.
+  muted room, are listed and not counted. One from somebody the account
+  has a direct chat with brings a desktop notification, which opens this
+  tab; `notifications.messages.invites` chooses everybody or nobody
+  (D1248).
 - **A request to join** is a row on the Requests tab (D742, D1080), for
   each person who asks to join a room that an account of the profile may
   let them into, turn them down from or ban them from. It shows their
@@ -2292,6 +2298,11 @@ it there and puts it away again.
   `u` shows their profile, and `p`, `v` and `s` show the room. A room
   that several accounts are in stands once, under the account that may
   do the most there. Those of a muted room are listed and counted.
+  `notifications.messages.requests` turns their desktop notifications
+  off (D1248).
+- **The Removals tab** (D1247) has what others did to the user: the next
+  three. Its head has "Show read" and "Mark all read", which asks
+  nothing first, since nothing is sent.
 - **Being removed from a room, or banned from it** (D438) is a line
   under the room's heading, drawn as a mention and counted as one: who
   did it, the reason in quotes or that none was given, and when. It
@@ -2300,31 +2311,30 @@ it there and puts it away again.
   room it is listed and raises no desktop notification.
 - **Bans from rooms one was never in** (D439) ask for nothing: they are
   in no number, raise no notification and are no mention. One folded
-  line at the end of "All" says "Banned from 12 other rooms". A click,
+  line at the end of the tab says "Banned from 12 other rooms". A click,
   `enter`, `b` or the palette opens it in place, and it lists each room,
   who, the reason and when, the latest first. A room without a known
   name is drawn by its ID. The button on the line, or `shift-r`, marks
   them read, and the line is gone until another such ban comes; "Show
-  read" lists them all. "Mark all read" covers them, and asks nothing
-  first where nothing else is unread. An entry opens the room's panel,
-  which asks the homeserver for nothing and has the bar below, with
-  "Join" once the ban was lifted.
+  read" lists them all. "Mark all read" covers them. An entry opens the
+  room's panel, which asks the homeserver for nothing and has the bar
+  below, with "Join" once the ban was lifted.
 - **A message of the user's own that somebody else deleted** (D1081) is
   a line under its room's heading, in the numbers as an unread message
   is and no mention: "Kenji deleted your message", or "Kenji deleted 12
   of your messages" for what one person deleted one after another for
   one reason, then the reason in quotes or that none was given. It is
-  under "All" and "Direct", in a muted room too, and raises no desktop
-  notification. Opening it goes to where the newest of the messages
-  stood, or where the room draws no line for it to the message after
-  that place (before it where none is after), and marks the line read; a
-  look at it (`p`) does not. "Mark read" on its room in the inbox and
-  "Mark all read" cover it, send nothing for it, and ask nothing first
-  where nothing else is unread; marking the room read from its timeline
-  leaves it. "Next unread" passes it by. It shows no deletion in a room
-  where `messages.timeline.show_deleted_messages` is `none`, none of a
-  message this computer had no copy of, and one from while kyubi was
-  closed only as far back as kyubi looks through the room after a start.
+  listed in a muted room too, and raises no desktop notification.
+  Opening it goes to where the newest of the messages stood, or where
+  the room draws no line for it to the message after that place (before
+  it where none is after), and marks the line read; a look at it (`p`)
+  does not. "Mark read" on its room in the inbox and "Mark all read" on
+  this tab cover it and send nothing for it; marking the room read from
+  its timeline leaves it. "Next unread" passes it by. It shows no
+  deletion in a room where `messages.timeline.show_deleted_messages` is
+  `none`, none of a message this computer had no copy of, and one from
+  while kyubi was closed only as far back as kyubi looks through the
+  room after a start.
 - **Order.** Rooms with an unread mention, then the other rooms with
   unread messages, then those listed only for read messages; the latest
   first in each, by the newest message listed, and in a room the newest
@@ -2515,7 +2525,7 @@ bottom dock, and the button in the [status bar](#the-status-bar) or
   save of several of a room's settings, and a message to several rooms.
   So is marking twenty rooms read or more (D1082). After five seconds:
   an act on one person or room, marking fewer rooms read, a file that is
-  fetched to be saved, a room's images that load, and the
+  sent, or fetched to be saved, a room's images that load, and the
   [fetching of old messages](#fetching-old-messages). These numbers, the
   five seconds and how many ended tasks stay are settings of the
   profile, `interface.tasks.*`, and a file can be kept off the list by
@@ -2527,8 +2537,32 @@ bottom dock, and the button in the [status bar](#the-status-bar) or
 - **A task** is one line: what it does, how it stands, a bar with how
   far it is, and its buttons. It says when the homeserver asked for a
   pause and counts down, and what was done, not done and not sent. An
-  image or a file has no bar, only how long it has been loading, since
-  the SDK does not tell how much has come.
+  image, or a file that is fetched, has no bar, only how long it has
+  been loading, since the SDK does not tell how much has come.
+- **A file that is sent** says "3.2 MB of 8.1 MB sent". It can be
+  cancelled, which takes its whole message back. It can't be paused,
+  since the messages behind it in its room would wait too. One that was
+  not sent says why, and its room asks what to do with it. A file that
+  an earlier start left in the queue is listed again
+  ([D1365](architecture.md#decision-records)).
+- **What nobody can stop** is listed once it is slow, without buttons
+  ([D1366](architecture.md#decision-records)): an account that is
+  removed, with the step it is at; Kyubi's own Tor that starts, with its
+  percentage, where an account of the window uses it; the setting up of
+  recovery, with how many room keys are saved; and the keys of older
+  messages that are fetched once a recovery key was typed in. The
+  account can be used meanwhile
+  ([D1368](architecture.md#decision-records)).
+- **What the user waits for on screen** is listed once it is slow, one
+  line for all of a kind in an account: the messages of rooms that open
+  or are read further back, a search in older messages, and a room that
+  is joined ([D1367](architecture.md#decision-records)).
+- **The check of the account's older photos** is listed in the same way,
+  with how many are left to download, and can be cancelled. A file that
+  is fetched to be forwarded can too, and then no review opens.
+- **Leaving a space with its rooms** is one task, whose steps are the
+  rooms and then the space. A room that could not be left does not stop
+  the others.
 - **A step** is one person, room or setting of a task. The arrow, `l` or
   `enter` lists them under it, each with what came of it and why.
 - **Pausing and cancelling take effect between two requests.** Until the
@@ -3096,10 +3130,11 @@ rooms are a tree.
   number counts the messages that notify at the room's level (D1145):
   all of them at "All messages", mentions and keywords otherwise, and
   replies in threads with them (D1240). It has the mentions' colour
-  while one of them is a mention. Otherwise it has the colour of the dot
-  that would stand there, or always the mentions' with
-  `appearance.colours.unread_counts` at `mention` (D1146). A room with
-  nothing but other unread messages has a dot, in the room's colour
+  while one of them is a mention, and in a direct chat always, unless
+  `appearance.colours.direct_counts` is `same` (D1245). Otherwise it has
+  the colour of the dot that would stand there, or always the mentions'
+  with `appearance.colours.unread_counts` at `mention` (D1146). A room
+  with nothing but other unread messages has a dot, in the room's colour
   (`room_list_unread`), unless its level is "Mentions and keywords, no
   unread dot". A room at "Mute" has neither.
 - **The icon for how much a room notifies** (D507, built 2026-12-26)
@@ -3121,8 +3156,9 @@ rooms are a tree.
   room that is muted for a while is left out (D1240).
 - **An account on the rail** has the number of what notifies in all its
   rooms at the top right of its picture, or there a dot where only other
-  messages are unread (D1241). Its tooltip says the same. The dot of an
-  open tab is at the other corner.
+  messages are unread (D1241). Its tooltip says the same. With
+  `interface.navigator.open_account_dot` an account with an open tab has
+  a small square on the left of its picture (D1246).
 - **Folds** are the user's, per account, and last until kyubi quits.
 - **Who wrote a room's latest message** stands before it, in a direct
   room too. The name takes at most two fifths of the line, and a list
@@ -3861,19 +3897,22 @@ The inbox ([The inbox](#the-inbox), D430), beside the keys of
 | `i` | the same, and go to the room's composer, as a click does (`notifications::WriteSelected`, D205) |
 | `p` | show the row's room as a preview and stay here (`notifications::PreviewSelected`) |
 | `v` / `s` | open it in a split to the right or below (`notifications::SplitSelected {direction}`) |
+| `w` | open the row's message in another account that has it, by default the first (`notifications::OpenAs {account}`, D1249) |
 | `shift-r` | mark the row's room read, through its own account (`notifications::MarkRead`, D431) |
+| `m` | mark the row's room read for its account only, where others have its messages too (`notifications::MarkReadAlone {room}`, D1249) |
 | `shift-a` | mark every unread room the filter shows as read, after a question (`notifications::MarkAllRead`, D431) |
 | `e` | list all messages of the row's room, or the newest five again (`notifications::ShowMore`) |
 | `b` | show or hide the bans from rooms one was never in (`notifications::ToggleBans`, D439) |
-| `o` | look further back for older unread messages of the row's room (`notifications::LookFurther`, D434) |
+| `o` | look for the unread messages of the row's room that are not loaded (`notifications::LookFurther`, D434, D1244) |
+| `O` | look through every room that was not checked further back, as a background task (`notifications::CheckRooms`, D1244) |
 | `]` / `[` | the next or previous tab, and round (`notifications::NextTab`, `PrevTab`; `notifications::SetTab {tab}`, which also opens the inbox; D437) |
-| `}` / `{` | on the Notifications tab, the next or previous filter, and round (`notifications::NextFilter`, `PrevFilter`; `notifications::SetFilter {filter}`, which also shows that tab) |
+| `}` / `{` | on the Messages tab, the next or previous filter, and round (`notifications::NextFilter`, `PrevFilter`; `notifications::SetFilter {filter}`, which also shows that tab) |
 | `a`, `secondary-enter` / `d`, `secondary-backspace` | on the Invites tab, accept or decline the selected invitation (`room::AcceptInvitation`, `DeclineInvitation`, D280) |
 | `shift-d`, `secondary-shift-backspace` | on the Invites tab, decline the selected invitation with a reason, after a question under the tabs (`room::DeclineWithReason`, D463) |
 | `a`, `secondary-enter` | on the Requests tab, let the selected person in (`notifications::LetIn`, D1080) |
 | `d`, `secondary-backspace` / `shift-b` | on the Requests tab, turn the selected person down or ban them, after a question that takes a reason (`notifications::TurnDown`, `BanAsker`) |
 | `u` / `shift-u` | on the Requests tab, show the selected person's profile, or to the right (`person::Open`, `person::OpenRight`) |
-| `r` | on the Notifications tab, show or hide the messages already read (`notifications::ToggleRead`) |
+| `r` | on the Messages and the Removals tab, show or hide what was already read (`notifications::ToggleRead`) |
 
 #### PrivacyDashboard
 
@@ -4473,6 +4512,9 @@ answered by a test on 2026-12-14;
 | `secondary-l` | `Composer` | open the dialog that drafts a poll, or close it and keep the draft (`composer::TogglePoll`, D1050); in a room, where polls are offered |
 | `secondary-v` | `Input` (gpui-base default) | paste; in a composer, formatted text [as Markdown](#pasting-into-the-composer) |
 | `secondary-shift-v` | `Input` | paste as plain text (`composer::PastePlain`, D1331); in every text input |
+| `secondary-.` | `Composer` | the menu of the [misspelled word](#spelling) at the caret, or else of the last one before it, or else of the next (`composer::SuggestSpelling`, D1386); `z =` too in Vim's Normal mode |
+| `f7` / `shift-f7` | `Composer` | the next / previous misspelled word, around the end (`composer::NextMisspelling`, `PreviousMisspelling`); `] s` and `[ s` too in Vim's Normal mode |
+| `z g` | `Composer`, in Vim's Normal mode | add the word that `z =` is of to your dictionary (`composer::AddToDictionary`) |
 | `alt-o` (`ctrl-alt-o` on macOS) | `Composer` | go to the message that the reply answers (`composer::GoToReplied`, [D1251](architecture.md#decision-records)) |
 | `alt-i` (`ctrl-alt-i` on macOS) | `Composer` | have the reply notify the person it answers, or not (`composer::ToggleReplyBell`, [D695](architecture.md#decision-records)) |
 | `secondary-shift-a` | `Composer` | send as (`composer::SwitchAccount`): replace this panel, in place, with the same room seen through the next local account that has joined it, or focus that account's panel if one is open ([accounts-and-crypto.md](accounts-and-crypto.md#choosing-send-as)); the layout edit is `replace_context` |
@@ -4483,6 +4525,16 @@ answered by a test on 2026-12-14;
 `escape` and `k`, and in `standard` `up` and `f6`. That keeps the
 composer from being a keyboard trap (WCAG 2.2 SC 2.1.2,
 <https://www.w3.org/TR/WCAG22/#no-keyboard-trap>).
+
+#### Dictionary
+
+Your dictionary, open above a composer ([Spelling](#spelling)).
+
+| Keys | Predicate | Action |
+|---|---|---|
+| `enter` | `Dictionary > Input` | the next line, for another word |
+| `secondary-enter` | `Dictionary > Input` | save the words (`dictionary::Save`) |
+| `escape` | `Dictionary > Input` | close it and keep the words it had (`dictionary::Close`) |
 
 #### ThreadPanel
 
@@ -6066,6 +6118,38 @@ mouse must reach by itself, is in
 | Double-click a room in the list | `shift-enter` in the navigator or the quick switcher |
 | Click an entry of the quick switcher, with `shift`, `secondary` or both | `enter` with the same modifiers |
 
+### Spelling
+
+**Decided** ([D1382 to D1386](architecture.md#decision-records)), built
+on 2027-01-02 (`kyubi-ui` `workspace/spelling.rs`, `own_words.rs`).
+
+A misspelled word in a composer has a wave under it, in the colour of
+what is wrong. The word being typed has none until the caret leaves its
+end. Names that were mentioned, links, code, markup, commands, and what
+looks like a name of a program, a file or a number have none
+([verification.md §233](verification.md#233-spell-checking)).
+
+- **With the mouse**, a right click on the word opens the composer's
+  menu with up to five words first. A click on one replaces the word,
+  which `secondary-z` takes back in one step. "Add to your dictionary"
+  is below them.
+- **With the keys**, `f7` goes from one to the next and `secondary-.`
+  opens the same menu, where `enter` takes the first word. The word that
+  the menu is of has a background while it is open.
+- **"Your dictionary…"** is in the same menu, and in the palette as
+  "Open your dictionary". It lists the words you added, one a line, to
+  change as any text. A word added in small letters is right at the
+  start of a sentence too. The words are the profile's and are saved
+  sealed (D1385).
+- **Languages** are a setting, down to a room
+  ([configuration.md](configuration.md)): with two set, a word is right
+  if either has it, and their suggestions take turns. A language without
+  a dictionary is named in the menu.
+- **Nothing that is written leaves the computer**, and the system's own
+  checker is not asked. Words are looked up away from the window's
+  thread, so typing never waits; a word is marked a moment after it is
+  typed.
+
 ### Context menus
 
 **Decided** ([D161](architecture.md#decision-records)), built on
@@ -6097,7 +6181,7 @@ names the subject by its per-process key and `at` a place in the window.
 | A task, or one of its steps | show or hide the steps, or open the room; pause, go on, try again, cancel, take off the list |
 | The status bar | hide or show the keys, the log button, the tasks button, the accounts; keep messages; hide the bar |
 | A member | show profile, show it to the right; open direct chat, verify |
-| The composer of a room or a thread | insert an emoji, attach a file, create a poll (in a room), send to several rooms |
+| The composer of a room or a thread | on a [misspelled word](#spelling), up to five words to put in its place, add to your dictionary, your dictionary; insert an emoji, attach a file, create a poll (in a room), send to several rooms |
 | The log, by a right click on a record or its "More" button (built 2026-12-23) | on a record: copy, copy redacted, show or hide its fields; by the button: follow the newest record or stop; both: select all; show errors only, warnings and errors, info, debug or every level; only the account used last; change what is logged, log as this run started |
 | A row of the account manager | what its account has on the rail |
 | Kyubi as a whole, by the mark in the window bar (D810; a click opens it too) | search the rooms of the focused account; new tab, reopen closed tab; do not disturb; zoom in, out, reset; layouts, reset the layout; inbox, accounts, settings, log, show the status bar while it is hidden; protect Kyubi with a passphrase, or lock it (D991); quit |
@@ -6441,11 +6525,16 @@ selected in the navigator.
 - **The levels** stand in the same dialog, each with a line that says
   what it does: "Default", "All messages", "Mentions and keywords",
   "Mentions and keywords, no unread dot" and "Mute". The one the room or
-  space has is ticked and selected. The text above them says where the
-  level in force comes from while the room has none of its own, and the
-  last button opens that setting. `notifications::SetLevel` sets a level
-  at once: `{ "level": "mentions" }`, and with `"space": true` for the
-  space whose tab the navigator shows.
+  space has is ticked and selected. So is a level that another app set
+  for the room, which says so and is not shown as the default (D1444).
+  "Default" always names the level that it stands for. Choosing it in a
+  room where another app set a level leaves that one behind, in kyubi
+  alone, and "As another app set it" then stands under the levels as the
+  way back. The text above them says where the level in force comes from
+  while the room has none of its own, and the last button opens that
+  setting. `notifications::SetLevel` sets a level at once:
+  `{ "level": "mentions" }`, `"default"` or `"other_app"` among them,
+  and with `"space": true` for the space whose tab the navigator shows.
 - **"@room counts as a mention"** is a checkbox under the levels, ticked
   unless the room or what it follows says otherwise. `enter` or a press
   changes it, and the dialog stays open. Without the tick a message to
@@ -7068,6 +7157,15 @@ panel and an event panel. What a bot has to send is in
   the file has HTML in it.
 - **The SVG of an image message** has the same place, ground, edge and
   words, and no code to show.
+- **An SVG that was sent as a file**
+  ([D1376](architecture.md#decision-records), built 2027-01-02) keeps
+  its [card](#files-in-messages), and is drawn under it by the same
+  rules. Under the drawing stands "Show text", and under the text "Show
+  drawing"; `g z` does either. One that waits for a click or failed
+  shows its text and offers the drawing. One over the room's limit for
+  an SVG (`messages.media_limits.svg_mb`, 1 MB by default) says "Too
+  large to be drawn". A file is taken for an SVG by the type its event
+  declares or by a name that ends in `.svg`.
 - **As text** a drawing is the word "Drawing": in a notification, the
   navigator, the inbox, a list of pins, a reply's quote and a masked
   message. Copying gives the code.
@@ -7076,7 +7174,9 @@ panel and an event panel. What a bot has to send is in
   it are one with `.code` after that. The snapshot's row says for each
   in `rich.drawings` whether it is `loading`, `shown`, `code`, `held`,
   `failed` or `masked` (automation protocol 84). None holds a word of
-  the file.
+  the file. That of a file has `file` for `<n>`; its row says in
+  `rich.image` how the drawing is, and has a `rich.text` only while its
+  text stands.
 
 ### Custom emoji and stickers
 
@@ -7396,9 +7496,11 @@ and *Show the source* goes to its text and back.
 | `pagedown` / `pageup`, `ctrl-d` / `ctrl-u` | a page / half a page on / back |
 | `g g`, `home` / `shift-g`, `end` | the beginning / the end |
 | `y`, `secondary-shift-c` in the `standard` preset | copy the whole file (`media_viewer::CopyText`) |
-| `m`, `secondary-shift-v` in the `standard` preset | a Markdown file's source or its document (`media_viewer::ToggleSource`) |
+| `m`, `secondary-shift-v` in the `standard` preset | a Markdown file's source or its document, or an SVG file's text or its drawing (`media_viewer::ToggleSource`) |
 
-The other keys are the viewer's, but those of the zoom.
+The other keys are the viewer's, but those of the zoom. An SVG file
+opens as its drawing, with the keys of an image and this one `m`
+([D1376](architecture.md#decision-records)).
 
 - **Selecting.** A drag selects, and `secondary-c` copies the file's own
   characters, without the numbers and the breaks at the window's width.

@@ -2074,7 +2074,7 @@ is open.
 | 41 | Device display name: `initial_device_display_name` at password or SSO `/login`, the name of a dehydrated device, and renames through `PUT /devices/{deviceId}`. Part of rows 1 and 2, listed because other users can read it | the account's homeserver, which returns the name to every local user who queries the account's keys, and over federation only if it opts in | TCP | By default no name kyubi chose: none at login, and the SDK's constant "Dehydrated device" for a dehydrated device. After an OAuth login, the name the authorization server derived (MAS: from the browser and OS) unless the server lets kyubi clear it ([Q12](open-questions.md#settled-by-a-test-or-prototype)). A name the user generates or types reaches the same audience ([Device display name](#matrix-leak-controls)) | throwaway slot at login, account slot after | throwaway slot at login, account slot after | proxy | direct | none; a name only when the user sets one after the spec's warning, and an empty one only when the user takes a name away after a question ([D545](architecture.md#decision-records)), which also reads the device (`GET /devices/{deviceId}`, three times at most) | D23, [Q12](open-questions.md#settled-by-a-test-or-prototype) |
 | 42 | Interactive verification with the account's own other devices, on the user's command (since 2026-12-17): a key query for the account's own user, the request and the SAS messages as to-device messages to each device its identity has signed, then the signature uploaded and the account's secrets asked of those devices. Interactive verification with another user ([accounts-and-crypto.md](accounts-and-crypto.md#verification)): a key query for that user (`request_user_identity`, `/keys/query`); the direct room the account already shares with them, never one created for the verification: with none, the request is refused before anything else is sent (since 2026-12-13, until the wait of [D47](architecture.md#decision-records) is decided, [Q313](open-questions.md#for-the-user)), and a direct room with the user is created only by row 47's paths, a link's question or the members view's (`room::StartDm`, since 2026-12-13); an invite into that room again when the other user has left it (the SDK's `request_verification`, `/invite`); the request and the SAS messages as encrypted events in that room, with the room keys to the other user's devices as to-device messages; the upload of the user-signing signature over their master key when the SAS succeeds (`/keys/signatures/upload`); and, since 2026-12-23, one short sync request after each step of the flow, and one for a room's events from a verification message on when a room key opens one that was there before it, in any room and without the user ([D395](architecture.md#decision-records); up to nine within ten minutes for a request the SDK does not take), which tells the server that the first of those events belongs to a verification ([D394](architecture.md#decision-records)). Part of row 1, listed because it creates a lasting record between two users | the account's homeserver, which reaches the other user's homeserver over federation when that is another server (inferred) | TCP | To both homeservers: that the two users verified each other, and when. The direct room and its events outlive the verification on both servers; the signature stays on the account's homeserver, and other users cannot see it ([spec v1.19, cross-signing](https://spec.matrix.org/v1.19/client-server-api/#cross-signing)). The event contents are encrypted | account slot | account slot | proxy | direct | only on the user's request in a context, or the user's acceptance of the other user's request | P |
 | 43 | Reports ([features-and-mscs.md](features-and-mscs.md#reporting)): of a room (`POST /rooms/{roomId}/report`, MSC4151), a user (`POST /users/{userId}/report`, MSC4260) or an event (`POST /rooms/{roomId}/report/{eventId}`), each with the reason the user typed, on the stable path or the unstable one the MSC names. Part of row 1, listed because the reason is the user's own text and the report is read by people | the account's homeserver alone, never the reported room's or user's server | TCP | To the homeserver and its administrators: the reporting account, the reported room, user or event, the reason as typed, and the time. They can read a reported event's content only in an unencrypted room. The reported user and the room's members are not told. Since 2026-12-26 several messages can be reported at once (D1011): one request each, with the same reason, one after the other | account slot | account slot | proxy | direct | only when the user sends the report dialog | P |
-| 44 | Automatic read receipts and typing notices ([ui-and-keyboard.md](ui-and-keyboard.md#focus-rules)): `POST /rooms/{roomId}/receipt/{type}/{eventId}` (`m.read.private` by default, `m.read` where `privacy.activity.read_receipts` is `public`, and no request at all where it is `none` or cannot be read (D522); unthreaded, `main` or a thread root, D61), the `m.marked_unread` room account data the SDK clears when it marks a room read, and `PUT /rooms/{roomId}/typing/{userId}` while `privacy.activity.typing_notices` is on. Part of row 1, listed because each tells when the user read or typed, and only the focused panel's account may send them (D11). A room marked read by the user, in the inbox (D431), or with others selected in the navigator (D1022) or from its own messages (D521), sends one receipt, and one for each of its threads with a message in the inbox or a reply newer than the rest of the room, from its own account | the account's homeserver; a public receipt and a typing notice go on to the room's other servers over federation | TCP | To the homeserver: how far and when the account read each room or thread, and when it typed. A public receipt and a typing notice also to the room's members and their servers | account slot | account slot | proxy | direct | private receipts from the focused panel at its tail in an active window; no typing notices | P |
+| 44 | Automatic read receipts and typing notices ([ui-and-keyboard.md](ui-and-keyboard.md#focus-rules)): `POST /rooms/{roomId}/receipt/{type}/{eventId}` (also for what another account of the profile has read, always private and after a random wait, where `notifications.messages.read_together` is `private`, which it is not by default, [D1249](architecture.md#decision-records); `m.read.private` by default, `m.read` where `privacy.activity.read_receipts` is `public`, and no request at all where it is `none` or cannot be read (D522); unthreaded, `main` or a thread root, D61), the `m.marked_unread` room account data the SDK clears when it marks a room read, and `PUT /rooms/{roomId}/typing/{userId}` while `privacy.activity.typing_notices` is on. Part of row 1, listed because each tells when the user read or typed, and only the focused panel's account may send them (D11). A room marked read by the user, in the inbox (D431), or with others selected in the navigator (D1022) or from its own messages (D521), sends one receipt, and one for each of its threads with a message in the inbox or a reply newer than the rest of the room, from its own account | the account's homeserver; a public receipt and a typing notice go on to the room's other servers over federation | TCP | To the homeserver: how far and when the account read each room or thread, and when it typed. A public receipt and a typing notice also to the room's members and their servers | account slot | account slot | proxy | direct | private receipts from the focused panel at its tail in an active window; no typing notices | P |
 | 45 | Space edits ([features-and-mscs.md](features-and-mscs.md#spaces)): an `m.space.child` state event in the space, and only where the user ticked the add dialog's option an `m.space.parent` in the child (D81; until 2026-12-22 the SDK's `add_child_to_space` wrote it unasked). Part of row 1, listed because it links two rooms in the open, under the core's `SpaceAddPermit` (RL-22) or, for a removal, `SpaceEditPermit` (RL-15) | the account's homeserver, and the rooms' other servers over federation | TCP | To both rooms' members and servers: that the account linked or unlinked the child and the space, and the child's `via` servers, which name no server of the user's other accounts unless the room's address does (since 2027-01-01, D1320; for that the account's homeserver may be asked for the member list) | account slot | account slot | proxy | direct | only on the user's action | P |
 | 46 | Attachment uploads ([Metadata in content](#metadata-in-content)): the bytes `kyubi-media`'s processing step produced, or the file as the user gave it when the step left it as it is, to the account's media repository (`POST /_matrix/media/v3/upload`, encrypted on the device first in an encrypted room), then the `m.room.message` media event with its `body`, `filename` and MIME type, through the room's send queue (matrix-sdk 0.20.1 `RoomSendQueue::send_attachment`). Part of row 1, listed because it sends new content and metadata | the account's homeserver, which federates the event and serves the media to the room's members' servers on request | TCP | To the homeserver, in every room: the upload's size, its time, and that this account sent it. In an unencrypted room also the bytes, the MIME type and the event's `body` and `filename` (the neutral name, or the original name when the user kept it), which the room's members and their servers read. In an encrypted room the event's content and the file are encrypted, but the size and timing are not. The stored file outlives a redaction of the event. A long message sent as a file (since 2026-12-23, D670) is such an upload too: `message.md` or `message.txt`, with the text's beginning and the people it mentions as the caption. The upload request carries no file name (the plain upload's `filename` query parameter is not set by matrix-sdk 0.20.0's `upload_plain_media_and_thumbnail`). Before its first upload the client asks the homeserver for its media configuration (`GET /_matrix/client/v1/media/config`, or the legacy `/_matrix/media/v3/config`, for `m.upload.size`; matrix-sdk 0.20.0 `Client::load_or_fetch_max_upload_size`), once per client. Before the send the SDK keeps a copy of the bytes in its media cache and send-queue store, under the account's store key | account slot | account slot | proxy | direct | only on the user's `Send` in the review panel, or for each room the user chose after *Send to several rooms…* there (D232); for a text, on the user's answer to the question about a long message, on `/paste`, or on sending one where `writing.long_messages.send_as_file` is `automatic` | P |
 | 47 | A direct chat started from the profile view (`person::Message`, D440), or from the members view ([ui-and-keyboard.md](ui-and-keyboard.md#views), `room::StartDm`, since 2026-12-13), or from an address in the navigator's dialog (D177, since 2026-12-21), or from `/msg` (D461, since 2026-12-23): when the account has no joined direct room with the person that is shown or named, or with the member the members view opens, and the user confirms the question, or presses the dialog's "Start a chat", the SDK's `create_dm` (`createRoom` with `is_direct`, encrypted, inviting the user, and the `m.direct` account data). Part of row 1, listed because it creates a lasting record between two users | the account's homeserver, which sends the invite to the user's homeserver over federation when that is another server (inferred) | TCP | To both homeservers: that the account opened a direct room with the user, and when; the user sees the invite. The room outlives the chat on both servers | account slot | account slot | proxy | direct | only when the user confirms the profile view's, the members view's or `/msg`'s question, or presses the navigator dialog's "Start a chat" | P |
@@ -2161,6 +2161,16 @@ sends nothing; it creates no room. Reporting a member from it is row
 Row 46 also covers, since 2026-12-22, what the event declares about an
 attachment: its size and, of a picture, its width and height, measured
 from the bytes uploaded ([D290](architecture.md#decision-records)).
+
+Row 46 also covers, since 2027-01-02, the small picture that goes with
+an SVG sent at original quality
+([D1375](architecture.md#decision-records)): a second upload right
+before the SVG's, encrypted with a key of its own in an encrypted room,
+and named in the event's `info` with its size, width and height. To the
+homeserver two uploads of such sizes say that a picture with a thumbnail
+was sent. An SVG declares the size it gives itself. Row 3's fetch of an
+image's preview covers the file of an `m.file` that claims to be an SVG
+([D1376](architecture.md#decision-records)).
 
 Row 46 also covers, since 2026-12-23, a file sent to several rooms
 ([D232](architecture.md#decision-records)). Each room has its own upload
@@ -2346,7 +2356,7 @@ it.
 | 49 | `kyubi_matrix::account::new_room::create` (the one call of the SDK's `create_room` in the app; `create_dm` is row 47's), from the actor's command to create a room, which only the navigator's dialog sends, on the account's own client |
 | 29 | also `kyubi_matrix::account::links::join_listed` (since 2026-12-23: the join of row 29 for each of several rooms the user agreed to, by one join request with no retry of its own; an invited account takes the SDK's join), on the account's own client |
 | 50 | `kyubi_matrix::account::membership::join` (the one call of the SDK's `join_room_by_id`), from `kyubi_matrix::account::membership::accept` for the actor's command to change a membership, and from its command to join a room, which nothing in the window sends, on the account's own client |
-| 51 | `kyubi_matrix::account::membership::leave` (the one function that leaves a room, under the core's `LeavePermit`), from the actor's command to change a membership, from `leave_in_turn` for one of several rooms, and, for the rooms the user ticked in a space's leave question, from `kyubi_matrix::account::membership::leave_listed`, on the account's own client |
+| 51 | `kyubi_matrix::account::membership::leave` (the one function that leaves a room, under the core's `LeavePermit`), from the actor's command to change a membership, and from `leave_in_turn` for one of several rooms, those of a space's leave question among them, on the account's own client |
 | 52 | `kyubi_matrix::account::moderation::run_batch` (the one function that invites, removes, bans, unbans or gives a level to somebody in a list, under the core's `ActPermit` or `LevelsPermit`), from the actor's command to act, which the members view, a message's menu, the slash commands and the question before them send, on the account's own client. The invite dialog's reason goes out through `kyubi_matrix::room::invite_without_history`, from the actor's command to invite |
 | 53 | `kyubi_matrix::account::person::profile`, from the actor's people followed for profile views, when the core's `person_asks` answers that the profile is asked for, on the account's own client |
 | 54 | `kyubi_matrix::account::person::mutual`, from the same place and by the same answer, on the account's own client; and for a view of another account of the profile, when the core's `look_asks` answers so at the account's turn |
@@ -3166,6 +3176,34 @@ other pictures in it, such as a map of depths, and the re-parse still
 runs. A file that moves or can't be decoded is not converted. The review
 panel then lists what was found in it and offers to send it as it is.
 
+**SVG** ([D1375](architecture.md#decision-records), built 2027-01-02).
+An SVG is a text, and holds more about its author than a photo does:
+Inkscape writes the path the file was last exported to, with the user's
+name in it, Illustrator its version and the document's history, and both
+name layers as the user did. It can also name files and addresses, which
+a browser fetches.
+
+- By default the confined process draws it
+  ([D930](architecture.md#decision-records)), and the pixels are sent as
+  a lossless WebP on white. Nothing else of the file is.
+- At original quality the SVG is sent after it has been written anew
+  from what the core's lists keep: the elements, attributes and style
+  properties that resvg draws (component 232, SG-1 to SG-8). Metadata,
+  titles, comments, scripts, `foreignObject`, animation, style sheets,
+  classes, event handlers and what editors keep for themselves go; an
+  `id` stays only where something kept refers to it; an address stays
+  only where it points into the file; an embedded picture is cleaned as
+  a file of its own. The result is read again by the same rules, and
+  what they would not keep is a finding.
+- What is not drawn can stay then: a hidden layer, what lies outside the
+  edge or under another shape. So can the names of fonts. The review
+  says that the SVG itself is sent.
+- A small WebP of it goes along as its thumbnail, encrypted where the
+  room is.
+- A damaged one, or one that asks for too much, can't be searched, so it
+  is not sent. Where no process can draw one just now, it is not sent as
+  a file instead.
+
 The fixed quantization tables of kyubi's encoder mark images as sent
 from kyubi, as Signal's and Element's re-encoders do (inferred). That is
 accepted.
@@ -3906,22 +3944,24 @@ is proposed:*
   navigator browses, the room ID of the space it browses. Since
   2026-12-26 (D982) an entry also holds the numbers of the networks that
   the user marked as home on the privacy dashboard, sixteen at most:
-  they name an internet provider, never an address. A window writes over
-  its own profile's entry alone and writes the others back as it read
-  them, so an account removed while another profile's window is not open
-  stays named in that profile's entry until a window of that profile
-  saves. The room and event IDs come from the panel's or the navigator's
-  own account's actor, and at a restore each account is asked only about
-  its own panels' rooms and its own navigator's spaces (D11). A file
-  that does not open, does not parse or does not load as written is
-  renamed to `windows.enc.rejected-N` before the next save, still
-  sealed; the three newest are kept. When an account's removal finishes,
-  every rejected copy is deleted, since a copy may name the account's
-  rooms; the live file loses the account's panels with the next save,
-  and while saving is off for the run it keeps them until a later run
-  saves. A panel restored as a placeholder keeps its entry, IDs and
-  fields this build does not read included, in the file until it is
-  closed. Reads, writes and renames run off the UI thread through one
+  they name an internet provider, never an address. Since 2027-01-02
+  (D1385) it also holds the words that the user added to their
+  dictionary, which may be names of people and places. A window writes
+  over its own profile's entry alone and writes the others back as it
+  read them, so an account removed while another profile's window is not
+  open stays named in that profile's entry until a window of that
+  profile saves. The room and event IDs come from the panel's or the
+  navigator's own account's actor, and at a restore each account is
+  asked only about its own panels' rooms and its own navigator's spaces
+  (D11). A file that does not open, does not parse or does not load as
+  written is renamed to `windows.enc.rejected-N` before the next save,
+  still sealed; the three newest are kept. When an account's removal
+  finishes, every rejected copy is deleted, since a copy may name the
+  account's rooms; the live file loses the account's panels with the
+  next save, and while saving is off for the run it keeps them until a
+  later run saves. A panel restored as a placeholder keeps its entry,
+  IDs and fields this build does not read included, in the file until it
+  is closed. Reads, writes and renames run off the UI thread through one
   writer, and their log lines carry outcomes and counts only. Nothing of
   the file leaves the machine. Since 2026-12-20 (D121) each profile's
   entry also holds its window's state (windowed, maximized or full

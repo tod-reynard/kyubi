@@ -577,6 +577,10 @@ pub const ACCOUNT_ROOM_MARKED_READ: &str = "account.room_marked_read";
 /// Marking a room read failed; `reason` is `request`, or `no_event` where
 /// the account holds no event of the room to name.
 pub const ACCOUNT_ROOM_MARK_FAILED: &str = "account.room_mark_failed";
+/// What another account of the profile has read could not be counted as read
+/// in this one (D1249); `reason` is `store` where it could not be kept here, or
+/// `request` where the homeserver was not told.
+pub const ACCOUNT_READ_TOGETHER_FAILED: &str = "account.read_together_failed";
 /// An avatar the UI asked for was loaded, held back or not loaded;
 /// `outcome` is `loaded`, `held`, `failed` or `refused` (bytes that are no
 /// image kyubi decodes).
@@ -836,6 +840,9 @@ pub const LAYOUT_KEPT: &str = "layout.kept";
 pub const LAYOUT_SAVE_PREPARED: &str = "layout.save_prepared";
 /// No save was made; `reason` is a written-out word.
 pub const LAYOUT_SAVE_SKIPPED: &str = "layout.save_skipped";
+/// A dictionary for spell checking could not be used (D1383); `reason` is a
+/// written-out word. Never which, as it may be a file of the user's.
+pub const DICTIONARY_NOT_READ: &str = "dictionary.not_read";
 /// The window opened in its profile's saved state (D121): `state` is
 /// `windowed`, `maximized` or `full_screen`, and `moved` whether no display
 /// showed enough of its saved bounds, so that it was centred on the main
@@ -1801,6 +1808,16 @@ pub const EVENTS: &[EventDecl] = &[
         ],
     },
     EventDecl {
+        name: ACCOUNT_READ_TOGETHER_FAILED,
+        level: "warn",
+        fields: &[
+            ("reason", "string"),
+            ("why", "string"),
+            ("status", "number"),
+            ("code", "string"),
+        ],
+    },
+    EventDecl {
         name: CONFIG_SCHEMAS_NOT_WRITTEN,
         level: "warn",
         fields: &[("why", "string")],
@@ -2239,6 +2256,11 @@ pub const EVENTS: &[EventDecl] = &[
     },
     EventDecl {
         name: LAYOUT_SAVE_SKIPPED,
+        level: "warn",
+        fields: &[("reason", "string")],
+    },
+    EventDecl {
+        name: DICTIONARY_NOT_READ,
         level: "warn",
         fields: &[("reason", "string")],
     },

@@ -54,6 +54,7 @@ use std::hash::{BuildHasher as _, RandomState};
 use std::time::{Duration, Instant};
 
 use gpui::{App, Context, Global, SharedString, Subscription, SystemNotification, Task, Window};
+use kyubi_core::invite_notice::Row;
 use kyubi_core::layout::AcctRef;
 use kyubi_core::notify::{AccountCounts, DoNotDisturb, dnd_holds};
 use kyubi_core::notify::{
@@ -74,6 +75,9 @@ use crate::settings::SettingsGlobal;
 /// What stands for a room's requests to join among its events' numbers,
 /// which count up from one.
 const REQUESTS: u64 = u64::MAX;
+
+/// What stands for an account's invitations in the same way.
+const INVITES: u64 = u64::MAX - 1;
 
 /// What a notification of requests to join says.
 const ASKED: &str = "Someone asks to join a room";
@@ -100,6 +104,13 @@ pub(super) struct Notifier {
     /// The numbers of the notifications that open a room's requests to join
     /// and not its messages (D742).
     requests: HashSet<u64>,
+    /// The numbers of those that open the invitations (D1248).
+    of_invites: HashSet<u64>,
+    /// The invitations that came in a row to each account.
+    pub(super) invites: HashMap<usize, Row>,
+    /// The tags of the notifications of messages that may still be on the
+    /// desktop, by their numbers.
+    standing: HashMap<u64, SharedString>,
     /// The latest posted notification's number.
     latest: Option<u64>,
     /// The latest posted notification's title and body, for the snapshot.
@@ -226,6 +237,7 @@ impl Notifier {
             return Some(Ok((tag, number)));
         }
         self.said.insert(number, says);
+        self.standing.insert(number, tag.clone());
         notify::post(
             SystemNotification {
                 tag: tag.clone(),
@@ -246,6 +258,28 @@ impl Notifier {
         *self.numbers.entry((event.room, event.id)).or_insert(next)
     }
 
+    /// The numbers of the notifications that may still be on the desktop and
+    /// are of a message that `is` names.
+    pub(super) fn of_messages(&self, is: impl Fn(SharedEvent) -> bool) -> Vec<u64> {
+        let of = |number: &&u64| self.opens.get(number).is_some_and(|open| is(open.event));
+        self.standing.keys().filter(of).copied().collect()
+    }
+
+    /// Takes these notifications off the desktop.
+    pub(super) fn dismiss(&mut self, numbers: &[u64], cx: &App) {
+        for number in numbers {
+            if let Some(tag) = self.standing.remove(number) {
+                notify::dismiss(&tag, cx);
+            }
+        }
+    }
+
+    /// The notifications of messages that may still be on the desktop.
+    #[cfg(test)]
+    pub(super) fn standing(&self) -> usize {
+        self.standing.len()
+    }
+
     /// Posts that somebody asks to join the room `opens` names: nobody and
     /// no room by name (D742). One for a room takes the place of the last,
     /// and `shared` is the profile's number for the room.
@@ -260,6 +294,48 @@ impl Notifier {
             room: shared,
             id: REQUESTS,
         };
+        let said = (ASKED.to_owned(), String::new());
+        let posted = self.post_of(event, (window, profile), opens, said, cx);
+        self.requests.insert(posted.1);
+        posted
+    }
+
+    /// Posts that `opens`'s account was invited to a room, with the title and
+    /// the body `said` (D1248). One takes the place of the account's last.
+    pub(super) fn post_invites(
+        &mut self,
+        place: (u64, u32),
+        opens: (usize, RoomKey),
+        said: (String, String),
+        cx: &mut App,
+    ) -> (SharedString, u64) {
+        let event = SharedEvent {
+            room: u64::try_from(opens.0).unwrap_or(u64::MAX),
+            id: INVITES,
+        };
+        let posted = self.post_of(event, place, opens, said, cx);
+        self.of_invites.insert(posted.1);
+        posted
+    }
+
+    /// What a snapshot says of the notification just posted, where that names
+    /// somebody by their user ID.
+    pub(super) fn said_without_names(&mut self, said: &str) {
+        if let Some((title, _)) = &mut self.latest_text {
+            said.clone_into(title);
+        }
+    }
+
+    /// Posts what is about no single message, in place of the last one that
+    /// `event` stands for.
+    fn post_of(
+        &mut self,
+        event: SharedEvent,
+        (window, profile): (u64, u32),
+        opens: (usize, RoomKey),
+        (title, body): (String, String),
+        cx: &mut App,
+    ) -> (SharedString, u64) {
         let number = self.number(event);
         let (account, room) = opens;
         let target = Target {
@@ -270,16 +346,15 @@ impl Notifier {
             deleted: false,
         };
         self.opens.insert(number, target);
-        self.requests.insert(number);
         self.latest = Some(number);
-        self.latest_text = Some((ASKED.to_owned(), String::new()));
+        self.latest_text = Some((title.clone(), body.clone()));
         crate::taskbar::notified(true, cx);
         let tag = notify::tag(window, profile, number);
         notify::post(
             SystemNotification {
                 tag: tag.clone(),
-                title: ASKED.into(),
-                body: SharedString::default(),
+                title: title.into(),
+                body: body.into(),
                 actions: Vec::new(),
             },
             cx,
@@ -293,9 +368,21 @@ impl Notifier {
             .is_some_and(|id| self.requests.contains(&id))
     }
 
+    /// Whether notification `id`, or the latest, is of invitations.
+    fn is_of_invites(&self, id: Option<u64>) -> bool {
+        id.or(self.latest)
+            .is_some_and(|id| self.of_invites.contains(&id))
+    }
+
     /// The latest posted notification's title and body.
     pub(super) fn latest_text(&self) -> Option<(String, String)> {
         self.latest_text.clone()
+    }
+
+    /// The latest posted notification's number.
+    #[cfg(test)]
+    pub(super) const fn latest_id(&self) -> Option<u64> {
+        self.latest
     }
 
     /// The message notification `id` opens, or the latest's.
@@ -506,6 +593,10 @@ impl Workspace {
         };
         if self.notifier.is_of_requests(id) {
             self.open_requests(target.account, target.room, window, cx);
+            return;
+        }
+        if self.notifier.is_of_invites(id) {
+            self.open_invites(window, cx);
             return;
         }
         self.for_a_notification(|this| {

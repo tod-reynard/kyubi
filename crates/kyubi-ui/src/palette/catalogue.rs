@@ -472,6 +472,18 @@ pub(crate) const ROWS: &[Row] = &[
     one(
         INBOX,
         IN_INBOX,
+        "notifications::MarkReadAlone",
+        "Mark the selected room read for its account only",
+    ),
+    one(
+        INBOX,
+        IN_INBOX,
+        "notifications::OpenAs",
+        "Open the selected message in another account",
+    ),
+    one(
+        INBOX,
+        IN_INBOX,
         "notifications::MarkAllRead",
         "Mark every room the inbox shows read",
     ),
@@ -498,6 +510,12 @@ pub(crate) const ROWS: &[Row] = &[
         IN_INBOX,
         "notifications::LookFurther",
         "Look for older unread messages of the selected room",
+    ),
+    one(
+        INBOX,
+        IN_INBOX,
+        "notifications::CheckRooms",
+        "Look further back in the rooms not checked yet",
     ),
     one(
         INBOX,
@@ -648,13 +666,67 @@ pub(crate) const ROWS: &[Row] = &[
         NETWORK_MAP,
         IN_NETWORK_MAP,
         "network_map::ToggleHulls",
-        "Show or hide canonical space hulls",
+        "Show or hide the outlines of spaces",
     ),
     one(
         NETWORK_MAP,
         IN_NETWORK_MAP,
         "network_map::TogglePeople",
         "Show or hide observed people",
+    ),
+    one(
+        NETWORK_MAP,
+        IN_NETWORK_MAP,
+        "network_map::ToggleCircles",
+        "Draw the network map's nodes as circles, or in a shape for each type",
+    ),
+    one(
+        NETWORK_MAP,
+        IN_NETWORK_MAP,
+        "network_map::ToggleTypeColours",
+        "Colour the network map's nodes by type, or each by itself",
+    ),
+    one(
+        NETWORK_MAP,
+        IN_NETWORK_MAP,
+        "network_map::TogglePictures",
+        "Show or hide pictures in the network map",
+    ),
+    one(
+        NETWORK_MAP,
+        IN_NETWORK_MAP,
+        "network_map::ToggleSpaceRooms",
+        "Count rooms in the size of the network map's spaces, or not",
+    ),
+    one(
+        NETWORK_MAP,
+        IN_NETWORK_MAP,
+        "network_map::ToggleTalk",
+        "Draw replies and mentions in the network map as lines between people, or not",
+    ),
+    one(
+        NETWORK_MAP,
+        IN_NETWORK_MAP,
+        "network_map::FilterNode",
+        "Show only the selected node and its connections, or stop that",
+    ),
+    one(
+        NETWORK_MAP,
+        IN_NETWORK_MAP,
+        "network_map::HideNode",
+        "Hide the selected node in the network map",
+    ),
+    one(
+        NETWORK_MAP,
+        IN_NETWORK_MAP,
+        "network_map::ShowHidden",
+        "Show the network map's hidden nodes again",
+    ),
+    one(
+        NETWORK_MAP,
+        IN_NETWORK_MAP,
+        "network_map::ClearFilter",
+        "Show everything in the network map again",
     ),
     one(
         NETWORK_MAP,
@@ -679,6 +751,12 @@ pub(crate) const ROWS: &[Row] = &[
         IN_NETWORK_MAP,
         "network_map::ZoomOut",
         "Zoom the network map out",
+    ),
+    one(
+        NETWORK_MAP,
+        IN_NETWORK_MAP,
+        "network_map::FindNode",
+        "Find a room, a space or a person in the network map",
     ),
     one(
         NETWORK_MAP,
@@ -769,6 +847,12 @@ pub(crate) const ROWS: &[Row] = &[
         IN_NETWORK_MAP,
         "network_map::SetSizeMode",
         network_map_size_modes,
+    ),
+    each(
+        NETWORK_MAP,
+        IN_NETWORK_MAP,
+        "network_map::SetDirects",
+        network_map_directs,
     ),
     each(
         NETWORK_MAP,
@@ -995,6 +1079,41 @@ pub(crate) const ROWS: &[Row] = &[
         "composer::PickEmoji",
         "Insert an emoji",
         "smiley symbol",
+    ),
+    found_by(
+        ROOM,
+        "Composer",
+        "composer::SuggestSpelling",
+        "Suggest a spelling",
+        "spellcheck typo misspelled word correct fix",
+    ),
+    found_by(
+        ROOM,
+        "Composer",
+        "composer::NextMisspelling",
+        "Go to the next misspelled word",
+        "spellcheck spelling typo",
+    ),
+    found_by(
+        ROOM,
+        "Composer",
+        "composer::PreviousMisspelling",
+        "Go to the previous misspelled word",
+        "spellcheck spelling typo",
+    ),
+    found_by(
+        ROOM,
+        "Composer",
+        "composer::AddToDictionary",
+        "Add the misspelled word to your dictionary",
+        "spellcheck spelling learn ignore",
+    ),
+    found_by(
+        ROOM,
+        "Composer",
+        "composer::OpenDictionary",
+        "Open your dictionary",
+        "spellcheck spelling words learned remove",
     ),
     found_by(
         ROOM,
@@ -3059,6 +3178,8 @@ fn set_level(offer: &Offer) -> Vec<Filled> {
     if !offer.mutable {
         return Vec::new();
     }
+    // Whether another app set a level for the room is the account's to say, so
+    // only the dialog offers to follow it.
     [
         (LevelArg::Default, "Notify in this room: the default"),
         (LevelArg::All, "Notify in this room: all messages"),
@@ -3134,9 +3255,10 @@ fn split_from_inbox(_: &Offer) -> Vec<Filled> {
 fn inbox_tabs(_: &Offer) -> Vec<Filled> {
     use crate::notify::actions::{SetTab, TabArg};
     [
-        (TabArg::Notifications, "Show the inbox's notifications"),
+        (TabArg::Messages, "Show the unread messages in the inbox"),
         (TabArg::Invites, "Show the invitations in the inbox"),
         (TabArg::Requests, "Show who asks to join, in the inbox"),
+        (TabArg::Removals, "Show removals and deletions in the inbox"),
     ]
     .into_iter()
     .map(|(tab, title)| filled(SetTab { tab }, title))
@@ -3208,6 +3330,10 @@ fn network_map_numbers(_: &Offer) -> Vec<Filled> {
     use crate::workspace::network_map_actions::{EditNumber, NumberArg};
     [
         (
+            NumberArg::Connections,
+            "Type how many connections the network map's filter goes",
+        ),
+        (
             NumberArg::PeoplePerRoom,
             "Type how many people each room shows in the network map",
         ),
@@ -3263,6 +3389,24 @@ fn network_map_size_modes(_: &Offer) -> Vec<Filled> {
     ]
     .into_iter()
     .map(|(mode, title)| filled(SetSizeMode { mode }, title))
+    .collect()
+}
+
+fn network_map_directs(_: &Offer) -> Vec<Filled> {
+    use crate::workspace::network_map_actions::{DirectsArg, SetDirects};
+    [
+        (
+            DirectsArg::Lines,
+            "Show direct chats as lines between people",
+        ),
+        (DirectsArg::Rooms, "Show direct chats as rooms"),
+        (
+            DirectsArg::Hidden,
+            "Leave direct chats out of the network map",
+        ),
+    ]
+    .into_iter()
+    .map(|(directs, title)| filled(SetDirects { directs }, title))
     .collect()
 }
 

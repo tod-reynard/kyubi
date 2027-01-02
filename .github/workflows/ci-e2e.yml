@@ -2,19 +2,15 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 # Full Linux end-to-end, OS-level network-leak, and live GUI tiers on the newest
-# `master` every four hours, where it changed since the last good run (D1177),
-# on a version's tag and by hand, monitored by `just attention`, so that
-# landings don't wait for them.
+# `master` every few hours, where it changed since the last good run
+# (master-checks.yml starts it, D1179), on a version's tag and by hand, monitored
+# by `just attention`, so that landings don't wait for them.
 #
 # Actions are pinned by commit SHA; each comment names the tag the SHA was
 # read from.
-# In a new GitHub repository it exists only once a push to master has changed
-# this file (`just github-setup` says which are missing).
 name: ci-e2e
 
 on:
-  schedule:
-    - cron: "37 1-23/4 * * *"
   push:
     tags: ["v*"]
   workflow_dispatch:
@@ -24,7 +20,7 @@ permissions:
 
 concurrency:
   group: ci-e2e-${{ github.ref }}
-  # A scheduled run ends before the next one starts.
+  # A run on master is not cut off.
   cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
 
 env:
@@ -32,28 +28,7 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  # Whether master changed since the last good run, and by which landings.
-  plan:
-    runs-on: ubuntu-26.04
-    permissions:
-      contents: read
-      actions: read
-    outputs:
-      run: ${{ github.event_name != 'schedule' || steps.since.outputs.run }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          # The history back to that run, without old files.
-          fetch-depth: 0
-          filter: blob:none
-      - id: since
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 scripts/attention.py --since-good ci-e2e.yml -- . ':(exclude)docs' ':(exclude,glob)*.md' ':(exclude).agents' ':(exclude).claude'
-
   e2e:
-    needs: plan
-    if: needs.plan.outputs.run == 'true'
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -95,8 +70,6 @@ jobs:
           retention-days: 14
 
   leak-os-linux:
-    needs: plan
-    if: needs.plan.outputs.run == 'true'
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -123,8 +96,6 @@ jobs:
           retention-days: 14
 
   gui-linux:
-    needs: plan
-    if: needs.plan.outputs.run == 'true'
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

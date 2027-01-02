@@ -37,6 +37,7 @@ use kyubi_matrix::account::rows::{FileKind, RoomKey, RowFile, RowKey, TimelineRo
 use tokio::sync::oneshot;
 
 use super::Workspace;
+use super::drawings::Where;
 use super::key_tip::Words;
 use super::player_page::{Volume, clock};
 use super::previews::in_words;
@@ -463,7 +464,11 @@ impl Workspace {
                 }
             });
         });
-        let what = What::Save { name, bytes };
+        let what = What::Save {
+            name,
+            bytes,
+            forward: false,
+        };
         let listed = self.begin_task(Some(account), what, vec![About::Unnamed], None, cx);
         let saving = Saving {
             step: Step::Fetching,
@@ -557,7 +562,8 @@ impl Workspace {
 
     /// The card of row `key`'s file. One that claims to be text shows its
     /// first lines where they are here, and opens the file where it is
-    /// pressed (D570).
+    /// pressed (D570). One that claims to be a drawing has that under it, in
+    /// place of its text until the reader asks for it (D1376).
     fn file_card(
         &self,
         p: u64,
@@ -578,7 +584,14 @@ impl Workspace {
             return self.sound_card(p, (account, room), key, file, save);
         }
         let opens = claims_text(file) || file.kind == FileKind::Video;
-        let text = claims_text(file)
+        let at = Where {
+            view,
+            p,
+            key,
+            place: (account, room),
+        };
+        let drawing = self.render_file_drawing(at, file);
+        let text = (claims_text(file) && self.file_text_stands(p, (account, room), key, file))
             .then(|| self.card_text((account, room), file))
             .flatten();
         let card = div()
@@ -646,7 +659,20 @@ impl Workspace {
                     ),
             )
             .children(save);
-        card.child(head).children(text).into_any_element()
+        let card = card.child(head).children(text);
+        let Some(drawing) = drawing else {
+            return card.into_any_element();
+        };
+        div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .items_start()
+            .gap(scaled(4.))
+            .min_w_0()
+            .child(card)
+            .child(drawing)
+            .into_any_element()
     }
 
     /// The button that saves the file of row `key` of panel `p`, or gives it
@@ -849,6 +875,7 @@ mod tests {
             length: None,
             captioned: false,
             text: TextClaim::Nothing,
+            drawing: None,
         };
         let words = |kind, bytes| card_words(&file(kind, bytes), None);
         assert_eq!(words(FileKind::File, Some(2_300)), "File, 2 kB");

@@ -37,7 +37,7 @@ fn default_filter() -> Filter {
         show_people: true,
         max_people_per_room: 12,
         max_people_total: 400,
-        kept: None,
+        kept: Vec::new(),
     }
 }
 
@@ -527,7 +527,7 @@ proptest! {
             show_people,
             max_people_per_room: max_per_room,
             max_people_total: max_total,
-            kept: None,
+            kept: Vec::new(),
         };
         let graph = build_graph(&active, &rooms, &people, &filter);
 
@@ -710,13 +710,29 @@ proptest! {
         // anybody, and keeping somebody who isn't there changes nothing.
         let places = show_people && max_per_room > 0 && max_total > 0;
         for &person in &seen_people {
-            let keeps = Filter { kept: Some(person), ..filter };
+            let keeps = Filter { kept: vec![person], ..filter };
             let with = build_graph(&active, &rooms, &people, &keeps);
             let shown = find_node(&with, NodeKind::Person, person).is_some();
             prop_assert_eq!(shown, places);
         }
-        let keeps = Filter { kept: Some(99_999), ..filter };
+        let keeps = Filter { kept: vec![99_999, 99_998], ..filter };
         prop_assert_eq!(&build_graph(&active, &rooms, &people, &keeps), &graph);
+        // D1298: so do several, in any order, where the limits have room for
+        // all of them, and where they don't the map is no fuller than it may be.
+        let mut several: Vec<u64> = seen_people.iter().copied().step_by(2).collect();
+        let keeps = Filter { kept: several.clone(), ..filter };
+        let with = build_graph(&active, &rooms, &people, &keeps);
+        let shown = |of: &NetworkGraph| {
+            let people = of.nodes.iter().filter(|n| n.kind == NodeKind::Person);
+            people.map(|n| n.id).collect::<BTreeSet<_>>()
+        };
+        prop_assert!(shown(&with).len() <= max_total);
+        if show_people && several.len() <= max_per_room && several.len() <= max_total {
+            prop_assert!(several.iter().all(|person| shown(&with).contains(person)));
+        }
+        several.reverse();
+        let keeps = Filter { kept: several, ..filter };
+        prop_assert_eq!(&build_graph(&active, &rooms, &people, &keeps), &with);
 
         // Order independence: reversing room/person input order yields the exact same graph.
         let mut rev_rooms = rooms.clone();
@@ -912,7 +928,7 @@ fn d1071_cross_room_edges_and_shared_room_tiebreak() {
         show_people: true,
         max_people_per_room: 1,
         max_people_total: 10,
-        kept: None,
+        kept: Vec::new(),
     };
     let graph = build_graph(&active, &rooms, &people, &filter);
     let p40 = graph
@@ -986,7 +1002,7 @@ fn people_rank_by_all_their_messages() {
     };
     assert_eq!(shown(&one), [(60, 120)]);
     let kept = Filter {
-        kept: Some(50),
+        kept: vec![50],
         ..one
     };
     assert_eq!(shown(&kept), [(50, 50)]);
