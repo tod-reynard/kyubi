@@ -53,9 +53,8 @@ def main() -> int:
         return 2
     if len(sys.argv) > 1:
         if sys.argv[1] == "gh":
-            guard = [sys.executable, "-B", str(ROOT / "scripts" / "privacy_guard.py"), *sys.argv[1:]]
-            if subprocess.run(guard).returncode != 0:
-                return 2
+            guard = [sys.executable, "-B", str(ROOT / "scripts" / "privacy_guard.py"), "gh"]
+            return subprocess.run([*guard, *sys.argv[1:]], env=env).returncode
         return subprocess.run(sys.argv[1:], env=env).returncode
     print(env["GH_REPO"])
     return 0

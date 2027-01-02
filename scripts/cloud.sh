@@ -163,7 +163,7 @@ else
     real=$(type -aP gh | grep -vxF "$shim" | head -n 1)
     if [ -n "$real" ]; then
         mkdir -p "${shim%/*}" &&
-            printf '#!/bin/sh\n# Written by scripts/cloud.sh of kyubi (D1402).\nGIT_DIR="%s" python3 -B "%s" gh "$@" || exit 1\nexec "%s" "$@"\n' \
+            printf '#!/bin/sh\n# Written by scripts/cloud.sh of kyubi (D1402).\nKYUBI_GUARD_REPO="%s" exec python3 -B "%s" gh "%s" "$@"\n' \
                 "$common" "$common/privacy/guard.py" "$real" >"$shim" && chmod 755 "$shim"
     fi
     [ -z "$real" ] || [ "$(type -P gh)" = "$shim" ] ||

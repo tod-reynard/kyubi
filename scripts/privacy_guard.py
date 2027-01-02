@@ -8,8 +8,8 @@
 
 Git's hooks call it as `pre-commit`, `commit-msg FILE` and `pre-push REMOTE
 URL`, `just land` as `landing COMMIT FILE...`, check.yml as `commits`, for
-those that are not on master, and `just gh` as `gh ARGUMENT...`, before GitHub
-gets them. `install` only has git ask. All refuse:
+those that are not on master, and `just gh` as `gh PROGRAM ARGUMENT...`, which
+runs it if it may. `install` only has git ask. All refuse:
 
 - the user name and the computer's name of the machine they run on, and every
   line of `.git/privacy/words`, a list that never leaves the machine, in any
@@ -71,8 +71,9 @@ THREAD_NAME = re.compile(rb"project-thread-\w{4,}", re.IGNORECASE)
 # id once, and is five letters and digits or six since; a prefix other than
 # claude/ can be set. What looks like a code is none if the documents use it.
 CODE = re.compile(r"[0-9A-Za-z]{5,6}")
-LONG_CODE = re.compile(r"(?=.*[0-9])(?=.*[a-z])[0-9A-Za-z]{16,}")
-BRANCH_IN_TEXT = re.compile(r"(?<![\w./-])((?:land/)?claude/[\w./-]*\w)")
+LONG_CODE = re.compile(r"(?=.*[0-9])(?=.*[a-z])[0-9A-Za-z]{16,}|.*[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+# `claude/x`, `origin/claude/x`, and whatever git calls a branch in a merge.
+BRANCH_IN_TEXT = re.compile(r"(?<![\w.-])(?:[\w.-]+/)*claude/[\w./-]*\w|(?<=branch ')[^'\s]+(?=')")
 # What Claude Code tells its commands of the account and the session.
 AGENT_IDS = ("CLAUDE_CODE_ACCOUNT_UUID", "CLAUDE_CODE_ORGANIZATION_UUID", "CLAUDE_CODE_REMOTE_SESSION_ID",
              "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_CONTAINER_ID")
@@ -261,11 +262,13 @@ def check_files(private: Private, files: Iterable[tuple[str, str]]) -> list[str]
 
 def coded(branch: str) -> bool:
     """Whether a branch's name ends in a code that says nothing of its task."""
-    branch = re.sub(r"^(?:refs/(?:heads|tags)/)?(?:land/)?", "", branch)
+    if branch.startswith("refs/tags/"):  # Claude Code makes none.
+        return False
+    branch = re.sub(r"^(?:refs/heads/)?(?:land/)?", "", branch)
     last = re.split(r"[-_/]", branch)[-1]
-    if LONG_CODE.fullmatch(last):
+    if LONG_CODE.fullmatch(last) or LONG_CODE.fullmatch(branch):
         return True
-    if branch == last or not CODE.fullmatch(last):
+    if branch == last or not CODE.fullmatch(last) or last.isdigit():
         return False
 
     def documents_hold(*pattern: str) -> bool:
@@ -280,7 +283,8 @@ def check_branch(private: Private, *names: str) -> list[str]:
     wrong = [f"a branch's name: {what}" for name in names for what in private.in_bytes(name.encode())]
     if any(THREAD in name.lower() for name in names) or any(map(coded, names)):
         wrong.append("a branch's name: Claude Code made it up (a thread's name, or a random code at the end), and it can "
-                     "be traced to an account. Name the branch after its task, in words: git branch -m <task>")
+                     "be traced to an account. Name the branch after its task, in words: git branch -m <task>. An "
+                     "ordinary last word of five or six letters that no document uses looks the same: take another")
     return wrong
 
 
@@ -298,7 +302,9 @@ def zones(data: bytes) -> list[str]:
     if os.environ.get("CI") or not set(ZONE.findall(data.split(b"\n\n", 1)[0])) - {b"+0000", b"-0000"}:
         return []
     allowed = subprocess.run(["git", "config", "--type=bool", "--get", "kyubi.anyTimeZone"], capture_output=True)
-    return [] if allowed.stdout.strip() == b"true" else ["a time zone that is not UTC; set TZ=UTC and commit again"]
+    return [] if allowed.stdout.strip() == b"true" else [
+        "a time zone that is not UTC, which says where somebody lives. Set TZ=UTC; for a commit that is made: "
+        "TZ=UTC git commit --amend --no-edit --reset-author. Or allow it: git config kyubi.anyTimeZone true"]
 
 
 def check_commits(private: Private, new: list[str]) -> list[str]:
@@ -350,7 +356,7 @@ def pre_push(lines: Iterable[str]) -> list[str]:
         kind = git("cat-file", "-t", sha).decode().strip()
         if kind == "tag":
             data = git("cat-file", "tag", sha)
-            wrong += [f"tag {sha[:9]}: {what}" for what in (*private.in_bytes(data), *zones(data))]
+            wrong += [f"tag {sha[:9]}: {what}" for what in (*check_message(private, data), *zones(data))]
         elif kind != "commit":
             wrong.append(f"{sha[:9]} is a {kind}, not a commit")
             continue
@@ -370,32 +376,55 @@ def landing(tip: str, *messages: str) -> list[str]:
     return wrong
 
 
-def github(*args: str) -> list[str]:
-    """What `gh` would publish: the title of a run, a comment, a pull request.
-    Questions are let through, since a name that got out has to be found."""
-    asks = {"view", "list", "status", "watch", "download", "checks", "diff", "search", "delete", "cancel", "rerun"}
-    words = [arg for arg in args if not arg.startswith("-")]
-    if args[:1] == ("api",):
-        method = [value for flag, value in zip(args, args[1:], strict=False) if flag in ("-X", "--method")]
-        method += [m[1] for m in map(re.compile(r"(?:-X|--method)=?(\w+)").fullmatch, args) if m]
-        sends = any(re.match(r"-[fF]|--(?:raw-)?field|--input", arg) for arg in args)
-        if (method[-1].upper() in ("GET", "DELETE") if method else not sends):
-            return []
-    elif asks & set(words[:2]):
-        return []
-    private = Private()
-    said = ["\n".join(args).encode()]
+# What of gh publishes nothing, by its second word; questions have to pass,
+# since a name that got out has to be found.
+ASKS = {"view", "list", "status", "watch", "download", "checks", "diff", "delete", "cancel", "rerun"}
+# Arguments of gh that name a branch: `--head x`, `--head=x`, `-f ref=x`.
+REF_FLAGS = ("--head", "--ref", "--base", "--branch", "-H", "-B", "-r")
+REF_ARGUMENT = re.compile(r"(?:--(?:head|ref|base|branch)=|-[HBr]|(?:-[a-zA-Z]*[fF]|--(?:raw-)?field=)?(?:head|ref|base|branch)=)(.+)")
+
+
+def publishes(args: tuple[str, ...]) -> bool:
+    """Whether a call of gh may put something on GitHub."""
+    if args[:1] != ("api",):
+        return not (args[:1] == ("search",) or args[1:2] and args[1] in ASKS)
+    method, sends = "", False
     for flag, arg in zip(("", *args), args, strict=False):
-        # `-F body=@file`, `--input file`, `--body-file=file`.
-        file = re.search(r"^(?:--?[\w-]+=)?(?:[^=]*=)?@(.+)$|^--[\w-]*(?:file|input)=(.+)$", arg)
-        name = (file[1] or file[2]) if file else arg
-        if name == "-" and (file or flag.startswith("-")):
-            raise Refused("gh would read its text from a pipe, which can't be looked at; put it into a file")
-        if Path(name).is_file():
-            said.append(Path(name).read_bytes())
-    wrong = [f"what gh would send: {what}" for data in said for what in private.in_bytes(data)]
-    refs = [arg.removeprefix("ref=").removeprefix("--ref=").removeprefix("head=") for arg in args]
-    return wrong + check_branch(private, *(ref for ref in refs if re.fullmatch(r"[\w./-]*/[\w./-]+", ref)))
+        said = re.fullmatch(r"(?:-X|--method)=?(\w+)", arg)
+        method = said[1] if said else arg if flag in ("-X", "--method") else method
+        sends |= bool(re.match(r"-[a-zA-Z]*[fF]|--(?:raw-)?field|--input", arg))
+    return method.upper() not in ("GET", "HEAD") and (sends or method.upper() not in ("", "DELETE"))
+
+
+def github(program: str, *args: str) -> int:
+    """Runs gh, unless what it would publish may not get out: the title of a
+    run, a comment, a pull request, and the files and the pipe it reads."""
+    if not publishes(args):
+        return subprocess.run([program, *args]).returncode
+    piped = None
+    if (any(re.fullmatch(r"-|-[a-zA-Z]*F-|--[\w-]+=-|(?:.*=)?@-", arg) for arg in args) or args[:2] == ("gist", "create")
+            or args[:2] == ("workflow", "run") and "--json" in args):
+        piped = sys.stdin.buffer.read()
+    # A cloud machine's gh (scripts/cloud.sh) is called anywhere, and asks the
+    # guard of one clone. gh itself is to see its surroundings as they are.
+    env, clone = dict(os.environ), os.environ.pop("KYUBI_GUARD_REPO", None)
+    env.pop("KYUBI_GUARD_REPO", None)
+    if clone:
+        os.environ["GIT_DIR"] = clone
+    private, said, refs = Private(), ["\n".join(args).encode(), piped or b""], []
+    for flag, arg in zip(("", *args), args, strict=False):
+        # `file`, `--body-file=file`, `-Ffile`, `-F body=@file`.
+        for name in {arg, arg.partition("=")[2], arg.rpartition("@")[2], arg[2:]}:
+            try:
+                if name and len(name) < 1000 and Path(name).is_file():
+                    said.append(Path(name).read_bytes())
+            except (OSError, ValueError):
+                continue
+        named = REF_ARGUMENT.fullmatch(arg)
+        refs += [named[1]] if named else [arg] if flag in REF_FLAGS else []
+    wrong = [f"what gh would send: {what}" for data in said for what in check_message(private, data)]
+    wrong += check_branch(private, *(ref.rpartition(":")[2] for ref in refs))
+    return report(wrong) or subprocess.run([program, *args], input=piped, env=env).returncode
 
 
 def tree() -> list[str]:
@@ -472,8 +501,10 @@ def main(args: list[str]) -> int:
         case ["branch"]:
             on = subprocess.run(["git", "symbolic-ref", "--quiet", "--short", "HEAD"], capture_output=True, text=True)
             wrong = check_branch(Private(), on.stdout.strip())
-        case ["gh", *rest]:
-            wrong = github(*rest)
+        case ["commits", tip, base]:
+            wrong = check_commits(Private(), git("rev-list", tip, f"^{base}").decode().split())
+        case ["gh", program, *rest]:
+            return github(program, *rest)
         case ["pre-commit", *_]:
             wrong = pre_commit()
         case ["commit-msg", file, *_]:
@@ -499,4 +530,7 @@ if __name__ == "__main__":
         sys.exit(main(sys.argv[1:]))
     except Refused as why:
         print(f"privacy: {why}; nothing is let through", file=sys.stderr)
+        sys.exit(1)
+    except Exception as why:  # noqa: BLE001  (its text may hold what it read)
+        print(f"privacy: the guard broke ({type(why).__name__}); nothing is let through", file=sys.stderr)
         sys.exit(1)

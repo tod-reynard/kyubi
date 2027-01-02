@@ -22391,13 +22391,17 @@ and archives of public events may keep it.
   lives. The landing has always written UTC, but a branch showed the
   zone of its machine. `git config kyubi.anyTimeZone true` allows any,
   for contributors who don't mind.
-- **GitHub refuses the branches itself** by a ruleset in
+- **GitHub refuses most of the branches itself** by a ruleset in
   `.github/repository.json`, which `just github-setup --apply` sets. It
-  holds without any hook, and has no exceptions. It knows a code by a
-  digit, a capital or six hexadecimal digits in it, so the few made of
-  other small letters alone are left to the hooks. GitHub offers no rule
-  for the text of a message on a free plan
+  holds without any hook, and has no exceptions. A pattern can't look a
+  word up, so it takes an ending for a code only if it has a capital or
+  a digit before a letter: that leaves out `sha256` and `facade`, and
+  about a third of the codes of six, which the hooks know. GitHub offers
+  no rule for the text of a message on a free plan
   ([the rules there are](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets),
   read 2027-01-02), so for those the hooks are all there is.
+- **A landing leaves out** a waiting request that the guard refuses, as
+  one from a clone with an older guard can be. Otherwise it would hold
+  up everybody's.
 - **What it can't do**: stop a program that talks to GitHub by itself,
   or a push from a clone that has no hooks and a name of another shape.
