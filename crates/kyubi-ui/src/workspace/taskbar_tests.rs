@@ -17,7 +17,7 @@ use kyubi_core::levels::{Level, LevelFrom, RoomLevel};
 use kyubi_core::notify::{ContentLevel, NotifySettings, SharedEvent};
 use kyubi_core::quiet::Mute;
 use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, ActorGone, Command};
-use kyubi_matrix::account::notify::NotifyFacts;
+use kyubi_matrix::account::notify::{NotifyFacts, ReadPart};
 use kyubi_matrix::account::quiet::Mutes;
 use kyubi_matrix::account::rows::{Membership, RoomEntry, RoomKey};
 use kyubi_matrix::storage::AcctId;
@@ -97,6 +97,7 @@ impl<'a> Two<'a> {
                         messages: 0,
                         highlights: 0,
                         everyone: 0,
+                        silent: 0,
                         ..first.clone()
                     };
                     change(&mut entry);
@@ -286,7 +287,7 @@ fn the_icon_is_bare_once_the_window_is_gone(cx: &mut TestAppContext) {
     two.cx.deactivate_window();
     two.rooms(&default, 0, &[three]);
     two.arrives(&default, 0, 1);
-    assert_eq!((two.total(), two.flash()), (2, (true, 1)));
+    assert_eq!((two.total(), two.flash()), (3, (true, 1)));
     two.cx.update(|window, _| window.remove_window());
     two.cx.run_until_parked();
     let bare = |icon: IconSnap| (icon.badge, icon.total, icon.flashing, icon.flashes);
@@ -321,6 +322,30 @@ fn the_settings_choose_the_badge_and_the_profiles(cx: &mut TestAppContext) {
     });
     two.cx.run_until_parked();
     assert_eq!(two.total(), 1);
+}
+
+/// With `notifications.badge_unread` a room with unread messages of which none
+/// notifies puts a dot on an icon without a number, and nothing in the title;
+/// a number wins over it, and a muted room has neither (D1243).
+#[gpui::test]
+fn other_unread_messages_have_a_dot_where_asked_for(cx: &mut TestAppContext) {
+    let mut two = Two::new(Delivery::Withheld, cx);
+    let (default, work) = (two.default.clone(), two.work.clone());
+    let plain = |entry: &mut RoomEntry| entry.messages = 4;
+    two.rooms(&default, 0, &[plain]);
+    assert_eq!((two.total(), two.icon().badge), (0, "none"));
+    two.settings(r#"{ "notifications.badge_unread": true }"#);
+    assert_eq!((two.total(), two.icon().badge), (0, "dot"));
+    two.rooms(&work, 0, &[three]);
+    assert_eq!((two.total(), two.icon().badge), (2, "number"));
+    two.rooms(&work, 0, &[|_| {}]);
+    assert_eq!(two.icon().badge, "dot");
+    let muted = Mutes {
+        account: None,
+        rooms: vec![(ROOM, Mute::Always)],
+    };
+    two.event(&default, 0, AccountEvent::Mutes(muted));
+    assert_eq!((two.total(), two.icon().badge), (0, "none"));
 }
 
 /// A room muted for a time counts nothing for the account that muted it.
@@ -391,6 +416,16 @@ fn the_icon_flashes_for_a_notification_until_kyubi_is_opened(cx: &mut TestAppCon
     two.rooms(&work, 0, &[three]);
     assert_eq!(two.flash(), (true, 3));
     two.rooms(&work, 0, &[|_| {}]);
+    let read = || AccountEvent::ReadUpTo {
+        room: ROOM,
+        part: ReadPart::Main,
+        at: 1,
+    };
+    two.event(&work, 0, read());
+    assert_eq!(two.flash(), (true, 3), "the other profile's still wait");
+    for account in [0, 1] {
+        two.event(&default, account, read());
+    }
     assert_eq!(two.flash(), (false, 3), "read on another device");
 
     two.settings(r#"{ "notifications.flash": "off" }"#);
@@ -425,9 +460,9 @@ fn the_desktop_is_told_unless_the_session_withholds_it(cx: &mut TestAppContext) 
     two.rooms(&work, 0, &[three]);
     assert_eq!(told.take(), [(2, false)]);
     two.arrives(&work, 0, 1);
-    assert_eq!(told.take(), [(2, true)]);
+    assert_eq!(told.take(), [(3, true)]);
     two.settings(r#"{ "notifications.badge": "dot" }"#);
-    assert_eq!(told.take(), [(2, true)]);
+    assert_eq!(told.take(), [(3, true)]);
     two.settings(r#"{ "notifications.badge": "off" }"#);
     assert_eq!(told.take(), [(0, true)]);
     two.activate();

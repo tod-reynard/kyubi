@@ -167,6 +167,17 @@ pub enum LinkCommand {
         /// not there or is no reply.
         done: oneshot::Sender<Option<LinkedEvent>>,
     },
+    /// Find the message that a draft answers and the room's timeline has not
+    /// loaded, for the UI to go to it (`composer::GoToReplied`, D1251).
+    Answered {
+        /// The room.
+        room: RoomKey,
+        /// What the draft answers it by (`DraftQuote::row`).
+        row: RowKey,
+        /// Answered with where the message is, or nothing where `row` is no
+        /// such message's.
+        done: oneshot::Sender<Option<LinkedEvent>>,
+    },
     /// Read what a Matrix link names, for its tooltip (D713), from what the
     /// account holds. It asks no server.
     Look {
@@ -711,6 +722,15 @@ pub(super) async fn command(
         } => {
             let there = |room| open(room, shown);
             let answer = match replied_to(keys, there(room), room, row).await {
+                Some(event) => Some(locate(keys, links, &there, room, event).await),
+                None => None,
+            };
+            let _gone = done.send(answer);
+            return;
+        }
+        LinkCommand::Answered { room, row, done } => {
+            let there = |room| open(room, Shown::Room);
+            let answer = match keys.quotes().event_of(room, row) {
                 Some(event) => Some(locate(keys, links, &there, room, event).await),
                 None => None,
             };

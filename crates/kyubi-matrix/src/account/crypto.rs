@@ -19,7 +19,9 @@
 use std::fmt;
 use std::sync::Arc;
 
-use futures_util::{FutureExt as _, StreamExt as _};
+use futures_util::{FutureExt as _, StreamExt as _, stream};
+use kyubi_core::device_trust::{ThisDevice, this_device};
+use kyubi_core::identity_reset::OwnDevice;
 use kyubi_core::key_verification::{self, FlowStep, RequestPhase, SasPhase};
 use matrix_sdk::Client;
 use matrix_sdk::encryption::VerificationState;
@@ -35,6 +37,8 @@ use tokio::sync::{Notify, mpsc, oneshot, watch};
 
 use super::actor::AccountEvent;
 use super::actor::sync::AccountSync;
+use super::identities::Identities;
+use super::person::{beats, own_identity};
 use crate::log_events;
 
 /// The end of the work the SDK does for an account's encryption when its
@@ -687,10 +691,19 @@ pub(super) async fn watch_status(client: Client, events: mpsc::UnboundedSender<A
     let mut recovery_states = std::pin::pin!(recovery.state_stream());
     let mut backup_states = std::pin::pin!(backups.state_stream());
     let mut device_states = encryption.verification_state();
+    // The account's identity can be verified, or replaced, without the SDK's
+    // state of the device moving (D1300).
+    let identities = encryption.user_identities_stream().await.ok();
+    let mut identities = std::pin::pin!(identities.map_or_else(
+        || stream::pending().left_stream(),
+        stream::StreamExt::right_stream
+    ));
+    let mut device = device_status(&client, device_states.get()).await;
     let mut sent = send_recovery(&events, recovery.state())
         && send_backup(&events, backups.state())
-        && send_device(&events, device_states.get());
+        && send_device(&events, device);
     while sent {
+        let was = device;
         sent = tokio::select! {
             state = recovery_states.next() => match state {
                 Some(state) => send_recovery(&events, state),
@@ -703,21 +716,43 @@ pub(super) async fn watch_status(client: Client, events: mpsc::UnboundedSender<A
                 None => false,
             },
             state = device_states.next() => match state {
-                Some(state) => send_device(&events, state),
+                Some(state) => {
+                    device = device_status(&client, state).await;
+                    was == device || send_device(&events, device)
+                }
                 None => false,
             },
+            Some(_changed) = identities.next() => {
+                device = device_status(&client, device_states.get()).await;
+                was == device || send_device(&events, device)
+            }
         };
     }
 }
 
 /// Tells the UI each time somebody's cross-signing identity, or what the
 /// account's store says of its verification, changed, until the UI stops
-/// listening. Many at once are told once.
-pub async fn watch_identities(client: Client, events: mpsc::UnboundedSender<AccountEvent>) {
+/// listening, and each time it changed whose verification is owed by
+/// `identities`. Many at once are told once.
+pub fn watch_identities(
+    client: Client,
+    identities: Option<&Identities>,
+    events: mpsc::UnboundedSender<AccountEvent>,
+) -> impl Future<Output = ()> + Send + 'static {
+    let owed = identities.map(Identities::owed_changes);
+    tell_identities(client, owed, events)
+}
+
+async fn tell_identities(
+    client: Client,
+    owed: Option<watch::Receiver<()>>,
+    events: mpsc::UnboundedSender<AccountEvent>,
+) {
     let Ok(changes) = client.encryption().user_identities_stream().await else {
         return;
     };
-    let mut changes = std::pin::pin!(changes);
+    let owed = owed.map_or_else(|| stream::empty().boxed(), beats);
+    let mut changes = std::pin::pin!(stream::select(changes.map(|_update| ()), owed));
     while changes.next().await.is_some() {
         while changes.next().now_or_never().flatten().is_some() {}
         if events.send(AccountEvent::Identities).is_err() {
@@ -756,12 +791,38 @@ fn send_backup(events: &mpsc::UnboundedSender<AccountEvent>, state: BackupState)
     events.send(AccountEvent::Backup(status)).is_ok()
 }
 
-fn send_device(events: &mpsc::UnboundedSender<AccountEvent>, state: VerificationState) -> bool {
-    let status = match state {
-        VerificationState::Unknown => DeviceStatus::Unknown,
-        VerificationState::Verified => DeviceStatus::Verified,
-        VerificationState::Unverified => DeviceStatus::Unverified,
+/// Whether this device is verified, from the SDK's word of its signature and
+/// what the store has of the account's identity.
+async fn device_status(client: &Client, signed: VerificationState) -> DeviceStatus {
+    let identity = match client.user_id() {
+        Some(user) => {
+            let read = client.encryption().get_user_identity(user).await;
+            read.ok().flatten()
+        }
+        None => None,
     };
+    match this_device(signed_state(signed), own_identity(identity.as_ref())) {
+        ThisDevice::Unknown => DeviceStatus::Unknown,
+        ThisDevice::Verified => DeviceStatus::Verified,
+        ThisDevice::NotVerified => DeviceStatus::Unverified,
+    }
+}
+
+/// The SDK's word of this device. Its `Verified` says that the account's
+/// identity signed the device, and no more.
+pub(super) const fn signed_state(state: VerificationState) -> OwnDevice {
+    match state {
+        VerificationState::Unknown => OwnDevice::Unknown,
+        VerificationState::Unverified => OwnDevice::Unverified,
+        VerificationState::Verified => OwnDevice::Verified,
+    }
+}
+
+fn send_device(events: &mpsc::UnboundedSender<AccountEvent>, status: DeviceStatus) -> bool {
     tracing::info!(name: log_events::ACCOUNT_DEVICE_CHANGED, state = ?status);
     events.send(AccountEvent::Device(status)).is_ok()
 }
+
+#[cfg(test)]
+#[path = "device_trust_tests.rs"]
+mod device_trust_tests;
