@@ -1443,7 +1443,7 @@ fn no_picture_is_taken_during_a_save(cx: &mut TestAppContext) {
 /// What the status line says.
 fn said(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> String {
     let said = cx.update(|_, cx| workspace.read(cx).status.clone());
-    said.map(|line| line.text().to_string()).unwrap_or_default()
+    said.map_or_default(|line| line.text().to_string())
 }
 
 /// A small PNG.
