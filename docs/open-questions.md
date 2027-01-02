@@ -6389,6 +6389,18 @@ document in brackets at the end of an entry is the one that raised it.
   account shares a direct chat with. All and none are the other choices.
   [plans/notifications-and-inbox.md](plans/notifications-and-inbox.md#4-notifications-for-invitations-and-requests)
 
+- **Q1390. Should decoding videos on the graphics card become an
+  option?** Off by default, and saying that a hostile video then reaches
+  the graphics driver, part of which runs in the system's kernel. It
+  would save battery with large videos: 4K at 60 pictures a second takes
+  about two processor cores ([D1206](architecture.md#decision-records)).
+  The confined process would need a second, weaker kind of confinement
+  on each system, and FFmpeg its hardware decoding (D851).
+  *Recommendation:* not before somebody finds 4K too slow or too hungry,
+  and then measured first on a laptop with a graphics card, which
+  neither CI nor a cloud machine has. [architecture.md,
+  plans/compromises.md]
+
 - **Q1434. What reading a message in one account does in the profile's
   others.** *Answered by the owner, 2027-01-01:* a setting, and by
   default it counts as read there on this computer alone.

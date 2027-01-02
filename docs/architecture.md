@@ -22899,6 +22899,45 @@ Reason: a request that is missing is a trace too, and it links two
 accounts, which is what Kyubi is built to avoid. Who has no reason to
 keep the accounts apart gains time and data.
 
+### D1206. Received media is decoded on the processor, also at 4K (accepted as what is built; whether the graphics card becomes an option is Q1390)
+
+D841 asked for 4K playback on the processor to be measured before a
+record on decoding by the graphics card. It was measured twice:
+
+- With the prototype of 2026-12-25, in
+  [plans/video-playback.md](plans/video-playback.md#the-library): 4K at
+  60 pictures a second loses none on GitHub's Windows runner, at 146 %
+  of a core.
+
+- On 2027-01-02, with FFmpeg 6.1.1 on a cloud machine with four virtual
+  cores of an Intel Xeon at 2.1 GHz that other work kept busy. Processor
+  time for each second of 4K video at 60 pictures a second, four seconds
+  of moving and noisy pictures, with the colours converted for the
+  screen:
+
+  | Format | Megabits a second | Decoding | With the colours |
+  |---|---|---|---|
+  | H.264 | 47 | 1.8 s | 2.2 s |
+  | H.265 | 28 | 1.9 s | 2.3 s |
+  | VP9 | 37 | 2.0 s | 2.3 s |
+  | AV1 | 21 | 1.7 s | 2.0 s |
+
+So 4K at 60 takes about two slow cores, and at 30 about one. It plays;
+what it costs is battery and heat. Not measured: a laptop on battery,
+and how much a graphics card saves there.
+
+- **Nothing changes now.** FFmpeg stays built without hardware decoding
+  (D851), and the confined process reaches no driver.
+- **What an option would open.** On Linux the process would need
+  `/dev/dri` and its `ioctl` calls, on Windows Direct3D and the calls of
+  the window system that D850 switches off, on macOS a service of the
+  system. A hostile video would then speak to the driver, part of which
+  runs in the kernel, where a fault gives the whole computer and not one
+  empty process.
+
+Reason: the limit is a technical one as long as no process can be given
+the decoder and nothing else of the driver.
+
 ### D1260. A page fills its panel, and how wide it may get is a setting (accepted)
 
 2027-01-01, the owner's request. "Manage room", room info and other
