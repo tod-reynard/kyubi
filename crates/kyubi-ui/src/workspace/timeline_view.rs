@@ -88,8 +88,34 @@ pub(super) const ROW_ABOUT: f32 = 44.;
 /// the left where no margin is kept for boxes, in design pixels.
 pub(super) const FRAME_APART: f32 = 10.;
 
-/// How far what a row shows stands from its frame's edges, in design pixels.
-pub(super) const FRAME_PAD: f32 = 10.;
+/// How far what a row shows stands from its frame's left and right edges,
+/// where messages don't lie on cards, in design pixels.
+const FRAME_PAD: f32 = 10.;
+
+/// How far what a row shows stands from its frame's left and right edges, in
+/// design pixels: a message's and a change's alike. On a card it is what the
+/// theme or the user asks for (D1223, bug B1583).
+pub(super) fn frame_pad() -> f32 {
+    if shape::message_cards().is_some() {
+        shape::card_padding()
+    } else {
+        FRAME_PAD
+    }
+}
+
+/// The space between a message's text and the upper or lower edge of its
+/// frame, before the spacing of rows: what a card keeps free grows with its
+/// setting on all sides. `end` says that no message of the same run lies
+/// beyond that edge.
+fn row_pad(end: bool) -> f32 {
+    if shape::message_cards().is_some() {
+        ROW_PAD * shape::card_padding() / FRAME_PAD
+    } else if end {
+        ROW_PAD
+    } else {
+        RUN_PAD
+    }
+}
 
 /// How far the frame of a row of `view` stands from the left of its list, in
 /// design pixels: a message's and a change's alike, so that their texts
@@ -2232,9 +2258,9 @@ impl Workspace {
                     .group(group)
                     .relative()
                     .w_full()
-                    .px(scaled(FRAME_PAD))
-                    .pt(spaced(if first { ROW_PAD } else { RUN_PAD }))
-                    .pb(spaced(if last { ROW_PAD } else { RUN_PAD }))
+                    .px(scaled(frame_pad()))
+                    .pt(spaced(row_pad(first)))
+                    .pb(spaced(row_pad(last)))
                     .flex()
                     .flex_row()
                     .when(first, |d| d.rounded_t(corner))
@@ -2242,10 +2268,6 @@ impl Workspace {
                     .when(card.is_some(), |d| {
                         let told = marked || edited || r.mention;
                         let edge = shape::card_edge(told, t.high_contrast);
-                        // What it keeps free inside grows with its setting
-                        // on all sides.
-                        let padding = shape::card_padding();
-                        let d = d.px(scaled(padding)).py(spaced(ROW_PAD * padding / 10.));
                         d.border(OUTLINE).border_color(match edge {
                             Edge::Focus if marked || edited => t.link,
                             Edge::Focus => t.accent,
@@ -2499,7 +2521,7 @@ impl Workspace {
         // Their right edge is the head's.
         .top(as_.top(r.reply.is_some()))
         .left(scaled(16.))
-        .right(scaled(20. + row_notes::LOCK_APART))
+        .right(scaled(FRAME_APART + frame_pad() + row_notes::LOCK_APART))
         .w_auto()
         .h(scaled(ButtonsAs::HIGH))
         .into_any_element()
@@ -2799,11 +2821,6 @@ impl ButtonsAs {
         match self {
             Self::Above => over - scaled(Self::HIGH),
             Self::OnHead { .. } | Self::OnLine => {
-                let pad = if head || card.is_some() {
-                    ROW_PAD
-                } else {
-                    RUN_PAD
-                };
                 let line = if head {
                     head_line::LINE
                 } else {
@@ -2818,7 +2835,7 @@ impl ButtonsAs {
                 } else {
                     0.
                 };
-                over + spaced(pad) + quote + middle(line) + scaled(under)
+                over + spaced(row_pad(head)) + quote + middle(line) + scaled(under)
             }
         }
     }

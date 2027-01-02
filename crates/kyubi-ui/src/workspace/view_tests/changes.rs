@@ -821,6 +821,7 @@ fn a_change_has_the_edges_of_a_message(cx: &mut TestAppContext) {
         r#""appearance.shape.spacing": 200"#,
         r#""appearance.shape.message_cards": true"#,
         r#""appearance.shape.message_cards": true, "appearance.shape.lines": 4"#,
+        r#""appearance.shape.message_cards": true, "appearance.shape.card_padding": 20"#,
     ] {
         let config = Config::new(&[]);
         config.write("settings.jsonc", &format!("{{ {look} }}"));
