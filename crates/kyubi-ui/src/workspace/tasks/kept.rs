@@ -296,6 +296,7 @@ impl Workspace {
                 (act, reason, false, false, false)
             }
             What::Messages { .. }
+            | What::LookFor(_)
             | What::OnMessages { .. }
             | What::Read
             | What::Look

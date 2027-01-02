@@ -509,6 +509,14 @@ pub struct ActingSnapshot {
     /// Whether the rooms of the space are taken in; none where the question
     /// is not about a space.
     pub space_rooms: Option<bool>,
+    /// How far back their messages are deleted too, as a time such as `1h`
+    /// (protocol 93).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delete_past: Option<String>,
+    /// Whether the question can have their messages deleted too
+    /// (protocol 93).
+    #[serde(default)]
+    pub offers_delete: bool,
     /// The reason's length.
     pub reason_chars: usize,
     /// The older messages that go along with an invitation to a space;

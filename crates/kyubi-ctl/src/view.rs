@@ -170,7 +170,8 @@ pub(crate) fn tree(snapshot: &Snapshot) -> Node {
             .attr("going", question.going.to_string())
             .attr("reason", format!("{} chars", question.reason_chars))
             .attr_opt("level", question.level.map(|level| level.to_string()))
-            .attr_opt("space-rooms", question.space_rooms.map(|on| on.to_string()));
+            .attr_opt("space-rooms", question.space_rooms.map(|on| on.to_string()))
+            .attr_opt("delete-past", question.delete_past.clone());
         for person in &question.people {
             node = node.child(
                 Node::new("listitem", person.user.clone())

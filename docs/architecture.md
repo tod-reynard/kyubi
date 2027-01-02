@@ -3662,6 +3662,57 @@ third, integers keep the choice of colours in the verified core (D15)
 and make it the same on every platform, where floating-point cube roots
 from different libraries could move a seed to a neighbouring colour.
 
+### D1380. A direct chat with one other person is drawn as that person (accepted as a feature; the choices listed as proposed are proposed)
+
+The owner saw on 2027-01-01 that direct chats have square pictures
+whatever the settings say, and asked whether they should be round where
+people are. D117 had already said that a direct room's avatar is round;
+only the mockup drew it so. A direct chat is a room, can have a picture
+of its own and can hold more than two people, but nearly always it is
+one person, and the picture is theirs.
+
+- **As a person** is drawn a room that the account's `m.direct` names
+  for exactly one user ID and that has at most one member besides the
+  account, unless it has a picture of its own that is not that person's.
+  It takes a person's outline, so it follows
+  `appearance.shape.round_people`, and that person's picture where the
+  room has none. Without any picture the initials of its name stand in
+  the same outline.
+- **As a room** is drawn every other: a direct chat with more people,
+  one that `m.direct` names for several, and one with another picture,
+  such as a photo that somebody gave it.
+- **The same picture counts as the person's (proposed).** Bridges set
+  the picture of a chat to that of the person it is with. The two are
+  the same when their `mxc://` URIs are. Where the account does not know
+  the person's picture, a picture of the room's own counts as another.
+- **Helpers don't count (proposed).** Members that the room declares as
+  service members (`io.element.functional_members`), as a bridge does
+  with its bot, are not people, as in the room's computed name. One
+  whose membership the account does not know is taken to be there,
+  because a homeserver names few members until the room is opened.
+- **Somebody who left still counts (proposed).** With nobody else there
+  the chat keeps the outline and the picture of the person it is with,
+  as it keeps their name.
+- **The person is the one member there (proposed)**, whose name the chat
+  has, also where `m.direct` names somebody who left. Where the
+  homeserver doesn't say who that is, which it leaves out of a room with
+  a name of its own, it is whom `m.direct` names. Where that person is
+  known to have left, or is a helper or the account itself, and somebody
+  else is there, the chat is drawn as a room, never as somebody it is
+  not with. A chat with a name that the account was put out of is drawn
+  as a room too, because nobody says who was in it.
+- **Only user IDs count.** `m.direct` can also name an email address or
+  a phone number, which is nobody yet.
+- **The colour stays the room's** (D106): initials, tabs and borders of
+  one chat have one colour, whatever its outline.
+- **Everywhere alike.** The decision travels with the picture, so every
+  view that shows the room draws the same.
+
+Reason: a round picture among squares says "this is a person" before the
+name is read, which is what somebody looks for in a list. A direct chat
+that became a group, or was given a picture of its own, is no longer
+told by one person, and its outline says so.
+
 ### D118. Each profile keeps its own window layout, with what is open in it (accepted)
 
 The owner asked on 2026-12-20 that layouts be saved per profile, and
@@ -20559,6 +20610,28 @@ Rejected: a limit on how many of these jobs run at once, since each
 landing would still start all of them; and running them only at night,
 since one failure would then have a whole day's landings behind it.
 
+### D1178. A landing compiles everything on Windows too (accepted)
+
+2027-01-02. A landing ran on Linux alone. The move to matrix-sdk 0.21
+passed it with a test that doesn't compile on Windows, so that from then
+on no Windows job could build the tests. The next landing cancelled the
+Windows run that would have shown it, and since D1177 such a break can
+stand for five hours.
+
+- **`gate` needs `clippy-windows`**, a job of `ci.yml` that runs
+  `just clippy` on Windows: it compiles and lints both workspaces with
+  all tests and features. It runs no test.
+- **It reads the cache** that `ci-windows.yml` saves on master, and
+  saves none.
+- **It should not make a landing longer.** The same job took 7 to 11
+  minutes in three runs of 2027-01-01, and the longest Linux job of a
+  landing takes about 15. It holds one runner of the 20 that D1177 gave
+  back.
+
+Rejected: the Windows tests in the landing, since they take 30 to 40
+minutes; and compiling for Windows on a Linux runner, which needs
+Microsoft's libraries there for the crates with C code.
+
 ### D1190. A setting's key is its area, its section and its name, and the settings editor is laid out the same way (accepted; the areas, sections and names listed as proposed are proposed)
 
 2027-01-01, the owner's request: put the settings in order before the
@@ -23139,6 +23212,87 @@ which does not fit a window that the user divides themselves.
   whose lines are hard to follow when they are long.
 - **A new page** calls `.on_page(self.page_width)` on each part that
   runs across the panel, and has no width of its own.
+
+### D1261. Removing or banning somebody can take their recent messages along (accepted; the choices listed as proposed are proposed)
+
+2027-01-01. The owner asked for the best tools for moderators. Whoever
+bans a spammer next deletes what they wrote, and until now that took a
+second command, `/delete`, with the same people named again.
+
+- **The question has a choice, "Delete their messages"**: *None*, of the
+  *last hour*, the *last day* or the *last week* (**proposed**). It is
+  there for a removal and a ban, for one person or many, and not where a
+  request to join is turned down. It starts at *None* each time, so that
+  nothing is deleted that was not chosen in this question. `/kick` and
+  `/ban` take `-d`, `--delete` with a span, as `/delete --past` does.
+- **The question says what will happen**: that every message these
+  people wrote in these rooms in that time is deleted for everybody, and
+  that this cannot be undone. How many that are is not known yet: what
+  they write until they are out counts too. One who wants to see the
+  list first uses `/delete`.
+- **Nothing is deleted that the question did not say**, or `--yes`. A
+  command with a span always opens the question, also for one person who
+  is banned already or gone; where nobody is left to put out, its button
+  says *Delete messages*. What the account may delete is read for each
+  question anew, and where the question says that the messages stay,
+  they do, whatever the command named.
+- **First out, then deleted.** The messages are looked for only once the
+  requests about the people are over, so that nobody writes on behind
+  the reading. The span counts from the moment of the agreement.
+- **Only of whom the act reached.** Messages are deleted of a person in
+  a room only where the act on that person in that room was done, or was
+  found to be so already: banned already, or gone by themselves. Where
+  it was refused or failed, their messages stay, since the user agreed
+  to both together (**proposed**).
+- **A stop stops all of it.** Once the act is cancelled or cut off,
+  nobody's messages are looked for, also not of those it had reached;
+  asked again about the rest, the question takes these in too. A pause
+  holds whatever comes next. A search that is cancelled or cut off
+  deletes nothing of what it had found.
+- **Another try asks.** A room that could not be read is looked through
+  again from the [tasks](ui-and-keyboard.md#tasks), some time after the
+  ban, so the question of `/delete` then says what was found first.
+- **It is D468's path**: the same search, the same judgement of each
+  message right before its request, a background task of its own with
+  pause and cancel. Somebody without the power to delete others'
+  messages in any of the rooms does not get the choice.
+- **Not by the event of the ban.** MSC4293 would have a homeserver
+  delete everything by one field in the ban. It is not in the
+  specification (v1.19, read 2027-01-01), and sending it would name an
+  unstable identifier (D23).
+
+Reason: in a wave of spam the two acts belong together, and each extra
+step is time in which everybody reads the spam.
+
+### D1262. Newcomers are found by when they came in (accepted; the choices listed as proposed are proposed)
+
+2027-01-01. A wave of spam is many accounts that joined within minutes,
+with names that no pattern fits. Mjolnir has `since` for it. Kyubi had
+only names and patterns.
+
+- **`-j`, `--joined` with a span** on `/kick` and `/ban` takes everybody
+  who came into the room in that time: `/ban --joined 10m -d 1h`.
+  Together with names or patterns it takes those of them who came in
+  then. It counts as a pattern (D466): the question lists everybody it
+  found, and `--yes` answers it.
+- **Coming in is a change, not a state.** A member's event is replaced
+  when they change their name, so its time says nothing of when they
+  came. Kyubi reads the room's member events back from the newest, asks
+  the homeserver for those alone, and counts somebody who was not in the
+  room before an event and is after it. Where the homeserver does not
+  say what was before, the person is not taken, and the question says
+  how many that are.
+- **Who is never taken**: the account itself, and whoever has more power
+  than everybody in the room. Somebody was made a moderator by choice,
+  however late they came. They can be named.
+- **Who left again is not listed** for a removal. For a ban they are,
+  since one who posts and leaves will be back (**proposed**).
+- **Times are the homeservers' word**, as in D467: an event with a time
+  before the span is passed over, and only 200 such in a row end the
+  reading.
+
+Reason: the moderators of public rooms name this as what they do first
+in a wave, and no Matrix client has it.
 
 ### D1300. The mark of a device says who vouches for it, and only a device that somebody vouches for has a green one (accepted; the choices listed as proposed are proposed)
 

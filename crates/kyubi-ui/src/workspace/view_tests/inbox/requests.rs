@@ -424,6 +424,7 @@ fn a_row_opens_the_list_at_its_person(cx: &mut TestAppContext) {
             own,
             needs,
             users_default: 0,
+            deletes: true,
         }),
     };
     tell(&workspace, cx, 0, AccountEvent::Members(answered));
