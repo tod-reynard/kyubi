@@ -376,6 +376,12 @@ impl<'a> Frame<'a> {
         self.colours.get(at).copied().unwrap_or(self.t.text)
     }
 
+    /// What a room, space or account lies on, as faint as the theme lets it.
+    fn raised(&self, alpha: f32) -> Hsla {
+        let t = self.t;
+        t.surface_raised.opacity(t.fade(alpha))
+    }
+
     fn colour_of(&self, node: NodeRef) -> Hsla {
         self.nm
             .sim
@@ -717,7 +723,7 @@ impl<'a> Frame<'a> {
         window.paint_quad(quad(
             outer,
             px(corner),
-            self.t.surface_raised.opacity(self.t.fade(alpha)),
+            self.raised(alpha),
             px(border_w),
             border_col,
             BorderStyle::Solid,
@@ -770,7 +776,7 @@ impl<'a> Frame<'a> {
         let mut hex_fill = PathBuilder::fill();
         hex_fill.add_polygon(&outer_pts, true);
         if let Ok(path) = hex_fill.build() {
-            window.paint_path(path, self.t.surface_raised.opacity(self.t.fade(alpha)));
+            window.paint_path(path, self.raised(alpha));
         }
         let mut hex_tint = PathBuilder::fill();
         hex_tint.add_polygon(&outer_pts, true);
@@ -831,7 +837,7 @@ impl<'a> Frame<'a> {
         window.paint_quad(quad(
             outer,
             px(corner),
-            self.t.surface_raised.opacity(self.t.fade(alpha)),
+            self.raised(alpha),
             px(1.9),
             colour.opacity(alpha),
             border_style,
@@ -995,7 +1001,8 @@ impl<'a> Frame<'a> {
                     _ => FontWeight::NORMAL,
                 };
                 let colour = if cand.dimmed {
-                    self.t.text_muted.opacity(self.t.fade(0.45))
+                    let t = self.t;
+                    t.text_muted.opacity(t.fade(0.45))
                 } else if cand.is_focus || matches!(key.kind, NodeKind::Space | NodeKind::Account) {
                     self.t.text
                 } else {
