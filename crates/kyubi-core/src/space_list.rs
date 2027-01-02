@@ -325,9 +325,189 @@ pub fn space_rows(
         !whole && space == Some(Membership::Joined) ==> (named matches Some(rooms) ==> list.waiting
             == rooms@.to_set().difference(spec_rooms(list.rows@).to_set()).len()),
 {
-    // The frozen spec's stub.
-    let _ = (named, space, held, paged, kept, whole);
-    SpaceRows { rows: Vec::new(), waiting: 0 }
+    let (names, counts) = match (named, space) {
+        (Some(rooms), Some(Membership::Joined)) => (rooms, true),
+        _ => ([].as_slice(), false),
+    };
+    let ghost known = Known {
+        state: spec_state(named, space),
+        held: held@,
+        paged: paged@,
+        kept: kept@,
+        whole,
+    };
+    let mut rows: Vec<ListRow> = Vec::new();
+    let mut waiting: usize = 0;
+    let mut n: usize = 0;
+    while n < names.len()
+        invariant
+            n <= names.len(),
+            names@ == spec_named(known.state),
+            known == (Known { state: known.state, held: held@, paged: paged@, kept: kept@, whole }),
+            rows@ == spec_rows(known, names@.take(n as int)),
+            waiting <= n,
+            waiting == if whole {
+                0
+            } else {
+                spec_without_row(known, names@.take(n as int))
+            },
+        decreases names.len() - n,
+    {
+        let room = names[n];
+        proof {
+            let seen = names@.take(n as int);
+            assert(names@.take(n + 1) =~= seen.push(room));
+            lemma_one_more_row(known, seen, room);
+            lemma_one_more_without_row(known, seen, room);
+        }
+        if !lists(&names[..n], room) {
+            let own = is_joined(held, room);
+            let listed = lists(paged, room);
+            if own || listed || !whole && lists(kept, room) {
+                let from = if own {
+                    Source::Own
+                } else if listed {
+                    Source::Page
+                } else {
+                    Source::Kept
+                };
+                rows.push(ListRow { room, from });
+            } else if !whole {
+                waiting += 1;
+            }
+        }
+        n += 1;
+    }
+    assert(names@.take(n as int) =~= names@);
+    add_rows(&mut rows, paged, Source::Page, held, Ghost(known), Ghost(names@));
+    if !whole && !counts {
+        add_rows(&mut rows, kept, Source::Kept, held, Ghost(known), Ghost(names@ + paged@));
+    }
+    proof {
+        if whole || counts {
+            // The state or a page has named every kept room that has a row.
+            broadcast use vstd::seq_lib::lemma_seq_concat_contains_all_elements;
+
+            lemma_no_more_rows(known, names@ + paged@, kept@);
+        }
+        lemma_space_rows(known);
+        lemma_without_row(known, names@, spec_rooms(rows@).to_set());
+        assert forall|i: int| 0 <= i < rows@.len() implies (#[trigger] rows@[i]).from is Own <==> (
+        exists|h: int| #[trigger]
+            spec_first_entry(held@, rows@[i].room, h) && held@[h].membership is Joined) by {
+            lemma_first_entry_counts(held@, rows@[i].room);
+        }
+    }
+    SpaceRows { rows, waiting }
+}
+
+/// Whether a list of rooms names a room.
+fn lists(rooms: &[u64], room: u64) -> (named: bool)
+    ensures
+        named == rooms@.contains(room),
+{
+    rooms.contains(&room)
+}
+
+/// CH-2 and CH-3. Whether the account has joined a room, by the first entry of
+/// `held` that names it.
+fn is_joined(held: &[HeldRoom], room: u64) -> (joined: bool)
+    ensures
+        joined == spec_joined(held@, room),
+{
+    let mut h: usize = 0;
+    assert(held@.skip(0) =~= held@);
+    while h < held.len()
+        invariant
+            h <= held.len(),
+            spec_joined(held@, room) == spec_joined(held@.skip(h as int), room),
+        decreases held.len() - h,
+    {
+        if held[h].room == room {
+            return matches!(held[h].membership, Membership::Joined);
+        }
+        assert(held@.skip(h as int).skip(1) =~= held@.skip(h + 1));
+        h += 1;
+    }
+    false
+}
+
+/// CH-1 to CH-4. Adds a row for each of `rooms` that has none yet, where all of
+/// them have one in the end: its facts are the account's own where it is in the
+/// room, and `from`'s where not. `known` is what is known of the space, and
+/// `before` the rooms whose rows are there.
+fn add_rows(
+    rows: &mut Vec<ListRow>,
+    rooms: &[u64],
+    from: Source,
+    held: &[HeldRoom],
+    Ghost(known): Ghost<Known>,
+    Ghost(before): Ghost<Seq<u64>>,
+)
+    requires
+        old(rows)@ == spec_rows(known, before),
+        known.held == held@,
+        forall|room: u64| #[trigger]
+            rooms@.contains(room) ==> spec_shown(known, room) && (before.contains(room)
+                || spec_joined(held@, room) || spec_source(known, room) == from),
+    ensures
+        final(rows)@ == spec_rows(known, before + rooms@),
+{
+    let mut n: usize = 0;
+    while n < rooms.len()
+        invariant
+            n <= rooms.len(),
+            rows@ == spec_rows(known, before + rooms@.take(n as int)),
+            known.held == held@,
+            forall|room: u64| #[trigger]
+                rooms@.contains(room) ==> spec_shown(known, room) && (before.contains(room)
+                    || spec_joined(held@, room) || spec_source(known, room) == from),
+        decreases rooms.len() - n,
+    {
+        let room = rooms[n];
+        proof {
+            let seen = before + rooms@.take(n as int);
+            assert(before + rooms@.take(n + 1) =~= seen.push(room));
+            lemma_one_more_row(known, seen, room);
+            lemma_rows(known, seen);
+            assert(rooms@.contains(room));
+            if before.contains(room) {
+                let p = choose|p: int| 0 <= p < before.len() && before[p] == room;
+                assert(seen[p] == room);
+            }
+        }
+        if !has_row(rows, room) {
+            let from = if is_joined(held, room) {
+                Source::Own
+            } else {
+                from
+            };
+            rows.push(ListRow { room, from });
+        }
+        n += 1;
+    }
+    assert(rooms@.take(n as int) =~= rooms@);
+}
+
+/// CH-1. Whether a room has a row among `rows`.
+fn has_row(rows: &[ListRow], room: u64) -> (found: bool)
+    ensures
+        found == spec_rooms(rows@).contains(room),
+{
+    let mut i: usize = 0;
+    while i < rows.len()
+        invariant
+            i <= rows.len(),
+            forall|j: int| 0 <= j < i ==> (#[trigger] rows@[j]).room != room,
+        decreases rows.len() - i,
+    {
+        if rows[i].room == room {
+            assert(spec_rooms(rows@)[i as int] == room);
+            return true;
+        }
+        i += 1;
+    }
+    false
 }
 
 /// Decides which rooms of the homeserver's answer are kept on disk once a page
@@ -382,9 +562,40 @@ pub fn kept_next(paged: &[u64], kept: &[u64], whole: bool, most: usize) -> (next
         // An empty answer.
         whole && paged@.len() == 0 ==> next@.len() == 0,
 {
-    // The frozen spec's stub.
-    let _ = (paged, kept, whole, most);
-    Vec::new()
+    let none: [HeldRoom; 0] = [];
+    assert(none@ =~= Seq::empty());
+    let mut next = space_rows(None, None, &none, paged, kept, whole).rows;
+    let ghost all = next@;
+    next.truncate(most);
+    proof {
+        let known = Known { state: None, held: Seq::empty(), paged: paged@, kept: kept@, whole };
+        lemma_space_rows(known);
+        assert(all.len() > 0 ==> spec_shown(known, all[0].room));
+        assert(next@ =~= if all.len() <= most {
+            all
+        } else {
+            all.take(most as int)
+        });
+        assert forall|room: u64|
+            spec_shown(known, room) && !#[trigger] spec_rooms(next@).contains(
+                room,
+            ) implies next@.len() == most && forall|i: int|
+            0 <= i < next@.len() ==> spec_above(
+                Seq::empty(),
+                paged@,
+                kept@,
+                (#[trigger] next@[i]).room,
+                room,
+            ) by {
+            assert(spec_rooms(all).contains(room));
+            let j = choose|j: int| 0 <= j < all.len() && spec_rooms(all)[j] == room;
+            assert(all[j].room == room);
+            if j < next@.len() {
+                assert(spec_rooms(next@)[j] == room);
+            }
+        }
+    }
+    next
 }
 
 /// CH-2 and CH-3. The first entry for a room decides whether the account is in
@@ -792,13 +1003,6 @@ pub proof fn lemma_ch2_a_space_in_values()
             &&& spec_waiting(left) == 0
         }),
 {
-    broadcast use {
-        vstd::seq_lib::lemma_seq_contains_after_push,
-        vstd::seq_lib::lemma_seq_empty_contains_nothing,
-        lemma_one_more_row,
-        lemma_one_more_without_row,
-    };
-
     reveal_with_fuel(spec_joined, 5);
     let named = seq![1u64, 2, 3, 4, 5];
     let held = seq![
@@ -821,22 +1025,82 @@ pub proof fn lemma_ch2_a_space_in_values()
     assert forall|room: u64| room != 2 && room != 5 implies !#[trigger] spec_joined(held, room) by {
         lemma_first_entry_counts(held, room);
     }
-    // Each list written room by room, as the two lemmas below take it.
+    // Each list written room by room, as the two lemmas below take it, and each
+    // moment by itself, since all four at once are near the solver's limit.
+    let row = |room: u64, from: Source| ListRow { room, from };
     let none = Seq::<u64>::empty();
     assert(named =~= none.push(1).push(2).push(3).push(4).push(5));
     assert(opened.kept =~= none.push(3).push(6).push(4));
     assert(first.paged =~= none.push(4).push(9));
     assert(last.paged =~= none.push(4).push(9).push(1).push(2));
-    assert(named + opened.paged + opened.kept =~= none.push(1).push(2).push(3).push(4).push(5).push(
-        3,
-    ).push(6).push(4));
-    assert(named + first.paged + first.kept =~= none.push(1).push(2).push(3).push(4).push(5).push(
-        4,
-    ).push(9).push(3).push(6).push(4));
-    assert(named + last.paged + last.kept =~= none.push(1).push(2).push(3).push(4).push(5).push(
-        4,
-    ).push(9).push(1).push(2).push(3).push(6).push(4));
-    assert(none + left.paged + left.kept =~= none.push(4).push(9).push(3).push(6).push(4));
+    assert(spec_space_rows(opened) =~= seq![
+        row(2, Source::Own),
+        row(3, Source::Kept),
+        row(4, Source::Kept),
+        row(5, Source::Own),
+    ] && spec_waiting(opened) == 1) by {
+        broadcast use {
+            vstd::seq_lib::lemma_seq_contains_after_push,
+            vstd::seq_lib::lemma_seq_empty_contains_nothing,
+            lemma_one_more_row,
+            lemma_one_more_without_row,
+        };
+
+        assert(named + opened.paged + opened.kept =~= none.push(1).push(2).push(3).push(4).push(
+            5,
+        ).push(3).push(6).push(4));
+    }
+    assert(spec_space_rows(first) =~= seq![
+        row(2, Source::Own),
+        row(3, Source::Kept),
+        row(4, Source::Page),
+        row(5, Source::Own),
+        row(9, Source::Page),
+    ] && spec_waiting(first) == 1) by {
+        broadcast use {
+            vstd::seq_lib::lemma_seq_contains_after_push,
+            vstd::seq_lib::lemma_seq_empty_contains_nothing,
+            lemma_one_more_row,
+            lemma_one_more_without_row,
+        };
+
+        assert(named + first.paged + first.kept =~= none.push(1).push(2).push(3).push(4).push(
+            5,
+        ).push(4).push(9).push(3).push(6).push(4));
+    }
+    assert(spec_space_rows(last) =~= seq![
+        row(1, Source::Page),
+        row(2, Source::Own),
+        row(4, Source::Page),
+        row(5, Source::Own),
+        row(9, Source::Page),
+    ] && spec_waiting(last) == 0) by {
+        broadcast use {
+            vstd::seq_lib::lemma_seq_contains_after_push,
+            vstd::seq_lib::lemma_seq_empty_contains_nothing,
+            lemma_one_more_row,
+            lemma_one_more_without_row,
+        };
+
+        assert(named + last.paged + last.kept =~= none.push(1).push(2).push(3).push(4).push(5).push(
+            4,
+        ).push(9).push(1).push(2).push(3).push(6).push(4));
+    }
+    assert(spec_space_rows(left) =~= seq![
+        row(4, Source::Page),
+        row(9, Source::Page),
+        row(3, Source::Kept),
+        row(6, Source::Kept),
+    ] && spec_waiting(left) == 0) by {
+        broadcast use {
+            vstd::seq_lib::lemma_seq_contains_after_push,
+            vstd::seq_lib::lemma_seq_empty_contains_nothing,
+            lemma_one_more_row,
+            lemma_one_more_without_row,
+        };
+
+        assert(none + left.paged + left.kept =~= none.push(4).push(9).push(3).push(6).push(4));
+    }
 }
 
 /// CH-6 on the same pages. A first page leaves what is kept of later ones, and
@@ -909,6 +1173,38 @@ broadcast proof fn lemma_one_more_row(known: Known, rooms: Seq<u64>, room: u64)
         },
 {
     assert(rooms.push(room).drop_last() =~= rooms);
+}
+
+/// CH-1 and CH-4. Rooms at the end of a list add no rows where each that has
+/// one is in the list before.
+proof fn lemma_no_more_rows(known: Known, rooms: Seq<u64>, more: Seq<u64>)
+    requires
+        forall|room: u64| #[trigger]
+            more.contains(room) && spec_shown(known, room) ==> rooms.contains(room),
+    ensures
+        spec_rows(known, rooms + more) == spec_rows(known, rooms),
+    decreases more.len(),
+{
+    if more.len() == 0 {
+        assert(rooms + more =~= rooms);
+    } else {
+        let less = more.drop_last();
+        let last = more.last();
+        assert(more.contains(last));
+        assert forall|room: u64| #[trigger]
+            less.contains(room) && spec_shown(known, room) implies rooms.contains(room) by {
+            let p = choose|p: int| 0 <= p < less.len() && less[p] == room;
+            assert(more[p] == room);
+            assert(more.contains(room));
+        }
+        lemma_no_more_rows(known, rooms, less);
+        assert(rooms + more =~= (rooms + less).push(last));
+        lemma_one_more_row(known, rooms + less, last);
+        if rooms.contains(last) {
+            let p = choose|p: int| 0 <= p < rooms.len() && rooms[p] == last;
+            assert((rooms + less)[p] == last);
+        }
+    }
 }
 
 /// CH-5. What one more room at the end of a list adds to those without a row.

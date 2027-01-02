@@ -26127,6 +26127,72 @@ the menu of several messages now, by the same rules
 
 Reason: as D1436.
 
+### D1440. A space's rooms are listed at once from what the account holds, and the homeserver's pages fill in the rest (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2027-01-02 why browsing a space takes ten seconds and
+more, for small spaces too. There were two causes. The first is at the
+homeserver. Synapse answers `GET /hierarchy` by going through the rooms
+one after another, and for each that it isn't in it asks other servers,
+which may be slow or gone
+([`room_summary.py`](https://github.com/element-hq/synapse/blob/develop/synapse/handlers/room_summary.py),
+read 2027-01-02). Kyubi can't speed that up, but it showed nothing until
+the answer was whole. The second is Kyubi's: the account's actor waited
+for the answer, and so did everything else the account was asked to do
+(B1860). Neither was measured on the owner's computer.
+
+- **What is shown at once.** The rooms that the space's own
+  `m.space.child` events name and the account is in, as its store knows
+  them, and the rooms of the homeserver's last answer, which is kept for
+  this. Each page then fills in the rest. Opening a browser asks for the
+  first page as it did before, and for nothing else.
+- **The order** is the space's own from the start, so a page puts its
+  rooms between those that are there, and none of them change places.
+  The selection stays on its room. Where the account isn't in the space,
+  or its store doesn't have the space's rooms, nobody knows the order
+  yet, and a page may move kept rows down.
+- **What is still to come is said**: "Loading 5 more rooms…", by the
+  rooms that the space names and of which nothing is known. They have no
+  rows, since there is nothing to draw but an ID. After the whole answer
+  nothing is waited for: the homeserver leaves out what the account may
+  not see. When loading fails, the rows stay.
+- **Whose word counts.** A room that the account is in is drawn from its
+  own store, which follows it. A room joined a moment ago, of which no
+  sync has brought anything yet, still is drawn as the homeserver
+  described it. Any other is drawn from the page, and until a page has
+  it from the kept answer. A room that the space no longer names isn't
+  shown from the kept answer.
+- **The kept answer** (**proposed**) is one value for each space in the
+  account's own store, sealed under the account's store key, and named
+  by a keyed hash of the space's ID. It has each room's ID, name, topic,
+  number of members, join rule, kind and `via` servers, for at most 500
+  rooms, with names and topics cut to 300 characters. Each page replaces
+  what it lists, and the last one the whole. It has no setting: the same
+  store holds the names of the account's own rooms. No other account
+  reads it, in the same profile either ([D11, D134](#decision-records)).
+  It is deleted when the account leaves the space, and with the account.
+- **Pages are as large as the homeserver makes them.** Small ones would
+  come sooner, but other programs on matrix-rust-sdk send no `limit`
+  here, so one would tell Kyubi's users apart
+  ([D23](#decision-records)).
+- **Pages, joins and previews run beside the account's other commands.**
+  A join through a slow server held the account up in the same way. A
+  page that is under way ends when its browser closes. A join under way
+  doesn't, so a room can still be joined after its space was left; it is
+  then in the list of rooms.
+- **Pages that the homeserver forgot start over.** Synapse forgets after
+  some minutes how far the pages came, and then refuses the next one.
+  "Load more" failed from then on (B1862). Now the pages are asked for
+  again from the first, up to one that has something new, or one that
+  adds nothing.
+- **The core decides** which rooms have a row, in which order, from
+  which source, how many are waited for, and what is kept
+  (`kyubi_core::space_list`, CH-1 to CH-7,
+  [verification.md §248](verification.md#248-the-rooms-a-space-lists)).
+
+Reason: most of what a browser shows, the account knows already, and the
+rest changes seldom. Waiting for the slowest of other people's servers
+before showing any of it helps nobody.
+
 ### D1444. Another app's level for a room is shown as such, and the default can leave it behind (accepted; the choices listed as proposed are proposed)
 
 2027-01-02, the user: it is good that kyubi reads this setting from
