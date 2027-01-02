@@ -58,6 +58,7 @@ use super::message_ticks::actions as marks;
 use super::messages_at::MessagesAt;
 use super::motions::actions::PlayImage;
 use super::navigator::tab_key;
+use super::network_map::actions::{ShowPerson, ShowRoom};
 use super::pointed::{Thing, pointed};
 use super::put_out::join_words;
 use super::quiet::actions as quiet_actions;
@@ -284,6 +285,8 @@ pub(super) const APP_MENU: &str = "kyubi.bar.menu";
 
 /// The way back from a space's own order (D450).
 const USUAL_ORDER: &str = "Use the usual order";
+/// To a room's, a space's or a person's node of the map.
+const SHOW_IN_MAP: &str = "Show in network map";
 /// Takes a space off the space rail (D940).
 const UNPIN_SPACE: &str = "Unpin from the space rail";
 /// Ticks every room in a space, or takes their ticks off.
@@ -961,6 +964,8 @@ impl Workspace {
                     // These name the space by its key alone, which is another
                     // space in another account.
                     if self.nav.account + 1 == *account {
+                        let show = ShowRoom { space: Some(space) };
+                        items.named("map", SHOW_IN_MAP, show);
                         items.line();
                         let on_rail = OnRail::Space(RoomKey(space));
                         self.step_items(&mut items, on_rail, ["Move up", "Move down"]);
@@ -1012,6 +1017,7 @@ impl Workspace {
                         "Show profile to the right",
                         person::OpenRight::default(),
                     );
+                    items.on_chosen("map", SHOW_IN_MAP, ShowPerson);
                     items.line();
                     items.on_chosen("chat", "Open direct chat", members::OpenChat);
                     items.on_chosen("verify", "Verify", verification::RequestVerification);
@@ -1164,6 +1170,10 @@ impl Workspace {
         };
         if let Some(label) = bell {
             items.on_chosen("bell", label, accounts::composer::ToggleReplyBell);
+        }
+        if self.leads_to_answered(at) {
+            let to = accounts::composer::GoToReplied;
+            items.on_chosen("to_replied", "Go to the message you are replying to", to);
         }
         if self.replies_at(at) {
             let cancel = accounts::composer::CancelReply;
@@ -1413,6 +1423,7 @@ impl Workspace {
             "Show it to the right",
             super::person::actions::OpenRight::default(),
         );
+        items.on_chosen("sender_map", "Show sender in network map", ShowPerson);
         items.line();
         if row.pinned {
             items.module("unpin", "Unpin", UNPIN, window, cx);
@@ -1542,6 +1553,7 @@ impl Workspace {
             items.on_chosen("invite", "Invite someone…", super::invites::actions::Open);
             items.on_chosen("levels", "Notifications…", quiet_actions::Levels::default());
             Self::settings_items(items, false);
+            items.on_chosen("map", SHOW_IN_MAP, ShowRoom::default());
             items.line();
             if self.rail_place(OnRail::Space(row.room)).is_some() {
                 let space = Some(row.room.0);
@@ -1771,6 +1783,9 @@ impl Workspace {
             items.on_chosen("search", "Search messages", super::search::actions::InRoom);
         }
         items.on_chosen("info", "Room info", super::room_info::actions::Open);
+        if !self.not_joined_yet(account, room) {
+            items.on_chosen("map", SHOW_IN_MAP, ShowRoom::default());
+        }
     }
 
     /// What the account can do about its membership of `room`, as the core

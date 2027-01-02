@@ -6678,7 +6678,7 @@ expression: schema
             ]
           },
           "kind": {
-            "description": "`people`, `rooms`, `settings`, `broadcast`, `save` or `images`.",
+            "description": "`people`, `rooms`, `messages`, `settings`, `broadcast`, `save`,\n`images` or `fetch`.",
             "type": "string"
           },
           "state": {

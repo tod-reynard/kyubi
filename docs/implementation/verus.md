@@ -96,7 +96,8 @@ How a sum is spelled (component 164) is `sums`'s. Long messages
 (component 135) are `long_message`'s. Deleting many messages (component
 176) is `sweep`'s. The account's own name and picture in one room
 (component 182) are `own_member`'s. The profile network map (component
-183) is `network_map`'s. The redacted source (component 188) is
+183) is `network_map`'s, and the numbers of its controls (component 215)
+are `map_controls`'s. The redacted source (component 188) is
 `source_copy`'s. One run at a time (component 211) is `reruns`'s. The
 message index (component 157) is `message_index`'s. Beyond the two
 crates, [D18](../architecture.md#decision-records) has agents also try
@@ -139,6 +140,8 @@ The settings of several rooms (component 175) are `several_rooms`'s.
 Verification reaches as far as Verus can express and is never narrowed
 to save effort
 ([Reach of verification](../verification.md#reach-of-verification-d18)).
+
+An account's line (component 229) is `task_line`'s.
 
 Quick reactions (component 165) are `quick_reactions`'s. Emoji that are
 found (component 193) are `emoji_search`'s. Device trust (component 217)
@@ -383,8 +386,11 @@ From
 - **`OM-`** is the prefix of the account's own name and picture in one
   room (component 182).
 - **`NM-`** is the prefix of the profile network map (component 183,
-  module `network_map`).
+  module `network_map`), and **`MC-`** of the numbers of its controls
+  (component 215).
 - **`RC-`** is the prefix of the redacted source (component 188).
+- **`TQ-`** is the prefix of an account's line (component 229, module
+  `task_line`).
 - **`RU-`** is the prefix of one run at a time (component 211, module
   `reruns`).
 - **A new property** goes into its component's section of

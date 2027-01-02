@@ -100,6 +100,7 @@ pub use add_account::AddSnap;
 mod add_account_tests;
 pub use account_manager::{ManagerSnap, RenameSnap};
 mod announcer;
+mod answered;
 mod arrived;
 mod attachment_review;
 mod avatars;
@@ -391,6 +392,7 @@ mod sidebar_tests;
 mod sight;
 mod slash;
 mod slide;
+mod slider;
 mod source;
 mod source_redacted;
 mod space_browser;
@@ -2830,6 +2832,7 @@ impl Workspace {
                         .and_then(|editor| editor.field_handle(cx))
                 })
                 .or_else(|| self.theme_field_handle(panel, cx))
+                .or_else(|| self.map_field_handle(panel, cx))
                 .or_else(|| self.edits.keys_in_reason(panel.raw(), cx))
                 .or_else(|| self.several_field(panel, cx))
         };
@@ -3894,11 +3897,7 @@ impl Workspace {
                 }
                 PanelKind::View(ViewKind::Log) => self.log_key_context(panel.raw()),
                 PanelKind::View(ViewKind::ThemeEditor) => self.theme_key_context(),
-                PanelKind::View(ViewKind::NetworkMap)
-                    if self.network_map.choosing_account.is_some() =>
-                {
-                    "NetworkMap choosing"
-                }
+                PanelKind::View(ViewKind::NetworkMap) => self.network_map_key_context(),
                 // Its question alone takes keys.
                 PanelKind::View(ViewKind::Notifications) if self.inbox.asking.is_some() => {
                     "MarkingAllRead"
@@ -4176,6 +4175,9 @@ impl Workspace {
                         this.toggle_reply_bell(panel, cx);
                     }),
                 )
+                .on_action(cx.listener(move |this, _: &composer::GoToReplied, w, cx| {
+                    this.go_to_answered(panel, w, cx);
+                }))
                 .on_action(cx.listener(move |this, _: &composer::CancelReply, w, cx| {
                     this.end_reply(panel, w, cx);
                 }))
@@ -7407,6 +7409,7 @@ impl Workspace {
             }
             kyubi_matrix::account::actor::AccountEvent::History(now) => {
                 this.search_history_event(index, now.stands, cx);
+                this.history_heard(index, now, cx);
                 None
             }
             kyubi_matrix::account::actor::AccountEvent::RoomInfo(event) => {

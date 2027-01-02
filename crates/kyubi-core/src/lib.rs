@@ -288,7 +288,8 @@
 //! canonical vs. listed space edges, opposing-arc detection, shared-room
 //! max merging, filtering, people capping, integer log scores, multi-account
 //! room opening, canonical space hulls and keyboard stepping
-//! ([`network_map`]).
+//! ([`network_map`]), and the steps and sliders of the numbers in its
+//! controls ([`map_controls`]).
 //!
 //! For the settings of several rooms together: whether the rooms agree and
 //! which has what, the list of changes the user agrees to, and what may still
@@ -465,6 +466,8 @@ pub mod logs;
 
 pub mod long_message;
 
+pub mod map_controls;
+
 pub mod members;
 
 pub mod message_search;
@@ -590,6 +593,8 @@ pub mod sweep;
 pub mod switcher;
 
 pub mod sync_restart;
+
+pub mod task_line;
 
 pub mod system_looks;
 

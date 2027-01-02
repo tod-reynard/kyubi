@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! View tests of the people beside a room's rows: the avatars of those who
-//! have read up to a row (D185, `row_readers.rs`), under its time, and the
-//! line of those who type (D186, `typing.rs`), above the composer. Neither
-//! moves anything else when it changes, and no label, snapshot or status
-//! line holds a user ID.
+//! have read up to a row (D185, `row_readers.rs`), at its end, and the line
+//! of those who type (D186, `typing.rs`), above the composer. Neither moves
+//! anything else when it changes, and no label, snapshot or status line holds
+//! a user ID.
 
 use std::sync::Arc;
 
@@ -14,7 +14,7 @@ use gpui::{Bounds, Entity, Pixels, TestAppContext, VisualTestContext};
 use kyubi_core::layout::OpenKind;
 use kyubi_matrix::account::actor::{AccountEvent, AccountState};
 use kyubi_matrix::account::rows::{
-    Divider, Person, RoomKey, RowContent, RowKey, RowReader, SentAs, TimelineRow, UserKey,
+    Divider, Person, Reaction, RoomKey, RowContent, RowKey, RowReader, SentAs, TimelineRow, UserKey,
 };
 use kyubi_matrix::account::threads::{ThreadEvent, ThreadKey};
 use kyubi_matrix::storage::AcctId;
@@ -75,11 +75,11 @@ fn put(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, rows: Vec<Time
     draw(cx);
 }
 
-/// D185: a row's readers stand under its time, the newest flush with the
-/// time's right edge and each older one to its left, clear of the text; up
-/// to three are avatars, and of more two are, after a count.
+/// D185, D1400: a row's readers stand at its end, under its time, the newest
+/// flush with the time's right edge and each older one to its left, clear of
+/// the text; up to three are avatars, and of more two are, after a count.
 #[gpui::test]
-fn the_readers_stand_under_the_time(cx: &mut TestAppContext) {
+fn the_readers_stand_at_the_right_edge(cx: &mut TestAppContext) {
     let (workspace, cx, panel) = shown(cx, Vec::new());
     let rows = vec![row(1, &[]), row(2, &[2]), row(3, &[2, 4, 3]), {
         let mut long = row(4, &[2, 3, 4, 5, 6]);
@@ -117,6 +117,74 @@ fn the_readers_stand_under_the_time(cx: &mut TestAppContext) {
                 assert!(count.left() >= column.left() - gpui::px(SNAP), "{case}");
             }
         }
+    }
+}
+
+/// D1400: the readers of a message stand in the middle of the last line of
+/// what it shows, its text's or its reactions', whatever lies above it, and
+/// its text ends before them however full its lines are. The same message
+/// without readers is as high.
+#[gpui::test]
+fn the_readers_stand_on_the_last_line(cx: &mut TestAppContext) {
+    let (workspace, cx, panel) = shown(cx, Vec::new());
+    let said = |key: u64, words: usize, readers: &[u64]| {
+        let mut row = row(key, readers);
+        row.content = RowContent::Message {
+            body: "word ".repeat(words).trim_end().to_owned(),
+            sent_as: SentAs::Text,
+        };
+        // Its mark follows the last word, and so shows where the text ends.
+        row.edited = true;
+        row
+    };
+    // From one line to several, and every length of a last line.
+    let counts: Vec<usize> = [1, 9].into_iter().chain(60..84).collect();
+    let with = |readers: &[u64]| -> Vec<TimelineRow> {
+        let rows = (1..).zip(&counts);
+        let mut rows: Vec<TimelineRow> = rows
+            .map(|(key, words)| said(key, *words, readers))
+            .collect();
+        let mut reacted = said(90, 70, readers);
+        reacted.reactions = vec![Reaction {
+            key: "\u{1f44d}".to_owned(),
+            count: 1,
+            own: false,
+            image: None,
+            people: Vec::new(),
+        }];
+        rows.push(reacted);
+        rows
+    };
+    let keys: Vec<u64> = (1..).take(counts.len()).chain([90]).collect();
+    for width in [1000., 560.] {
+        cx.simulate_resize(gpui::size(gpui::px(width), gpui::px(6000.)));
+        let frames = |cx: &mut VisualTestContext| -> Vec<Bounds<Pixels>> {
+            let frames = keys.iter().map(|key| part(cx, panel, *key, "frame"));
+            frames.map(|f| f.expect("the row is drawn")).collect()
+        };
+        put(&workspace, cx, with(&[]));
+        let without = frames(cx);
+        put(&workspace, cx, with(&[2, 3, 4, 5]));
+        assert_eq!(frames(cx), without, "{width}: readers move nothing");
+        let mut lines = std::collections::BTreeSet::new();
+        for (key, frame) in keys.iter().zip(&without) {
+            let case = format!("{width} px wide, row {key}");
+            let column = part(cx, panel, *key, "readers-column").expect("the column");
+            let readers = part(cx, panel, *key, "readers").expect("the readers");
+            let edited = part(cx, panel, *key, "edited").expect("the mark");
+            assert!(edited.right() <= column.left(), "{case}: {edited:?}");
+            let last = if *key == 90 {
+                part(cx, panel, 90, "reaction-0").expect("the reaction")
+            } else {
+                edited
+            };
+            assert!(
+                near(readers.center().y, last.center().y),
+                "{case}: {readers:?} beside {last:?}"
+            );
+            lines.insert(f32::from(frame.size.height).round().to_string());
+        }
+        assert!(lines.len() > 2, "of several heights: {lines:?}");
     }
 }
 
