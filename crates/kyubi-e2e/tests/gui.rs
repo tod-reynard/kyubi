@@ -2965,9 +2965,11 @@ fn reports_of(ctl: &Ctl, root: &Path, waits: bool) -> Option<String> {
             });
         if !waits || !names.is_empty() {
             let name = names.into_iter().max()?;
-            let exe = ctl.exe.with_file_name("kyubi-ctl").join("bin");
-            let exe = exe
-                .join("dev")
+            // kyubi-ctl is in <target>/debug, and what it starts in
+            // <target>/kyubi-ctl/bin/dev.
+            let target = ctl.exe.ancestors().nth(2).expect("a target directory");
+            let exe = target
+                .join("kyubi-ctl/bin/dev")
                 .join(format!("kyubi{}", std::env::consts::EXE_SUFFIX));
             let out = Command::new(exe)
                 .args(["reports", &name, "--data-root"])

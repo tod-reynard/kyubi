@@ -12116,3 +12116,16 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none; neither reached `master`.
 - **Follow-up**: both mended.
 - **Model**: Claude Opus 5.6.
+
+### 2027-01-02, `a_frozen_window_leaves_a_report_that_says_where_it_was`, wrong check
+
+- **Check**: a desktop test of `kyubi-e2e`, run for the first time, on a
+  cloud thread's own machine before the landing.
+- **Change under test**: the recorder of freezes (D1160).
+- **What failed**: "Not a directory": the report was there, and the test
+  looked for the program that prints it below `kyubi-ctl` itself.
+- **Cause**: the path was written from memory. The live trials had used
+  a script of their own.
+- **Bug**: none.
+- **Follow-up**: this entry's commit.
+- **Model**: Claude Opus 5.6 in Claude Code.
