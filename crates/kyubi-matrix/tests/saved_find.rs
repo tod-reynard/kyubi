@@ -220,7 +220,11 @@ async fn a_cold_store_answers_once_its_room_list_is_complete() {
     )
     .await;
     let answer = ask(&handle, &[FIRST, "!never:hs.test"]);
-    assert_eq!(served.load(Ordering::SeqCst), 0, "asked before any answer");
+    // The first request may be there already; its answer is held back.
+    assert!(
+        served.load(Ordering::SeqCst) <= 1,
+        "asked before any answer"
+    );
     let found = tokio::time::timeout(STEP, answer)
         .await
         .expect("answered within the step")

@@ -10,9 +10,9 @@ description: >-
   key export and import; custom event types and MSCs with ruma, /versions
   and capability gating; Matrix spec or MSC questions; reqwest, proxy, SOCKS
   and Tor transport for Matrix; multi-account clients; and MatrixMockServer
-  tests. Facts were checked at matrix-sdk 0.20.0 and ruma 0.18.0. Not for UI
-  rendering or widget code, Matrix servers, or Matrix clients in languages
-  other than Rust.
+  tests. Facts were checked at matrix-sdk 0.20.0, with what 0.21.0 changed, and
+  ruma 0.18.0. Not for UI rendering or widget code, Matrix servers, or Matrix
+  clients in languages other than Rust.
 ---
 
 # matrix-sdk
@@ -22,6 +22,31 @@ SDK facts here were read in the source at tag `matrix-sdk-0.20.0`
 reqwest 0.13.5) on 2026-11-28; the references give file paths and line
 numbers for that tag. Code in this skill and its references is adapted
 from the cited source and has **not been compiled**.
+
+**0.21.0** (2026-12-17) was compared with that source on 2027-01-01.
+Line numbers moved in the files it changed. None of the gotchas below
+was found changed; what differs is:
+
+- Its own HTTP client sends HTTP/2 pings, and a client passed with
+  `http_client` sends none by itself (gotcha 1;
+  [transport-and-tor.md](references/transport-and-tor.md)).
+- `OAuth::login_with_device_code` is public
+  ([client-and-sync.md](references/client-and-sync.md)).
+- `Recovery::reset_identity` deletes the backup only after the server
+  took the new keys, and `CrossSigningResetHandle::auth` returns `false`
+  where that call reset nothing.
+- `Room::room_member_updates_sender` reports members under sliding sync
+  too, with
+  `RoomMembersUpdate::Partial { user_ids, power_levels_changed }`.
+- `MediaFetcher`'s methods take a `progress` argument;
+  `SlidingSyncMode::Selective` has one `range`; dehydrated devices need
+  the feature `unstable-msc3814`.
+- A room that was forgotten can be joined again without an error of the
+  event cache, which in 0.20 stopped the sync.
+- New databases shrink when data is deleted; older ones only after
+  `SqliteStoreConfig::convert_to_incremental_auto_vacuum(true)`, which
+  takes no lock and goes on when the build is dropped: two builds of one
+  directory at once can lose the database (read, not seen).
 
 ## First move
 
@@ -41,8 +66,8 @@ from the cited source and has **not been compiled**.
    [docs.rs](https://docs.rs/matrix-sdk) for that version. Without a
    lockfile, read the tag on
    [GitHub](https://github.com/matrix-org/matrix-rust-sdk). If the
-   locked version is not 0.20.0, treat every line number and default in
-   this skill as unverified until you re-read it.
+   locked version is neither 0.20 nor 0.21, treat every line number and
+   default in this skill as unverified until you re-read it.
 3. **Check spec and MSC facts at the source.** Spec versions and text on
    [spec.matrix.org](https://spec.matrix.org/latest/), MSC state in
    [matrix-spec-proposals](https://github.com/matrix-org/matrix-spec-proposals).

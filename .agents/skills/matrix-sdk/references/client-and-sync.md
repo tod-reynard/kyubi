@@ -203,8 +203,13 @@ per-install variation (a random redirect path, a localized field) links
 one install's accounts.
 
 Login with the OAuth device authorization grant (MSC4341, spec v1.18)
-has no public API in 0.20: `request_device_authorization` is private and
-used only by QR login.
+has a public API since 0.21.0:
+`OAuth::login_with_device_code(device_id, registration_data, additional_scopes)`
+returns a `DeviceCodeLogin` with `verification_uri()` and `user_code()`
+to show, and `finish()` to wait for the login
+(`authentication/oauth/mod.rs` L1357). Registration data passed to it
+gains the `DeviceCode` grant type. In 0.20
+`request_device_authorization` is private and used only by QR login.
 
 **Persist.** The SDK persists the crypto and state stores, not the
 tokens. The OAuth module docs say to "listen to session tokens changes

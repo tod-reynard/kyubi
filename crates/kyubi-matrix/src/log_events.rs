@@ -857,6 +857,13 @@ pub const LINK_ARRIVED: &str = "links.arrived";
 /// The question about a link from outside is over: `outcome` is `opened` or
 /// `dismissed`.
 pub const LINK_ANSWERED: &str = "links.answered";
+/// Something outside kyubi's window, such as the menu of the taskbar's icon,
+/// asked for the list of profiles (D1340): `outcome` is `opens`, `stays`
+/// where the switcher was open, or `waits` for the passphrase.
+pub const PROFILES_WISHED: &str = "profiles.wished";
+/// The entry in the menu of the taskbar's icon could not be written (D1341):
+/// `os_error` is the system's error code, or 0. `kyubi` emits it.
+pub const TASKBAR_MENU_FAILED: &str = "taskbar.menu_failed";
 /// Whether the system's own `lock` and its `sleep` are reported, so that kyubi
 /// can lock too (D636). `kyubi` emits it.
 pub const SESSION_WATCH: &str = "session.watch";
@@ -2219,6 +2226,16 @@ pub const EVENTS: &[EventDecl] = &[
         name: LINK_ANSWERED,
         level: "info",
         fields: &[("outcome", "string")],
+    },
+    EventDecl {
+        name: PROFILES_WISHED,
+        level: "info",
+        fields: &[("outcome", "string")],
+    },
+    EventDecl {
+        name: TASKBAR_MENU_FAILED,
+        level: "warn",
+        fields: &[("os_error", "number")],
     },
     EventDecl {
         name: SESSION_WATCH,

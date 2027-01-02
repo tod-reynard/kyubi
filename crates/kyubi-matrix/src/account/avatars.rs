@@ -30,12 +30,12 @@ use std::io::{Cursor, Read as _};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
+use eyeball::SharedObservable;
 use futures_util::future::BoxFuture;
 use kyubi_core::avatar_queue::{Ask, Queue, Run, Want};
 use kyubi_core::egress::MediaKind;
 use kyubi_core::timing::delay_in;
 use kyubi_decoder::{Kind, NotDecoded};
-use matrix_sdk::Client;
 use matrix_sdk::config::RequestConfig;
 use matrix_sdk::media::{
     MediaFetcher, MediaFormat, MediaRequestParameters, MediaThumbnailSettings,
@@ -44,6 +44,7 @@ use matrix_sdk::ruma::api::Metadata as _;
 use matrix_sdk::ruma::api::client::authenticated_media::{get_content, get_content_thumbnail};
 use matrix_sdk::ruma::events::room::{EncryptedFile, MediaSource};
 use matrix_sdk::ruma::{MxcUri, uint};
+use matrix_sdk::{Client, TransmissionProgress};
 use matrix_sdk_base::crypto::AttachmentDecryptor;
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinSet;
@@ -445,12 +446,13 @@ impl MediaFetcher for AuthenticatedMedia {
         &'a self,
         client: &'a Client,
         request: &'a MediaRequestParameters,
+        progress: Option<SharedObservable<TransmissionProgress>>,
     ) -> BoxFuture<'a, matrix_sdk::Result<Vec<u8>>> {
         // No timeout on a request, as the SDK's own fetcher has none: the
         // avatars and `file_timeout` each bound the whole wait, the SDK's
         // retries included.
         let config = client.request_config().timeout(Some(Duration::MAX));
-        self.fetch_media_content_with_config(client, request, config)
+        self.fetch_media_content_with_config(client, request, config, progress)
     }
 
     fn fetch_media_content_with_config<'a>(
@@ -458,6 +460,7 @@ impl MediaFetcher for AuthenticatedMedia {
         client: &'a Client,
         request: &'a MediaRequestParameters,
         config: RequestConfig,
+        progress: Option<SharedObservable<TransmissionProgress>>,
     ) -> BoxFuture<'a, matrix_sdk::Result<Vec<u8>>> {
         Box::pin(async move {
             // Kyubi's own name for a place in the store, which no event has a
@@ -473,7 +476,10 @@ impl MediaFetcher for AuthenticatedMedia {
                 MediaSource::Plain(uri) => uri,
                 MediaSource::Encrypted(file) => {
                     let request = get_content::v1::Request::from_uri(&file.url)?;
-                    let sent = client.send(request).with_request_config(config);
+                    let sent = client
+                        .send(request)
+                        .with_request_config(config)
+                        .with_recv_progress_observable_opt(progress);
                     let answer = tokio::time::timeout(self.file_timeout, sent)
                         .await
                         .map_err(|_elapsed| NotFetched::TimedOut)??;
@@ -488,14 +494,24 @@ impl MediaFetcher for AuthenticatedMedia {
                 )?;
                 request.method = Some(settings.method.clone());
                 request.animated = Some(settings.animated);
-                let file = client.send(request).with_request_config(config).await?.file;
+                let file = client
+                    .send(request)
+                    .with_request_config(config)
+                    .with_recv_progress_observable_opt(progress)
+                    .await?
+                    .file;
                 if file.len() > MAX_BYTES {
                     return Err(NotFetched::TooLarge.into());
                 }
                 Ok(file)
             } else {
                 let request = get_content::v1::Request::from_uri(uri)?;
-                Ok(client.send(request).with_request_config(config).await?.file)
+                Ok(client
+                    .send(request)
+                    .with_request_config(config)
+                    .with_recv_progress_observable_opt(progress)
+                    .await?
+                    .file)
             }
         })
     }

@@ -46,6 +46,13 @@ use super::{PanelKind, Workspace};
 use crate::accounts::{AccountModel, Marker, send_as};
 use crate::snapshot::ModelSnap;
 
+/// Whether these tests run on macOS, where some chords are others.
+pub(super) const MAC: bool = cfg!(target_os = "macos");
+/// From the composer to the newest message, and to the one before (D860).
+pub(super) const MESSAGES: &str = if MAC { "ctrl-alt-up" } else { "ctrl-up" };
+/// The bell of a reply (D695), in the composer.
+pub(super) const BELL: &str = if MAC { "ctrl-alt-i" } else { "alt-i" };
+
 /// What a fake actor saw of each message it was asked to send: its body
 /// and the account its confirmation named.
 type Sent = Arc<Mutex<Vec<(String, Option<AcctId>)>>>;
@@ -153,6 +160,8 @@ pub(super) fn model(handle: Arc<dyn AccountHandle>, order: u32) -> AccountModel 
         levels: std::collections::HashMap::new(),
         ordinary_everyone: std::collections::HashSet::new(),
         muted_by_level: false,
+        silenced: std::collections::HashSet::new(),
+        heard: crate::heard::HeardNotes::default(),
         homeserver: "https://hs.invalid".to_owned(),
         state: kyubi_matrix::account::actor::AccountState::Syncing,
         rooms: eyeball_im::Vector::new(),
@@ -186,6 +195,7 @@ pub(super) fn model(handle: Arc<dyn AccountHandle>, order: u32) -> AccountModel 
         direct: false,
         highlights: 0,
         everyone: 0,
+        silent: 0,
         space: false,
         encrypted: true,
         topic: None,
@@ -803,6 +813,7 @@ fn the_navigator_reports_its_selected_room(cx: &mut TestAppContext) {
                     direct: false,
                     highlights: 0,
                     everyone: 0,
+                    silent: 0,
                     space: false,
                     encrypted: true,
                     topic: None,
@@ -1929,6 +1940,10 @@ mod message_text;
 /// A read-only room's notice and the question before a paste as another
 /// account (`view_tests/wrong_account.rs`, D350, D351).
 mod wrong_account;
+
+/// The same question, tested from D351 alone: every paste, and every way a
+/// paste or a copy is made (`view_tests/wrong_account_pastes.rs`).
+mod wrong_account_pastes;
 
 /// Links, spoilers and `details` in thread and event panels
 /// (`view_tests/panel_links.rs`).

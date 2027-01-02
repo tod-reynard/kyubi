@@ -489,13 +489,23 @@ int32_t ky_next(ky_media *m, ky_item *item) {
     }
 }
 
+static int is_mpeg_ts(const AVFormatContext *format) {
+    return !strcmp(format->iformat->name, "mpegts");
+}
+
 int32_t ky_seek(ky_media *m, int64_t at) {
     int64_t to = av_sat_add64(at, m->start);
     int status;
     m->format->pb->eof_reached = 0;
     m->format->pb->error = 0;
     m->interrupted = 0;
-    status = avformat_seek_file(m->format, -1, INT64_MIN, to, to, 0);
+    // MPEG-TS has no index, and the search for a moment in them ends
+    // behind the first picture, which the ones after it need. Their start is
+    // where the file begins.
+    if (at <= 0 && is_mpeg_ts(m->format))
+        status = avformat_seek_file(m->format, -1, 0, 0, 0, AVSEEK_FLAG_BYTE);
+    else
+        status = avformat_seek_file(m->format, -1, INT64_MIN, to, to, 0);
     if (m->interrupted) {
         m->interrupted = 0;
         return KY_INTERRUPTED;

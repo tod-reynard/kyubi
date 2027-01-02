@@ -4,7 +4,8 @@
 # check.yml's other half (D93): on a push to a working branch, Verus on
 # the verified crates its changes reach, on Linux. It gates nothing. One
 # module alone is faster through on-ci.yml
-# (docs/implementation/verus.md, On CI).
+# (docs/implementation/verus.md, On CI). Like check.yml, it starts no job for a
+# push of a Claude cloud thread (D1176).
 # Actions are pinned by commit SHA; each comment names the tag the SHA was
 # read from.
 # In a new GitHub repository it exists only once a push to master has changed
@@ -34,6 +35,7 @@ env:
 jobs:
   # Verus and the erasure build on each verified crate the changes reach.
   verus:
+    if: github.event.head_commit.author.email != 'noreply@anthropic.com'
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

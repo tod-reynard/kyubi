@@ -2531,7 +2531,8 @@ pub async fn start_prepared(
         crypto::watch_status(client.clone(), events.clone()).instrument(span.clone()),
     ));
     tasks.push(tokio::spawn(
-        crypto::watch_identities(client.clone(), events.clone()).instrument(span.clone()),
+        crypto::watch_identities(client.clone(), Some(&identities), events.clone())
+            .instrument(span.clone()),
     ));
     let (incoming, incoming_rx) = mpsc::unbounded_channel();
     tasks.push(tokio::spawn(
@@ -2865,13 +2866,15 @@ pub async fn start_prepared(
         events.clone(),
         busy.clone(),
         options.send_to,
-    );
+    )
+    .with_identities(identities.clone());
     let reader = options.sharing.clone().map(|parts| history_share::Reader {
         read_only: Some(read_only.clone()),
         client: client.clone(),
         keys: keys.clone(),
         parts,
         send_to: options.send_to,
+        identities: Some(identities.clone()),
     });
     let (sharing, sharing_tasks) = Sharing::new(
         reader,
@@ -5387,11 +5390,13 @@ impl Actor {
     fn read_invitation(&mut self, room: RoomKey, done: oneshot::Sender<Option<Invitation>>) {
         let client = self.client.clone();
         let keys = self.keys.clone();
+        let identities = self.identities.clone();
         let busy = self.busy.raise();
         self.tasks.retain(|task| !task.is_finished());
         self.tasks.push(tokio::spawn(
             async move {
-                let _answered = done.send(room_membership::invitation(&client, &keys, room).await);
+                let read = room_membership::invitation(&client, &keys, Some(&identities), room);
+                let _answered = done.send(read.await);
                 drop(busy);
             }
             .in_current_span(),
