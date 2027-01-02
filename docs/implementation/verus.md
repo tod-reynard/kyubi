@@ -137,6 +137,8 @@ a person (component 218) is `person_block`'s.
 
 How the rails are arranged (component 162) is `rail_order`'s.
 
+VPN exits (component 234) are `vpn_exits`'s.
+
 The settings of several rooms (component 175) are `several_rooms`'s.
 Cleaning up after a wave of spam (component 209) is `cleanup`'s.
 
@@ -360,6 +362,8 @@ From
 - **`SD-`** is the prefix of sealed settings (component 129).
 - **`PO-`** is the prefix of the poll form (component 181, in `poll`'s
   `form` module).
+- **`VX-`** is the prefix of VPN exits (component 234, module
+  `vpn_exits`).
 - **`KB-`** is the prefix of key badges (component 154).
 - **`PB-`** is the prefix of the block of a person (component 218).
 - **`LU-`** is the prefix of the badge of the log's button (component
@@ -2025,6 +2029,16 @@ the ledger entry is "Quick reactions, verified".
   look at the rlimit units before and after a removal are cheap; put a
   hint back whose removal multiplies the cost.
 
+### Findings of 2027-01-02, VPN exits
+
+Found by the verus-prover's run on VX-1 to VX-10, at the pinned release;
+the ledger entry is "VPN exits, verified".
+
+- **`u8::from` of a `bool` has no specification**, unlike `u32::from` of
+  a `u8`: `u8::from(had) * 2 + u8::from(near)` was refused as a possible
+  overflow. A `match` on the pair of booleans verifies and passes clippy
+  (`vpn_exits::Question::cost`).
+
 ### Findings of 2027-01-01, formatted copy and paste
 
 Found by the verus-prover's run on FC-5 to FC-9, at the pinned release;
@@ -2233,6 +2247,11 @@ it too: VS-3 and VS-5, when one of the user's own is named, and VS-6,
 when the user is asked. Component 173 (fonts a theme brings) is on it
 too: FT-2, that no such file is cleaned, drawn in or handed to the
 system without a yes.
+
+Component 234 (VPN exits) is on it too: VX-1, which addresses an account
+may be sent to, VX-3 and VX-4, which exit is never given to it, VX-7,
+when its address changes without a press, VX-8, when and how a list is
+fetched, and VX-10, which list is refused.
 
 Component 225 (the wish to choose a profile) is on it too: CP-3, that a
 start with the wish connects nothing.
