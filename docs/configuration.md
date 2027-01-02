@@ -693,8 +693,8 @@ D241):
    shows its list. It is refused beside `--profile`.
 2. Otherwise `kyubi --profile <name>` on the command line. A name that
    is no profile is refused before anything starts.
-3. Otherwise `general.start.profile`: `last` (the default), `ask`,
-   or a profile's name.
+3. Otherwise `general.start.profile`: `last` (the default), `ask`, or a
+   profile's name.
 4. `last` is the profile last shown, kept sealed with the windows'
    layouts. With no record of one, `default`.
 

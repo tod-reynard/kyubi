@@ -6365,11 +6365,11 @@ document in brackets at the end of an entry is the one that raised it.
 
 - **Q1430. Whether a room at "All messages" counts what the profile's
   own other accounts wrote.** The inbox never lists such a message
-  unless `notifications.messages.from_own_accounts` is on, and matrix-sdk counts
-  it, so the room has a number without an entry. What one account reads
-  counts as read in the others with step 5 of the plan, and so does what
-  it wrote, which leaves the messages of an account whose own timeline
-  is behind. Recommended: leave it at that.
+  unless `notifications.messages.from_own_accounts` is on, and
+  matrix-sdk counts it, so the room has a number without an entry. What
+  one account reads counts as read in the others with step 5 of the
+  plan, and so does what it wrote, which leaves the messages of an
+  account whose own timeline is behind. Recommended: leave it at that.
   [plans/notifications-and-inbox.md](plans/notifications-and-inbox.md)
 
 - **Q1431. Whether the taskbar shows anything for unread messages that

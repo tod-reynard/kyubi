@@ -1073,13 +1073,14 @@ core returns.
   own do-not-disturb, both set at account scope.
 - **Totals.** The window's title and the badge on the taskbar's icon
   show how many unread messages notify, over every profile whose
-  accounts run or, with `notifications.taskbar.badge_profiles` at `shown`, the
-  one the window shows ([D830](architecture.md#decision-records)). A
-  room that several accounts of a profile are in counts once. The
-  profile switcher shows the same total for each profile, muted rooms
-  and accounts left out; a room with a louder level of its own counts in
-  a muted account too (D504, D1240). Opening the account manager breaks
-  the total down by account (not built).
+  accounts run or, with `notifications.taskbar.badge_profiles` at
+  `shown`, the one the window shows
+  ([D830](architecture.md#decision-records)). A room that several
+  accounts of a profile are in counts once. The profile switcher shows
+  the same total for each profile, muted rooms and accounts left out; a
+  room with a louder level of its own counts in a muted account too
+  (D504, D1240). Opening the account manager breaks the total down by
+  account (not built).
 - **The icon** shows the total as a number or a dot, or nothing
   (`notifications.taskbar.badge`), and flashes when a notification is
   shown while no window of kyubi is active
@@ -1939,19 +1940,19 @@ nothing is done and the notice says what is true now.
 - *Verify again* (broken, lapsed): the ordinary verification, after a
   step before it. matrix-sdk sends each step of a verification into the
   direct room like any message, and refuses to encrypt it for exactly
-  these people under the default `security.encryption.send_to` *[source]*
-  ([Q1160](open-questions.md#for-the-user)). So kyubi first writes down,
-  in the account's encrypted store, that the person's verification is
-  *owed*, and then takes it back in the SDK. An owed verification counts
-  as "verified before", and as "new key" where the person was broken, so
-  the notice and the holding back stay as they were until the
-  verification is through or the user goes on without, over a restart
-  too. Whatever else asks whether the person's identity changed has to
-  ask `Identities::owes` beside the SDK: the person panel, an
-  invitation, the sharing of older messages (D1300). The same is done
-  before the account accepts a verification that such a person asks for.
-  Once the person is verified nothing is owed any more, and the standing
-  is "nothing to say".
+  these people under the default `security.encryption.send_to`
+  *[source]* ([Q1160](open-questions.md#for-the-user)). So kyubi first
+  writes down, in the account's encrypted store, that the person's
+  verification is *owed*, and then takes it back in the SDK. An owed
+  verification counts as "verified before", and as "new key" where the
+  person was broken, so the notice and the holding back stay as they
+  were until the verification is through or the user goes on without,
+  over a restart too. Whatever else asks whether the person's identity
+  changed has to ask `Identities::owes` beside the SDK: the person
+  panel, an invitation, the sharing of older messages (D1300). The same
+  is done before the account accepts a verification that such a person
+  asks for. Once the person is verified nothing is owed any more, and
+  the standing is "nothing to say".
 
 The SDK leaves the old key remembered where somebody is verified without
 anything being taken back first, as when the user verified them on

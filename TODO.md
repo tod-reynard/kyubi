@@ -571,6 +571,7 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       files of that time are rewritten, what is sealed for accounts and
       rooms among them, and a test shows that a file which requires Tor
       by the former key doesn't connect without Tor in silence.
+
 - [ ] The window bar in a very narrow window. The field in the middle
       gives way down to 60 px (B1544), and the mark, the profile's
       button, the buttons for back and forward and the icon buttons give
@@ -1051,6 +1052,7 @@ What M6 built is under Done. What is left of the rules in
       areas, with every set of folds, against the standard library. Done
       when it fails on the frozen spec's stub bodies and passes on the
       proved ones.
+
 - [ ] The wish to choose a profile, component 225 (CP-1 to CP-5;
       [verification.md §225](docs/verification.md#225-the-wish-to-choose-a-profile),
       [D1340](docs/architecture.md#decision-records)). Specified,

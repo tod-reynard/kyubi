@@ -3013,8 +3013,8 @@ rooms are a tree.
   replies in threads with them (D1240). It has the mentions' colour
   while one of them is a mention. Otherwise it has the colour of the dot
   that would stand there, or always the mentions' with
-  `appearance.colours.unread_counts` at `mention` (D1146). A room with nothing
-  but other unread messages has a dot, in the room's colour
+  `appearance.colours.unread_counts` at `mention` (D1146). A room with
+  nothing but other unread messages has a dot, in the room's colour
   (`room_list_unread`), unless its level is "Mentions and keywords, no
   unread dot". A room at "Mute" has neither.
 - **The icon for how much a room notifies** (D507, built 2026-12-26)
@@ -3051,9 +3051,9 @@ rooms are a tree.
   takes the first that holds it otherwise, unfolds what is above it and
   selects it. Focus does not move. Of several rows of the room it
   selects the one nearest to the selection.
-- **Always show the open room** (`interface.navigator.follow_open_room`, off by
-  default; D453, built 2026-12-25; D1321, built 2027-01-01) does the
-  same by itself whenever the focus comes to a panel of a room, also
+- **Always show the open room** (`interface.navigator.follow_open_room`,
+  off by default; D453, built 2026-12-25; D1321, built 2027-01-01) does
+  the same by itself whenever the focus comes to a panel of a room, also
   from the navigator. Who browses in the navigator is left alone until
   then. It keeps the tree it shows where that has the room, waits while
   there is text in the filter or the form that creates or joins is open,
@@ -6166,13 +6166,13 @@ built.
   three are 100, as in a browser, in every view
   ([D1310](architecture.md#decision-records), 2027-01-01). It grows with
   the zoom and the rest of what makes text larger, and
-  `controls.mouse.wheel_speed` changes it. How many lines a notch is, or that it
-  is a screen, is the system's. A notch takes 150 ms, in everything that
-  scrolls. The network map and the image viewer count notches and get
-  them whole. Notches add up, and turning back answers at once. A key, a
-  mouse button and leaving the panel end it. Buttons that lie over the
-  messages do not stop it. What a touchpad and a wheel of high
-  resolution send is smooth already and passes as it comes.
+  `controls.mouse.wheel_speed` changes it. How many lines a notch is, or
+  that it is a screen, is the system's. A notch takes 150 ms, in
+  everything that scrolls. The network map and the image viewer count
+  notches and get them whole. Notches add up, and turning back answers
+  at once. A key, a mouse button and leaving the panel end it. Buttons
+  that lie over the messages do not stop it. What a touchpad and a wheel
+  of high resolution send is smooth already and passes as it comes.
 - **Jumps.** The keys and buttons that lead to a message of a room, a
   thread or an event panel slide there: the last screenful of the way at
   most. A key that repeats does not wait for the slide. Where messages

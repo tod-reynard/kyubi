@@ -57975,12 +57975,13 @@ and words that fit the answer.
 
 **Purpose.** A line of the wheel is 100/3 pixels in every view
 ([D1310](architecture.md#decision-records)), longer with the interface
-zoom and `controls.mouse.wheel_speed`, and a wheel that Windows has scroll one
-screen at a time goes three quarters of the panel. What a turn comes to
-is arithmetic over plain numbers, so under D15 the core does it:
-`kyubi-core::wheel`, specified on 2027-01-01 by the verus-specifier,
-audited, and proved the same day by the verus-prover (ledger entry "How
-far the wheel scrolls, and where a zoom is saved, verified").
+zoom and `controls.mouse.wheel_speed`, and a wheel that Windows has
+scroll one screen at a time goes three quarters of the panel. What a
+turn comes to is arithmetic over plain numbers, so under D15 the core
+does it: `kyubi-core::wheel`, specified on 2027-01-01 by the
+verus-specifier, audited, and proved the same day by the verus-prover
+(ledger entry "How far the wheel scrolls, and where a zoom is saved,
+verified").
 
 *Sketch (as frozen):*
 
@@ -58052,9 +58053,10 @@ so does a turn that passes the glide.
   that it can. A page in a view of no height is no way, and so is one at
   a zoom or a speed of 0. Second statements: the literal clauses of both
   functions for these cases.
-- WD-7. The setting. `controls.mouse.wheel_speed` is from 10 to 1000, and 100 by
-  default. Stated by the constants, which the setting's type takes, and
-  a second time by the numbers in `lemma_wd2_pages_in_values`.
+- WD-7. The setting. `controls.mouse.wheel_speed` is from 10 to 1000,
+  and 100 by default. Stated by the constants, which the setting's type
+  takes, and a second time by the numbers in
+  `lemma_wd2_pages_in_values`.
 
 **Readings chosen**, where D1310 is silent:
 
@@ -58367,8 +58369,8 @@ pub fn on_wish(showing: Showing) -> (done: OnWish);
   `launch_or_ask` after the first, among them that a profile is
   activated only without the wish and for one of PF-1's four causes;
   `lemma_cp3_as_the_setting_ask_does`, that the wish does what
-  `general.start.profile = "ask"` does; and `lemma_cp3_in_values`,
-  nine starts.
+  `general.start.profile = "ask"` does; and `lemma_cp3_in_values`, nine
+  starts.
 - CP-4. A Kyubi that runs. The wish waits exactly while the passphrase
   is asked for. Else the switcher opens exactly where it is closed, and
   one that is open stays as it is, whether it lists the profiles, in a
