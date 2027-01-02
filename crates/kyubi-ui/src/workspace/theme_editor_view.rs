@@ -47,11 +47,11 @@ use crate::settings_editor::{SHORT, fitting};
 use crate::theme::library::{self, Wish, scheme_of};
 use crate::theme::shape::{Corner, Depth as _};
 use crate::theme::verdict::{self, Verdict};
-use crate::theme::{FOCUS, MARK, OUTLINE, RADIUS_CONTROL, Tokens, Wanted, fonts, scaled, spaced};
+use crate::theme::{
+    FOCUS, MARK, OUTLINE, OnPage as _, RADIUS_CONTROL, Tokens, Wanted, fonts, scaled, spaced,
+};
 use crate::views::ViewKind;
 
-/// The widest the editor's lines are drawn, in design pixels.
-const WIDTH: f32 = 620.;
 /// How many patches a slider's track is painted in.
 const PATCHES: u16 = 96;
 /// How wide a slider's thumb is.
@@ -486,7 +486,7 @@ impl Workspace {
         div()
             .flex_none()
             .w_full()
-            .max_w(scaled(WIDTH))
+            .on_page(self.page_width)
             .rounded(RADIUS_CONTROL)
             .border(FOCUS)
             .border_color(if selected && focused {

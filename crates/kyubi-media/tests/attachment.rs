@@ -294,6 +294,62 @@ fn findings_need_every_confirmation() {
     assert_eq!(ask(&[2, 9, 4, 7]), Ok(()));
 }
 
+/// AT-30: a video gets a permit only under `Ask`, and only once everything its
+/// inventory lists is confirmed. One whose inventory lists nothing gets none,
+/// whatever was confirmed, and it is a video by its stem or by its type.
+#[test]
+fn a_video_is_never_permitted_without_a_confirmation() {
+    let nothing = Inventory {
+        findings: Vec::new(),
+        parse_ok: true,
+    };
+    let listed = Inventory {
+        findings: vec![finding(7, FindingKind::Pictures)],
+        parse_ok: true,
+    };
+    for (stem, mime) in [
+        (Stem::Video, Some(MimeKey::Mp4)),
+        (Stem::Video, Some(MimeKey::Webm)),
+        (Stem::Video, Some(MimeKey::QuickTime)),
+        (Stem::Video, None),
+        (Stem::File, Some(MimeKey::Mp4)),
+        (Stem::File, Some(MimeKey::Webm)),
+        (Stem::File, Some(MimeKey::QuickTime)),
+    ] {
+        let request = Upload {
+            sniffed: Sniffed { stem, mime },
+            ..upload(None, Naming::Neutral)
+        };
+        let ask = |inventory: &Inventory, confirmed: &[u64], policy| {
+            attachment_permit(&request, inventory, confirmed, policy).map(|_permit| ())
+        };
+        for policy in [Unstrippable::Ask, Unstrippable::Refuse] {
+            for confirmed in [&[][..], &[7]] {
+                assert_eq!(ask(&nothing, confirmed, policy), Err(NotClean::ParseFailed));
+            }
+        }
+        assert_eq!(
+            ask(&listed, &[7], Unstrippable::Refuse),
+            Err(NotClean::Refused)
+        );
+        assert_eq!(
+            ask(&listed, &[], Unstrippable::Ask),
+            Err(NotClean::Unconfirmed { finding: 7 })
+        );
+        assert_eq!(ask(&listed, &[7], Unstrippable::Ask), Ok(()));
+    }
+    // A sound in the same container is no video.
+    let sound = Upload {
+        sniffed: Sniffed {
+            stem: Stem::Audio,
+            mime: Some(MimeKey::M4a),
+        },
+        ..upload(None, Naming::Neutral)
+    };
+    let answer = attachment_permit(&sound, &nothing, &[], Unstrippable::Refuse);
+    assert_eq!(answer.map(|_permit| ()), Ok(()));
+}
+
 /// AT-7: a permit names the account, the destination and the item it was
 /// asked for, and the name, `body` and `filename` the rules give.
 #[test]
