@@ -99,7 +99,7 @@ pub struct ListAsk {
     key_exchange: KeyExchange,
 }
 
-/// What asks for a list. The app has [`fetch`]; a test answers by itself.
+/// What asks for a list. The app has `fetch`; a test answers by itself.
 pub type Fetcher =
     Arc<dyn Fn(ListAsk) -> BoxFuture<'static, Result<Vec<u8>, NoExits>> + Send + Sync>;
 
