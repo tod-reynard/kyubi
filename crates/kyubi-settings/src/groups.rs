@@ -1726,9 +1726,10 @@ pub struct AccountNames {
     /// The display name of this account's device on this computer. Every
     /// user who can see the account's keys can read it, and so can its
     /// homeserver. Empty, the default, is no name: Kyubi sends none of its
-    /// own. Not applied yet: Kyubi does not send this value, and a name
-    /// set in the account manager's rename dialog is not kept here.
-    #[setting(max_scope = "account", identifies = true, tags = ["privacy"], keywords = ["device", "session", "display name"])]
+    /// own. Not applied yet: Kyubi does not send this value, and so the
+    /// settings editor leaves it out. "Rename" in the account manager names
+    /// the device, and that name is not kept here.
+    #[setting(max_scope = "account", identifies = true, unlisted, tags = ["privacy"], keywords = ["device", "session", "display name"])]
     pub device: String,
 }
 
@@ -3382,8 +3383,9 @@ pub struct Attachments {
 
     /// # Show the review
     /// When the review panel appears before a file is sent. Not applied
-    /// yet: the panel appears for every file, whatever this says.
-    #[setting(max_scope = "room", safe = "variants", tags = ["privacy"], keywords = ["review", "confirm", "preview"])]
+    /// yet: the panel appears for every file, whatever this says, and so
+    /// the settings editor leaves it out.
+    #[setting(max_scope = "room", safe = "variants", unlisted, tags = ["privacy"], keywords = ["review", "confirm", "preview"])]
     pub review: AttachmentReview,
 
     /// # Forward encrypted files without copying
@@ -3425,15 +3427,13 @@ pub struct SentImages {
     /// # Largest image size
     /// The longest edge, in pixels, of an image Kyubi encodes again to
     /// remove its metadata; a larger image is scaled down to it. Original
-    /// quality keeps the image's size. Not applied yet: Kyubi does not encode
-    /// images again, whatever this says.
+    /// quality keeps the image's size.
     #[setting(max_scope = "room", tags = ["privacy"], keywords = ["resolution", "size", "pixels", "downscale"])]
     pub max_dimension: MaxDimension,
 
     /// # JPEG quality
     /// The quality, from 1 to 100, at which Kyubi writes an image it encodes
-    /// again as JPEG. Not applied yet: Kyubi does not encode images again,
-    /// whatever this says.
+    /// again as JPEG.
     #[setting(max_scope = "room", tags = ["privacy"], keywords = ["quality", "jpeg", "compression"])]
     pub jpeg_quality: JpegQuality,
 }

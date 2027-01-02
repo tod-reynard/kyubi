@@ -19864,6 +19864,28 @@ found is answered under I or V, which would have come before it.
 - **Fixed by**: D1193 for the send key. Spell checking is being built.
   This entry's commit takes `mark_messages` out of the editor.
 
+### B1553. 2027-01-02, two more settings in the editor change nothing, and two that do are said not to
+
+- **Found by**: a look at the running app, where a search for "log"
+  showed a row whose text says "Not applied yet".
+- **Where**: `crates/kyubi-settings/src/groups.rs`:
+  `accounts.names.device` and `privacy.attachments.review`, which change
+  nothing, and `writing.images.max_dimension` and
+  `writing.images.jpeg_quality`, which are applied.
+- **What goes wrong**: the first two have a row that offers a choice
+  without effect. The search for B1552 missed them: `.device` is a field
+  of other types too, and the review's value is read and then left. The
+  other two said that Kyubi doesn't encode images again. It does.
+- **Since**: each setting's registration. The texts of the last two have
+  been wrong since 2026-12-22 (D290).
+- **Would have caught it first**: for every setting, a run that changes
+  it and compares what the program then does or shows with a run without
+  the change ([J](#checks-the-entries-call-for)). It doesn't exist.
+- **Regression test**:
+  `readers::what_is_not_applied_yet_is_not_in_the_editor` in
+  `kyubi-settings`, which goes by what the descriptions say.
+- **Fixed by**: this entry's commit.
+
 ### B1560. 2027-01-01, "Load the profile" has every account ask about the person
 
 - **Found by**: the `shell-reviewer`, before the landing of D1204.
