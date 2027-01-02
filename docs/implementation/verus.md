@@ -141,6 +141,8 @@ Verification reaches as far as Verus can express and is never narrowed
 to save effort
 ([Reach of verification](../verification.md#reach-of-verification-d18)).
 
+An account's line (component 229) is `task_line`'s.
+
 Quick reactions (component 165) are `quick_reactions`'s. Emoji that are
 found (component 193) are `emoji_search`'s. Device trust (component 217)
 is `device_trust`'s.
@@ -386,6 +388,8 @@ From
   module `network_map`), **`MC-`** of the numbers of its controls
   (component 215), and **`MV-`** of what of it is shown (component 216).
 - **`RC-`** is the prefix of the redacted source (component 188).
+- **`TQ-`** is the prefix of an account's line (component 229, module
+  `task_line`).
 - **`RU-`** is the prefix of one run at a time (component 211, module
   `reruns`).
 - **A new property** goes into its component's section of

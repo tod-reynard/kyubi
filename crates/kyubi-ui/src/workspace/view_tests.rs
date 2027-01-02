@@ -52,6 +52,8 @@ pub(super) const MAC: bool = cfg!(target_os = "macos");
 pub(super) const MESSAGES: &str = if MAC { "ctrl-alt-up" } else { "ctrl-up" };
 /// The bell of a reply (D695), in the composer.
 pub(super) const BELL: &str = if MAC { "ctrl-alt-i" } else { "alt-i" };
+/// To the message a reply answers (D1251), in the composer.
+pub(super) const ANSWERED: &str = if MAC { "ctrl-alt-o" } else { "alt-o" };
 
 /// What a fake actor saw of each message it was asked to send: its body
 /// and the account its confirmation named.
@@ -2020,6 +2022,9 @@ mod features;
 /// What is left of a feature module that is not active.
 mod switches;
 
+/// The fetching of old messages among the tasks
+/// (`view_tests/fetching.rs`, D683).
+mod fetching;
 /// The inbox (`view_tests/inbox.rs`, D430).
 mod inbox;
 mod tasks;
@@ -2113,6 +2118,8 @@ mod bot_commands;
 /// (`bot_marks.rs`, `typing.rs`).
 mod bot_marks;
 
+/// The message a reply answers, over the composer (`answered.rs`, D1251).
+mod answered;
 /// The bell on a reply (`reply_bell.rs`, D695).
 mod reply_bell;
 

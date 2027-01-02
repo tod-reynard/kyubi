@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 91;
+pub const PROTOCOL_VERSION: u32 = 92;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -1930,7 +1930,8 @@ pub struct TaskSnapshot {
     pub task: u64,
     /// `acct:<n>`; none for a message that goes out through several.
     pub account: Option<String>,
-    /// `people`, `rooms`, `settings`, `broadcast`, `save` or `images`.
+    /// `people`, `rooms`, `messages`, `settings`, `broadcast`, `save`,
+    /// `images` or `fetch`.
     pub kind: String,
     /// `running`, `pausing`, `paused`, `cancelling`, `done`, `missed`,
     /// `cancelled` or `cut_off`.
