@@ -115,6 +115,82 @@ precedence = "override"
 SPDX-FileCopyrightText = "2026 X4B (Mathew Heard)"
 SPDX-License-Identifier = "MIT"
 
+# The spelling dictionaries of LibreOffice's collection, in UTF-8 and else
+# unchanged, packed by scripts/build-dictionaries.py (D1383;
+# docs/dependencies.md, Bundled dictionaries). Where an author offers several
+# licences, this is the one kyubi takes them under.
+[[annotations]]
+path = ["crates/kyubi-spelling/assets/en-US.*", "crates/kyubi-spelling/assets/en-AU.*", "crates/kyubi-spelling/assets/en-CA.*"]
+precedence = "override"
+SPDX-FileCopyrightText = "2000-2018 Kevin Atkinson and the contributors its licence names"
+SPDX-License-Identifier = "LicenseRef-SCOWL"
+
+[[annotations]]
+path = "crates/kyubi-spelling/assets/en-GB.*"
+precedence = "override"
+SPDX-FileCopyrightText = ["Kevin Atkinson", "David Bartlett, Brian Kelk, Andrew Brown and Marco A.G.Pinto"]
+SPDX-License-Identifier = "LGPL-2.1-or-later"
+
+[[annotations]]
+path = ["crates/kyubi-spelling/assets/de-DE.*", "crates/kyubi-spelling/assets/de-AT.*", "crates/kyubi-spelling/assets/de-CH.*"]
+precedence = "override"
+SPDX-FileCopyrightText = ["Bjoern Jacke", "Franz Michael Baumann"]
+SPDX-License-Identifier = "GPL-3.0-only"
+
+[[annotations]]
+path = "crates/kyubi-spelling/assets/fr-FR.*"
+precedence = "override"
+SPDX-FileCopyrightText = "Olivier R. and the contributors of Dicollecte"
+SPDX-License-Identifier = "MPL-2.0"
+
+[[annotations]]
+path = "crates/kyubi-spelling/assets/es-ES.*"
+precedence = "override"
+SPDX-FileCopyrightText = "Santiago Bosio and the contributors of RLA-ES"
+SPDX-License-Identifier = "GPL-3.0-or-later"
+
+[[annotations]]
+path = "crates/kyubi-spelling/assets/pt-BR.*"
+precedence = "override"
+SPDX-FileCopyrightText = "2006-2013 Raimundo Santos Moura"
+SPDX-License-Identifier = "LGPL-3.0-only"
+
+[[annotations]]
+path = "crates/kyubi-spelling/assets/pt-PT.*"
+precedence = "override"
+SPDX-FileCopyrightText = "2006-2012 José João de Almeida, Rui Vilela and Alberto Simões"
+SPDX-License-Identifier = "LGPL-2.1-only"
+
+[[annotations]]
+path = "crates/kyubi-spelling/assets/it-IT.*"
+precedence = "override"
+SPDX-FileCopyrightText = ["2001-2015 the authors of the Dizionario italiano", "2020-2022 LibreItalia - Marina Latini"]
+SPDX-License-Identifier = "GPL-3.0-only"
+
+[[annotations]]
+path = "crates/kyubi-spelling/assets/nl-NL.*"
+precedence = "override"
+SPDX-FileCopyrightText = ["1996 Nederlandstalige TeX Gebruikersgroep", "2001-2020 OpenTaal"]
+SPDX-License-Identifier = "BSD-3-Clause"
+
+[[annotations]]
+path = "crates/kyubi-spelling/assets/pl-PL.*"
+precedence = "override"
+SPDX-FileCopyrightText = "The contributors of sjp.pl"
+SPDX-License-Identifier = "Apache-2.0"
+
+[[annotations]]
+path = "crates/kyubi-spelling/assets/ru-RU.*"
+precedence = "override"
+SPDX-FileCopyrightText = "1997-2008 Alexander I. Lebedev"
+SPDX-License-Identifier = "LicenseRef-Lebedev"
+
+[[annotations]]
+path = "crates/kyubi-spelling/assets/sv-SE.*"
+precedence = "override"
+SPDX-FileCopyrightText = "2003-2019 Göran Andersson"
+SPDX-License-Identifier = "LGPL-3.0-only"
+
 # The interface's icons, unmodified from lucide-static 1.92.0 (D210;
 # docs/dependencies.md, Bundled icons).
 [[annotations]]

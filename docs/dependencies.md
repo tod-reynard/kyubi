@@ -53,6 +53,7 @@ open to revision before code depends on it) or **open**.
 - [Planned dependencies](#planned-dependencies)
   - [kyubi-ui: GPUI and components](#kyubi-ui-gpui-and-components)
   - [Bundled fonts](#bundled-fonts)
+  - [Bundled dictionaries](#bundled-dictionaries)
   - [gpui\_tokio (vendored)](#gpui_tokio-vendored)
   - [kyubi-matrix: the Matrix stack](#kyubi-matrix-the-matrix-stack)
   - [kyubi-net: HTTP](#kyubi-net-http)
@@ -61,6 +62,7 @@ open to revision before code depends on it) or **open**.
   - [kyubi-decoder: received media](#kyubi-decoder-received-media)
   - [kyubi-player: FFmpeg, dav1d and zlib](#kyubi-player-ffmpeg-dav1d-and-zlib)
   - [kyubi-fonts: the fonts of themes](#kyubi-fonts-the-fonts-of-themes)
+  - [kyubi-spelling: dictionaries](#kyubi-spelling-dictionaries)
   - [kyubi-media: attachments](#kyubi-media-attachments)
   - [kyubi-core](#kyubi-core)
   - [Shared crates without an owner in the crate map](#shared-crates-without-an-owner-in-the-crate-map)
@@ -514,6 +516,35 @@ and its checksum.
 a release, since networks change hands. The dashboard shows the table's
 day.
 
+### Bundled dictionaries
+
+The words of sixteen languages and countries for the composer's spelling
+([D1383](architecture.md#decision-records)), added 2027-01-02: 9 MB in
+`crates/kyubi-spelling/assets/`, compiled into the binary, from
+[LibreOffice's collection](https://github.com/LibreOffice/dictionaries)
+at commit `79195b017` of 2026-11-24, in UTF-8 and else unchanged.
+`sources.toml` beside them has the addresses and checksums. Where the
+authors leave a choice of licences, the table names the one Kyubi takes
+each under, as `REUSE.toml` does; GPL-3.0 can take in every one.
+
+| Dictionary | Authors' terms | Taken under |
+|---|---|---|
+| `en-US`, `en-AU`, `en-CA` | SCOWL's permissive notices | [SCOWL](../LICENSES/LicenseRef-SCOWL.txt) |
+| `en-GB` | LGPL, no version named | LGPL-2.1-or-later |
+| `de-DE`, `de-AT`, `de-CH` | GPL-2.0 or GPL-3.0 | GPL-3.0-only |
+| `fr-FR` | MPL-2.0 | MPL-2.0 |
+| `es-ES` | GPL-3.0-or-later, LGPL-3.0-or-later or MPL-1.1-or-later | GPL-3.0-or-later |
+| `pt-BR` | LGPL-3.0 or MPL | LGPL-3.0-only |
+| `pt-PT` | GPL-2.0, LGPL-2.1 or MPL-1.1 | LGPL-2.1-only, whose section 3 allows any later GPL |
+| `it-IT` | GPL-3.0 | GPL-3.0-only |
+| `nl-NL` | BSD-3-Clause or CC-BY-3.0 | BSD-3-Clause |
+| `pl-PL` | GPL-2.0, LGPL-2.1, MPL-1.1, Apache-2.0 or CC-BY-4.0 | Apache-2.0 |
+| `ru-RU` | a BSD licence that asks for changed versions to be marked | [its own text](../LICENSES/LicenseRef-Lebedev.txt) |
+| `sv-SE` | LGPL-3.0 | LGPL-3.0-only |
+
+`uv run scripts/build-dictionaries.py` makes them anew from the commit
+it names. Read each licence again when that changes.
+
 ### gpui\_tokio (vendored)
 
 **Proposed.** The [crate map](architecture.md#crate-map) lists Zed's
@@ -552,7 +583,7 @@ releases, never git `main`.
 | `ruma` | `0.18.0` | 2026-11-16 | MIT | 1.89 | `kyubi-feature-api`, `kyubi-feature-*`, `kyubi-matrix` | per module: each module enables the `unstable-mscNNNN` features it needs ([features-and-mscs.md](features-and-mscs.md#ruma-unstable-features-versus-runtime-gating)). `kyubi-feature-polls` enables `events` and `unstable-msc3381` (2026-12-03), which matrix-sdk-ui already turns on, so the lockfile does not change. The cfg `ruma_unstable_exhaustive_types` stays unset | API; matrix-sdk 0.20.0 requires `ruma ^0.18.0` (API) |
 | `vodozemac` | `0.11.2`, transitive | 2026-11-05 | Apache-2.0 | 1.89 | through `matrix-sdk-crypto` | none | API; matrix-sdk requires `^0.11.2` |
 | `tokio` | `1.54.1` (latest 1.54.x) | 2026-10-21 | MIT | 1.85 | `kyubi` (creates the runtime), `kyubi-matrix`, `kyubi-net`, `gpui_tokio`; since 2026-12-16 `kyubi-ui` (`sync` alone: the channel a drawn frame asks for avatars through, polled without a runtime); dev, since 2026-12-13, `kyubi-ui` (`rt`, `time`: the custom-event T0 test's current-thread runtime) | `rt-multi-thread`, `sync`, `time`, `macros`; `fs` and `io-util` where used; since 2026-12-23 `signal` in `kyubi`, for the end of `kyubi config edit` (D623) | API; matrix-sdk requires `^1.54.1` |
-| `brotli-decompressor` | `5.0.3` | 2026-06-14 | BSD-3-Clause/MIT | not declared | `kyubi-matrix` since 2026-12-26 (`networks`: unpacks the bundled tables of countries and networks, [D980](architecture.md#decision-records); [Bundled tables](#bundled-tables)) | default (`std`); it reads only what is compiled into the binary | API (crates.io, read 2026-12-26). Already in the lockfile through `lopdf`, so no version changed |
+| `brotli-decompressor` | `5.0.3` | 2026-06-14 | BSD-3-Clause/MIT | not declared | `kyubi-spelling` since 2027-01-02 ([Bundled dictionaries](#bundled-dictionaries)) and `kyubi-matrix` since 2026-12-26 (`networks`: unpacks the bundled tables of countries and networks, [D980](architecture.md#decision-records); [Bundled tables](#bundled-tables)) | default (`std`); it reads only what is compiled into the binary | API (crates.io, read 2026-12-26). Already in the lockfile through `lopdf`, so no version changed |
 | `eyeball` | `0.8.8` | 2024-06-22 | MPL-2.0 | 1.70 | `kyubi-matrix` (observable values to the UI) | none | API; matrix-sdk requires `^0.8.8` |
 | `eyeball-im` | `0.9.1` | 2026-09-14 | MPL-2.0 | 1.64 | `kyubi-matrix`, `kyubi-ui` (`VectorDiff` application) | default (empty) | API; matrix-sdk requires `^0.9.1` |
 | `futures-util` | `0.3.34` | 2026-08-11 | MIT OR Apache-2.0 | 1.71 | `kyubi-matrix` (`StreamExt::next` on the SDK's room-list, timeline and state streams, which matrix-sdk and matrix-sdk-ui return as `impl Stream` and do not re-export a trait for) | `default-features = false`: the stream combinators need none | API (crates.io, read 2026-11-30); already in the lockfile through matrix-sdk, so adding it changed no version |
@@ -803,6 +834,20 @@ file that a theme brings, in `kyubi-decoder`'s process. All rows are API
 `kyubi-settings` takes `sha2` too since 2026-12-26, for the digest that
 the user's answer about a theme's font files is kept under (D1006). The
 lockfile already had it.
+
+### kyubi-spelling: dictionaries
+
+`kyubi-spelling` ([D1382](architecture.md#decision-records)) reads
+Hunspell dictionaries and asks them about words. All rows are API
+(crates.io, read 2027-01-02).
+
+| Crate | Version | Released | Licence | MSRV | Used for | Features | Evidence |
+|---|---|---|---|---|---|---|---|
+| `spellbook` | `0.4.2` | 2026-06-03 | MPL-2.0 | 1.70 | checking a word and suggesting others | default (`default-hasher`) | API, and its source, which has `unsafe` in its string type and where it cuts a word into parts. Helix, an editor, uses it |
+| `encoding_rs` | `0.8.44` | with the lockfile | (Apache-2.0 OR MIT) AND BSD-3-Clause | 1.88 | the user's own and the system's dictionaries, many of which are in an old encoding | default | already in the lockfile, through `lopdf` |
+| `sys-locale` | `0.3.2` | with the lockfile | MIT OR Apache-2.0 | 1.56 | the system's language, for which the composer checks while none is set | default | already in the lockfile, through `gpui-base` |
+
+It takes `brotli-decompressor` too, for the bundled dictionaries.
 
 ### kyubi-player: FFmpeg, dav1d and zlib
 

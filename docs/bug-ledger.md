@@ -18761,3 +18761,21 @@ found is answered under I or V, which would have come before it.
   `opening_it_without_its_line_selects_the_message_after`.
 - **Fixed by**: this entry's commit: the way to such a message ends at
   the row the core's `selection_after` names (TL-9).
+
+### B1755. 2027-01-02, a package leaves out the notice of the lists of networks it holds
+
+- **Found by**: an agent reading code, while adding dictionaries whose
+  licences ask for the same.
+- **Where**: `scripts/third_party.py`, which writes the licences that go
+  with a package.
+- **What goes wrong**: it listed only the files of others below
+  `crates/kyubi-ui/assets/`, so the MIT notice of the lists of networks
+  that sell a VPN or hosting, compiled in from `kyubi-matrix`, was in no
+  package. No package was published.
+- **Since**: D980, which added the tables.
+- **Would have caught it first**: a check that every annotation of
+  `REUSE.toml` for a file below a shipped crate that is not Kyubi's own
+  is in the written list.
+- **Regression test**: none; the script's output lists them now.
+- **Fixed by**: this entry's commit: the script goes over the folders in
+  `BUNDLES`.
