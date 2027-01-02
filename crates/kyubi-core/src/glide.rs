@@ -45,7 +45,7 @@ pub struct Turn {
     pub over: u64,
     /// How far.
     pub by: Way,
-    /// `appearance.smooth_scrolling`.
+    /// `controls.mouse.smooth_scrolling`.
     pub asked: bool,
     /// Whether the system asks for less motion.
     pub less_motion: bool,
@@ -67,7 +67,7 @@ pub struct Jump {
     /// Whether the heights of all rows on the way are known, so that `from`
     /// and `to` are true.
     pub measured: bool,
-    /// `appearance.smooth_scrolling`.
+    /// `controls.mouse.smooth_scrolling`.
     pub asked: bool,
     /// Whether the system asks for less motion.
     pub less_motion: bool,

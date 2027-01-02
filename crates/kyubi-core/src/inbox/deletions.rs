@@ -274,7 +274,7 @@ pub struct Deleted {
     pub kind: Kind,
     /// Whether another event had deleted it already, whoever sent that one.
     pub already: bool,
-    /// Whether the room lists such deletions: its `timeline.show_deleted_messages` is
+    /// Whether the room lists such deletions: its `messages.timeline.show_deleted_messages` is
     /// not `none`.
     pub lists: bool,
     /// Who did it, as a number: the same exactly for the same user ID. Two people

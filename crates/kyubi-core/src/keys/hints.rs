@@ -8,7 +8,7 @@
 //! ([ui-and-keyboard.md](../../../../docs/ui-and-keyboard.md#hint-mode)).
 //! The shell collects the targets that are visible, with an identifier of
 //! its own and the left, top and bottom edges of each one's bounds in whole
-//! pixels, and the letters of `keyboard.hint_alphabet` as code points.
+//! pixels, and the letters of `controls.keyboard.hint_alphabet` as code points.
 //! [`hint_labels`] gives every target one label, in reading order: by rows
 //! from the top, and from the left within a row (KT-19). Targets whose
 //! vertical extents overlap are in one row. While the mode is on,

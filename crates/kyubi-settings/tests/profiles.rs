@@ -55,7 +55,7 @@ fn load_with(config: &Path, machine_policy: Option<PathBuf>) -> Settings {
 }
 
 const WORK: &str =
-    "{\n  // mine\n  \"network.require_tor\": true,\n  \"profile.label\": \"Work\"\n}\n";
+    "{\n  // mine\n  \"network.tor.required\": true,\n  \"general.profile.label\": \"Work\"\n}\n";
 
 #[test]
 fn a_copy_holds_everything_and_is_read_at_once() {
@@ -177,17 +177,17 @@ fn what_is_built_on_a_profile_follows_its_name_in_every_format() {
     let files = [
         (
             "jsonc",
-            "{\n  // base\n  \"extends\": \"work\", // here\n  \"appearance.mode\": \"dark\",\n}\n",
+            "{\n  // base\n  \"extends\": \"work\", // here\n  \"appearance.colours.mode\": \"dark\",\n}\n",
         ),
         (
             "toml",
-            "# base\nextends = 'work' # here\n\n[appearance]\nmode = \"dark\"\n",
+            "# base\nextends = 'work' # here\n\n[appearance.colours]\nmode = \"dark\"\n",
         ),
         (
             "yaml",
             "# base\nextends: work # here\nappearance:\n  mode: dark\n",
         ),
-        ("yaml", "extends: 'work'\nappearance.mode: dark\n"),
+        ("yaml", "extends: 'work'\nappearance.colours.mode: dark\n"),
     ];
     for (n, (ext, before)) in files.into_iter().enumerate() {
         let dir = config(&format!("extends-{n}"));
@@ -291,12 +291,12 @@ fn the_profile_kyubi_starts_with_follows_the_name_or_is_forgotten() {
     write(
         &dir,
         "settings.toml",
-        "# first\n[application]\nstart_profile = \"work\"\n\n[\"[os=linux]\".application]\nstart_profile = \"ask\"\n",
+        "# first\n[general.start]\nprofile = \"work\"\n\n[\"[os=linux]\".general.start]\nprofile = \"ask\"\n",
     );
     write(
         &dir,
         "policy.jsonc",
-        "{ \"application.start_profile\": \"work\" }\n",
+        "{ \"general.start.profile\": \"work\" }\n",
     );
     let mut settings = load(&dir);
     settings
@@ -308,8 +308,8 @@ fn the_profile_kyubi_starts_with_follows_the_name_or_is_forgotten() {
         .expect("changed");
     let now = text(&dir, "settings.toml");
     assert!(now.starts_with("# first\n"), "{now}");
-    assert!(now.contains("start_profile = \"clients\""), "{now}");
-    assert!(now.contains("start_profile = \"ask\""), "{now}");
+    assert!(now.contains("profile = \"clients\""), "{now}");
+    assert!(now.contains("profile = \"ask\""), "{now}");
     assert!(text(&dir, "policy.jsonc").contains("\"clients\""));
     settings.change_start("clients", None).expect("changed");
     assert!(!text(&dir, "settings.toml").contains("clients"));
@@ -323,8 +323,8 @@ fn a_block_for_this_system_and_the_plain_values_are_each_changed() {
     let dir = config("system");
     let both = |start: &str, plain: &str, block: &str| {
         format!(
-            "[application]\nstart_profile = {start}\n\n[privacy.timing]\napart = {plain}\n\n\
-             [\"[os=linux]\".application]\nstart_profile = {start}\n\n\
+            "[general.start]\nprofile = {start}\n\n[privacy.timing]\napart = {plain}\n\n\
+             [\"[os=linux]\".general.start]\nprofile = {start}\n\n\
              [\"[os=linux]\".privacy.timing]\napart = {block}\n"
         )
     };

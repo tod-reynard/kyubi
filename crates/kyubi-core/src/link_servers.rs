@@ -13,7 +13,7 @@
 //! What this device knows of the members is not: it holds the user's own
 //! accounts always and of the others those who wrote lately. So a server of
 //! the user's own is named for the room's addresses alone, unless
-//! `links.own_server` says otherwise.
+//! `privacy.links.own_server` says otherwise.
 use vstd::prelude::*;
 
 verus! {
@@ -24,7 +24,7 @@ pub const MOST: usize = 3;
 /// VS-4. The power level from which somebody is taken to stay in a room.
 pub const LEADS_FROM: i64 = 50;
 
-/// `links.own_server`: whether a link may name a server of the user's own.
+/// `privacy.links.own_server`: whether a link may name a server of the user's own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OwnServer {
     /// Never, also where the link then names none.
@@ -442,7 +442,7 @@ fn asked(servers: &[Server], complete: bool) -> (asked: Option<usize>)
 
 /// Says which of `servers` a link names. `complete` is whether the whole
 /// member list of the room is known, and `own` is the resolved
-/// `links.own_server`.
+/// `privacy.links.own_server`.
 ///
 /// - VS-1: at most three servers, none twice, each one of the list.
 /// - VS-2: each is let in by the room and has a name, and somebody is on it,

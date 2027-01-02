@@ -7,7 +7,7 @@
 //! Properties KV-9 to KV-12 of component 25 of
 //! [verification.md](../../../../docs/verification.md). The rule is
 //! accounts-and-crypto.md's, under *Cross-verifying own accounts*: it is
-//! off unless the pair is listed in `accounts.cross_verify`, a pair that
+//! off unless the pair is listed in `security.encryption.cross_verify`, a pair that
 //! includes a Tor account needs a second confirmation, and account A signs
 //! account B's master key only when the key A's homeserver returned for B
 //! equals the key B's own client holds for itself.
@@ -30,7 +30,7 @@ verus! {
 /// (vodozemac 0.11.2, `Ed25519PublicKey::LENGTH`).
 pub const MASTER_KEY_LEN: usize = 32;
 
-/// KV-9. Whether `accounts.cross_verify` lists the pair of `x` and `y`, in
+/// KV-9. Whether `security.encryption.cross_verify` lists the pair of `x` and `y`, in
 /// either order.
 pub closed spec fn spec_listed(pairs: Seq<CrossPair>, x: AcctId, y: AcctId) -> bool {
     exists|i: int|
@@ -82,7 +82,7 @@ pub closed spec fn spec_keys_refusal(fetched: Option<&[u8]>, held: Option<&[u8]>
     }
 }
 
-/// One entry of `accounts.cross_verify`: two accounts that may verify each
+/// One entry of `security.encryption.cross_verify`: two accounts that may verify each
 /// other. The order of the two means nothing.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct CrossPair {
@@ -104,7 +104,7 @@ pub struct CrossFacts<'a> {
     pub signer_user: &'a [u8],
     /// The signed account's user ID, as its UTF-8 bytes.
     pub signed_user: &'a [u8],
-    /// `accounts.cross_verify` as it was read, or `None` when the read
+    /// `security.encryption.cross_verify` as it was read, or `None` when the read
     /// failed.
     pub pairs: Option<&'a [CrossPair]>,
     /// The signer's network policy.
@@ -119,13 +119,13 @@ pub struct CrossFacts<'a> {
 /// Why a cross-verification does not go on. Nothing is sent or signed.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum CrossRefusal {
-    /// `accounts.cross_verify` could not be read.
+    /// `security.encryption.cross_verify` could not be read.
     Unread,
     /// The signer and the signed account are one account.
     SameAccount,
     /// The two accounts are the same user, logged in twice.
     SameUser,
-    /// The pair is not listed in `accounts.cross_verify`.
+    /// The pair is not listed in `security.encryption.cross_verify`.
     NotListed,
     /// One of the two is routed through Tor, and the linkage was not
     /// confirmed.
@@ -289,7 +289,7 @@ fn key_copy(key: &[u8]) -> (r: Vec<u8>)
 /// identity of account `facts.signed`, the first request of a
 /// cross-verification.
 ///
-/// - KV-9: the permit is issued exactly when `accounts.cross_verify` was
+/// - KV-9: the permit is issued exactly when `security.encryption.cross_verify` was
 ///   read and lists the pair, in either order; the two are different
 ///   accounts and different users; and, when either is routed through Tor
 ///   (`tor` or `tor-external`), the user confirmed the linkage. So with the

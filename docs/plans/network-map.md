@@ -374,7 +374,7 @@ machine with 4 cores and no graphics card
 (`view_tests/network_map/scale.rs` has the profile and the command). The
 default limits show 1,877 nodes and 14,156 lines. The highest limits on
 people show 20,377 nodes and 156,505 lines, of which 20,000 are drawn
-now, the default of `network_map.max_lines`; before, all were.
+now, the default of `interface.network_map.max_lines`; before, all were.
 
 | | Default, before | Default, after | Highest, before | Highest, after |
 |---|---|---|---|---|
@@ -449,22 +449,27 @@ registered in the command palette and usable via `kyubi-ctl do`):
 | `network_map::ZoomIn` / `ZoomOut` / `Fit` / `Reseed` | `+`, `-`, `0`, `r` | Adjust camera or re-settle physics |
 | `network_map::ToggleInspector` / `ClearSelection` | `i`, `Escape` | Show/hide inspector or clear selection |
 
-**Settings (`network_map.*`, application and profile scopes):**
+**Settings (`interface.network_map.*`, application and profile
+scopes):**
 
-- `network_map.size_mode`: `"dual"` (default) | `"members"` |
+- `interface.network_map.size_mode`: `"dual"` (default) | `"members"` |
   `"activity"`
-- `network_map.window`: `"24h"` | `"7d"` (default) | `"30d"` | `"all"`
-- `network_map.show_hierarchy`: `true` (default)
-- `network_map.show_hulls`: `true` (default)
-- `network_map.show_people`: `true` (default)
-- `network_map.labels`: `"auto"` (default) | `"all"` | `"none"`
-- `network_map.live_signals`: `true` (default; overridden to off when
-  reduced motion is active)
-- `network_map.max_people_per_room`: integer, default `50` (`0..=5000`)
-- `network_map.max_people_total`: integer, default `1500` (`0..=20000`)
-- `network_map.max_lines`: integer, default `20000` (`0..=200000`): the
-  lines between people and rooms drawn at once. The HUD says so when
-  there are more (D1281).
+- `interface.network_map.window`: `"24h"` | `"7d"` (default) | `"30d"` |
+  `"all"`
+- `interface.network_map.show_hierarchy`: `true` (default)
+- `interface.network_map.show_hulls`: `true` (default)
+- `interface.network_map.show_people`: `true` (default)
+- `interface.network_map.labels`: `"auto"` (default) | `"all"` |
+  `"none"`
+- `interface.network_map.live_signals`: `true` (default; overridden to
+  off when reduced motion is active)
+- `interface.network_map.max_people_per_room`: integer, default `50`
+  (`0..=5000`)
+- `interface.network_map.max_people_total`: integer, default `1500`
+  (`0..=20000`)
+- `interface.network_map.max_lines`: integer, default `20000`
+  (`0..=200000`): the lines between people and rooms drawn at once. The
+  HUD says so when there are more (D1281).
 
 **`kyubi-ctl` semantic snapshot (`ModelSnap::NetworkMap`):** exposes
 counts (`spaces`, `rooms`, `people`, `accounts`, `canonical_edges`,

@@ -227,7 +227,7 @@ pub open spec fn land_at(m: LayoutModel, t: OpenTarget, kind: OpenKind) -> OpenP
 }
 
 /// LT-43: where a thread that becomes a tab of timeline `from`'s own group
-/// goes. With `replaces`, `threads.tab_replaces` (D60), it takes the place
+/// goes. With `replaces`, `messages.threads.tab_replaces` (D60), it takes the place
 /// of the timeline's marked thread panel when that panel is in the group.
 /// Without it, and when no such panel is there, it is a new tab after the
 /// active one.
@@ -854,7 +854,7 @@ pub open spec fn thread_tab_post(
 }
 
 /// Why `open_thread_tab` was refused. It does not depend on
-/// `threads.tab_replaces`, and want of room is no reason: a thread tab
+/// `messages.threads.tab_replaces`, and want of room is no reason: a thread tab
 /// lands in a group that is there (LT-43).
 pub open spec fn thread_tab_err(
     m: LayoutModel,
@@ -4002,8 +4002,8 @@ impl Layout {
 
     /// Opens the thread with `facts` from timeline `from` as a tab of the
     /// timeline's own group, and returns the panel that was focused or made
-    /// (LT-43, D60). The threads module asks it when `threads.open_in` is
-    /// `tab`; `replaces` is `threads.tab_replaces`.
+    /// (LT-43, D60). The threads module asks it when `messages.threads.open_in` is
+    /// `tab`; `replaces` is `messages.threads.tab_replaces`.
     ///
     /// A context that is already open is focused and nothing is made
     /// (LT-19); that pushes nothing onto the undo stack. Otherwise one

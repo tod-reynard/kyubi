@@ -11,7 +11,7 @@
 //! - Nodes and lines know each other by index, so nothing is looked up by ID
 //!   for a line.
 //! - Lines and people are sprites ([`ink`]), and of a map with more lines than
-//!   `network_map.max_lines` those are drawn that say most.
+//!   `interface.network_map.max_lines` those are drawn that say most.
 //! - What is out of view is left out before anything is made for it, and a
 //!   label is only shaped where there is room for it.
 //!

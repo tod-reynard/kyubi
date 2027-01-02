@@ -253,7 +253,7 @@ pub struct Options {
     pub machine_policy: Option<PathBuf>,
     /// The Tails and Whonix markers the shell found at startup.
     pub env: EnvFindings,
-    /// The format of files kyubi creates, until `settings.new_file_format`
+    /// The format of files kyubi creates, until `advanced.files.new_file_format`
     /// is registered.
     pub new_file_format: FileFormat,
 }
@@ -484,7 +484,11 @@ impl Kin<'_> {
 /// may set one could not be read, the value of the other layers is no answer
 /// ([`ContextStack::is_lost`]): what it had deleted would not come back with the
 /// file (D894).
-const DELETES: [&str; 3] = ["search.history", "search.delete_after", "search.max_disk"];
+const DELETES: [&str; 3] = [
+    "messages.search.history",
+    "messages.search.delete_after",
+    "messages.search.max_disk",
+];
 
 /// What a setting is in a room ([`Settings::in_rooms`]).
 #[derive(Debug, Clone, PartialEq)]
@@ -1138,14 +1142,14 @@ impl Settings {
             .collect()
     }
 
-    /// What profile `name`'s own file calls it (`profile.label`, D241), if it
+    /// What profile `name`'s own file calls it (`general.profile.label`, D241), if it
     /// says. What another profile's file or the application's says is not its
     /// name, so nothing is inherited.
     pub fn profile_label(&self, name: &str) -> Option<&str> {
         let read = &self.files.get(&FileId::Profile(name.to_owned()))?.read;
         read.sections
-            .get(&self.edit_section(&[read], &Table::Top, "profile.label"))?
-            .get("profile.label")?
+            .get(&self.edit_section(&[read], &Table::Top, "general.profile.label"))?
+            .get("general.profile.label")?
             .as_str()
             .map(str::trim)
             .filter(|label| !label.is_empty())

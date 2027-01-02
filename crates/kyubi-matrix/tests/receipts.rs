@@ -110,7 +110,7 @@ fn lookups(values: &[(&str, Value)]) -> RoomSettingsLookups {
 /// A settings route under which receipts are private, as they are unless the
 /// user says otherwise.
 fn private() -> RoomSettingsLookups {
-    lookups(&[("privacy.receipts.send", json!("private"))])
+    lookups(&[("privacy.activity.read_receipts", json!("private"))])
 }
 
 /// The focus facts of a window whose focused panel is `panel`.
@@ -307,7 +307,7 @@ async fn a_read_receipt_goes_only_under_the_focused_panels_permit() {
 }
 
 /// A room timeline that hides thread replies (the threads module is on)
-/// marks the main thread read; `privacy.receipts.send` makes it public.
+/// marks the main thread read; `privacy.activity.read_receipts` makes it public.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_timeline_without_thread_replies_marks_the_main_thread() {
     let r = room().await;
@@ -317,7 +317,7 @@ async fn a_timeline_without_thread_replies_marks_the_main_thread() {
             hide_threaded_events: true,
         })
         .await;
-    let route = lookups(&[("privacy.receipts.send", json!("public"))]);
+    let route = lookups(&[("privacy.activity.read_receipts", json!("public"))]);
     let receipts = Receipts::new(r.client.clone(), acct(PANEL_ACCOUNT), Some(route));
     let permit = receipt_permit(focus(Some(ours)), ours, ReceiptKind::Read).expect("a permit");
     let done = send(&receipts, permit, Some(&timeline), None).await;
@@ -381,7 +381,7 @@ async fn a_permit_without_an_open_timeline_sends_nothing() {
     assert_eq!(r.requests("/typing/").await.len(), 0);
 }
 
-/// Typing goes only while `privacy.typing.send` is on for the room: with
+/// Typing goes only while `privacy.activity.typing_notices` is on for the room: with
 /// no settings route it takes its safe end and sends nothing. With it on, a
 /// permit turns the notice on, and `StopTyping`, which carries no permit,
 /// only ends the notice this account started.
@@ -417,7 +417,7 @@ async fn typing_follows_the_setting_and_stops_only_what_it_started() {
     assert!(matches!(stopped, Ok(Done::Stopped { ended: false })));
     assert_eq!(r.requests("/typing/").await.len(), 0, "nothing while off");
 
-    let route = lookups(&[("privacy.typing.send", json!(true))]);
+    let route = lookups(&[("privacy.activity.typing_notices", json!(true))]);
     let on = Receipts::new(r.client.clone(), acct(PANEL_ACCOUNT), Some(route));
     let permit = receipt_permit(focus(Some(ours)), ours, ReceiptKind::Typing).expect("a permit");
     assert!(matches!(
@@ -460,8 +460,8 @@ async fn a_read_only_room_shows_others_neither_receipt_nor_typing() {
         .await;
     for read_only in [json!(true), Value::Null] {
         let route = lookups(&[
-            ("privacy.receipts.send", json!("public")),
-            ("privacy.typing.send", json!(true)),
+            ("privacy.activity.read_receipts", json!("public")),
+            ("privacy.activity.typing_notices", json!(true)),
             (READ_ONLY, read_only),
         ]);
         let receipts = Receipts::new(
@@ -587,7 +587,9 @@ async fn a_thread_panels_settings_are_looked_up_for_a_thread() {
             let public = !lookup.facts.thread;
             let value = |k: &String| {
                 Some(match k.as_str() {
-                    "privacy.receipts.send" => json!(if public { "public" } else { "private" }),
+                    "privacy.activity.read_receipts" => {
+                        json!(if public { "public" } else { "private" })
+                    }
                     READ_ONLY => json!(false),
                     _ => json!(public),
                 })
@@ -643,7 +645,7 @@ async fn what_names_another_account_sends_nothing() {
         .await;
     let ours = context(PANEL_ACCOUNT, r.room, None);
     let theirs = context(PANEL_ACCOUNT + 1, r.room, None);
-    let route = lookups(&[("privacy.typing.send", json!(true))]);
+    let route = lookups(&[("privacy.activity.typing_notices", json!(true))]);
     let receipts = Receipts::new(r.client.clone(), acct(PANEL_ACCOUNT), Some(route));
     for kind in [ReceiptKind::Read, ReceiptKind::Typing] {
         let permit = receipt_permit(focus(Some(theirs)), theirs, kind).expect("a permit");
@@ -697,7 +699,7 @@ async fn sent_is_said_of_requests_alone() {
     let asked =
         async |r: &Room| r.requests("/receipt/").await.len() + r.requests("/typing/").await.len();
     for typing in [false, true] {
-        let route = lookups(&[("privacy.typing.send", json!(typing))]);
+        let route = lookups(&[("privacy.activity.typing_notices", json!(typing))]);
         let receipts = Receipts::new(r.client.clone(), acct(PANEL_ACCOUNT), Some(route));
         let permitted = |kind| {
             let permit = receipt_permit(focus(Some(ours)), ours, kind).expect("a permit");
@@ -742,12 +744,12 @@ async fn sent_is_said_of_requests_alone() {
 async fn without_receipts_nothing_is_sent_and_the_room_is_read() {
     let none = json!("none");
     let routes = [
-        Some(vec![("privacy.receipts.send", none.clone())]),
+        Some(vec![("privacy.activity.read_receipts", none.clone())]),
         Some(vec![
-            ("privacy.receipts.send", none),
+            ("privacy.activity.read_receipts", none),
             (READ_ONLY, json!(true)),
         ]),
-        Some(vec![("privacy.receipts.send", json!(true))]),
+        Some(vec![("privacy.activity.read_receipts", json!(true))]),
         Some(Vec::new()),
         None,
     ];
@@ -936,7 +938,7 @@ async fn typing_notices_keep_their_order() {
     let there = Arc::new(there.expect("a timeline"));
     let in_here = context(PANEL_ACCOUNT, r.room, None);
     let in_there = context(PANEL_ACCOUNT, RoomKey(r.room.0 + 1), None);
-    let route = lookups(&[("privacy.typing.send", json!(true))]);
+    let route = lookups(&[("privacy.activity.typing_notices", json!(true))]);
     let receipts = Receipts::new(r.client.clone(), acct(PANEL_ACCOUNT), Some(route));
     let types = |of: PanelContext| {
         let permit = receipt_permit(focus(Some(of)), of, ReceiptKind::Typing);

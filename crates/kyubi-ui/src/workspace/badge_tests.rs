@@ -128,7 +128,7 @@ fn tab_keys() -> Modifiers {
 
 const NONE: [&str; 0] = [];
 /// No delay, so a test that is about something else needs no clock.
-const AT_ONCE: &str = "{ \"keyboard.key_badges_delay_ms\": 0 }";
+const AT_ONCE: &str = "{ \"controls.keyboard.key_badges_delay_ms\": 0 }";
 
 #[gpui::test]
 fn badges_come_after_the_delay_and_go_with_the_modifier(cx: &mut TestAppContext) {
@@ -168,7 +168,8 @@ fn the_delay_can_be_zero_and_the_badges_off(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn badges_that_are_off_never_come(cx: &mut TestAppContext) {
-    let user = "{ \"keyboard.key_badges\": false, \"keyboard.key_badges_delay_ms\": 0 }";
+    let user =
+        "{ \"controls.keyboard.key_badges\": false, \"controls.keyboard.key_badges_delay_ms\": 0 }";
     let (_dir, ws, cx) = window(cx, "off", user);
     hold(cx, tab_keys());
     wait(cx, 5000);
@@ -316,7 +317,7 @@ fn secondary_and_the_wheel_zoom_the_interface(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn the_wheel_can_be_kept_from_zooming(cx: &mut TestAppContext) {
-    let (_dir, ws, cx) = window(cx, "no-zoom", "{ \"mouse.wheel_zoom\": false }");
+    let (_dir, ws, cx) = window(cx, "no-zoom", "{ \"controls.mouse.wheel_zoom\": false }");
     let delta = ScrollDelta::Lines(point(0., 1.));
     let held = cx.update(|_, cx| Modifiers::secondary_key(cx));
     scroll(cx, point(px(800.), px(500.)), delta, held);

@@ -316,11 +316,11 @@ implementation document.
 | **start panel** | The panel a centre tab group shows when nothing is open in it: recent contexts and the main keys. It is never the only thing keeping a dock alive. |
 | **new-tab panel** | A panel listing everything that opens in a tab (the profile's rooms and the other views), with a filter; what is chosen opens in its place. `secondary-t` and the split keys open one. It is not a start panel and not a navigation panel (D104, D105, D112). |
 | **focus** | The one panel that receives keystrokes. It is also the context that receipts and typing notices may be sent from (D11). |
-| **interface zoom** | The percentage everything in a window is drawn at, `appearance.zoom` (D170). Not a *zoomed* tab group, which fills the window while the others are hidden. |
+| **interface zoom** | The percentage everything in a window is drawn at, `appearance.size.zoom` (D170). Not a *zoomed* tab group, which fills the window while the others are hidden. |
 | **action** | A named GPUI action, `namespace::Name`, optionally with JSON arguments. It is what a key binding, a palette entry or a menu item invokes. |
 | **key context** | A GPUI key-context identifier on the element tree (`Workspace`, `RoomList`, `Timeline`, `Composer`, ...). Bindings are matched against it. |
-| **scope** | One configuration layer: `default`, `application`, `profile`, `account`, `space`, `room`, `session`, `policy`, in increasing precedence ([configuration.md](configuration.md#scopes)). The `policy` scope has three sources, in increasing precedence: the user's lock file, the machine policy file, and **derived policy values** computed in memory (for example `network.require_tor` on Tails or Whonix, `features.calls` off for Tor accounts), so no file can loosen a derived value ([Q374](open-questions.md#for-the-user)). |
-| **preset** | A named group of room settings that rooms, spaces and accounts can use (D146, not built). Not the keymap's `keymap.preset`. |
+| **scope** | One configuration layer: `default`, `application`, `profile`, `account`, `space`, `room`, `session`, `policy`, in increasing precedence ([configuration.md](configuration.md#scopes)). The `policy` scope has three sources, in increasing precedence: the user's lock file, the machine policy file, and **derived policy values** computed in memory (for example `network.tor.required` on Tails or Whonix, `features.calls` off for Tor accounts), so no file can loosen a derived value ([Q374](open-questions.md#for-the-user)). |
+| **preset** | A named group of room settings that rooms, spaces and accounts can use (D146, not built). Not the keymap's `controls.keyboard.preset`. |
 | **condition block** | A key such as `"[dm]"` or `"[encrypted]"` inside a scope's file, holding overrides that apply where the condition holds. It is the analogue of VS Code's `"[python]"`. |
 | **max scope** | The narrowest scope at which a setting may be set. A value written at a narrower scope is ignored with a diagnostic. |
 | **merge kind** | How a setting combines across scopes: `replace`, `deep-merge`, `union`, or `tighten-only` (a narrower scope may only move the value toward the safe end of its order). |
@@ -9604,8 +9604,9 @@ room list with the mouse.
 - **A press speaks of its own dock.** A left dock that comes in can make
   the right one yield, by LT-23's order; the right dock's button brings
   that one back.
-- **A dock with no panel** has nothing to draw, and the press is
-  refused.
+- **A dock with no panel** has nothing to draw, and the press is refused
+  (superseded by [D1211](#decision-records), 2027-01-01, where a view
+  belongs in the dock).
 
 The button is lit, and the menu says *Hide*, exactly while the dock is
 drawn. A dock counts as drawn while one of its groups fills the window
@@ -12980,9 +12981,9 @@ engine's properties are in
   it: there is no mode of the window. Each composer has its own.
 - **A composer starts in Insert** (**proposed**), and `enter` there
   sends, as without Vim's keys (**proposed**; the plan proposed a new
-  line). iamb, siggy and vimgram send with it. `composer.send_key`,
-  which is not built yet (Q318), is for those who want the new line, and
-  `enter` in Normal always sends.
+  line). iamb, siggy and vimgram send with it.
+  `writing.composer.send_key` (D1193) is for those who want the new
+  line, and `enter` in Normal always sends.
 - **`escape` goes to Normal even while a completion menu is open**
   (**proposed**): Vim leaves Insert so, and a menu that opens by itself
   must not swallow the key. In Normal it cancels an edit or a reply and
@@ -15388,7 +15389,7 @@ of D412 stands.
 Reason: the draft was written as an answer, and its author should not
 have to go and find the message again to send it.
 
-### D693. What a message replies to is a faint line over its sender's name (accepted; the choices listed as proposed are proposed)
+### D693. What a message replies to is a faint line over its sender's name (accepted; the choices listed as proposed are proposed; its having no box superseded by D1252 on 2027-01-01)
 
 The owner asked on 2026-12-25 for replies drawn as Sable draws them, and
 showed how they look there: Sable's "connected" style, its default (read
@@ -17206,6 +17207,50 @@ dock was without it until it was opened again.
 Reason: the owner's request. The dock is the place these views are
 looked for, and closing a tab in the centre says that it is in the way
 there, not that the view is to be gone.
+
+### D1211. Every profile has the buttons of all docks, and an empty dock gets the view that belongs there (accepted; the choices listed as proposed are proposed)
+
+2027-01-01. The owner found that the button of the right dock, beside
+the window's own buttons, was missing in a second profile. It was drawn
+only for a dock with a panel in it, and a new profile has nothing there.
+
+- **The window bar always has the three docks' buttons**, in the same
+  places in every profile.
+- **A press on an empty dock's button** (**proposed**), its key and its
+  menu's entry open the view that belongs there
+  ([D780](#decision-records)): the inbox in the bottom dock, and the
+  theme editor in the right one. Where that view is open elsewhere, it
+  gets the focus where it is. This supersedes what D491 says of a dock
+  with no panel.
+- **A dock in which no view belongs**, which is the left one once the
+  navigator is moved away, keeps its button. It is faint, as that of a
+  jump that leads nowhere is (D494), and a press says that the dock is
+  empty.
+
+Reason: a button that comes and goes by profile looks broken, and its
+neighbours move to another place under the pointer. One that only
+refuses would be no better (D200).
+
+### D1212. Messages can have a font of their own (accepted as a feature; the choices listed as proposed are proposed)
+
+2027-01-02, asked for by the user: a font for messages apart from the
+interface's, and the same one by default.
+
+- **`appearance.fonts.messages`** is `interface` by default, which means
+  the font of the interface, whichever that is. So whoever changes the
+  interface's font changes both, until they name one for messages. A
+  theme can give it as it gives the other two (D888).
+- **It draws what people write**: the text of messages, captions and
+  notices, and the field they are written in (**proposed**). Code in
+  them keeps the font of code (D1009).
+- **What stands on one line with a name keeps the interface's**: the
+  quote above a reply, the latest reply of a thread, previews in lists
+  (**proposed**). Two fonts on one line don't share a height, and a list
+  is read as part of the interface.
+
+Reason: long text and short labels ask different things of a font. A
+serif or a font for dyslexic readers can suit messages where it would
+make buttons and lists too wide.
 
 ### D790. One kyubi per data directory, by the system's lock on a file (accepted; the choices listed as proposed are proposed)
 
@@ -20514,6 +20559,110 @@ Rejected: a limit on how many of these jobs run at once, since each
 landing would still start all of them; and running them only at night,
 since one failure would then have a whole day's landings behind it.
 
+### D1190. A setting's key is its area, its section and its name, and the settings editor is laid out the same way (accepted; the areas, sections and names listed as proposed are proposed)
+
+2027-01-01, the owner's request: put the settings in order before the
+first release, from the top down, and group the sections of the editor
+under headings.
+
+Until then a section of the editor was a struct in the code. Each new
+struct put one more entry into the list, wherever its `order` number
+said, so "Logging" and "Log files" had five others between them. The key
+came from whoever wrote the struct: `log.filter` beside
+`privacy.logs.to_file`.
+
+- **Every key is `area.section.name`.** The area is a heading, the
+  section an entry under it, the name a row. Only the experiments have
+  no sections: `labs.<id>` (D651).
+- **One list has them all**, with their titles and their order:
+  `crates/kyubi-settings/src/areas.rs`. A struct says which section it
+  belongs to, and two structs may share one. A test fails on a setting
+  whose section is not in the list.
+- **What a setting changes decides where it stands**, not why somebody
+  wants it and not which crate reads it. `privacy` is for what others
+  can learn about the user. That a setting elsewhere matters to privacy
+  too is what its tag says.
+- **A feature module has no prefix of its own.** Its settings stand with
+  their topic, and `feature` in the struct names the module. This
+  replaces the `<id>.` rule of D651 for finished modules. The switch of
+  one that reaches a third party is `privacy.third_parties.<id>`
+  (**proposed**; none is built).
+- **The areas**, their sections and the names of the 120 keys that moved
+  (**proposed**), in
+  [configuration.md](configuration.md#where-a-setting-goes), with the
+  steps for a new setting.
+
+The safe ends, defaults, max scopes and merge kinds are as they were.
+
+Considered and not taken: headings in the editor over the old keys. The
+file would still have been in the old disorder, and a link or a search
+by key would have named a place that the editor doesn't show. Also not
+taken: two levels for areas with few settings. Each key would then need
+to be looked up to know how long it is.
+
+### D1191. Former keys are still read until the first release, and nothing in the repository uses them (accepted)
+
+2027-01-01. The owner asked for no backward compatibility. Former keys
+are read all the same for now, since a file that says
+`network.require_tor = true` must not stop requiring Tor because the
+name changed: an unknown key changes nothing and the default is off.
+
+- **`kyubi_settings::RENAMED` lists each former key** with its new one.
+  A file that has one works, and gets a warning that names the new key.
+  This also holds for `appearance.focus_border`, which D414 had read
+  without a warning.
+- **`just setting-keys` renames them** in code, tests and documents, and
+  `just lint` fails while one is left. Many branches are open at any
+  time, and each only has to run it after merging master. The ledgers,
+  audits, research and decision records keep the keys of their time.
+- **The rows go before the first release** ([TODO.md](../TODO.md)).
+  After it, a rename keeps its row.
+
+### D1192. The editor's sections stand under their areas, which fold (accepted; the choices listed as proposed are proposed)
+
+2027-01-01. The owner asked that related sections of the settings editor
+stand together under a bold heading that folds in the list at the left.
+
+- **The list of sections has a bold heading for each area** of D1190
+  that has a setting listed, and the area's sections under it, both in
+  the order of `areas.rs`. Labs, which has no sections, is one bold
+  entry.
+- **A press on a heading folds its area**: its sections go from the list
+  at the left, and the heading stays. The settings themselves stay where
+  they are: folding makes the way shorter and hides no setting
+  (**proposed**).
+- **The mark never disappears** (D661): where the section in view is in
+  a folded area, the area's heading is marked.
+- **A search shows every section it finds**, folded or not. The folds
+  are as they were once it ends (**proposed**).
+- **Every area is open at first**, and the folds hold for every settings
+  editor of the window until it closes (**proposed**).
+- **The settings have the areas' headings too**, larger than those of
+  the sections, and they don't fold (**proposed**).
+- **What the list shows is the core's**
+  ([verification.md](verification.md#195-the-settings-outline)), as is
+  what a fold changes.
+
+### D1193. With Ctrl+Enter as the key that sends, Enter starts a new line (accepted as a feature; the choices listed as proposed are proposed)
+
+2027-01-02. `writing.composer.send_key` had a row in the settings editor
+and no reader (B1552, [Q318](open-questions.md#for-the-user)).
+
+- **With `ctrl-enter`, `enter` starts a new line** in the composer of a
+  room and of a thread, as in the chat programs that offer the choice
+  (**proposed**). `shift-enter` does too, as before.
+- **`secondary-enter` sends**, which it does with `enter` as well:
+  `cmd-enter` on macOS, `ctrl-enter` elsewhere (**proposed**). The
+  setting has one value for every platform.
+- **`enter` still takes an entry of an open completion menu**, and
+  `enter` in Vim's Normal mode still sends (D561).
+- **The keymap does it.** The composer's key context has `enter_breaks`,
+  and the binding of `enter` asks for its absence, so that the text
+  field's own `enter` is left. A user's keymap can use the word too.
+- **A room's value counts for the room**, and until it is read the
+  profile's does.
+- **The dialogs with a field of their own** keep the keys they say.
+
 ### D1230. The user's own accounts are shown by name, like anybody else (accepted; the choices listed as proposed are proposed)
 
 The owner asked on 2027-01-01 that an own account is displayed like any
@@ -20656,6 +20805,32 @@ was wrong with it until the draft was sent.
 
 Reason: who answers in a busy room wants to see what they answer without
 leaving the text they are writing.
+
+### D1252. What a message replies to stands in a box (accepted; the choices listed as proposed are proposed)
+
+2027-01-01. The owner found that the line over a reply looks like the
+line below it: a coloured bold name and then something faint, which is
+the quoted text in one and the sender's user ID in the other. They chose
+the box from pictures of the running app. This takes the place of what
+[D693](#decision-records) says of a box and a background. The rest of
+D693 stays: one small line over the head, and the curve.
+
+- **A box around the name and the text**, as wide as they are and at
+  most as wide as the row, drawn as a thread's line under a message is
+  (**proposed**): the raised surface with a thin edge. A sender's line
+  never has one.
+- **The name keeps its colour and its weight**, so who was answered is
+  still seen at a glance.
+- **The whole box leads to the message**, and its edge is stronger while
+  the pointer is on it. The space beside the box is the row's own again,
+  where a click selects it. *Try again* stands there.
+- **No empty box**: while the device is asked for a message of which
+  nothing is known, the box waits as its words do (**proposed**).
+- **What else was shown**: the name as faint as the text, with a colon
+  after it; the text in full colour; and user IDs shown only in the
+  selected row.
+
+Reason: the owner's choice. The box is the clearest of the differences.
 
 ### D1310. A line of the wheel is the same way in every view (accepted; the choices listed as proposed are proposed)
 
@@ -22581,7 +22756,11 @@ the room lets in the members of that space, and nobody invited the
 account to the room itself. The day counts from the joining on this
 device, by its clock. The file is fetched when the user opens the room,
 or in the first hour after the joining while the room is open, never
-otherwise, since fetching shows that the account is online. While the
+otherwise, since fetching shows that the account is online. Where the
+connection breaks or the homeserver fails, it is fetched again every
+five seconds, up to five times, each time only if it would still be
+taken by these rules, and then the notice asks (B1498). A homeserver
+that asks for a pause, or takes too long, isn't asked again. While the
 user is not in the room it says nothing about such a bundle, since it is
 taken once they are, and neither does it while the homeserver is asked
 who the inviter is (B1428). It asks after 30 seconds without an answer.
@@ -22829,13 +23008,13 @@ long lines are the worst case for it.
   stretches and turns into place. Its cross-section fades over one pixel
   to both sides, so edges are smooth at any angle. People are a disc
   drawn the same way.
-- **`network_map.max_lines`**, 20,000 by default, limits the lines
-  between people and rooms drawn at once. GPUI's buffers grow with the
-  largest frame and never shrink, so a limit on what one frame holds is
-  the only limit on what the app keeps afterwards. Each person's busiest
-  line comes first, then other lines with messages, then the silent
-  ones. Lines of the selected node are always drawn. The HUD says how
-  many of how many are shown.
+- **`interface.network_map.max_lines`**, 20,000 by default, limits the
+  lines between people and rooms drawn at once. GPUI's buffers grow with
+  the largest frame and never shrink, so a limit on what one frame holds
+  is the only limit on what the app keeps afterwards. Each person's
+  busiest line comes first, then other lines with messages, then the
+  silent ones. Lines of the selected node are always drawn. The HUD says
+  how many of how many are shown.
 
 Considered and not taken: drawing the lines into an image on the
 processor (the plan's contingency), which would be redone for every
@@ -23126,6 +23305,90 @@ the second start would have to hand over (`TODO.md`).
 Reason: these are the places where people look for such an entry, and
 each system keeps them without Kyubi running.
 
+### D1350. An account's page draws the Tor circuits it uses (accepted as a feature; the choices listed as proposed are proposed)
+
+2027-01-01. The owner asked to see an account's Tor circuit much as Tor
+Browser shows the one of a site.
+
+- **What is drawn.** For an account over kyubi's own Tor, the page in
+  the account manager has the way from this computer to the homeserver,
+  one stop under the other: the entry relay or the user's bridge, the
+  relays between, the exit, and the homeserver. To an onion homeserver
+  there is no exit. The last relay kyubi chose is where the two ways
+  meet, the relays the homeserver chose stand as one stop that nobody
+  here can see into, and the homeserver stands with the word onion.
+- **In use, and now.** A circuit is listed while a connection of the
+  account is open on it, the one of the newest connection first. While
+  the page is on screen and the window is in front, it is asked again
+  every few seconds (**proposed**: 3), since Tor changes circuits by
+  itself. None in use is said as that. What an earlier actor of the
+  account used is never shown as its circuit, so that after "New Tor
+  circuit" (D542) the old one cannot be taken for the new. An answer
+  older than ten seconds (**proposed**) is not shown either, and a
+  question without an answer is asked again after as long.
+- **An account that cannot be connected** says so instead: one that is
+  locked, paused, stopped, waiting for Tor or just being restarted. One
+  that is offline, that the server signed out or whose server kyubi
+  can't use still has its client and maybe an open connection, so it is
+  asked about.
+- **The last stop** is called the homeserver, or another server it
+  names, such as the one for its pictures: the helper does not tell
+  where a circuit's connections go (D1351). A circuit that makes no
+  sense gets a line that says that it can't be drawn.
+- **Who is asked.** The helper alone, which asks arti in its own memory
+  (D1351). No relay, homeserver or anybody else learns that the user
+  looked. The country and the network of a relay come from the tables
+  that ship with kyubi (D980).
+- **What is hidden.** The country of each relay is drawn (**proposed**):
+  a relay is picked by its bandwidth and not by where the user is, and
+  the countries are what makes the picture worth looking at. Its IP
+  address and its network are hidden until the user presses them, as in
+  the dashboard (D983), for all stops of the account at once. They are
+  hidden again when the window loses the focus. The entry relay stays
+  the same for months, so its address on a screenshot could tie two of
+  them together. `privacy.tor_circuit` changes what is drawn without a
+  press, for one account or all: nothing of a relay, its country (the
+  default), or its address and network too. Losing the focus never shows
+  what the user hid. Another profile taking the window counts as leaving
+  the page.
+- **A bridge has no address here**, shown or hidden, and no country. A
+  bridge works as long as few know it, and the helper does not even tell
+  the window.
+- **Nothing is logged**, neither a relay nor its country, and neither is
+  in a snapshot, a label of an address, a `Debug` text or an error.
+- **Under `tor-external`** the page says that kyubi cannot see the
+  circuit. The user's own Tor tells it only through its control port,
+  with a password or a cookie, and there it tells the circuits of every
+  other program too. Kyubi does not ask for that.
+
+Reason: it lets a user see that the account does go through Tor, that
+two accounts do so on ways of their own, and what "New Tor circuit"
+changes and what not.
+
+### D1351. The helper tells which circuits a slot uses when it is asked (proposed)
+
+2027-01-01, for D1350. `DataStream::client_stream_ctrl` of arti 0.49.0
+gives the tunnel a stream is attached to, and `ClientTunnel::all_paths`
+the relays of its circuits with their addresses. The feature
+`stream-ctrl` of `tor-proto` switches the first on. It is none of arti's
+experimental features and brings no crate.
+
+- **Two messages** are added to the helper's protocol, whose version
+  stays 1 since the helper and kyubi are one release:
+  `circuits {ask, slot}` and the answer `circuits {ask, circuits}`. A
+  slot is only ever asked about by the account that holds its lease.
+- **The helper keeps no list of its own.** It holds a weak reference to
+  each open stream of a slot, so a circuit is neither kept open by being
+  listed nor listed once its last stream is gone.
+- **A first relay is called a bridge** wherever the helper was ever
+  given bridge lines. Its address stays in the helper then.
+- **The last word is arti's.** Two streams on one tunnel are one
+  circuit.
+
+Not taken: arti's RPC interface, which is a second listening socket with
+rights over every stream; and a push from the helper whenever a circuit
+changes, which would send relays over the pipe while nobody looks.
+
 ### D1400. A message's readers stand at its end, on its last line (accepted; the choices listed as proposed are proposed)
 
 The owner asked on 2027-01-01 for the readers' avatars at the end of a
@@ -23151,3 +23414,57 @@ from the moment somebody reads it, which moves every message below.
 
 Reason: the owner's request. Who has read a message has read it to its
 end.
+
+### D1402. Nothing public names the Claude project or account behind it (accepted)
+
+2027-01-02, the owner's choice. It adds to [D1142](#decision-records).
+Branches that Claude had named after the threads of a project were
+pushed, and three merges named one in their messages. Such a name ties
+the public GitHub account to a Claude account for whoever can look it
+up. It can't be called back either: after the branch is gone GitHub
+still shows it in the repository's activity and on the runs it started,
+and archives of public events may keep it.
+
+- **Refused as well**: branches that Claude Code named, for a push and
+  for a landing, and the message of a commit that names one. Those are a
+  thread's of a project, and the names other sessions get: a few words
+  and a code of five or six letters and digits, or, in 2025, the
+  session's own id
+  ([seen here](https://github.com/anthropics/claude-code/issues/62166),
+  [and here](https://github.com/anthropics/claude-code/issues/11153),
+  read 2027-01-02; Claude's documentation doesn't say). An ending of
+  that length counts as a word if the repository's documents use it.
+- **Anywhere**: a thread's name; links to any page on claude.ai with an
+  id in it, not only a session's; the ids that Claude gives sessions,
+  threads, projects and users; and, on a machine that knows them, the
+  ids of its own account, organisation and session.
+- **A branch may still be deleted**, whatever its name.
+- **Git's own words for a merge** leave out the branch it is on
+  (`merge.suppressDest`), which the guard sets in the clone.
+- **What `gh` sends is looked at too**: the command that becomes a run's
+  title, pull requests, comments, and what the API is given, with the
+  files they name. `just gh` does it everywhere. On a cloud machine
+  `scripts/cloud.sh` puts the same before plain `gh`. Questions pass,
+  since a name that got out has to be found.
+- **`scripts/cloud.sh` stops** until a thread's branch is named after
+  its task. It also takes over a list of words from the project's own
+  folder, since a cloud machine can't know what the user is called on
+  theirs.
+- **Commits are in UTC.** Another zone says roughly where somebody
+  lives. The landing has always written UTC, but a branch showed the
+  zone of its machine. `git config kyubi.anyTimeZone true` allows any,
+  for contributors who don't mind.
+- **GitHub refuses most of the branches itself** by a ruleset in
+  `.github/repository.json`, which `just github-setup --apply` sets. It
+  holds without any hook, and has no exceptions. A pattern can't look a
+  word up, so it takes an ending for a code only if it has a capital or
+  a digit before a letter: that leaves out `sha256` and `facade`, and
+  about a third of the codes of six, which the hooks know. GitHub offers
+  no rule for the text of a message on a free plan
+  ([the rules there are](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets),
+  read 2027-01-02), so for those the hooks are all there is.
+- **A landing leaves out** a waiting request that the guard refuses, as
+  one from a clone with an older guard can be. Otherwise it would hold
+  up everybody's.
+- **What it can't do**: stop a program that talks to GitHub by itself,
+  or a push from a clone that has no hooks and a name of another shape.

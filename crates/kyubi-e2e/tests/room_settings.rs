@@ -31,7 +31,7 @@ use tokio::sync::oneshot;
 use crate::real::{Kyubi, fixture};
 
 /// A setting that a room may have for itself, on by default.
-const SETTING: &str = "composer.markdown";
+const SETTING: &str = "writing.composer.markdown";
 
 /// The setting's last value kyubi's actor reported for `room`.
 fn flag_in(kyubi: &Kyubi, room: RoomKey) -> Option<Value> {
