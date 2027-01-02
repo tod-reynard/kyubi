@@ -12106,3 +12106,16 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none; neither reached `master`.
 - **Follow-up**: both mended.
 - **Model**: Claude Opus 5.6.
+
+### 2027-01-02, clippy on the tests of a file forwarded as it is, slip
+
+- **Check**: `cargo clippy` of the workspace with warnings denied, in a
+  cloud thread.
+- **Change under test**: forwarding an encrypted file as it is (D1372).
+- **What failed**: a lock held over an await point in a test of
+  `kyubi-matrix` (`await_holding_lock`; it was dropped by hand before)
+  and an `expect` in a fake of `kyubi-ui`'s that returns a `Result`.
+- **Cause**: the run before had stopped at `kyubi-core`'s warning.
+- **Bug**: none.
+- **Follow-up**: both mended.
+- **Model**: Claude Opus 5.6 in Claude Code.

@@ -30,7 +30,7 @@ use kyubi_matrix::storage::AcctId;
 use matrix_sdk::ruma::events::room::message::FileInfo;
 use tokio::sync::oneshot;
 
-use super::super::attachment_review::{ReviewSnap, actions as review};
+use super::super::attachment_review::ReviewSnap;
 use super::super::context_menu_tests::{drawn, pick, right_click};
 use super::super::read_only::REFUSED;
 use super::super::send_as::PendingSend;
@@ -1122,8 +1122,7 @@ fn a_new_copy_can_be_made_instead(cx: &mut TestAppContext) {
     assert!(two.status().contains("No new copy"), "{}", two.status());
     assert_eq!(two.review().expect("open").stage, "same");
 
-    two.cx.dispatch_action(review::MakeCopy);
-    two.settle();
+    super::click(two.cx, ".attachment.copy");
     two.answer(0, Ok(received()));
     // This account answers no step that prepares a file.
     assert_eq!(two.review().expect("open").stage, "failed");

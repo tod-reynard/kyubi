@@ -177,6 +177,11 @@ impl Account {
 }
 
 impl Account {
+    /// Notes the rooms a file is to go to as it is.
+    fn asks_for(&self, rooms: &[(AcctId, RoomKey)]) {
+        *self.same_for.lock().expect("the rooms") = rooms.to_vec();
+    }
+
     fn forget(&self, item: u64) {
         self.forgotten.lock().expect("the items").push(item);
     }
@@ -245,11 +250,7 @@ impl AccountHandle for Handle {
                 let _answered = done.send(Ok(picture(ITEM, &attachment.name, found)));
             }
             Command::SameFile(ask) if self.0.shares.load(Ordering::SeqCst) => {
-                self.0
-                    .same_for
-                    .lock()
-                    .expect("the rooms")
-                    .clone_from(&ask.to);
+                self.0.asks_for(&ask.to);
                 let _answered = ask.done.send(Some(same(self.0.acct, "notes.txt")));
             }
             Command::FetchFile { done, .. } => {

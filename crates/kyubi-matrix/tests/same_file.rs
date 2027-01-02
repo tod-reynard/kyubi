@@ -684,9 +684,10 @@ async fn the_rooms_are_asked_again_before_it_is_sent() {
         (None, Some(attachments::UNSTRIPPABLE)),
         (None, Some(FORWARD_WITHOUT_COPYING)),
     ] {
-        let mut says = three.says.lock().expect("the settings");
-        (says.refuses, says.unread) = (refuses, unread);
-        drop(says);
+        {
+            let mut says = three.says.lock().expect("the settings");
+            (says.refuses, says.unread) = (refuses, unread);
+        }
         let sent = three.send(&review, into, None, NameMode::Neutral).await;
         assert!(matches!(sent, Err(SendError::NotTheSameFile)), "{sent:?}");
     }
