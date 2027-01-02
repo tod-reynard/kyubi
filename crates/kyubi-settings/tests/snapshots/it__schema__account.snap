@@ -722,6 +722,88 @@ expression: s
         ]
       }
     },
+    "network.vpn_exits.avoid_countries": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Za-z]{2}$"
+      },
+      "title": "Countries without a VPN exit",
+      "description": "The countries no exit may stand in, by their two letters. This counts\nbefore the countries that are allowed.",
+      "markdownDescription": "The countries no exit may stand in, by their two letters. This counts\nbefore the countries that are allowed.",
+      "default": [],
+      "x-kyubi-max-scope": "account",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "network",
+        "privacy"
+      ]
+    },
+    "network.vpn_exits.change": {
+      "description": "By hand, an account keeps its exit until you press \"New exit\". When\nconnecting, it also gets another one each time its profile connects.\nAn address that changes often stands out at the homeserver. An\naccount without a VPN exit never gets one by itself.",
+      "type": "string",
+      "enum": [
+        "by-hand",
+        "when-connecting"
+      ],
+      "enumDescriptions": [
+        "When you ask for it. The homeserver sees one address until then.",
+        "Also each time the account's profile connects."
+      ],
+      "markdownEnumDescriptions": [
+        "When you ask for it. The homeserver sees one address until then.",
+        "Also each time the account's profile connects."
+      ],
+      "title": "When an account gets another VPN exit",
+      "markdownDescription": "By hand, an account keeps its exit until you press \"New exit\". When\nconnecting, it also gets another one each time its profile connects.\nAn address that changes often stands out at the homeserver. An\naccount without a VPN exit never gets one by itself.",
+      "default": "by-hand",
+      "x-kyubi-max-scope": "account",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "network",
+        "privacy"
+      ],
+      "x-kyubi-safe-order": {
+        "safest-first": [
+          "by-hand",
+          "when-connecting"
+        ]
+      }
+    },
+    "network.vpn_exits.countries": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Za-z]{2}$"
+      },
+      "title": "Countries of VPN exits",
+      "description": "The countries an exit may stand in, by their two letters, such as\nSE. Empty means any. This counts when an exit is picked; an exit\nthe account already has stays.",
+      "markdownDescription": "The countries an exit may stand in, by their two letters, such as\n`SE`. Empty means any. This counts when an exit is picked; an exit\nthe account already has stays.",
+      "default": [],
+      "x-kyubi-max-scope": "account",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "network",
+        "privacy"
+      ]
+    },
+    "network.vpn_exits.different_countries": {
+      "type": "boolean",
+      "title": "Prefer a VPN exit in a country of its own",
+      "description": "Pick an exit in a country where no other account has one, as long as\nthere is such a country.",
+      "markdownDescription": "Pick an exit in a country where no other account has one, as long as\nthere is such a country.",
+      "default": true,
+      "x-kyubi-max-scope": "account",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "network",
+        "privacy"
+      ]
+    },
     "notifications.details.content": {
       "description": "What a notification shows: generic (\"New message\" and the\naccount), sender (the sender's name as well) or full (the message\ntext as well, of encrypted messages too unless you turn that off\nbelow). Your operating system can read and keep what a notification\nshows, and may pass it on, for example to a linked phone.",
       "type": "string",
@@ -3308,6 +3390,88 @@ expression: s
             ]
           }
         },
+        "vpn_exits.avoid_countries": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z]{2}$"
+          },
+          "title": "Countries without a VPN exit",
+          "description": "The countries no exit may stand in, by their two letters. This counts\nbefore the countries that are allowed.",
+          "markdownDescription": "The countries no exit may stand in, by their two letters. This counts\nbefore the countries that are allowed.",
+          "default": [],
+          "x-kyubi-max-scope": "account",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "network",
+            "privacy"
+          ]
+        },
+        "vpn_exits.change": {
+          "description": "By hand, an account keeps its exit until you press \"New exit\". When\nconnecting, it also gets another one each time its profile connects.\nAn address that changes often stands out at the homeserver. An\naccount without a VPN exit never gets one by itself.",
+          "type": "string",
+          "enum": [
+            "by-hand",
+            "when-connecting"
+          ],
+          "enumDescriptions": [
+            "When you ask for it. The homeserver sees one address until then.",
+            "Also each time the account's profile connects."
+          ],
+          "markdownEnumDescriptions": [
+            "When you ask for it. The homeserver sees one address until then.",
+            "Also each time the account's profile connects."
+          ],
+          "title": "When an account gets another VPN exit",
+          "markdownDescription": "By hand, an account keeps its exit until you press \"New exit\". When\nconnecting, it also gets another one each time its profile connects.\nAn address that changes often stands out at the homeserver. An\naccount without a VPN exit never gets one by itself.",
+          "default": "by-hand",
+          "x-kyubi-max-scope": "account",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "network",
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safest-first": [
+              "by-hand",
+              "when-connecting"
+            ]
+          }
+        },
+        "vpn_exits.countries": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z]{2}$"
+          },
+          "title": "Countries of VPN exits",
+          "description": "The countries an exit may stand in, by their two letters, such as\nSE. Empty means any. This counts when an exit is picked; an exit\nthe account already has stays.",
+          "markdownDescription": "The countries an exit may stand in, by their two letters, such as\n`SE`. Empty means any. This counts when an exit is picked; an exit\nthe account already has stays.",
+          "default": [],
+          "x-kyubi-max-scope": "account",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "network",
+            "privacy"
+          ]
+        },
+        "vpn_exits.different_countries": {
+          "type": "boolean",
+          "title": "Prefer a VPN exit in a country of its own",
+          "description": "Pick an exit in a country where no other account has one, as long as\nthere is such a country.",
+          "markdownDescription": "Pick an exit in a country where no other account has one, as long as\nthere is such a country.",
+          "default": true,
+          "x-kyubi-max-scope": "account",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "network",
+            "privacy"
+          ]
+        },
         "connections": {
           "type": "object",
           "properties": {
@@ -3415,6 +3579,94 @@ expression: s
                   "addresses"
                 ]
               }
+            }
+          },
+          "additionalProperties": false
+        },
+        "vpn_exits": {
+          "type": "object",
+          "properties": {
+            "avoid_countries": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z]{2}$"
+              },
+              "title": "Countries without a VPN exit",
+              "description": "The countries no exit may stand in, by their two letters. This counts\nbefore the countries that are allowed.",
+              "markdownDescription": "The countries no exit may stand in, by their two letters. This counts\nbefore the countries that are allowed.",
+              "default": [],
+              "x-kyubi-max-scope": "account",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "network",
+                "privacy"
+              ]
+            },
+            "change": {
+              "description": "By hand, an account keeps its exit until you press \"New exit\". When\nconnecting, it also gets another one each time its profile connects.\nAn address that changes often stands out at the homeserver. An\naccount without a VPN exit never gets one by itself.",
+              "type": "string",
+              "enum": [
+                "by-hand",
+                "when-connecting"
+              ],
+              "enumDescriptions": [
+                "When you ask for it. The homeserver sees one address until then.",
+                "Also each time the account's profile connects."
+              ],
+              "markdownEnumDescriptions": [
+                "When you ask for it. The homeserver sees one address until then.",
+                "Also each time the account's profile connects."
+              ],
+              "title": "When an account gets another VPN exit",
+              "markdownDescription": "By hand, an account keeps its exit until you press \"New exit\". When\nconnecting, it also gets another one each time its profile connects.\nAn address that changes often stands out at the homeserver. An\naccount without a VPN exit never gets one by itself.",
+              "default": "by-hand",
+              "x-kyubi-max-scope": "account",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "network",
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safest-first": [
+                  "by-hand",
+                  "when-connecting"
+                ]
+              }
+            },
+            "countries": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z]{2}$"
+              },
+              "title": "Countries of VPN exits",
+              "description": "The countries an exit may stand in, by their two letters, such as\nSE. Empty means any. This counts when an exit is picked; an exit\nthe account already has stays.",
+              "markdownDescription": "The countries an exit may stand in, by their two letters, such as\n`SE`. Empty means any. This counts when an exit is picked; an exit\nthe account already has stays.",
+              "default": [],
+              "x-kyubi-max-scope": "account",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "network",
+                "privacy"
+              ]
+            },
+            "different_countries": {
+              "type": "boolean",
+              "title": "Prefer a VPN exit in a country of its own",
+              "description": "Pick an exit in a country where no other account has one, as long as\nthere is such a country.",
+              "markdownDescription": "Pick an exit in a country where no other account has one, as long as\nthere is such a country.",
+              "default": true,
+              "x-kyubi-max-scope": "account",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "network",
+                "privacy"
+              ]
             }
           },
           "additionalProperties": false

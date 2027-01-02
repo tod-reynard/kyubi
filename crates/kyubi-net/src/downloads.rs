@@ -24,6 +24,10 @@ impl fmt::Debug for Downloads {
     }
 }
 
+/// The User-Agent of a request to a server that is no homeserver: what every
+/// browser's begins with, and nothing after it.
+const NAMES_NOTHING: &str = "Mozilla/5.0";
+
 /// Why a file was not read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum DownloadError {
@@ -33,6 +37,10 @@ pub enum DownloadError {
     /// The server answered with this status instead of the file.
     #[error("the server answered with status {0}")]
     Status(u16),
+    /// Nothing answered where the client connects to: for a client with a
+    /// proxy, the proxy itself or what it was asked to reach.
+    #[error("no connection was made")]
+    NotReached,
     /// The request failed, or the connection ended within the file.
     #[error("the file could not be read")]
     Failed,
@@ -53,13 +61,42 @@ impl Downloads {
         token: &str,
         goes_on: impl Fn(u64) -> bool,
     ) -> Result<Vec<u8>, DownloadError> {
-        let mut answer = self
-            .inner
-            .get(url)
-            .bearer_auth(token)
-            .send()
+        Self::receive(self.inner.get(url).bearer_auth(token), goes_on)
             .await
-            .map_err(|_names_the_url| DownloadError::Failed)?;
+            .map_err(|error| match error {
+                DownloadError::NotReached => DownloadError::Failed,
+                error => error,
+            })
+    }
+
+    /// Reads the file at `url`, which asks for no token and is not of a
+    /// homeserver, as [`Self::read`] does. The request says nothing of what
+    /// asks: the User-Agent a homeserver sees would name a Matrix client.
+    ///
+    /// # Errors
+    ///
+    /// [`DownloadError`], which names no address.
+    pub async fn read_public(
+        &self,
+        url: &str,
+        goes_on: impl Fn(u64) -> bool,
+    ) -> Result<Vec<u8>, DownloadError> {
+        let request = self.inner.get(url);
+        let request = request.header(reqwest::header::USER_AGENT, NAMES_NOTHING);
+        Self::receive(request, goes_on).await
+    }
+
+    async fn receive(
+        request: reqwest::RequestBuilder,
+        goes_on: impl Fn(u64) -> bool,
+    ) -> Result<Vec<u8>, DownloadError> {
+        let mut answer = request.send().await.map_err(|names_the_url| {
+            if names_the_url.is_connect() {
+                DownloadError::NotReached
+            } else {
+                DownloadError::Failed
+            }
+        })?;
         if !answer.status().is_success() {
             return Err(DownloadError::Status(answer.status().as_u16()));
         }

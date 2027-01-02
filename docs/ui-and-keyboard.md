@@ -2071,6 +2071,21 @@ Service names are from [research/matrix-sdk.md](research/matrix-sdk.md)
     has an address or a network.
   - *New Tor circuit* (`t`, `account::NewTorCircuit`), for an account
     over Tor alone.
+  - *New exit* (`e`, `account::NewExit`), for an account with a VPN exit
+    alone ([D1390](architecture.md#decision-records)). The page names
+    the exit and where it stands, and says what it hides and from whom
+    not. The name is drawn for the eye: the snapshot and the
+    accessibility tree say only that there is an exit.
+  - *VPN exits* (`v`, `vpn_exits::Open`, from anywhere by the palette).
+    The lists take the place of the whole panel, whose context is then
+    `VpnExits`, also over an open form, which has the keys again after
+    `escape`. Each list (`.exits.<mullvad|ivpn|own>`) says how many
+    exits it has, in how many countries and from when it is, with a
+    button that names the host it is asked of. Both forms that connect
+    an account have "Use a Mullvad exit" and the like below the address
+    of a proxy, one for each list that is kept, and a button that leads
+    to the lists. The exit counts as one while the address stays as it
+    was filled in.
   - *Pause* and *Connect* (`p`, `account::Pause`; `shift-p`,
     `account::Resume`; [D594](architecture.md#decision-records)).
     Pausing ends everything of the account that is connected, in its
@@ -3696,9 +3711,13 @@ the account's page, 2026-12-23.
 | `alt-enter` / `escape` at that question | take the name away (`device_rename::ConfirmRemoval`) / go back to the name field (`device_rename::Cancel`) | |
 | `enter` / `ctrl-enter` / `escape` in the name field | rename, or with an empty field ask whether to take the name away (`device_rename::Submit`) / send a flagged name as it is (`device_rename::SendAnyway`) / close the dialog (`device_rename::Cancel`) | |
 | `c` / `t` / `d` | the selected account's connection (`account::Connection`) / new Tor circuit (`account::NewTorCircuit`) / devices (`account::Devices`) | yes |
+| `e` / `v` | another VPN exit for the selected account (`account::NewExit`) / the lists of VPN exits (`vpn_exits::Open`) | yes |
 | `i` | show or hide the IP addresses and networks of the relays in the selected account's Tor circuit (`account::ToggleCircuitAddresses`) | yes |
 | `p` / `shift-p` | pause the selected account (`account::Pause`) / connect it again (`account::Resume`) | yes |
 | `alt-c` / `enter` / `escape` while `connecting` | the next connection (`account_connection::NextConnection`; `UseConnection {connection}` takes one by name) / reconnect that way (`Submit`) / close the form (`Cancel`) | |
+| `alt-m` / `alt-i` / `alt-e` / `alt-v` in either form, at the choice of a proxy | fill in a Mullvad exit (`vpn_exits::PickMullvad`) / an IVPN exit (`PickIvpn`) / an exit of the user's own list (`PickOwn`) / the lists (`Open`) | |
+| `m` / `i` / `o` in context `VpnExits` | get Mullvad's list (`vpn_exits::FetchMullvad`) / IVPN's (`FetchIvpn`) / load one's own from a file (`LoadFile`) | yes |
+| `shift-m` / `shift-i` / `shift-o` / `escape` there | forget that list (`vpn_exits::ForgetMullvad`, `ForgetIvpn`, `ForgetOwn`) / back to what the panel showed (`Close`) | yes |
 | `j` / `down`, `k` / `up` while `devices` | next / previous device (`account_devices::SelectNext`, `SelectPrev`; `Select {place}` takes one by its place) | yes |
 | `r` / `x` / `shift-x` / `i` while `devices` | rename the selected device (`account_devices::Rename`) / sign it out (`SignOut`) / sign out all but this one (`SignOutOthers`) / show or hide the addresses (`ToggleAddresses`) | yes |
 | `f5` / `alt-m` / `escape` while `devices` | ask the homeserver again (`account_devices::Refresh`) / the homeserver's page for them (`ManageOnPage`) / back to the account's page (`Close`) | |

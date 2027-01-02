@@ -14423,58 +14423,6 @@ impl fmt::Debug for crate::several_rooms::OwnWrite {
     }
 }
 
-// The wish to choose a profile (CP-1 to CP-5). A link prints as above.
-impl fmt::Debug for crate::choose_profile::Brought {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Link(link) => f.debug_tuple("Link").field(link).finish(),
-            Self::Profiles => f.write_str("Profiles"),
-        }
-    }
-}
-
-impl fmt::Debug for crate::choose_profile::Showing {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Locked => f.write_str("Locked"),
-            Self::Profile => f.write_str("Profile"),
-            Self::List { fills } => f.debug_struct("List").field("fills", fills).finish(),
-            Self::Question => f.write_str("Question"),
-        }
-    }
-}
-
-debug_variants!(crate::choose_profile::OnWish {
-    Waits,
-    Opens,
-    Stays
-});
-
-debug_variants!(crate::task_line::Rank {
-    Awaited,
-    Asked,
-    Behind
-});
-
-impl fmt::Debug for crate::task_line::May {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Go => f.write_str("Go"),
-            Self::Wait(ms) => f.debug_tuple("Wait").field(ms).finish(),
-            Self::Stand => f.write_str("Stand"),
-            Self::Gone => f.write_str("Gone"),
-        }
-    }
-}
-
-impl fmt::Debug for crate::task_line::Line {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Line")
-            .field("until_ms", &self.until_ms())
-            .finish_non_exhaustive()
-    }
-}
-
 // VPN exits (VX-1 to VX-10). Which server an account leaves by, and in which
 // country, is not written: an endpoint and a country are only named.
 debug_variants!(crate::vpn_exits::ExitList { Mullvad, Ivpn, Own });
@@ -14542,5 +14490,57 @@ impl fmt::Debug for crate::vpn_exits::Rules {
                 .finish(),
             Self::Unread => f.write_str("Unread"),
         }
+    }
+}
+
+// The wish to choose a profile (CP-1 to CP-5). A link prints as above.
+impl fmt::Debug for crate::choose_profile::Brought {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Link(link) => f.debug_tuple("Link").field(link).finish(),
+            Self::Profiles => f.write_str("Profiles"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::choose_profile::Showing {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Locked => f.write_str("Locked"),
+            Self::Profile => f.write_str("Profile"),
+            Self::List { fills } => f.debug_struct("List").field("fills", fills).finish(),
+            Self::Question => f.write_str("Question"),
+        }
+    }
+}
+
+debug_variants!(crate::choose_profile::OnWish {
+    Waits,
+    Opens,
+    Stays
+});
+
+debug_variants!(crate::task_line::Rank {
+    Awaited,
+    Asked,
+    Behind
+});
+
+impl fmt::Debug for crate::task_line::May {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Go => f.write_str("Go"),
+            Self::Wait(ms) => f.debug_tuple("Wait").field(ms).finish(),
+            Self::Stand => f.write_str("Stand"),
+            Self::Gone => f.write_str("Gone"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::task_line::Line {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Line")
+            .field("until_ms", &self.until_ms())
+            .finish_non_exhaustive()
     }
 }

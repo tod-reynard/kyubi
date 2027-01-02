@@ -425,6 +425,7 @@ async fn shapes(
             gate,
             proxy: None,
             key_exchange: KeyExchange::default(),
+            no_redirects: false,
         },
     ) {
         Ok(client) => client.into_reqwest(),

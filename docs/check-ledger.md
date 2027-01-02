@@ -12690,6 +12690,102 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: it is named without a link.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
+### 2027-01-02, an `if` inside an `if` in `vpn_exits`, slip
+
+- **Check**: clippy on `kyubi-core` (`collapsible_if`), in the thread's
+  own run.
+- **Change under test**: the proved bodies of component 234.
+- **What failed**: two nested conditions in `apart` that clippy wants as
+  one.
+- **Cause**: the body was written for Verus, and clippy ran only after
+  the proof.
+- **Bug**: none.
+- **Follow-up**: one condition, proved again.
+- **Model**: Claude Opus 5.6.
+
+### 2027-01-02, `the_settings_choose_the_country`, wrong test
+
+- **Check**: a new test of `kyubi-matrix`, in the thread's own run.
+- **Change under test**: the exits that forms and accounts hold (D1390).
+- **What failed**: the second draw found no exit in the only country
+  allowed.
+- **Cause**: the test had not given back what its first form held, and
+  an exit that a form holds is rightly offered to nobody else.
+- **Bug**: none.
+- **Follow-up**: the test releases the first exit.
+- **Model**: Claude Opus 5.6.
+
+### 2027-01-02, `the_settings_say_when_an_exit_changes`, bug
+
+- **Check**: a new test of `kyubi-ui`, in the thread's own run.
+- **Change under test**: what an account's settings say of its VPN exit
+  (D1390).
+- **What failed**: with a country list that is none, the rules still
+  allowed every country.
+- **Cause**: the code asked only whether a safest value stands in for
+  the one that was lost, which a list of countries does not have.
+- **Bug**: B1767.
+- **Follow-up**: it also asks `ContextStack::is_lost`.
+- **Model**: Claude Opus 5.6.
+
+### 2027-01-02, `an_account_gets_another_exit`, wrong test
+
+- **Check**: a new test of `kyubi-ui`, in the thread's own run.
+- **Change under test**: "New exit" on an account's page (D1390).
+- **What failed**: "timed out": the registry never had the new exit.
+- **Cause**: the test's stand-in for an account's actor kept the command
+  to stop and never answered it, and the exit is written once the actor
+  has ended.
+- **Bug**: none.
+- **Follow-up**: the test drops what was sent, as an actor that ends
+  does.
+- **Model**: Claude Opus 5.6.
+
+### 2027-01-02, the strict clippy run before landing the VPN exits, slip
+
+- **Check**: clippy on the whole workspace with every feature, in the
+  thread's own run.
+- **Change under test**: the VPN exits (D1390, D1391).
+- **What failed**: E0560 in `kyubi-leak-probe`, a field that its struct
+  does not have; E0027 in `kyubi-ctl`, a pattern that missed two new
+  fields; and five style lints (`map_unwrap_or`, `err_expect`,
+  `manual_assert_eq`).
+- **Cause**: until then only the crates being worked on had been
+  compiled, and a field was added to a struct that looked alike.
+- **Bug**: none, since nothing of it had landed.
+- **Follow-up**: all mended.
+- **Model**: Claude Opus 5.6.
+
+### 2027-01-02, `inventory_rows_name_code_that_exists`, slip
+
+- **Check**: a test of `kyubi-e2e`, run by another thread on its own
+  branch with the VPN exits merged in.
+- **Change under test**: row 92 of the egress inventory (D1391).
+- **What failed**: two of the row's code paths named a method by its
+  type, and the test follows modules only, so it found no file.
+- **Cause**: the row was written by hand, and the run before landing
+  left out `kyubi-e2e`, whose inventory test reads the documents.
+- **Bug**: none.
+- **Follow-up**: both paths go by the module. The request to land was
+  taken back until this was in.
+- **Model**: Claude Opus 5.6.
+
+### 2027-01-02, the pinned settings schemas after a merge, slip
+
+- **Check**: the schema tests of `kyubi-settings`, run together with
+  `kyubi-ui`.
+- **Change under test**: the merge of master into the VPN exits.
+- **What failed**: the four snapshots had been made again by a run of
+  `kyubi-settings` alone, which orders the keys otherwise than the whole
+  workspace's run.
+- **Cause**: `serde_json` keeps the order of keys only where another
+  crate asks for that feature, so what the test writes depends on the
+  crates built beside it.
+- **Bug**: none.
+- **Follow-up**: made again beside `kyubi-ui`; against master they now
+  only add lines.
+- **Model**: Claude Opus 5.6.
+
 ### 2027-01-02, the bar's field at the largest zoom on Windows, test defect
 
 - **Check**:

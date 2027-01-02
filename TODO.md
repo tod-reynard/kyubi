@@ -6728,37 +6728,6 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       test. (The buttons that lead to the device and to the connection
       were built on 2026-12-26.)
 
-- [ ] Per-account VPN SOCKS5 proxy pools (Mullvad / IVPN / manual)
-      ([plan](docs/plans/per-account-vpn-proxies.md),
-      [D6, D15, D16, D20, D48](docs/architecture.md#decision-records)).
-      *Problem:* Tor accounts already get isolated per-account circuits
-      (`tor/kyubi-tor/src/main.rs:360`, `IsolateSOCKSAuth`), but users
-      who cannot use Tor (latency or exit blocks) lack a way to give
-      each account a distinct VPN exit IP over a single VPN tunnel the
-      way Mullvad Browser's random proxy mode does. *Intended outcome:*
-      first wire `Route::UserProxy` in `kyubi-net` (currently
-      `ClientError::RouteNotWired("user proxy")` at `src/lib.rs:236`)
-      using `socks5h://<ip>:<port>` numeric literals so DNS resolves at
-      the proxy and accounts fail closed when a VPN tunnel drops; then
-      add a provider-agnostic `proxy-pool` selector inside
-      `NetworkPolicy::Proxy` (`EG-6`, calls blocked per D48) that
-      assigns each account a sticky, verified-disjoint random exit
-      (`kyubi-core`, `PP-1`..`PP-4`, manual or on-restart rotation,
-      never per-request). Support manual imported lists first (covering
-      Mullvad `10.124.x.x:1080`, IVPN `10.1.x.x:1080`, separate local
-      `nym-socks5-client` instances, or user-run `wireproxy`), followed
-      by opt-in in-tunnel refresh adapters for Mullvad
-      (`api.mullvad.net/network/v1-beta1/socks-proxies` via
-      `10.64.0.1:1080`, `10.124.0.0/16` CIDR check) and IVPN (via
-      `10.1.0.1:1080`, `10.1.0.0/16` CIDR check) after D16 review; show
-      an explicit warning that the VPN provider still sees all accounts
-      behind one tunnel and that SOCKS5-over-VPN terminates tunnel
-      encryption at the entry node. *Done when:* `Route::UserProxy`
-      passes DNS-leak and fail-closed tests, `proxy-pool` disjointness
-      and CIDR proofs pass in Verus, `network::RerollProxyExit` and
-      manual pool import work in tests, and Mullvad/IVPN refresh
-      adapters pass D16 review and mock-fixture tests.
-
 - [ ] Performance at scale, DWIM input composition and CI benchmarks
       ([plan](docs/plans/performance-and-responsiveness.md),
       [D13, D15, D18](docs/architecture.md#decision-records)).
@@ -7739,6 +7708,22 @@ to a verified rule begins with the verus-specifier.
       `forward_several.rs` have the review that opens without a
       download, and *Make a new copy*. Not tried against a real
       homeserver.
+
+- [x] Each account can have a VPN exit of its own
+      ([D1390, D1391](docs/architecture.md#decision-records),
+      [plan](docs/plans/per-account-vpn-proxies.md)), done 2027-01-02.
+      Mullvad's and IVPN's lists are fetched by a button and through
+      that VPN alone, a list of one's own comes from a file, no two
+      accounts get the same exit, and an account keeps its exit until
+      the user asks for another one or sets it to change at each
+      activation. Evidence: VX-1 to VX-10 proved
+      ([component 234](docs/verification.md#234-vpn-exits)),
+      `exits_tests.rs` in `kyubi-matrix` with a stand-in for the VPN's
+      proxy, and `workspace/exits_tests.rs` in `kyubi-ui`. Not tried:
+      either provider from inside its VPN
+      ([Q1580](docs/open-questions.md#settled-by-a-test-or-prototype)).
+      The property test and the mutation pass are an item of their own
+      above.
 
 - [x] 2027-01-02: The composer's send key setting
       ([D1193](docs/architecture.md#decision-records)). With

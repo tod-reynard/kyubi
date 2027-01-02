@@ -675,9 +675,9 @@ pub mod tor_circuit;
 
 pub mod vim;
 
-pub mod wheel;
-
 pub mod vpn_exits;
+
+pub mod wheel;
 
 pub mod wrong_account;
 

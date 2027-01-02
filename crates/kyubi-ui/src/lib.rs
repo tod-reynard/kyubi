@@ -112,7 +112,7 @@ use gpui::{App, AppContext, WindowDecorations, WindowHandle, WindowOptions};
 use gpui_component::{Root, TitleBar};
 
 pub use stage::{CHOOSE_PROFILE, Stage, take_brought};
-pub use workspace::{ActionAnswer, Workspace, start_mode};
+pub use workspace::{ActionAnswer, Workspace, exit_settings, start_mode};
 
 use thiserror as _;
 use tracing as _;

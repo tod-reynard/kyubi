@@ -3754,6 +3754,120 @@ expression: s
         "safe": true
       }
     },
+    "network.vpn_exits.avoid_countries": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Za-z]{2}$"
+      },
+      "title": "Countries without a VPN exit",
+      "description": "The countries no exit may stand in, by their two letters. This counts\nbefore the countries that are allowed.",
+      "markdownDescription": "The countries no exit may stand in, by their two letters. This counts\nbefore the countries that are allowed.",
+      "default": [],
+      "x-kyubi-max-scope": "account",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "network",
+        "privacy"
+      ]
+    },
+    "network.vpn_exits.change": {
+      "description": "By hand, an account keeps its exit until you press \"New exit\". When\nconnecting, it also gets another one each time its profile connects.\nAn address that changes often stands out at the homeserver. An\naccount without a VPN exit never gets one by itself.",
+      "type": "string",
+      "enum": [
+        "by-hand",
+        "when-connecting"
+      ],
+      "enumDescriptions": [
+        "When you ask for it. The homeserver sees one address until then.",
+        "Also each time the account's profile connects."
+      ],
+      "markdownEnumDescriptions": [
+        "When you ask for it. The homeserver sees one address until then.",
+        "Also each time the account's profile connects."
+      ],
+      "title": "When an account gets another VPN exit",
+      "markdownDescription": "By hand, an account keeps its exit until you press \"New exit\". When\nconnecting, it also gets another one each time its profile connects.\nAn address that changes often stands out at the homeserver. An\naccount without a VPN exit never gets one by itself.",
+      "default": "by-hand",
+      "x-kyubi-max-scope": "account",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "network",
+        "privacy"
+      ],
+      "x-kyubi-safe-order": {
+        "safest-first": [
+          "by-hand",
+          "when-connecting"
+        ]
+      }
+    },
+    "network.vpn_exits.countries": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Za-z]{2}$"
+      },
+      "title": "Countries of VPN exits",
+      "description": "The countries an exit may stand in, by their two letters, such as\nSE. Empty means any. This counts when an exit is picked; an exit\nthe account already has stays.",
+      "markdownDescription": "The countries an exit may stand in, by their two letters, such as\n`SE`. Empty means any. This counts when an exit is picked; an exit\nthe account already has stays.",
+      "default": [],
+      "x-kyubi-max-scope": "account",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "network",
+        "privacy"
+      ]
+    },
+    "network.vpn_exits.different_countries": {
+      "type": "boolean",
+      "title": "Prefer a VPN exit in a country of its own",
+      "description": "Pick an exit in a country where no other account has one, as long as\nthere is such a country.",
+      "markdownDescription": "Pick an exit in a country where no other account has one, as long as\nthere is such a country.",
+      "default": true,
+      "x-kyubi-max-scope": "account",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "network",
+        "privacy"
+      ]
+    },
+    "network.vpn_exits.fetch_lists": {
+      "description": "Whether Kyubi may ask Mullvad or IVPN for the list of their exits. It\ndoes so only when you press the button for it, and only through the\nVPN itself. With never the button does nothing, and a list can\nstill be loaded from a file.",
+      "type": "string",
+      "enum": [
+        "never",
+        "when-asked"
+      ],
+      "enumDescriptions": [
+        "Never. A list can still be loaded from a file.",
+        "When you press the button for it, and through the VPN only."
+      ],
+      "markdownEnumDescriptions": [
+        "Never. A list can still be loaded from a file.",
+        "When you press the button for it, and through the VPN only."
+      ],
+      "title": "Fetch lists of VPN exits",
+      "markdownDescription": "Whether Kyubi may ask Mullvad or IVPN for the list of their exits. It\ndoes so only when you press the button for it, and only through the\nVPN itself. With `never` the button does nothing, and a list can\nstill be loaded from a file.",
+      "default": "when-asked",
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "tighten-only",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "network",
+        "privacy"
+      ],
+      "x-kyubi-safe-order": {
+        "safest-first": [
+          "never",
+          "when-asked"
+        ]
+      }
+    },
     "notifications.details.content": {
       "description": "What a notification shows: generic (\"New message\" and the\naccount), sender (the sender's name as well) or full (the message\ntext as well, of encrypted messages too unless you turn that off\nbelow). Your operating system can read and keep what a notification\nshows, and may pass it on, for example to a linked phone.",
       "type": "string",
@@ -12633,6 +12747,120 @@ expression: s
             "safe": true
           }
         },
+        "vpn_exits.avoid_countries": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z]{2}$"
+          },
+          "title": "Countries without a VPN exit",
+          "description": "The countries no exit may stand in, by their two letters. This counts\nbefore the countries that are allowed.",
+          "markdownDescription": "The countries no exit may stand in, by their two letters. This counts\nbefore the countries that are allowed.",
+          "default": [],
+          "x-kyubi-max-scope": "account",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "network",
+            "privacy"
+          ]
+        },
+        "vpn_exits.change": {
+          "description": "By hand, an account keeps its exit until you press \"New exit\". When\nconnecting, it also gets another one each time its profile connects.\nAn address that changes often stands out at the homeserver. An\naccount without a VPN exit never gets one by itself.",
+          "type": "string",
+          "enum": [
+            "by-hand",
+            "when-connecting"
+          ],
+          "enumDescriptions": [
+            "When you ask for it. The homeserver sees one address until then.",
+            "Also each time the account's profile connects."
+          ],
+          "markdownEnumDescriptions": [
+            "When you ask for it. The homeserver sees one address until then.",
+            "Also each time the account's profile connects."
+          ],
+          "title": "When an account gets another VPN exit",
+          "markdownDescription": "By hand, an account keeps its exit until you press \"New exit\". When\nconnecting, it also gets another one each time its profile connects.\nAn address that changes often stands out at the homeserver. An\naccount without a VPN exit never gets one by itself.",
+          "default": "by-hand",
+          "x-kyubi-max-scope": "account",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "network",
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safest-first": [
+              "by-hand",
+              "when-connecting"
+            ]
+          }
+        },
+        "vpn_exits.countries": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z]{2}$"
+          },
+          "title": "Countries of VPN exits",
+          "description": "The countries an exit may stand in, by their two letters, such as\nSE. Empty means any. This counts when an exit is picked; an exit\nthe account already has stays.",
+          "markdownDescription": "The countries an exit may stand in, by their two letters, such as\n`SE`. Empty means any. This counts when an exit is picked; an exit\nthe account already has stays.",
+          "default": [],
+          "x-kyubi-max-scope": "account",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "network",
+            "privacy"
+          ]
+        },
+        "vpn_exits.different_countries": {
+          "type": "boolean",
+          "title": "Prefer a VPN exit in a country of its own",
+          "description": "Pick an exit in a country where no other account has one, as long as\nthere is such a country.",
+          "markdownDescription": "Pick an exit in a country where no other account has one, as long as\nthere is such a country.",
+          "default": true,
+          "x-kyubi-max-scope": "account",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "network",
+            "privacy"
+          ]
+        },
+        "vpn_exits.fetch_lists": {
+          "description": "Whether Kyubi may ask Mullvad or IVPN for the list of their exits. It\ndoes so only when you press the button for it, and only through the\nVPN itself. With never the button does nothing, and a list can\nstill be loaded from a file.",
+          "type": "string",
+          "enum": [
+            "never",
+            "when-asked"
+          ],
+          "enumDescriptions": [
+            "Never. A list can still be loaded from a file.",
+            "When you press the button for it, and through the VPN only."
+          ],
+          "markdownEnumDescriptions": [
+            "Never. A list can still be loaded from a file.",
+            "When you press the button for it, and through the VPN only."
+          ],
+          "title": "Fetch lists of VPN exits",
+          "markdownDescription": "Whether Kyubi may ask Mullvad or IVPN for the list of their exits. It\ndoes so only when you press the button for it, and only through the\nVPN itself. With `never` the button does nothing, and a list can\nstill be loaded from a file.",
+          "default": "when-asked",
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "tighten-only",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "network",
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safest-first": [
+              "never",
+              "when-asked"
+            ]
+          }
+        },
         "connections": {
           "type": "object",
           "properties": {
@@ -12789,6 +13017,126 @@ expression: s
               ],
               "x-kyubi-safe-order": {
                 "safe": true
+              }
+            }
+          },
+          "additionalProperties": false
+        },
+        "vpn_exits": {
+          "type": "object",
+          "properties": {
+            "avoid_countries": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z]{2}$"
+              },
+              "title": "Countries without a VPN exit",
+              "description": "The countries no exit may stand in, by their two letters. This counts\nbefore the countries that are allowed.",
+              "markdownDescription": "The countries no exit may stand in, by their two letters. This counts\nbefore the countries that are allowed.",
+              "default": [],
+              "x-kyubi-max-scope": "account",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "network",
+                "privacy"
+              ]
+            },
+            "change": {
+              "description": "By hand, an account keeps its exit until you press \"New exit\". When\nconnecting, it also gets another one each time its profile connects.\nAn address that changes often stands out at the homeserver. An\naccount without a VPN exit never gets one by itself.",
+              "type": "string",
+              "enum": [
+                "by-hand",
+                "when-connecting"
+              ],
+              "enumDescriptions": [
+                "When you ask for it. The homeserver sees one address until then.",
+                "Also each time the account's profile connects."
+              ],
+              "markdownEnumDescriptions": [
+                "When you ask for it. The homeserver sees one address until then.",
+                "Also each time the account's profile connects."
+              ],
+              "title": "When an account gets another VPN exit",
+              "markdownDescription": "By hand, an account keeps its exit until you press \"New exit\". When\nconnecting, it also gets another one each time its profile connects.\nAn address that changes often stands out at the homeserver. An\naccount without a VPN exit never gets one by itself.",
+              "default": "by-hand",
+              "x-kyubi-max-scope": "account",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "network",
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safest-first": [
+                  "by-hand",
+                  "when-connecting"
+                ]
+              }
+            },
+            "countries": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z]{2}$"
+              },
+              "title": "Countries of VPN exits",
+              "description": "The countries an exit may stand in, by their two letters, such as\nSE. Empty means any. This counts when an exit is picked; an exit\nthe account already has stays.",
+              "markdownDescription": "The countries an exit may stand in, by their two letters, such as\n`SE`. Empty means any. This counts when an exit is picked; an exit\nthe account already has stays.",
+              "default": [],
+              "x-kyubi-max-scope": "account",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "network",
+                "privacy"
+              ]
+            },
+            "different_countries": {
+              "type": "boolean",
+              "title": "Prefer a VPN exit in a country of its own",
+              "description": "Pick an exit in a country where no other account has one, as long as\nthere is such a country.",
+              "markdownDescription": "Pick an exit in a country where no other account has one, as long as\nthere is such a country.",
+              "default": true,
+              "x-kyubi-max-scope": "account",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "network",
+                "privacy"
+              ]
+            },
+            "fetch_lists": {
+              "description": "Whether Kyubi may ask Mullvad or IVPN for the list of their exits. It\ndoes so only when you press the button for it, and only through the\nVPN itself. With never the button does nothing, and a list can\nstill be loaded from a file.",
+              "type": "string",
+              "enum": [
+                "never",
+                "when-asked"
+              ],
+              "enumDescriptions": [
+                "Never. A list can still be loaded from a file.",
+                "When you press the button for it, and through the VPN only."
+              ],
+              "markdownEnumDescriptions": [
+                "Never. A list can still be loaded from a file.",
+                "When you press the button for it, and through the VPN only."
+              ],
+              "title": "Fetch lists of VPN exits",
+              "markdownDescription": "Whether Kyubi may ask Mullvad or IVPN for the list of their exits. It\ndoes so only when you press the button for it, and only through the\nVPN itself. With `never` the button does nothing, and a list can\nstill be loaded from a file.",
+              "default": "when-asked",
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "tighten-only",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "network",
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safest-first": [
+                  "never",
+                  "when-asked"
+                ]
               }
             }
           },

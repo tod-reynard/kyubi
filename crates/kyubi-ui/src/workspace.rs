@@ -43,6 +43,7 @@ use kyubi_matrix::account::actor::{AccountState, Command, Tab};
 use kyubi_matrix::account::manager::PasswordLogin;
 use kyubi_matrix::account::room_settings::LookupFor;
 use kyubi_matrix::account::rows::{RoomKey, RowContent, RowPool, SendState, UserKey};
+use kyubi_matrix::storage::exits::ExitSource;
 use kyubi_settings::theme::Token;
 
 use self::context_menu::HasMenu as _;
@@ -155,6 +156,10 @@ mod emoji_large;
 mod emoji_picker;
 mod emoji_search;
 mod escape;
+mod exits;
+mod exits_sheet;
+#[cfg(test)]
+mod exits_tests;
 #[cfg(test)]
 mod extents_tests;
 mod file_facts;
@@ -512,6 +517,8 @@ pub use deed_dialog::{DeedSnap, actions as account_deed_actions};
 pub use devices_sheet::{DeviceSnap, DevicesSnap, actions as account_devices_actions};
 pub use drawings::actions as drawing_actions;
 pub use emoji_picker::actions as emoji_picker_actions;
+pub use exits::exit_settings;
+pub use exits_sheet::{ExitListSnap, ExitsSnap, actions as vpn_exits_actions};
 pub use file_facts::actions as file_facts_actions;
 pub use focused::actions as event_panel_actions;
 pub use forward::actions as forward_actions;
@@ -1036,6 +1043,8 @@ pub struct Workspace {
     /// What is open over an account's page in the account manager
     /// (`account_page.rs`).
     account_page: account_page::PageUi,
+    /// The lists of VPN exits, and what is open of them (D1390).
+    exits: exits::ExitsUi,
     /// Automatic read receipts and typing notices (`receipts.rs`).
     receipts: receipts::ReceiptsUi,
     /// The question before a paste as another account (`paste_check.rs`).
@@ -1373,6 +1382,7 @@ impl Workspace {
             rests: pausing::Rests::default(),
             tabs: kyubi_settings::groups::Tabs::default(),
             account_page: account_page::PageUi::default(),
+            exits: exits::ExitsUi::default(),
             pastes: paste_check::PasteUi::default(),
             receipts: receipts::ReceiptsUi::default(),
             readers: reading::ReadersUi::default(),
@@ -1761,6 +1771,7 @@ impl Workspace {
             + self.reroutes.pending()
             + self.rests.pending()
             + self.account_page.waiting()
+            + self.exits.pending()
             + self.accounts.iter().map(|a| a.handle.busy()).sum::<usize>();
         // Of a command that the user paused nothing is awaited.
         let busy = busy.saturating_sub(self.tasks.held());
@@ -2976,6 +2987,7 @@ impl Workspace {
         all.extend(self.adding.panel_keys());
         all.extend(self.removal.panel_keys());
         all.extend(self.account_page.panel_keys());
+        all.extend(self.exits.panel_keys());
         all.extend(self.log.panel_keys());
         all
     }
@@ -3956,6 +3968,9 @@ impl Workspace {
                 PanelKind::Timeline(account, room) if self.not_joined_yet(account, room) => {
                     "Invitation"
                 }
+                PanelKind::View(ViewKind::AccountManager) if self.exits_shown(panel.raw()) => {
+                    "VpnExits"
+                }
                 PanelKind::View(ViewKind::AccountManager) if self.removing(panel.raw()) => {
                     "AccountManager removing"
                 }
@@ -4541,6 +4556,15 @@ impl Workspace {
     fn render_account_manager(&self, panel: PanelId, cx: &gpui::App) -> AnyElement {
         let t = self.tokens.clone();
         let p = panel.raw();
+        if let Some(exits) = self.render_exits(p, cx) {
+            return scrolled(
+                format!("manager-{p}-exits-scroll"),
+                div().size_full().min_h_0(),
+                exits,
+            )
+            .past_inset()
+            .into_any_element();
+        }
         let selected = self.manager_selection(p);
         let live = self.live_accounts();
         // One list has the keys: the devices, once there are any.
@@ -6966,6 +6990,62 @@ impl Render for Workspace {
                     this.reconnect(a.account, false, cx);
                 }),
             )
+            .on_action(
+                cx.listener(|this, a: &account_page::actions::NewExit, w, cx| {
+                    this.new_exit(a.account, w, cx);
+                }),
+            )
+            .on_action(cx.listener(|this, _: &exits_sheet::actions::Open, w, cx| {
+                this.open_exits(w, cx);
+            }))
+            .on_action(
+                cx.listener(|this, _: &exits_sheet::actions::FetchMullvad, w, cx| {
+                    this.fetch_exit_list(ExitSource::Mullvad, w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &exits_sheet::actions::FetchIvpn, w, cx| {
+                    this.fetch_exit_list(ExitSource::Ivpn, w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &exits_sheet::actions::LoadFile, w, cx| {
+                    this.choose_exit_list(w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &exits_sheet::actions::ForgetMullvad, w, cx| {
+                    this.forget_exit_list(ExitSource::Mullvad, w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &exits_sheet::actions::ForgetIvpn, w, cx| {
+                    this.forget_exit_list(ExitSource::Ivpn, w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &exits_sheet::actions::ForgetOwn, w, cx| {
+                    this.forget_exit_list(ExitSource::Own, w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &exits_sheet::actions::PickMullvad, w, cx| {
+                    this.pick_exit(ExitSource::Mullvad, w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &exits_sheet::actions::PickIvpn, w, cx| {
+                    this.pick_exit(ExitSource::Ivpn, w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &exits_sheet::actions::PickOwn, w, cx| {
+                    this.pick_exit(ExitSource::Own, w, cx);
+                }),
+            )
+            .on_action(cx.listener(|this, _: &exits_sheet::actions::Close, w, cx| {
+                this.close_exits(w, cx);
+            }))
             .on_action(
                 cx.listener(|this, a: &account_page::actions::TorCircuit, w, cx| {
                     this.open_circuit(a.account, w, cx);

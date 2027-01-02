@@ -153,7 +153,11 @@ pub const AREAS: &[Area] = &[
     Area {
         name: "network",
         title: "Network",
-        sections: &[section("tor", "Tor"), section("connections", "Connections")],
+        sections: &[
+            section("tor", "Tor"),
+            section("connections", "Connections"),
+            section("vpn_exits", "VPN exits"),
+        ],
     },
     Area {
         name: "advanced",

@@ -7951,6 +7951,16 @@ document in brackets at the end of an entry is the one that raised it.
   focused window's profile. [ui-and-keyboard.md,
   plans/settings-scopes.md]
 
+- **Q1580. Do the VPN exits work inside Mullvad's and IVPN's tunnels as
+  their pages say?** Kyubi was tried against stand-ins only, as it had
+  no subscription (2027-01-02): whether the SOCKS5 proxy at
+  `10.64.0.1:1080` and at `10.1.0.1:1080` lets the list be fetched, and
+  whether two accounts on two exits reach their homeservers from two
+  addresses. To try: connect the VPN, fetch its list in the sheet of VPN
+  exits, give two test accounts an exit each, and compare the addresses
+  in each account's list of devices
+  ([D1390, D1391](architecture.md#decision-records)).
+
 - **Q1450. On which homeservers is nearly everybody of a wave unclear?**
   (Raised 2027-01-01 with component 209,
   [D1262](architecture.md#decision-records); narrowed 2027-01-02.) A
@@ -7998,16 +8008,6 @@ document in brackets at the end of an entry is the one that raised it.
   Element Web, Element X and Sable to drop it without a word. Inferred
   2027-01-02, not seen. Test: send one to each on the local server and
   read their logs.
-
-- **Q1580. Do the VPN exits work inside Mullvad's and IVPN's tunnels as
-  their pages say?** Kyubi was tried against stand-ins only, as it had
-  no subscription (2027-01-02): whether the SOCKS5 proxy at
-  `10.64.0.1:1080` and at `10.1.0.1:1080` lets the list be fetched, and
-  whether two accounts on two exits reach their homeservers from two
-  addresses. To try: connect the VPN, fetch its list in the sheet of VPN
-  exits, give two test accounts an exit each, and compare the addresses
-  in each account's list of devices
-  ([D1390, D1391](architecture.md#decision-records)).
 
 ## Waiting on upstream
 
