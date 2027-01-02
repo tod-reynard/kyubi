@@ -49,9 +49,9 @@ Milestones M0–M5 are implemented and M6 is in progress (see
 | `scripts/ctl-fetch.sh` | Installs CI's automation build of a pushed commit for a live session (`just ctl-fetch`; tested end to end with a launch on Windows, 2026-12-14) |
 | `scripts/land.py`, `scripts/app-install.py` | Land a feature through CI and install the landed app (D93; `just land`, `just app-install`); `scripts/land-test.py` tests both (`just land-test`) |
 | `scripts/release_build.py`, `scripts/build_paths.py` | The one way to make a release binary, and the check that it holds no path of the machine that built it (D801); `build_paths.py --self-test` tests the check |
-| `scripts/windows_needs.py` | Refuses a Windows program that needs a DLL a clean Windows may lack: the debug builds after a landing (`ci-windows.yml`) and the release builds that are packed (D801) |
+| `scripts/windows_needs.py` | Refuses a Windows program that needs a DLL a clean Windows may lack: the debug builds every few hours (`ci-windows.yml`) and the release builds that are packed (D801) |
 | `scripts/package.py`, `scripts/third_party.py`, `packaging/` | Make the Windows installer and the Linux AppImage from the built programs, with the licences of others, and try them on clean machines (D800; `packaging/windows/try.ps1`, `packaging/linux/try.py`) |
-| `scripts/attention.py` | Lists what no landing waits for: failed nightlies, issues workflows filed, security alerts (`just attention`) |
+| `scripts/attention.py` | Lists what no landing waits for: failed runs on master with the landings since the last good one (D1177), issues workflows filed, security alerts (`just attention`) |
 | `docs/upstream.toml`, `scripts/upstream.py` | What kyubi waits for in other projects, and the check of it (D760; `just upstream`); `scripts/upstream-test.py` tests it (`just upstream-test`) |
 | `scripts/github_setup.py`, `.github/repository.json` | The GitHub repository's settings, its Pages, environment and labels, and the security alerts that were dismissed, with why: compared, or set in a new repository (`just github-setup [--apply]`) |
 | `scripts/privacy_guard.py` | Keeps what names a person or their computer out of commits and pushes: `just privacy`, git's hooks and `just land` ask it (D1142) |
@@ -179,7 +179,7 @@ checks (D25), are in
   user; `--wait` waits for the build, `--rollback` returns to the
   version before
   ([testing-and-automation.md](testing-and-automation.md#the-installed-app)).
-- `just attention` lists what the nightly and after-landing runs and
+- `just attention` lists what the scheduled and after-landing runs and
   GitHub's scanners have found on master
   ([testing-and-automation.md](testing-and-automation.md#what-the-runs-after-a-landing-find)).
 - `just upstream` checks what kyubi waits for in other projects
