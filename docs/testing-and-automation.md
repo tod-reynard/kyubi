@@ -3945,7 +3945,12 @@ installs what is missing, so it works without the setup script too, puts
 the privacy guard ([D1142](architecture.md#decision-records)) in place
 and ends with an error if it can't. A project's threads don't run the
 hooks of `.claude/settings.json`, so nothing else would do it before the
-first `just lint`.
+first `just lint`. It also stops while the branch has a name that Claude
+Code made up: `git branch -m <task>`, then run it again
+([D1402](architecture.md#decision-records)). Plain `gh` asks the guard
+there too, before it sends anything. Words that the guard should know
+and no cloud machine can, such as the user's name on their own computer,
+go into `privacy/words` in the project's folder, one a line.
 
 **Then**:
 

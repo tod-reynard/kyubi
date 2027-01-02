@@ -23395,3 +23395,57 @@ from the moment somebody reads it, which moves every message below.
 
 Reason: the owner's request. Who has read a message has read it to its
 end.
+
+### D1402. Nothing public names the Claude project or account behind it (accepted)
+
+2027-01-02, the owner's choice. It adds to [D1142](#decision-records).
+Branches that Claude had named after the threads of a project were
+pushed, and three merges named one in their messages. Such a name ties
+the public GitHub account to a Claude account for whoever can look it
+up. It can't be called back either: after the branch is gone GitHub
+still shows it in the repository's activity and on the runs it started,
+and archives of public events may keep it.
+
+- **Refused as well**: branches that Claude Code named, for a push and
+  for a landing, and the message of a commit that names one. Those are a
+  thread's of a project, and the names other sessions get: a few words
+  and a code of five or six letters and digits, or, in 2025, the
+  session's own id
+  ([seen here](https://github.com/anthropics/claude-code/issues/62166),
+  [and here](https://github.com/anthropics/claude-code/issues/11153),
+  read 2027-01-02; Claude's documentation doesn't say). An ending of
+  that length counts as a word if the repository's documents use it.
+- **Anywhere**: a thread's name; links to any page on claude.ai with an
+  id in it, not only a session's; the ids that Claude gives sessions,
+  threads, projects and users; and, on a machine that knows them, the
+  ids of its own account, organisation and session.
+- **A branch may still be deleted**, whatever its name.
+- **Git's own words for a merge** leave out the branch it is on
+  (`merge.suppressDest`), which the guard sets in the clone.
+- **What `gh` sends is looked at too**: the command that becomes a run's
+  title, pull requests, comments, and what the API is given, with the
+  files they name. `just gh` does it everywhere. On a cloud machine
+  `scripts/cloud.sh` puts the same before plain `gh`. Questions pass,
+  since a name that got out has to be found.
+- **`scripts/cloud.sh` stops** until a thread's branch is named after
+  its task. It also takes over a list of words from the project's own
+  folder, since a cloud machine can't know what the user is called on
+  theirs.
+- **Commits are in UTC.** Another zone says roughly where somebody
+  lives. The landing has always written UTC, but a branch showed the
+  zone of its machine. `git config kyubi.anyTimeZone true` allows any,
+  for contributors who don't mind.
+- **GitHub refuses most of the branches itself** by a ruleset in
+  `.github/repository.json`, which `just github-setup --apply` sets. It
+  holds without any hook, and has no exceptions. A pattern can't look a
+  word up, so it takes an ending for a code only if it has a capital or
+  a digit before a letter: that leaves out `sha256` and `facade`, and
+  about a third of the codes of six, which the hooks know. GitHub offers
+  no rule for the text of a message on a free plan
+  ([the rules there are](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets),
+  read 2027-01-02), so for those the hooks are all there is.
+- **A landing leaves out** a waiting request that the guard refuses, as
+  one from a clone with an older guard can be. Otherwise it would hold
+  up everybody's.
+- **What it can't do**: stop a program that talks to GitHub by itself,
+  or a push from a clone that has no hooks and a name of another shape.
