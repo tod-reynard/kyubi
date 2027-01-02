@@ -311,17 +311,24 @@ pub fn field_frame(focused: bool, colour: Hsla) -> Div {
         .rounded(RADIUS_CONTROL)
         .border(if focused { FOCUS } else { OUTLINE })
         .border_color(colour)
-        .when(focused && shape().double_focus, |d| d.child(inner_ring()))
+        .children(focused.then(second_line).flatten().map(inner_ring))
 }
 
-/// The second outline of a field with the keys: dark in a dark look and
-/// light in a light one, where the first is the other way round.
-fn inner_ring() -> Div {
-    let ink = if DARK.get() {
-        gpui::black()
-    } else {
-        gpui::white()
-    };
+/// The colour of the second outline of a field with the keys, one pixel
+/// inside the first, where there is one: dark in a dark look and light in a
+/// light one, where the first is the other way round.
+pub(crate) fn second_line() -> Option<Hsla> {
+    shape().double_focus.then(|| {
+        if DARK.get() {
+            gpui::black()
+        } else {
+            gpui::white()
+        }
+    })
+}
+
+/// The second outline of a field with the keys, in `ink`.
+fn inner_ring(ink: Hsla) -> Div {
     let inside = (RADIUS_CONTROL.design() - FOCUS.design()).max(0.);
     div()
         .absolute()
@@ -462,13 +469,13 @@ pub(crate) fn tab_closes_at_left() -> bool {
     window_chrome::closes_at_left(side, shape().tabs == TabStyle::Macos)
 }
 
-/// What lies over a panel on `ground` that is dimmed.
-pub(crate) fn dimming(ground: Hsla) -> Hsla {
+/// What lies over a panel on `under` that is dimmed.
+pub(crate) fn dimming(under: Hsla) -> Hsla {
     let Shape {
         dim, dim_strength, ..
     } = shape();
     match dim {
-        DimStyle::Fade => ground.opacity(dim_strength),
+        DimStyle::Fade => under.opacity(dim_strength),
         DimStyle::Shade => gpui::black().opacity(dim_strength),
     }
 }

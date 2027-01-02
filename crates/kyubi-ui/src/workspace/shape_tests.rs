@@ -11,15 +11,16 @@ use kyubi_core::layout::Region;
 use kyubi_core::window_chrome::Stands;
 
 use super::Workspace;
-use super::drag_tests::{press, rooms, two_and_one};
+use super::drag_tests::{press, rooms, run, two_and_one};
 use super::tab_row_tests::set;
 use crate::a11y::Pressables;
+use crate::actions;
 
-/// Has `text` as the profile's settings and draws the window again.
-fn with(cx: &mut VisualTestContext, text: &str) {
-    cx.update(|window, cx| {
+/// Has `text` as the profile's settings and draws the window by them.
+fn with(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, text: &str) {
+    workspace.update_in(cx, |ws, window, cx| {
         set(cx, text);
-        window.refresh();
+        ws.read_settings_again(window, cx);
     });
     cx.run_until_parked();
 }
@@ -67,7 +68,7 @@ fn a_tab_closes_where_its_look_has_it(cx: &mut TestAppContext) {
                 r#"{{ "appearance.shape.tab_style": "{style}",
                     "appearance.shape.tab_close_side": "{side}" }}"#
             );
-            with(cx, &text);
+            with(&workspace, cx, &text);
             assert_eq!(at_left(cx), left, "{style}, {side}");
         }
     }
@@ -92,17 +93,18 @@ fn a_paler_bar_marks_the_others(cx: &mut TestAppContext) {
     };
     let others: Vec<String> = groups.iter().filter(|g| **g != focus).cloned().collect();
     assert_eq!(others.len(), 1);
-    with(cx, r#"{ "appearance.focus_mark": "tab-only" }"#);
+    with(&workspace, cx, r#"{ "appearance.focus_mark": "tab-only" }"#);
     assert_eq!(veils(cx, "bar-veil"), others);
     assert_eq!(veils(cx, "veil"), Vec::<String>::new());
     assert!(!workspace.read_with(cx, |ws, _| ws.can_frame()));
     with(
+        &workspace,
         cx,
         r#"{ "appearance.focus_mark": "tab-only", "appearance.contrast": "high" }"#,
     );
     assert_eq!(veils(cx, "bar-veil"), Vec::<String>::new());
     assert!(workspace.read_with(cx, |ws, _| ws.can_frame()));
-    with(cx, r#"{ "appearance.focus_mark": "dim" }"#);
+    with(&workspace, cx, r#"{ "appearance.focus_mark": "dim" }"#);
     assert_eq!(veils(cx, "veil"), others);
     assert_eq!(veils(cx, "bar-veil"), Vec::<String>::new());
 }
@@ -122,7 +124,7 @@ fn a_lone_rooms_header_stands_in_the_bar(cx: &mut TestAppContext) {
     };
     assert!(!merged(cx), "by default each panel has its own");
     let wanted = r#"{ "appearance.window.header_merge": "unified" }"#;
-    with(cx, wanted);
+    with(&workspace, cx, wanted);
     assert!(merged(cx));
     let bar = cx.debug_bounds("window-bar").expect("the bar");
     let header = cx.debug_bounds("bar-header").expect("the header");
@@ -134,8 +136,9 @@ fn a_lone_rooms_header_stands_in_the_bar(cx: &mut TestAppContext) {
     cx.simulate_resize(size(px(1400.), px(900.)));
     cx.run_until_parked();
     assert!(merged(cx));
-    press(cx, "P-shift-l");
-    assert!(!merged(cx), "two groups");
+    run(cx, actions::OpenNavigator);
+    press(cx, "j shift-enter");
+    assert!(!merged(cx), "two tabs");
 }
 
 /// The navigator stands as it is asked to, and nothing else does.
@@ -154,7 +157,7 @@ fn the_navigator_stands_as_asked(cx: &mut TestAppContext) {
                 r#"{{ "appearance.shape.navigator_style": "{style}",
                     "appearance.shape.gaps": {gaps} }}"#
             );
-            with(cx, &text);
+            with(&workspace, cx, &text);
             workspace.read_with(cx, |ws, _| {
                 let navigator = ws.layout.reading_order(Region::Left)[0];
                 let centre = ws.layout.reading_order(Region::Centre)[0];
@@ -175,10 +178,11 @@ fn the_navigator_stands_as_asked(cx: &mut TestAppContext) {
 /// and it stands in its row.
 #[gpui::test]
 fn a_chosen_row_is_marked_as_asked(cx: &mut TestAppContext) {
-    let (_workspace, cx) = rooms(cx);
+    let (workspace, cx) = rooms(cx);
+    press(cx, "enter");
     for style in ["fill", "pill", "outline", "bar"] {
         let text = format!(r#"{{ "appearance.shape.selection_style": "{style}" }}"#);
-        with(cx, &text);
+        with(&workspace, cx, &text);
         let bar = cx.debug_bounds("chosen-bar");
         assert_eq!(bar.is_some(), style == "bar", "{style}");
         if let Some(bar) = bar {
@@ -189,16 +193,32 @@ fn a_chosen_row_is_marked_as_asked(cx: &mut TestAppContext) {
     }
 }
 
-/// A field with the keys has its second outline where that is asked for.
+/// A field with the keys has its second outline, white in a light look and
+/// inside the first, where that is asked for, and no other field has one.
 #[gpui::test]
 fn a_field_has_two_outlines_where_asked(cx: &mut TestAppContext) {
-    let (_workspace, cx) = rooms(cx);
-    press(cx, "enter i");
-    for asked in [false, true] {
-        let text = format!(r#"{{ "appearance.shape.focus_line_double": {asked} }}"#);
-        with(cx, &text);
-        assert_eq!(cx.debug_bounds("focus-inner").is_some(), asked);
-    }
+    let (workspace, cx) = rooms(cx);
+    run(cx, actions::OpenNavigator);
+    // By a key: after a press of the mouse a field has no outline at all.
+    press(cx, "/");
+    let second = |cx: &mut VisualTestContext| {
+        let (quads, _, _) = crate::paint::redraw(cx);
+        // GPUI keeps an outline in several parts, each with its bounds.
+        let mut white = Vec::new();
+        for quad in &quads {
+            let line = quad.border_widths.top.0 > 0. && quad.border_color == gpui::white();
+            if line && !white.contains(&quad.bounds) {
+                white.push(quad.bounds);
+            }
+        }
+        white.len()
+    };
+    let light = r#""appearance.mode": "light""#;
+    with(&workspace, cx, &format!("{{ {light} }}"));
+    let usual = second(cx);
+    let asked = format!(r#"{{ {light}, "appearance.shape.focus_line_double": true }}"#);
+    with(&workspace, cx, &asked);
+    assert_eq!(second(cx), usual + 1);
 }
 
 #[cfg(target_os = "linux")]
@@ -231,7 +251,7 @@ mod buttons {
     /// beside the other, the one that closes the window in its corner.
     #[gpui::test]
     fn they_stand_where_asked_in_every_look(cx: &mut TestAppContext) {
-        let (_workspace, cx) = rooms(cx);
+        let (workspace, cx) = rooms(cx);
         cx.simulate_resize(size(px(1400.), px(900.)));
         framed(cx, true);
         for style in ["theme", "system", "fluent", "macos", "adwaita", "breeze"] {
@@ -240,7 +260,7 @@ mod buttons {
                     r#"{{ "appearance.window.controls_style": "{style}",
                         "appearance.window.controls_placement": "{place}" }}"#
                 );
-                with(cx, &text);
+                with(&workspace, cx, &text);
                 let drawn = IDS.map(|id| control(cx, id));
                 let [Some(close), Some(minimize), Some(maximize)] = drawn else {
                     assert!(drawn.iter().all(Option::is_none), "{style}, {place}");
@@ -270,11 +290,11 @@ mod buttons {
     /// asked for.
     #[gpui::test]
     fn a_framed_window_has_none_of_its_own(cx: &mut TestAppContext) {
-        let (_workspace, cx) = rooms(cx);
+        let (workspace, cx) = rooms(cx);
         framed(cx, false);
         for place in ["system", "left", "right"] {
             let text = format!(r#"{{ "appearance.window.controls_placement": "{place}" }}"#);
-            with(cx, &text);
+            with(&workspace, cx, &text);
             assert!(IDS.iter().all(|id| control(cx, id).is_none()), "{place}");
         }
     }

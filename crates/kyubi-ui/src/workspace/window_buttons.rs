@@ -321,6 +321,7 @@ fn dressed(
     cx: &App,
 ) -> Stateful<Div> {
     let theme = cx.theme();
+    let ink = theme.foreground;
     let closes = which == WindowButton::Close;
     let sign = |size: f32| {
         gpui_component::Icon::empty()
@@ -349,10 +350,10 @@ fn dressed(
                 .child(gpui_component::Icon::empty().path(icon_path(icon)).small())
         }
         Look::Fluent => {
-            let wash = |strong: f32| theme.foreground.opacity(strong);
+            let wash = |strong: f32| ink.opacity(strong);
             let (text, hovered, pressed) = if closes {
-                let red: Hsla = rgb(0x00C4_2B1C).into();
-                (gpui::white(), red, red.opacity(0.9))
+                let danger: Hsla = rgb(0x00C4_2B1C).into();
+                (gpui::white(), danger, danger.opacity(0.9))
             } else {
                 (theme.foreground, wash(0.06), wash(0.04))
             };
@@ -364,7 +365,7 @@ fn dressed(
                 .child(sign(12.))
         }
         Look::Adwaita => {
-            let wash = |strong: f32| theme.foreground.opacity(strong);
+            let wash = |strong: f32| ink.opacity(strong);
             let id = button_group(which);
             quiet(button).group(id).child(
                 disc(24., wash(0.1))
@@ -375,7 +376,7 @@ fn dressed(
             )
         }
         Look::Breeze => {
-            let (ground, text): (Hsla, Hsla) = if closes {
+            let (fill, text): (Hsla, Hsla) = if closes {
                 (rgb(0x00DA_4453).into(), gpui::white())
             } else {
                 (theme.foreground, theme.background)
@@ -384,25 +385,25 @@ fn dressed(
             quiet(button).group(id).child(
                 disc(20., gpui::transparent_black())
                     .id("disc")
-                    .group_hover(id, |d| d.bg(ground).text_color(text))
-                    .group_active(id, |d| d.bg(ground.opacity(0.8)).text_color(text))
+                    .group_hover(id, |d| d.bg(fill).text_color(text))
+                    .group_active(id, |d| d.bg(fill.opacity(0.8)).text_color(text))
                     .child(sign(12.)),
             )
         }
         Look::MacOs => {
             let light: Hsla = match which {
-                _ if !is.active => theme.foreground.opacity(0.2),
+                _ if !is.active => ink.opacity(0.2),
                 WindowButton::Close => rgb(0x00FF_5F57).into(),
                 WindowButton::Minimize => rgb(0x00FE_BC2E).into(),
                 WindowButton::Maximize => rgb(0x0028_C840).into(),
             };
-            let ink = gpui::black().opacity(0.6);
+            let on_light = gpui::black().opacity(0.6);
             button.child(
                 disc(12., light).child(
                     div()
                         .invisible()
                         .group_hover(LIGHTS, gpui::Styled::visible)
-                        .text_color(ink)
+                        .text_color(on_light)
                         .child(sign(8.)),
                 ),
             )
