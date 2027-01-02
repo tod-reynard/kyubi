@@ -204,7 +204,9 @@ async fn an_invitation_is_read_and_accepted() {
     let keys = Keys::default();
     invited(&server, &client, ROOM, &[]).await;
     let room = keys.room(id(ROOM));
-    let read = invitation(&client, &keys, room).await.expect("invited");
+    let read = invitation(&client, &keys, None, room)
+        .await
+        .expect("invited");
     assert_eq!(read.inviter.name, "Ada");
     assert_eq!(read.inviter.id.as_deref(), Some(ada().as_str()));
     let reason = read.reason.expect("a reason");
@@ -221,7 +223,7 @@ async fn an_invitation_is_read_and_accepted() {
         Ok(MembershipChange::Joined { space: false })
     );
     assert_eq!(sent(&server).await, [request("join", ROOM)]);
-    assert!(invitation(&client, &keys, room).await.is_none());
+    assert!(invitation(&client, &keys, None, room).await.is_none());
     for late in [MembershipAsk::Accept, MembershipAsk::Decline] {
         assert_eq!(
             ask(&client, &keys, ROOM, late, false).await,
@@ -274,7 +276,7 @@ async fn an_invitation_says_that_the_name_is_encrypted() {
         ("!older:hs.test", vec![encryption(true), sealed, old], true),
     ] {
         invited(&server, &client, room, &more).await;
-        let read = invitation(&client, &keys, keys.room(id(room))).await;
+        let read = invitation(&client, &keys, None, keys.room(id(room))).await;
         let read = read.expect("invited");
         assert!(read.encrypted, "{room}");
         assert_eq!(read.state_encrypted, says, "{room}");
@@ -348,7 +350,7 @@ async fn an_invitation_says_what_the_device_knows_of_its_sender() {
         requests.map_or(0, |requests| requests.len())
     };
     let before = asked().await;
-    let read = invitation(&client, &keys, keys.room(id(ROOM)))
+    let read = invitation(&client, &keys, None, keys.room(id(ROOM)))
         .await
         .expect("invited");
     let members = members::list(&client, &keys, keys.room(id(ROOM))).await;
@@ -422,7 +424,7 @@ async fn an_invitation_says_that_a_verified_senders_identity_changed() {
     invited_by(&server, &client, user, ROOM, &[]).await;
     let keys = Keys::default();
     let read = async || {
-        invitation(&client, &keys, keys.room(id(ROOM)))
+        invitation(&client, &keys, None, keys.room(id(ROOM)))
             .await
             .expect("invited")
     };
@@ -433,7 +435,7 @@ async fn an_invitation_says_that_a_verified_senders_identity_changed() {
 
     // The window hears of each change, and reads it then.
     let (events, mut heard) = mpsc::unbounded_channel();
-    let watch = tokio::spawn(watch_identities(client.clone(), events));
+    let watch = tokio::spawn(watch_identities(client.clone(), None, events));
     tokio::task::yield_now().await;
     let mut told = async || {
         while let Ok(event) = heard.try_recv() {
@@ -502,20 +504,37 @@ async fn declining_follows_no_predecessor() {
     }
 }
 
-/// Nothing depends on the homeserver forgetting a declined room: it is asked
-/// once, and the invitation is declined whatever it answers.
+/// Nothing depends on the homeserver forgetting a declined room: the
+/// invitation is declined whatever it answers, the room is no direct chat
+/// any more, and the answer does not wait for the many minutes in which the
+/// SDK goes on asking.
 #[tokio::test]
-async fn a_room_is_asked_to_be_forgotten_once() {
+async fn a_homeserver_that_does_not_forget_holds_nothing_up() {
     let (server, client) = account().await;
     let forget = Mock::given(matchers::method("POST"))
         .and(matchers::path_regex("/forget$"))
         .respond_with(ResponseTemplate::new(500));
-    forget.expect(1).mount(server.server()).await;
+    forget.expect(1..).mount(server.server()).await;
+    let marked = Mock::given(matchers::method("PUT"))
+        .and(matchers::path_regex("/account_data/m.direct$"))
+        .and(matchers::body_json(json!({})))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({})));
+    marked.expect(1).mount(server.server()).await;
+    let direct = EventFactory::new()
+        .direct()
+        .add_user(ada().to_owned(), id(ROOM));
+    server
+        .mock_sync()
+        .ok_and_run(&client, |sync| {
+            sync.add_global_account_data(direct);
+        })
+        .await;
     let keys = Keys::default();
     invited(&server, &client, ROOM, &[create_alone()]).await;
+    let declined = ask(&client, &keys, ROOM, MembershipAsk::Decline, false);
     assert_eq!(
-        ask(&client, &keys, ROOM, MembershipAsk::Decline, false).await,
-        Ok(MembershipChange::Left)
+        tokio::time::timeout(Duration::from_secs(30), declined).await,
+        Ok(Ok(MembershipChange::Left))
     );
     server.server().verify().await;
 }

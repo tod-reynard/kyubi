@@ -57,6 +57,7 @@ use crate::actions::{self, RegionArg};
 use crate::capture::{self, Capture, FirstHiddenShown};
 use crate::emoji::faces::EmojiFaces as _;
 use crate::features::FeatureState;
+use crate::heard::HeardNotes;
 use crate::module_rows;
 use crate::os_contrast::{self, SystemContrast};
 use crate::os_window;
@@ -99,6 +100,7 @@ pub use add_account::AddSnap;
 mod add_account_tests;
 pub use account_manager::{ManagerSnap, RenameSnap};
 mod announcer;
+mod answered;
 mod arrived;
 mod attachment_review;
 mod avatars;
@@ -135,6 +137,7 @@ mod custom_emoji;
 pub use attachment_review::ReviewSnap;
 mod deed_dialog;
 mod device_blocks;
+mod device_mark;
 mod devices_sheet;
 mod dividers;
 mod draft_text;
@@ -389,6 +392,7 @@ mod sidebar_tests;
 mod sight;
 mod slash;
 mod slide;
+mod slider;
 mod source;
 mod source_redacted;
 mod space_browser;
@@ -1932,6 +1936,8 @@ impl Workspace {
             levels: HashMap::new(),
             ordinary_everyone: HashSet::new(),
             muted_by_level: false,
+            silenced: HashSet::new(),
+            heard: HeardNotes::default(),
             homeserver: start.homeserver,
             state: start.state,
             rooms: eyeball_im::Vector::new(),
@@ -2770,7 +2776,8 @@ impl Workspace {
         if let Some(account) = self.panel_account(panel) {
             self.log.account_focus = Some(account);
         }
-        let handle = match self.review_wants_keys(panel.raw(), cx) {
+        let review = self.review_wants_keys(panel.raw(), cx);
+        let handle = match review.filter(|_| !self.paste_asking(panel)) {
             Some(caption) => caption,
             None => self.focus_target(panel, cx),
         };
@@ -2804,7 +2811,9 @@ impl Workspace {
     /// Where `panel`'s keys go when it takes focus: its active sidebar, a
     /// new-tab panel's filter (D112), a settings editor's open value field,
     /// the field of the navigator's dialog (D177), the one for a deletion's
-    /// reason (D251), or else the panel's own handle.
+    /// reason (D251), or else the panel's own handle. The question about a
+    /// paste made in one of the panel's fields takes the keys from the field:
+    /// `enter` answers it, and not what the field is for (B476).
     fn focus_target(&mut self, panel: PanelId, cx: &mut Context<'_, Self>) -> FocusHandle {
         if self.panel_kind(panel) == PanelKind::View(ViewKind::Navigator)
             && let Some(field) = self.create_focus(cx)
@@ -2812,17 +2821,21 @@ impl Workspace {
             return field;
         }
         let sidebar = self.active_sidebar(panel.raw()).cloned();
-        let field = self
-            .new_tabs
-            .keys_handle(panel.raw(), cx)
-            .or_else(|| {
-                self.editors
-                    .get(&panel.raw())
-                    .and_then(|editor| editor.field_handle(cx))
-            })
-            .or_else(|| self.theme_field_handle(panel, cx))
-            .or_else(|| self.edits.keys_in_reason(panel.raw(), cx))
-            .or_else(|| self.several_field(panel, cx));
+        let field = if self.paste_asking(panel) {
+            None
+        } else {
+            self.new_tabs
+                .keys_handle(panel.raw(), cx)
+                .or_else(|| {
+                    self.editors
+                        .get(&panel.raw())
+                        .and_then(|editor| editor.field_handle(cx))
+                })
+                .or_else(|| self.theme_field_handle(panel, cx))
+                .or_else(|| self.map_field_handle(panel, cx))
+                .or_else(|| self.edits.keys_in_reason(panel.raw(), cx))
+                .or_else(|| self.several_field(panel, cx))
+        };
         match (sidebar, field) {
             (Some(sidebar), _) => sidebar,
             (None, Some(field)) => field,
@@ -3354,6 +3367,8 @@ impl Workspace {
                             label: a.label.clone(),
                             tag: a.marker.tag.clone(),
                             selected: i == self.nav.account,
+                            count: self.account_count(i),
+                            unread: self.has_unread(i),
                         })
                         .collect(),
                     tabs: self
@@ -3831,6 +3846,10 @@ impl Workspace {
             let kind = self.panel_kind(panel);
             let view = self.panel_view_name(panel);
             let key_context = match kind {
+                // The last thing asked answers first: every other question
+                // and dialog of the panel waits behind it.
+                PanelKind::Timeline(..) if self.paste_asking(panel) => "Timeline paste_asking",
+                PanelKind::Thread(..) if self.paste_asking(panel) => "ThreadPanel paste_asking",
                 // Before a room is left, its question alone takes keys.
                 _ if self.membership.question(panel.raw()).is_some() => "LeavingRoom",
                 _ if self.room_commands.asks(panel.raw()) => "RoomsQuestion",
@@ -3877,11 +3896,7 @@ impl Workspace {
                 }
                 PanelKind::View(ViewKind::Log) => self.log_key_context(panel.raw()),
                 PanelKind::View(ViewKind::ThemeEditor) => self.theme_key_context(),
-                PanelKind::View(ViewKind::NetworkMap)
-                    if self.network_map.choosing_account.is_some() =>
-                {
-                    "NetworkMap choosing"
-                }
+                PanelKind::View(ViewKind::NetworkMap) => self.network_map_key_context(),
                 // Its question alone takes keys.
                 PanelKind::View(ViewKind::Notifications) if self.inbox.asking.is_some() => {
                     "MarkingAllRead"
@@ -3901,10 +3916,6 @@ impl Workspace {
                 PanelKind::Thread(..) if self.edits.is_asking(panel.raw()) => {
                     "ThreadPanel deleting"
                 }
-                // The last thing asked answers first: another question or a
-                // dialog of the panel waits behind it.
-                PanelKind::Timeline(..) if self.paste_asking(panel) => "Timeline paste_asking",
-                PanelKind::Thread(..) if self.paste_asking(panel) => "ThreadPanel paste_asking",
                 PanelKind::Timeline(..)
                     if self
                         .timeline_ui
@@ -4097,11 +4108,11 @@ impl Workspace {
                     cx.defer_in(w, move |this, w, cx| this.after_press(panel, w, cx));
                 }))
                 // Before the field that has the focus takes them.
-                .capture_action(cx.listener(move |this, _: &input::Copy, _, cx| {
-                    this.field_copies(panel, cx);
+                .capture_action(cx.listener(move |this, _: &input::Copy, w, cx| {
+                    this.field_copies(panel, false, w, cx);
                 }))
-                .capture_action(cx.listener(move |this, _: &input::Cut, _, cx| {
-                    this.field_copies(panel, cx);
+                .capture_action(cx.listener(move |this, _: &input::Cut, w, cx| {
+                    this.field_copies(panel, true, w, cx);
                 }))
                 .capture_action(cx.listener(move |this, _: &Paste, w, cx| {
                     this.field_pastes(panel, w, cx);
@@ -4157,6 +4168,9 @@ impl Workspace {
                         this.toggle_reply_bell(panel, cx);
                     }),
                 )
+                .on_action(cx.listener(move |this, _: &composer::GoToReplied, w, cx| {
+                    this.go_to_answered(panel, w, cx);
+                }))
                 .on_action(cx.listener(move |this, _: &composer::CancelReply, w, cx| {
                     this.end_reply(panel, w, cx);
                 }))
@@ -7183,6 +7197,7 @@ impl Render for Workspace {
             .children(self.vim_spoken())
             .children(self.render_theme_fonts())
             .children(self.render_status_bar(cx))
+            .child(self.render_failures())
             .child(self.which_key.clone())
             .children(self.palette.clone())
             .children(self.viewer.clone())
@@ -7296,7 +7311,7 @@ impl Workspace {
                 None
             }
             kyubi_matrix::account::actor::AccountEvent::Threads(event) => {
-                this.threads.apply(index, event);
+                this.thread_event(index, event, cx);
                 None
             }
             kyubi_matrix::account::actor::AccountEvent::Avatar { avatar, image } => {
@@ -7366,6 +7381,7 @@ impl Workspace {
             }
             kyubi_matrix::account::actor::AccountEvent::History(now) => {
                 this.search_history_event(index, now.stands, cx);
+                this.history_heard(index, now, cx);
                 None
             }
             kyubi_matrix::account::actor::AccountEvent::RoomInfo(event) => {
@@ -7401,11 +7417,11 @@ impl Workspace {
                 None
             }
             kyubi_matrix::account::actor::AccountEvent::ReadUpTo { room, part, at } => {
-                this.inbox.read_up_to(index, room, part, at);
+                this.read_up_to(index, room, part, at);
                 None
             }
             kyubi_matrix::account::actor::AccountEvent::Deleted(event) => {
-                this.inbox.deleted(event);
+                this.note_deleted(event);
                 None
             }
             kyubi_matrix::account::actor::AccountEvent::Arrived(times) => {
@@ -7413,7 +7429,7 @@ impl Workspace {
                 None
             }
             kyubi_matrix::account::actor::AccountEvent::Activity(rooms) => {
-                this.inbox.heard_activity(index, rooms);
+                this.heard_activity(index, rooms);
                 None
             }
             kyubi_matrix::account::actor::AccountEvent::PutOut(list) => {
@@ -7449,6 +7465,7 @@ impl Workspace {
             }
             kyubi_matrix::account::actor::AccountEvent::Identities => {
                 this.identities_changed(index, cx);
+                this.mark_devices(index, cx);
                 None
             }
             // A failed invite waits for the user's choice in its
@@ -7484,6 +7501,7 @@ impl Workspace {
             | kyubi_matrix::account::actor::AccountEvent::OwnIdentity { .. }
             | kyubi_matrix::account::actor::AccountEvent::NewRecoveryKey(_)) => {
                 this.verification_event(index, event, cx);
+                this.mark_devices(index, cx);
                 // Another device may have been verified.
                 this.privacy_account_changed(index, cx);
                 None

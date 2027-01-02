@@ -16,6 +16,9 @@ name: ci-macos
 on:
   schedule:
     - cron: "17 3 * * *"
+  # Before a release (D1177).
+  push:
+    tags: ["v*"]
   workflow_dispatch:
 
 permissions:

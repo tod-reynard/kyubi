@@ -42,6 +42,7 @@ use serde_json::Value;
 use super::encrypted_state;
 use super::levels::without_modes;
 use super::mark_read::thread_root;
+use super::own_reads;
 use super::quiet;
 use super::rows::TimelineRow;
 
@@ -338,41 +339,68 @@ pub(super) enum Part<'a> {
 }
 
 /// How many of the unread mentions that matrix-sdk counts are not the user's
-/// own.
+/// own, and how many of its unread messages notify nowhere.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct NotOwn {
     /// Those that are there for `@room` alone (NL-11).
     pub(super) everyone: u64,
     /// Those that are there for what they quote alone (NL-14).
     pub(super) quoted: u64,
+    /// The unread messages that the push rules leave out at every level
+    /// (NL-2): notices, and those of somebody whom a rule mutes.
+    pub(super) silent: u64,
 }
 
 /// How many of the unread mentions that `receipts` counts in a part of
-/// `room` are there for `@room` or for a quote alone. None where the rules or
+/// `room` are there for `@room` or for a quote alone, and how many of the
+/// unread messages notify at no level. None where the rules or
 /// the event cache cannot be read: then each counts as a mention of the user,
-/// which is what matrix-sdk makes of it.
+/// which is what matrix-sdk makes of it, and each message as one that may
+/// notify. So does a message that the cache has not loaded.
 pub(super) async fn count(room: &Room, part: Part<'_>, receipts: &ReadReceipts) -> NotOwn {
     let mut found = NotOwn::default();
-    if receipts.num_mentions == 0 {
+    // What the SDK counts as notifying passes the rules that it asked. Only
+    // where it counts messages beside that may some of them be silent.
+    let may_be_silent = receipts.num_unread > receipts.num_notifications;
+    if receipts.num_mentions == 0 && !may_be_silent {
         return found;
     }
     let Some(events) = loaded(room, part).await else {
         return found;
     };
     let last = receipts.latest_active.as_ref().map(|last| &last.event_id);
-    let counted = counted(&events, last);
+    let own = room.own_user_id();
+    let asked: Vec<(&TimelineEvent, bool)> = unread(&events, last)
+        .iter()
+        .filter_map(|event| {
+            let actions = event.push_actions().unwrap_or_default();
+            if actions.iter().any(Action::is_highlight) {
+                return Some((event, true));
+            }
+            let asks = may_be_silent
+                && !actions.iter().any(Action::should_notify)
+                && own_reads::counts_as_message(event, own);
+            asks.then_some((event, false))
+        })
+        .collect();
+    if asked.is_empty() {
+        return found;
+    }
     let Some(asking) = Asking::read(room).await else {
         return found;
     };
-    for event in counted {
-        match asking
-            .about(event.raw())
-            .await
-            .map(|asked| asked.counted(true))
-        {
-            Some(Counted::Everyone) => found.everyone += 1,
-            Some(Counted::Quote) => found.quoted += 1,
-            Some(Counted::Own | Counted::Not) | None => {}
+    for (event, highlighted) in asked {
+        let Some(asked) = asking.about(event.raw()).await else {
+            continue;
+        };
+        if !highlighted {
+            found.silent += u64::from(asked.left_out());
+            continue;
+        }
+        match asked.counted(true) {
+            Counted::Everyone => found.everyone += 1,
+            Counted::Quote => found.quoted += 1,
+            Counted::Own | Counted::Not => {}
         }
     }
     found
@@ -400,24 +428,17 @@ async fn loaded(room: &Room, part: Part<'_>) -> Option<Vec<TimelineEvent>> {
     }
 }
 
-/// Those of `events` that matrix-sdk counted as mentions: after `last`, or
-/// all where that one is not among them, and highlighted by the push actions
-/// the SDK stored with each.
-fn counted<'a>(events: &'a [TimelineEvent], last: Option<&OwnedEventId>) -> Vec<&'a TimelineEvent> {
+/// Those of `events` that matrix-sdk went over for its counts: after `last`, or
+/// all where that one is not among them.
+fn unread<'a>(events: &'a [TimelineEvent], last: Option<&OwnedEventId>) -> &'a [TimelineEvent] {
     let after = last.and_then(|last| {
         events
             .iter()
             .rposition(|event| event.event_id() == Some(last))
     });
-    let events = events.get(after.map_or(0, |at| at + 1)..);
     events
+        .get(after.map_or(0, |at| at + 1)..)
         .unwrap_or_default()
-        .iter()
-        .filter(|event| {
-            let actions = event.push_actions().unwrap_or_default();
-            actions.iter().any(Action::is_highlight)
-        })
-        .collect()
 }
 
 /// What is known of a message that matrix-sdk highlights.
@@ -497,7 +518,6 @@ mod tests {
     use matrix_sdk_ui::room_list_service::RoomListItem;
     use matrix_sdk_ui::timeline::RoomExt;
 
-    use super::super::own_reads;
     use super::super::rows::{self, Keys};
     use super::*;
 
@@ -510,8 +530,8 @@ mod tests {
     }
 
     /// Message `name`: to everyone where its name has `all`, to the user
-    /// where it has `me`, and a reply in the thread of `$root:hs.test` where it
-    /// has `thread`.
+    /// where it has `me`, a reply in the thread of `$root:hs.test` where it
+    /// has `thread`, and a notice where it has `notice`.
     fn said(name: &str) -> Raw<AnySyncTimelineEvent> {
         let mut mentions = json!({});
         if name.contains("all") {
@@ -521,6 +541,9 @@ mod tests {
             mentions["user_ids"] = json!([OWN]);
         }
         let mut content = json!({ "msgtype": "m.text", "body": name, "m.mentions": mentions });
+        if name.contains("notice") {
+            content["msgtype"] = json!("m.notice");
+        }
         if name.contains("thread") {
             content["m.relates_to"] =
                 json!({ "rel_type": "m.thread", "event_id": "$root:hs.test" });
@@ -661,6 +684,37 @@ mod tests {
                 tokio::time::sleep(std::time::Duration::from_millis(20)).await;
             }
             assert_eq!(counted, 1, "the thread");
+        }
+    }
+
+    /// HN-2 over matrix-sdk's own count: it counts a notice as an unread
+    /// message, and no level lets one notify. Those after the receipt are
+    /// found, and nothing else is taken for one.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_notice_is_found_among_the_unread_messages() {
+        let said = ["plain-1", "notice-1", "me-1", "notice-2", "plain-2"];
+        for (read, unread, mentions, silent) in [
+            (None, 5, 1, 2),
+            (Some("notice-1"), 3, 1, 1),
+            (Some("notice-2"), 1, 0, 0),
+        ] {
+            let server = MatrixMockServer::new().await;
+            let (_client, room) = client(&server, ThreadingSupport::Disabled, &said, read).await;
+            let mut receipts = room.read_receipts();
+            for _ in 0..100 {
+                if (receipts.num_unread, receipts.num_mentions) == (unread, mentions) {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+                receipts = room.read_receipts();
+            }
+            assert_eq!(receipts.num_unread, unread, "{read:?}");
+            let found = count(&room, Part::Room { threaded: false }, &receipts).await;
+            let expected = NotOwn {
+                silent,
+                ..NotOwn::default()
+            };
+            assert_eq!(found, expected, "{read:?}");
         }
     }
 

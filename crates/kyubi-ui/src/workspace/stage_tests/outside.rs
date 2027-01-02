@@ -7,17 +7,23 @@
 //! does nothing, the keys stay where somebody writes, a link waits behind the
 //! passphrase, and the card says nothing of the link but on itself.
 
+use std::cell::RefCell;
+use std::rc::Rc;
 use std::time::Duration;
 
 use gpui::px;
+use kyubi_core::choose_profile::Brought;
 use kyubi_core::outside_link::{OutsideLink, from_outside};
+use kyubi_core::storage::SecretStore;
 use kyubi_matrix::account::links::{LinkCommand, LinkTarget};
 use kyubi_matrix::account::rows::UserKey;
 use tokio::sync::mpsc;
 
 use super::*;
 use crate::actions::link_question;
-use crate::take_links;
+use crate::at_rest::KeysGlobal;
+use crate::at_rest::actions::UseKeyring;
+use crate::take_brought;
 use crate::workspace::link_actions::FromOutside;
 
 const ROOM: &str = "matrix:r/tea:example.org";
@@ -426,18 +432,189 @@ fn another_profile_has_other_buttons(cx: &mut TestAppContext) {
 fn a_link_waits_until_kyubi_is_unlocked(cx: &mut TestAppContext) {
     let config = Config::new(&[]);
     let (given, more) = mpsc::channel(4);
-    cx.update(|cx| take_links(Some(link(SETTING)), more, cx));
-    given.try_send(link(ROOM)).expect("it is taken");
+    cx.update(|cx| take_brought(Some(Brought::Link(link(SETTING))), more, cx));
+    given
+        .try_send(Brought::Link(link(ROOM)))
+        .expect("it is taken");
     cx.run_until_parked();
 
     let account = Follower::new(true);
     let (stage, _ws, cx) = window_of(cx, &config, &[&account]);
     assert_eq!(card(&stage, cx), Some(("matrix", 2, None)));
-    given.try_send(link(SETTING)).expect("it is taken");
+    given
+        .try_send(Brought::Link(link(SETTING)))
+        .expect("it is taken");
     cx.run_until_parked();
     assert_eq!(card(&stage, cx), Some(("setting", 2, None)));
 
     stage.update_in(cx, Stage::quit);
     cx.run_until_parked();
-    assert!(given.try_send(link(ROOM)).is_err(), "nobody takes it");
+    assert!(
+        given.try_send(Brought::Link(link(ROOM))).is_err(),
+        "nobody takes it"
+    );
+}
+
+/// The wish to choose a profile, from the menu of the taskbar's icon (D1340):
+/// the list comes up over the profile that is shown, and nothing is connected
+/// or disconnected. A list that is open stays, with what was typed, and so
+/// does a question of the switcher's.
+#[gpui::test]
+fn the_list_of_profiles_comes_up_when_asked_for(cx: &mut TestAppContext) {
+    let config = Config::new(&[("work", "{}")]);
+    let (given, more) = mpsc::channel(4);
+    cx.update(|cx| take_brought(None, more, cx));
+    let account = Follower::new(true);
+    let (stage, _ws, cx) = window_of(cx, &config, &[&account]);
+    let wish = |cx: &mut VisualTestContext| {
+        given.try_send(Brought::Profiles).expect("it is taken");
+        cx.run_until_parked();
+    };
+    assert_eq!(asks(&stage, cx), None);
+
+    wish(cx);
+    assert_eq!(asks(&stage, cx), Some("profile"));
+    assert_eq!(in_window(&stage, cx).as_deref(), Some("default"));
+    assert_eq!(state(&stage, cx, "work"), ProfileState::Inactive);
+
+    // A key that toggles the list would close it now.
+    cx.simulate_input("wor");
+    wish(cx);
+    assert_eq!(asks(&stage, cx), Some("profile"));
+    cx.simulate_keystrokes("f2");
+    assert_eq!(
+        asks(&stage, cx),
+        Some("label"),
+        "the row that was typed for"
+    );
+    wish(cx);
+    assert_eq!(asks(&stage, cx), Some("label"));
+
+    cx.simulate_keystrokes("escape");
+    cx.simulate_keystrokes("escape");
+    dispatch(cx, profile::Choose);
+    assert_eq!(asks(&stage, cx), Some("profile"), "the action is the same");
+
+    stage.update_in(cx, Stage::quit);
+    cx.run_until_parked();
+    assert!(
+        given.try_send(Brought::Profiles).is_err(),
+        "nobody takes it"
+    );
+}
+
+/// D1340: a wish that comes before the profiles' window does has the launch
+/// ask, whatever the command line and the setting say, and is over then.
+#[gpui::test]
+fn a_wish_before_the_window_connects_nothing(cx: &mut TestAppContext) {
+    let config = Config::new(&[("work", "{}")]);
+    cx.update(|cx| cx.set_global(SettingsGlobal(config.load())));
+    let (given, more) = mpsc::channel(4);
+    cx.update(|cx| {
+        take_brought(Some(Brought::Profiles), more, cx);
+        assert_eq!(crate::stage::launch(Some("work"), None, cx), None);
+        let next = crate::stage::launch(Some("work"), None, cx);
+        assert_eq!(next.as_deref(), Some("work"), "once");
+    });
+    given.try_send(Brought::Profiles).expect("it is taken");
+    cx.run_until_parked();
+    cx.update(|cx| {
+        assert_eq!(crate::stage::launch(None, None, cx), None);
+        let next = crate::stage::launch(None, None, cx);
+        assert_eq!(next.as_deref(), Some("default"));
+    });
+}
+
+/// D1340: where Kyubi starts again before anybody has chosen a profile from
+/// the list it was asked for, as a lock does, the next one begins at the list
+/// too. It would connect the profile shown last otherwise.
+#[gpui::test]
+fn a_lock_before_the_choice_leads_back_to_the_list(cx: &mut TestAppContext) {
+    let config = Config::new(&[("work", "{}")]);
+    let at_list: Rc<RefCell<Vec<bool>>> = Rc::default();
+    let note = Rc::clone(&at_list);
+    let (_given, more) = mpsc::channel(4);
+    cx.update(|cx| {
+        cx.set_global(KeysGlobal {
+            store: SecretStore::Passphrase,
+            // No process starts, so this Kyubi stays.
+            restart: Rc::new(move |_, choose| {
+                note.borrow_mut().push(choose);
+                Err(std::io::Error::other("no process"))
+            }),
+        });
+        cx.set_global(SettingsGlobal(config.load()));
+        take_brought(Some(Brought::Profiles), more, cx);
+        assert_eq!(crate::stage::launch(None, None, cx), None);
+    });
+    let (stage, cx) = staged(cx, &config, None);
+    dispatch(cx, UseKeyring);
+    cx.simulate_input("work");
+    cx.simulate_keystrokes("enter");
+    assert_eq!(in_window(&stage, cx).as_deref(), Some("work"));
+    dispatch(cx, UseKeyring);
+    assert_eq!(*at_list.borrow(), [true, false]);
+}
+
+/// D1340: a wish that Kyubi took while it was still starting, and that nobody
+/// has looked at yet, is in time. The start holds the thread from the launch
+/// on, and the one who wished was told that Kyubi has it. Whether it comes
+/// before the launch or after, no profile connects.
+#[gpui::test]
+fn a_wish_during_the_start_connects_nothing(cx: &mut TestAppContext) {
+    let config = Config::new(&[("work", "{}")]);
+    cx.update(|cx| {
+        gpui_component::init(cx);
+        crate::keymap::bind_preset(cx, KeymapPreset::Kyubi);
+        cx.set_global(SettingsGlobal(config.load()));
+    });
+    for wished in [None, Some("before"), Some("after")] {
+        let (given, more) = mpsc::channel(4);
+        let opening = cx.update(|cx| {
+            take_brought(None, more, cx);
+            let wish = || given.try_send(Brought::Profiles).expect("it is taken");
+            if wished == Some("before") {
+                wish();
+            }
+            let opening = crate::open_main_window(cx, crate::WindowPresence::Shown, None);
+            if wished == Some("after") {
+                wish();
+            }
+            opening
+        });
+        let (window, stage) = cx
+            .foreground_executor()
+            .block_test(opening)
+            .expect("a window");
+        cx.run_until_parked();
+        let mut cx = VisualTestContext::from_window(window.into(), cx);
+        let (shows, asked) = match wished {
+            None => (Some("default"), None),
+            Some(_) => (None, Some("profile")),
+        };
+        assert_eq!(in_window(&stage, &mut cx).as_deref(), shows, "{wished:?}");
+        assert_eq!(asks(&stage, &mut cx), asked, "{wished:?}");
+        let waits = stage.read_with(&cx, Stage::awaits_choice);
+        assert_eq!(waits, wished.is_some());
+    }
+}
+
+/// D1340: asked for the list while no profile is connected, a Kyubi that runs
+/// comes back to the list after a lock; while one is, to that one.
+#[gpui::test]
+fn a_wish_with_no_profile_connected_outlives_a_lock(cx: &mut TestAppContext) {
+    let config = Config::new(&[("work", "{}")]);
+    let (given, more) = mpsc::channel(4);
+    cx.update(|cx| take_brought(None, more, cx));
+    let (stage, cx) = staged(cx, &config, None);
+    let waits = |cx: &mut VisualTestContext| stage.read_with(cx, Stage::awaits_choice);
+    assert!(!waits(cx));
+    given.try_send(Brought::Profiles).expect("it is taken");
+    cx.run_until_parked();
+    assert!(waits(cx));
+    show(&stage, cx, "work");
+    given.try_send(Brought::Profiles).expect("it is taken");
+    cx.run_until_parked();
+    assert_eq!(asks(&stage, cx), Some("profile"));
+    assert!(!waits(cx));
 }

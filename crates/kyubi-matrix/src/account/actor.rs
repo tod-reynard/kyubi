@@ -1823,6 +1823,13 @@ pub trait AccountHandle: Send + Sync {
         None
     }
 
+    /// The number person `user` of this account has for every account of its
+    /// profile, so that the network map shows them once (D1070). None before
+    /// its actor runs and for somebody it does not know.
+    fn shared_user(&self, _user: UserKey) -> Option<u64> {
+        None
+    }
+
     /// The number the root of thread `thread` of this account has as an event
     /// for every account of its profile (D508). None before its actor runs
     /// and for a thread it does not know.
@@ -1948,6 +1955,11 @@ impl AccountHandle for ActorHandle {
     fn shared_room(&self, room: RoomKey) -> Option<u64> {
         let ids = self.numbers.0.get()?;
         self.table.keys.room_id(room).map(|room| ids.room(&room))
+    }
+
+    fn shared_user(&self, user: UserKey) -> Option<u64> {
+        let ids = self.numbers.0.get()?;
+        self.table.keys.user_id(user).map(|user| ids.user(&user))
     }
 
     fn shared_root(&self, thread: ThreadKey) -> Option<u64> {
@@ -2091,6 +2103,12 @@ impl Commands {
             Some(command) => Some(command),
             None => self.channel.recv().await,
         }
+    }
+
+    /// The next command that has come already, if there is one.
+    fn ready(&mut self) -> Option<Command> {
+        let held = self.held.pop_front();
+        held.or_else(|| self.channel.try_recv().ok())
     }
 }
 
@@ -2531,7 +2549,8 @@ pub async fn start_prepared(
         crypto::watch_status(client.clone(), events.clone()).instrument(span.clone()),
     ));
     tasks.push(tokio::spawn(
-        crypto::watch_identities(client.clone(), events.clone()).instrument(span.clone()),
+        crypto::watch_identities(client.clone(), Some(&identities), events.clone())
+            .instrument(span.clone()),
     ));
     let (incoming, incoming_rx) = mpsc::unbounded_channel();
     tasks.push(tokio::spawn(
@@ -2778,7 +2797,8 @@ pub async fn start_prepared(
 
     let (settled, settling) = crypto::Settled::after_start(client.clone());
     tasks.push(tokio::spawn(settling.instrument(span.clone())));
-    let loads = Loads::default();
+    let turns = Turns::default();
+    let loads = Loads::at(&turns);
     // Before the first sync, so that the index hears of every one (D893).
     let index = options.index.clone().unwrap_or_else(MessageIndex::none);
     let following = index.follow(&client).await;
@@ -2845,7 +2865,6 @@ pub async fn start_prepared(
         Arc::clone(&thread_key),
     );
     let reaction_uses = ReactionUses::new(client.clone(), Arc::clone(&thread_key));
-    let turns = Turns::default();
     let pins = Pins::new(client.clone(), keys.clone(), events.clone()).at(&turns, &read_only);
     let reaches = Reaches::new(acct, options.own_users.clone(), keys.clone());
     let members = Members::new(
@@ -2865,13 +2884,15 @@ pub async fn start_prepared(
         events.clone(),
         busy.clone(),
         options.send_to,
-    );
+    )
+    .with_identities(identities.clone());
     let reader = options.sharing.clone().map(|parts| history_share::Reader {
         read_only: Some(read_only.clone()),
         client: client.clone(),
         keys: keys.clone(),
         parts,
         send_to: options.send_to,
+        identities: Some(identities.clone()),
     });
     let (sharing, sharing_tasks) = Sharing::new(
         reader,
@@ -2879,7 +2900,7 @@ pub async fn start_prepared(
         Arc::clone(&thread_key),
         busy.clone(),
         read_only.clone(),
-        turns.clone(),
+        turns.behind(),
     );
     links.tell(sharing.own_joins());
     if let Some(sharing) = sharing_tasks {
@@ -2926,7 +2947,7 @@ pub async fn start_prepared(
             index: index.clone(),
             lookups: options.room_settings.clone(),
             indexes: options.indexes.clone(),
-            turns: turns.clone(),
+            turns: turns.behind(),
             loads: loads.clone(),
             sync: sync.state(),
             answers: sync.room_list_service().state(),
@@ -4614,7 +4635,8 @@ const STOP_STORES: Duration = Duration::from_secs(5);
 
 /// Runs the command loop until it ends or the actor is told to end at once
 /// ([`Halts`]), which drops the command being carried out and those that
-/// wait, but for the drafts given before the stop; then ends everything the
+/// wait, but for the drafts given before the stop and what was asked of the
+/// fetching of old messages; then ends everything the
 /// actor started, and answers each [`Command::Stop`] last.
 async fn serve(mut actor: Actor) {
     let halts = actor.halts.clone();
@@ -4637,8 +4659,18 @@ async fn serve(mut actor: Actor) {
             Some(Command::Drafts(
                 command @ (DraftCommand::Store { .. } | DraftCommand::Settle { .. }),
             )) => actor.draft_command(command).await,
+            Some(Command::History(command)) => actor.history.command(command),
             Some(_dropped) => {}
             None => break,
+        }
+    }
+    // A signal it shares with others comes without a stop, and a pause of the
+    // fetching that was sent before it holds all the same.
+    while let Some(command) = actor.commands.ready() {
+        match command {
+            Command::Stop { done } => actor.commands.owed.push(done),
+            Command::History(command) => actor.history.command(command),
+            _dropped => {}
         }
     }
     // An actor whose handles are gone counts as told to stop too.
@@ -5387,11 +5419,13 @@ impl Actor {
     fn read_invitation(&mut self, room: RoomKey, done: oneshot::Sender<Option<Invitation>>) {
         let client = self.client.clone();
         let keys = self.keys.clone();
+        let identities = self.identities.clone();
         let busy = self.busy.raise();
         self.tasks.retain(|task| !task.is_finished());
         self.tasks.push(tokio::spawn(
             async move {
-                let _answered = done.send(room_membership::invitation(&client, &keys, room).await);
+                let read = room_membership::invitation(&client, &keys, Some(&identities), room);
+                let _answered = done.send(read.await);
                 drop(busy);
             }
             .in_current_span(),

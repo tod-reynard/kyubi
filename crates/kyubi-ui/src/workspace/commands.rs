@@ -9,7 +9,7 @@
 //! saving the theme mode the palette offers.
 
 use gpui::{App, BorrowAppContext as _, Context, Window};
-use kyubi_core::appearance::{ZoomStep, zoom_after};
+use kyubi_core::appearance::ZoomStep;
 use kyubi_core::layout::{
     Axis, Layout, NodeId, NodeView, Region, SidebarAnswer, SidebarEdit, Visibility,
 };
@@ -327,16 +327,15 @@ impl Workspace {
             !self.lost_own(cx).is_empty(),
             &["workspace::DiscardUnreadAccountSettings"],
         );
-        let zooms = |step| zoom_after(self.zoom.get(), step) != self.zoom.get();
         let passphrase = crate::at_rest::has_passphrase(cx);
         needs(passphrase == Some(false), &["passphrase::Set"]);
         needs(
             passphrase == Some(true),
             &["app::Lock", "passphrase::Change", "passphrase::UseKeyring"],
         );
-        needs(zooms(ZoomStep::In), &["app::ZoomIn"]);
-        needs(zooms(ZoomStep::Out), &["app::ZoomOut"]);
-        needs(zooms(ZoomStep::Reset), &["app::ResetZoom"]);
+        needs(self.zooms(ZoomStep::In, cx), &["app::ZoomIn"]);
+        needs(self.zooms(ZoomStep::Out, cx), &["app::ZoomOut"]);
+        needs(self.zooms(ZoomStep::Reset, cx), &["app::ResetZoom"]);
         needs(
             self.notifier.opens(None).is_some(),
             &["notifications::Open"],
@@ -567,6 +566,9 @@ impl Workspace {
             self.person_in_focus(),
             &["person::Open", "person::OpenRight"],
         );
+        let (room, person) = self.map_offers();
+        needs(room, &["network_map::ShowRoom"]);
+        needs(person, &["network_map::ShowPerson"]);
         needs(self.may_share_with_somebody(), &["share_history::Open"]);
         needs(
             self.has_offered_history(),
@@ -779,6 +781,10 @@ impl Workspace {
         needs(
             at.is_some_and(|at| self.bell_at(at) != ReplyBell::Hidden && !self.reply_is_out(at)),
             &["composer::ToggleReplyBell"],
+        );
+        needs(
+            at.is_some_and(|at| self.leads_to_answered(at)),
+            &["composer::GoToReplied"],
         );
         idle
     }

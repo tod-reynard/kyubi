@@ -38,6 +38,7 @@ use gpui::{
 };
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
+use kyubi_core::device_trust::DeviceTrust;
 use kyubi_core::layout::{
     AcctRef, Axis, ContextKey, OpenKind, PanelAccounts, PanelFacts, PanelId, PanelRole, Side,
     SidePlace,
@@ -68,7 +69,7 @@ use super::questions::Answer;
 use super::shared_rooms::Shared;
 use super::staged::InPlace as _;
 use super::status::StatusLine;
-use super::{PanelKind, Workspace};
+use super::{PanelKind, Workspace, device_mark};
 use crate::a11y::Pressable as _;
 use crate::accounts::{Reader, Text, UNNAMED_PERSON};
 use crate::assets::Icon;
@@ -339,6 +340,25 @@ const fn shown_reads(device: &DeviceOf) -> DeviceReads {
         Trust::Blocked => DeviceReads::Blocked,
         _ => device.reads,
     }
+}
+
+/// What a line says of a device beside its name, for a person who is the
+/// account's own user where `own`: who vouches for it (D1300), and whether it
+/// reads what is sent. What the second says of the first is not said twice.
+fn device_words(device: &DeviceOf, own: bool) -> Vec<&'static str> {
+    let reads = shown_reads(device);
+    let said = matches!(
+        (device.trust, reads),
+        (DeviceTrust::Blocked, DeviceReads::Blocked)
+            | (DeviceTrust::NotSigned, DeviceReads::NotSigned)
+    );
+    let trust = (!said).then(|| device_mark::words(device.trust, own));
+    let reads = if device.this {
+        "This is where you are"
+    } else {
+        reads_text(reads)
+    };
+    trust.into_iter().chain([reads]).collect()
 }
 
 /// The same for a snapshot.
@@ -1885,6 +1905,13 @@ impl Workspace {
             label,
             Box::new(actions::Refresh),
         ))
+        .child(self.info_button(
+            at,
+            "map",
+            Icon::Globe,
+            "Show in network map",
+            Box::new(super::network_map::actions::ShowPerson),
+        ))
         .children(
             (!details.own)
                 .then(|| self.person_report(account, cx))
@@ -2041,8 +2068,8 @@ impl Workspace {
             }))
     }
 
-    /// One device: its name, its ID, whether it reads what the account sends
-    /// and which accounts block it, and the button that blocks it. The ID is
+    /// One device: its name, its ID, who vouches for it, whether it reads what
+    /// the account sends and which accounts block it, and the button that blocks it. The ID is
     /// drawn, and in no label (D92).
     fn device_line(
         &self,
@@ -2061,24 +2088,11 @@ impl Workspace {
             name
         };
         let name_of_button = name.clone();
-        let words = if device.this {
-            "This is where you are"
-        } else {
-            reads_text(shown_reads(device))
-        };
+        let words = device_words(device, details.own);
         let notes = self.block_notes(whom, details, device);
-        let mut said = vec![format!("{name}: {words}")];
+        let mut said = vec![format!("{name}: {}", words.join(". "))];
         said.extend(notes.iter().map(|(note, _)| note.label.clone()));
-        let good = device.this
-            || matches!(
-                shown_reads(device),
-                DeviceReads::Reads | DeviceReads::OnRequest
-            );
-        let (mark, ink) = if good {
-            (Icon::Lock, Mark::Safe)
-        } else {
-            (Icon::ShieldWarning, Mark::Careful)
-        };
+        let (mark, ink): (Icon, Mark) = device_mark::mark(device.trust);
         div()
             .id(SharedString::from(format!("person-{p}-device-{at}")))
             .debug_selector(|| format!("person-{p}-device-{number}"))
@@ -2096,11 +2110,16 @@ impl Workspace {
             .gap(scaled(10.))
             .border_b(OUTLINE)
             .border_color(t.divider)
-            .child(if selected {
-                mark_icon(t, mark, 15., ink, &[t.selection])
-            } else {
-                mark_icon(t, mark, 15., ink, &t.grounds())
-            })
+            .child(
+                div()
+                    .flex_none()
+                    .debug_selector(|| device_mark::selector(at, (mark, ink)))
+                    .child(if selected {
+                        mark_icon(t, mark, 15., ink, &[t.selection])
+                    } else {
+                        mark_icon(t, mark, 15., ink, &t.grounds())
+                    }),
+            )
             .child(
                 div()
                     .flex_1()
@@ -2120,7 +2139,7 @@ impl Workspace {
                             .gap_x(scaled(10.))
                             .text_size(scaled(11.5))
                             .text_color(t.text_muted)
-                            .child(words)
+                            .children(words)
                             .child(
                                 div()
                                     .font_family(fonts::code())
@@ -2333,6 +2352,7 @@ impl Workspace {
                         PersonDeviceSnap {
                             device: self.blocks.number_of(d, device),
                             name: self.device_name(whom, device).map(|(name, _)| name),
+                            trust: device_mark::name(device.trust),
                             reads: reads_name(shown_reads(device)),
                             this: device.this,
                             button: self.block_act(d, device).map(act_name),

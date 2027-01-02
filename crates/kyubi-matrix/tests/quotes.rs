@@ -1216,6 +1216,56 @@ async fn a_quote_keeps_the_formatting() {
     run.stop().await;
 }
 
+/// What a composer says of a loaded message that its draft answers is read
+/// from the message's row, and is what a quote of the message says (D1251):
+/// formatted or not, edited and deleted.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_row_says_what_a_quote_of_it_says() {
+    let emoji = r#"<img data-mx-emoticon src="mxc://hs.test/wave" alt=":wave:">"#;
+    let said = |id: &str, body: &str, html: &str| formatted(text(id, CAROL, body), html);
+    let question = json!({
+        "org.matrix.msc3381.poll.start": {
+            "question": { "org.matrix.msc1767.text": "Where to?" },
+            "answers": [{ "id": "a", "org.matrix.msc1767.text": "Away" }],
+        }
+    });
+    let kind = "org.matrix.msc3381.poll.start";
+    let messages = [
+        text("$m0:hs.test", CAROL, "one\n\ntwo"),
+        said("$m1:hs.test", "hi :wave:", &format!("<b>hi</b> {emoji}")),
+        said("$m2:hs.test", "a b", "a <span data-mx-spoiler>b</span>"),
+        said("$m3:hs.test", "folded", "<details>folded</details>"),
+        said("$m4:hs.test", "nothing", "<p> </p>"),
+        event("$m5:hs.test", CAROL, 1_000, kind, &question),
+    ];
+    let replies =
+        (0..messages.len()).map(|n| reply(&format!("$r{n}:hs.test"), &format!("$m{n}:hs.test")));
+    let all: Vec<Value> = messages.iter().cloned().chain(replies).collect();
+    let mut run = Run::start("quotes-of-rows", &all).await;
+    let agree = |run: &Run, n: usize| {
+        let messages = run
+            .account
+            .rows
+            .iter()
+            .filter(|row| row.time == Some(1_000));
+        let row = messages.clone().nth(n).expect("a message");
+        let quote = run.quote(&format!("$r{n}:hs.test"));
+        assert_eq!(ReplyPreview::of_row(row), *quote, "message {n}");
+        quote.shown
+    };
+    for n in 0..messages.len() {
+        assert_eq!(agree(&run, n), QuoteShown::Own);
+    }
+    run.sync(&[edit("$e:hs.test", "$m1:hs.test", 3_000, "three\nfour")])
+        .await;
+    run.shows("$r1:hs.test", QuoteShown::Own, Some("three\nfour"))
+        .await;
+    agree(&run, 1);
+    run.sync(&[deletion("$d:hs.test", "$m0:hs.test")]).await;
+    run.shows("$r0:hs.test", QuoteShown::Deleted, None).await;
+    run.stop().await;
+}
+
 /// The account's return online allows one more turn for what failed, and
 /// one only.
 #[tokio::test(flavor = "multi_thread")]

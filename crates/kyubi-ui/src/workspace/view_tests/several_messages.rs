@@ -662,7 +662,7 @@ fn a_reaction_to_several_is_a_task(cx: &mut TestAppContext) {
     }
     assert_eq!(w.tasks(), ["running: 0 of 3"]);
     w.answers(0, 0, Ok(()));
-    w.keys("ctrl-shift-b");
+    w.keys("secondary-shift-b");
     w.keys("j p");
     assert_eq!(w.tasks(), ["paused: 1 of 3"]);
     w.keys("p x");
@@ -878,7 +878,7 @@ fn trying_again_asks_and_loses_nothing(cx: &mut TestAppContext) {
     }
     w.settle();
     assert_eq!(w.tasks(), ["missed: 0 of 3"]);
-    w.keys("ctrl-shift-b");
+    w.keys("secondary-shift-b");
     w.keys("j r");
     assert!(lock(&w.asked).runs.is_empty());
     assert_eq!(w.tasks(), ["missed: 0 of 3"], "it is still there");
@@ -911,7 +911,7 @@ fn no_report_is_tried_again_where_reporting_does_not_work(cx: &mut TestAppContex
     w.workspace.update(w.cx, |ws, _| {
         account(ws, "reporting", GateReason::Server);
     });
-    w.keys("ctrl-shift-b");
+    w.keys("secondary-shift-b");
     w.keys("j r");
     assert!(lock(&w.asked).runs.is_empty());
     assert_eq!(w.tasks(), ["missed: 0 of 2"]);
@@ -928,7 +928,7 @@ fn a_step_tells_a_screen_reader_no_id(cx: &mut TestAppContext) {
     let mut w = Shown::new(cx, vec![nameless, text(2)]);
     w.keys("secondary-a");
     w.react("+");
-    w.keys("ctrl-shift-b");
+    w.keys("secondary-shift-b");
     w.keys("j l");
     let tree = w.tree();
     assert!(tree.contains("Someone without a name"), "{tree}");
@@ -997,7 +997,7 @@ fn several_files_go_to_one_folder(cx: &mut TestAppContext) {
     assert_eq!(read("notes.txt").as_deref(), Some(b"old".as_slice()));
     assert_eq!(read("notes (2).txt").as_deref(), Some(b"one".as_slice()));
     assert_eq!(read("notes (3).txt").as_deref(), Some(b"three".as_slice()));
-    w.keys("ctrl-shift-b");
+    w.keys("secondary-shift-b");
     w.keys("j x");
     assert_eq!(w.tasks(), ["cancelled: 2 of 3"]);
     assert!(

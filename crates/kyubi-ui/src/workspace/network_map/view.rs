@@ -23,11 +23,11 @@ use kyubi_core::network_map::{
 };
 
 use super::actions::{
-    AdjustForce, BurstSignals, CancelChooseAccount, ClearSelection, Fit, ForceParamArg, LabelsArg,
-    NodeKindArg, OpenSelected, OpenSelectedAs, ResetForces, ResetLayout, SelectNode,
-    SetAccountFilter, SetLabels, SetPeopleCaps, SetSizeMode, SetWindow, SizeModeArg, SyncMembers,
-    Toggle, ToggleControls, ToggleHierarchy, ToggleHulls, ToggleInspector, ToggleLegend,
-    TogglePeople, TogglePin, ToggleSignals, WindowArg, ZoomIn, ZoomOut,
+    BurstSignals, CancelChooseAccount, ClearSelection, Fit, LabelsArg, NodeKindArg, OpenSelected,
+    OpenSelectedAs, ResetLayout, SelectNode, SetAccountFilter, SetLabels, SetSizeMode, SetWindow,
+    SizeModeArg, SyncMembers, Toggle, ToggleControls, ToggleHierarchy, ToggleHulls,
+    ToggleInspector, ToggleLegend, TogglePeople, TogglePin, ToggleSignals, WindowArg, ZoomIn,
+    ZoomOut,
 };
 use super::{format_rate, node_kind_name};
 use crate::a11y::Pressable as _;
@@ -104,7 +104,7 @@ impl Workspace {
 
         let controls_popover = nm
             .controls_open
-            .then(|| self.render_network_controls_popover(p, &base));
+            .then(|| self.render_network_controls_popover(p, &base, cx));
 
         let canvas_pane = div()
             .relative()
@@ -314,10 +314,14 @@ impl Workspace {
 
     /// Floating Obsidian-style Display & Forces panel anchored top-right over
     /// the canvas (occluded so pointer interaction never bleeds into the graph).
-    fn render_network_controls_popover(&self, p: u64, base: &str) -> Stateful<Div> {
+    fn render_network_controls_popover(
+        &self,
+        p: u64,
+        base: &str,
+        cx: &Context<'_, Self>,
+    ) -> Stateful<Div> {
         let t = &self.tokens;
         let nm = &self.network_map;
-        let cfg = nm.force_config();
 
         let size_segments = [
             (SizeMode::Dual, SizeModeArg::Dual, "dual", "Dual"),
@@ -365,15 +369,7 @@ impl Workspace {
             .child(title)
         });
 
-        let per_room_next_down = nm.max_people_per_room.saturating_sub(25);
-        let per_room_next_up = (nm.max_people_per_room + 25).min(5000);
-        let total_step = if nm.max_people_total >= 2000 {
-            500
-        } else {
-            250
-        };
-        let total_next_down = nm.max_people_total.saturating_sub(total_step);
-        let total_next_up = (nm.max_people_total + total_step).min(20_000);
+        let [limits, forces] = self.render_map_numbers(p, base, cx);
 
         let body = div()
             .id(SharedString::from(format!("network-map-{p}-controls-body")))
@@ -437,155 +433,60 @@ impl Workspace {
                     ))
                     .child(
                         div()
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .gap(scaled(6.))
-                            .child(
-                                self.nm_switch_row(
-                                    p,
-                                    format!("{base}.layer.signals"),
-                                    if nm.reduced_motion {
-                                        "Signals (reduced motion)"
-                                    } else {
-                                        "Live signals"
-                                    },
-                                    nm.live_signals && !nm.reduced_motion,
-                                    Box::new(ToggleSignals),
-                                )
-                                .flex_1(),
-                            )
+                            .relative()
+                            .child(self.nm_switch_row(
+                                p,
+                                format!("{base}.layer.signals"),
+                                if nm.reduced_motion {
+                                    "Signals (reduced motion)"
+                                } else {
+                                    "Live signals"
+                                },
+                                nm.live_signals && !nm.reduced_motion,
+                                Box::new(ToggleSignals),
+                            ))
+                            // Over the row, left of its switch, so that the
+                            // switch stays under the others.
                             .when(!nm.reduced_motion, |d| {
                                 d.child(
-                                    self.nm_icon_pill(
-                                        p,
-                                        format!("{base}.layer.burst"),
-                                        "Burst sample message signals".to_owned(),
-                                        Box::new(BurstSignals),
-                                    )
-                                    .child(icon(Icon::Play, 11.).text_color(t.text_muted)),
+                                    div()
+                                        .absolute()
+                                        .top_0()
+                                        .bottom_0()
+                                        .right(scaled(42.))
+                                        .flex()
+                                        .items_center()
+                                        .child(
+                                            self.nm_icon_pill(
+                                                p,
+                                                format!("{base}.layer.burst"),
+                                                "Burst sample message signals".to_owned(),
+                                                Box::new(BurstSignals),
+                                            )
+                                            .size(scaled(18.))
+                                            .occlude()
+                                            .child(icon(Icon::Play, 10.).text_color(t.text_muted)),
+                                        ),
                                 )
                             }),
                     ),
             )
-            // People limits
             .child(div().w_full().border_t(OUTLINE).border_color(t.divider))
-            .child(self.controls_section_title("People limits"))
-            .child(self.nm_cap_stepper(
-                p,
-                &format!("{base}.cap.room"),
-                "Per room",
-                nm.max_people_per_room,
-                5000,
-                Box::new(SetPeopleCaps {
-                    per_room: Some(per_room_next_down),
-                    total: None,
-                }),
-                Box::new(SetPeopleCaps {
-                    per_room: Some(per_room_next_up),
-                    total: None,
-                }),
-                Box::new(SetPeopleCaps {
-                    per_room: Some(5000),
-                    total: None,
-                }),
-            ))
-            .child(self.nm_cap_stepper(
-                p,
-                &format!("{base}.cap.total"),
-                "Total shown",
-                nm.max_people_total,
-                20_000,
-                Box::new(SetPeopleCaps {
-                    per_room: None,
-                    total: Some(total_next_down),
-                }),
-                Box::new(SetPeopleCaps {
-                    per_room: None,
-                    total: Some(total_next_up),
-                }),
-                Box::new(SetPeopleCaps {
-                    per_room: None,
-                    total: Some(20_000),
-                }),
-            ))
-            // Forces section (Obsidian / d3-force knobs)
+            .child(limits)
             .child(div().w_full().border_t(OUTLINE).border_color(t.divider))
-            .child(self.controls_section_title("Forces"))
-            .child(self.nm_force_row(
-                p,
-                &format!("{base}.force.center"),
-                "Center force",
-                format!("{:.2}", cfg.center_strength * 10.0),
-                (cfg.center_strength / 0.20).clamp(0.0, 1.0),
-                ForceParamArg::Center,
-            ))
-            .child(self.nm_force_row(
-                p,
-                &format!("{base}.force.repel"),
-                "Repel force",
-                format!("{:.1}×", cfg.repel_strength),
-                ((cfg.repel_strength - 0.2) / 2.8).clamp(0.0, 1.0),
-                ForceParamArg::Repel,
-            ))
-            .child(self.nm_force_row(
-                p,
-                &format!("{base}.force.link_strength"),
-                "Link force",
-                format!("{:.1}×", cfg.link_strength),
-                ((cfg.link_strength - 0.2) / 2.8).clamp(0.0, 1.0),
-                ForceParamArg::LinkStrength,
-            ))
-            .child(self.nm_force_row(
-                p,
-                &format!("{base}.force.link_distance"),
-                "Link distance",
-                format!("{:.2}×", cfg.link_distance),
-                ((cfg.link_distance - 0.4) / 2.0).clamp(0.0, 1.0),
-                ForceParamArg::LinkDistance,
-            ))
-            .child(self.nm_force_row(
-                p,
-                &format!("{base}.force.spacing"),
-                "Node spacing",
-                format!("{:.0} px", cfg.collide_padding),
-                (cfg.collide_padding / 20.0).clamp(0.0, 1.0),
-                ForceParamArg::Spacing,
-            ))
-            // Footer actions
+            .child(forces)
             .child(div().w_full().border_t(OUTLINE).border_color(t.divider))
             .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap(scaled(6.))
-                    .child(
-                        self.nm_toolbar_button(
-                            p,
-                            format!("{base}.reset_layout"),
-                            "Unpin all nodes, re-seed positions, and fit graph".to_owned(),
-                            false,
-                            Box::new(ResetLayout),
-                        )
-                        .flex_1()
-                        .justify_center()
-                        .child(icon(Icon::Refresh, 12.).text_color(t.text_muted))
-                        .child("Reset layout"),
-                    )
-                    .child(
-                        self.nm_toolbar_button(
-                            p,
-                            format!("{base}.reset_forces"),
-                            "Restore default physics force settings".to_owned(),
-                            false,
-                            Box::new(ResetForces),
-                        )
-                        .flex_1()
-                        .justify_center()
-                        .child(icon(Icon::Reset, 12.).text_color(t.text_muted))
-                        .child("Reset forces"),
-                    ),
+                self.nm_toolbar_button(
+                    p,
+                    format!("{base}.reset_layout"),
+                    "Unpin all nodes, re-seed positions, and fit graph".to_owned(),
+                    false,
+                    Box::new(ResetLayout),
+                )
+                .justify_center()
+                .child(icon(Icon::Refresh, 12.).text_color(t.text_muted))
+                .child("Reset layout"),
             );
 
         div()
@@ -633,7 +534,7 @@ impl Workspace {
             .absolute()
             .top(scaled(10.))
             .left(scaled(10.))
-            .occlude()
+            .block_mouse_except_scroll()
             .px(scaled(10.))
             .py(spaced(5.))
             .rounded(RADIUS_OVERLAY)
@@ -819,7 +720,7 @@ impl Workspace {
             .absolute()
             .bottom(scaled(10.))
             .left(scaled(10.))
-            .occlude()
+            .block_mouse_except_scroll()
             .flex()
             .flex_col()
             .items_start()
@@ -843,7 +744,7 @@ impl Workspace {
             .absolute()
             .bottom(scaled(10.))
             .right(scaled(10.))
-            .occlude()
+            .block_mouse_except_scroll()
             .px(scaled(2.))
             .py(spaced(2.))
             .rounded(RADIUS_OVERLAY)
@@ -1473,7 +1374,7 @@ impl Workspace {
             .children(connected_section)
     }
 
-    fn controls_section_title(&self, title: &'static str) -> Div {
+    pub(super) fn controls_section_title(&self, title: &'static str) -> Div {
         div()
             .text_size(scaled(10.5))
             .font_weight(FontWeight::SEMIBOLD)
@@ -1783,158 +1684,5 @@ impl Workspace {
             .gap(scaled(8.))
             .child(div().text_size(scaled(12.)).text_color(t.text).child(label))
             .child(track)
-    }
-
-    /// Visual force gauge row with `−` / gauge bar / `+` controls.
-    fn nm_force_row(
-        &self,
-        p: u64,
-        base_id: &str,
-        label: &'static str,
-        readout: String,
-        frac: f32,
-        param: ForceParamArg,
-    ) -> Div {
-        let t = &self.tokens;
-        div()
-            .flex()
-            .flex_col()
-            .gap(scaled(4.))
-            .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .justify_between()
-                    .text_size(scaled(11.5))
-                    .child(div().text_color(t.text).child(label))
-                    .child(
-                        div()
-                            .font_family(fonts::code())
-                            .text_size(scaled(10.5))
-                            .text_color(t.text_muted)
-                            .child(readout),
-                    ),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap(scaled(6.))
-                    .child(
-                        self.nm_icon_pill(
-                            p,
-                            format!("{base_id}.dec"),
-                            format!("Decrease {label}"),
-                            Box::new(AdjustForce { param, delta: -1 }),
-                        )
-                        .child(icon(Icon::Minus, 11.).text_color(t.text)),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .h(scaled(6.))
-                            .rounded(PILL)
-                            .bg(t.surface_raised)
-                            .border(OUTLINE)
-                            .border_color(t.divider)
-                            .overflow_hidden()
-                            .child(
-                                div()
-                                    .h_full()
-                                    .w(gpui::relative(frac))
-                                    .rounded(PILL)
-                                    .bg(t.link),
-                            ),
-                    )
-                    .child(
-                        self.nm_icon_pill(
-                            p,
-                            format!("{base_id}.inc"),
-                            format!("Increase {label}"),
-                            Box::new(AdjustForce { param, delta: 1 }),
-                        )
-                        .child(icon(Icon::Plus, 11.).text_color(t.text)),
-                    ),
-            )
-    }
-
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "renders one people-cap stepper row with decrease, increase, and max actions"
-    )]
-    fn nm_cap_stepper(
-        &self,
-        p: u64,
-        base_id: &str,
-        label: &'static str,
-        value: usize,
-        max_val: usize,
-        dec: Box<dyn Action>,
-        inc: Box<dyn Action>,
-        max_action: Box<dyn Action>,
-    ) -> Div {
-        let t = &self.tokens;
-        div()
-            .flex()
-            .flex_row()
-            .items_center()
-            .justify_between()
-            .gap(scaled(6.))
-            .child(
-                div()
-                    .text_size(scaled(11.5))
-                    .text_color(t.text)
-                    .child(label),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap(scaled(4.))
-                    .child(
-                        self.nm_icon_pill(
-                            p,
-                            format!("{base_id}.dec"),
-                            format!("Decrease {label} limit"),
-                            dec,
-                        )
-                        .child(icon(Icon::Minus, 11.).text_color(t.text)),
-                    )
-                    .child(
-                        div()
-                            .w(scaled(46.))
-                            .text_center()
-                            .font_family(fonts::code())
-                            .text_size(scaled(11.))
-                            .text_color(t.text)
-                            .child(value.to_string()),
-                    )
-                    .child(
-                        self.nm_icon_pill(
-                            p,
-                            format!("{base_id}.inc"),
-                            format!("Increase {label} limit"),
-                            inc,
-                        )
-                        .child(icon(Icon::Plus, 11.).text_color(t.text)),
-                    )
-                    .when(value < max_val, |d| {
-                        d.child(
-                            self.nm_toolbar_button(
-                                p,
-                                format!("{base_id}.max"),
-                                format!("Set {label} limit to maximum ({max_val})"),
-                                false,
-                                max_action,
-                            )
-                            .px(scaled(6.))
-                            .py(spaced(2.))
-                            .child("Max"),
-                        )
-                    }),
-            )
     }
 }

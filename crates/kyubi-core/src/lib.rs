@@ -70,6 +70,8 @@
 //! cut, which rooms and names it takes from the profile's other accounts, and
 //! which device can be blocked, by which accounts and in which steps
 //! ([`person`]).
+//! For the mark of a device: who vouches for it, which marks are green, and
+//! whether the device the account runs on is verified ([`device_trust`]).
 //! For the readers beside a timeline's rows: which row each reader stands at,
 //! their order and how many are avatars ([`readers`]). For an account's
 //! identity reset: which call comes next, and that the old key backup is
@@ -118,7 +120,8 @@
 //! lets through, and which unread marks the room and its space show under it
 //! ([`levels`]).
 //! For scrolling: how a notch of the wheel and a jump to a message glide, frame
-//! by frame, and when a glide ends ([`glide`]).
+//! by frame, and when a glide ends ([`glide`]); and how many lines and pixels a
+//! turn of the wheel is ([`wheel`]).
 //! For kyubi's icon in the taskbar: how many unread messages that notify there
 //! are over accounts and profiles, what the icon shows of that, and when it
 //! flashes ([`taskbar`]).
@@ -282,7 +285,8 @@
 //! canonical vs. listed space edges, opposing-arc detection, shared-room
 //! max merging, filtering, people capping, integer log scores, multi-account
 //! room opening, canonical space hulls and keyboard stepping
-//! ([`network_map`]).
+//! ([`network_map`]), and the steps and sliders of the numbers in its
+//! controls ([`map_controls`]).
 //!
 //! For the settings of several rooms together: whether the rooms agree and
 //! which has what, the list of changes the user agrees to, and what may still
@@ -353,6 +357,8 @@ pub mod capture;
 
 pub mod changes;
 
+pub mod choose_profile;
+
 pub mod command;
 
 pub mod command_search;
@@ -376,6 +382,8 @@ pub mod database;
 pub mod decoding;
 
 pub mod device_name;
+
+pub mod device_trust;
 
 pub mod dirs;
 
@@ -454,6 +462,8 @@ pub mod log_select;
 pub mod logs;
 
 pub mod long_message;
+
+pub mod map_controls;
 
 pub mod members;
 
@@ -579,6 +589,8 @@ pub mod switcher;
 
 pub mod sync_restart;
 
+pub mod task_line;
+
 pub mod system_looks;
 
 pub mod tasks;
@@ -610,6 +622,8 @@ pub mod timing;
 pub mod topic;
 
 pub mod vim;
+
+pub mod wheel;
 
 pub mod wrong_account;
 
