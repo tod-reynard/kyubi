@@ -704,8 +704,9 @@ The composer has commands of its own, and a feature module adds more
 | `/poll` (the polls module) | start a poll | `-u`, `--undisclosed`, `-s`, `--select` |
 | `/broadcast` (the broadcast module) | send one message to several rooms ([Sending to several rooms](#sending-to-several-rooms)) | `-g`, `--group`, `-s`, `--shown`, `-o`, `--open` |
 | `/invite` | invite people | `-r`, `--reason` (or the reason at the end), `-i`, `--in`, `-n`, `--dry-run`, `-y`, `--yes` |
-| `/kick`, `/remove` | remove people from the room | `-r`, `--reason` (or the reason at the end), `-i`, `--in`, `-n`, `--dry-run`, `-y`, `--yes` |
-| `/ban`, `/unban` | ban people, or lift their ban | as `/kick` |
+| `/kick`, `/remove` | remove people from the room | `-r`, `--reason` (or the reason at the end), `-d`, `--delete` (`30s`, `5m`, `2h`, `1d`: also delete what they wrote in that time, D1261), `-i`, `--in`, `-n`, `--dry-run`, `-y`, `--yes` |
+| `/ban` | ban people | as `/kick` |
+| `/unban` | lift people's ban | as `/kick`, without `--delete` |
 | `/delete`, `/purge` | delete people's messages in the room | `-p`, `--past` (`30s`, `5m`, `2h`, `1d`), `-l`, `--last` (a number), `-a`, `--all`, `-t`, `--type`, and those of `/kick` |
 | `/op` | give people a role | `-l`, `--level` (`moderator`, if none is given, `admin` or a number), `-i`, `--in`, `-n`, `--dry-run`, `-y`, `--yes` |
 | `/deop` | give people the power level everyone has | `-i`, `--in`, `-n`, `--dry-run`, `-y`, `--yes` |

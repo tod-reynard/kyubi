@@ -235,6 +235,11 @@
 //! are deleted, when enough was read, and whether one message is deleted, asked
 //! about or left ([`sweep`]).
 //!
+//! For cleaning up after a wave of spam: whether the question about a removal or
+//! a ban offers to delete messages, whose messages are deleted once people
+//! were removed or banned, who came into a room in the last minutes, and when
+//! enough of its member events was read ([`cleanup`]).
+//!
 //! For a long message: whether it goes as a message or as a file or is asked
 //! about first, what of the answer is remembered and where, and the file's
 //! kind and caption ([`long_message`]).
@@ -360,6 +365,8 @@ pub mod broadcast_spaces;
 pub mod capture;
 
 pub mod changes;
+
+pub mod cleanup;
 
 pub mod choose_profile;
 

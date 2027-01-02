@@ -135,6 +135,7 @@ Changed identities (component 155) are `identity_change`'s.
 How the rails are arranged (component 162) is `rail_order`'s.
 
 The settings of several rooms (component 175) are `several_rooms`'s.
+Cleaning up after a wave of spam (component 209) is `cleanup`'s.
 
 Verification reaches as far as Verus can express and is never narrowed
 to save effort
@@ -389,6 +390,8 @@ From
   module `network_map`), and **`MC-`** of the numbers of its controls
   (component 215).
 - **`RC-`** is the prefix of the redacted source (component 188).
+- **`CU-`** is the prefix of cleaning up after a wave of spam (component
+  209).
 - **`TQ-`** is the prefix of an account's line (component 229, module
   `task_line`).
 - **`RU-`** is the prefix of one run at a time (component 211, module
@@ -2212,7 +2215,9 @@ settings a request may be made for, whom a join rule lets in, and that a
 room's power levels go once and last. Component 184 (a message on one
 line) is on it too: OL-2, what is covered on the line over a reply,
 OL-3, what is left out of it, and OL-7, when the plain body may stand
-there instead.
+there instead. Component 209 (cleaning up after a wave of spam) is on it
+too: CU-1 to CU-3, whose messages are deleted after a removal or a ban,
+CU-4 to CU-7, CU-11 and CU-12, who is taken for a newcomer.
 
 ### Checking a spec by mutating it
 

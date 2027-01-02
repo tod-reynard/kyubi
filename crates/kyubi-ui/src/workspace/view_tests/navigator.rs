@@ -1263,6 +1263,7 @@ fn an_avatar_is_asked_for_once_through_its_own_account(cx: &mut TestAppContext) 
                 face: Face {
                     avatar: Some(avatar),
                     seed: 3,
+                    ..Face::default()
                 },
             };
             model.spaces = std::iter::once(space.clone()).collect();
@@ -1348,6 +1349,7 @@ fn a_frame_names_all_the_avatars_it_lacks(cx: &mut TestAppContext) {
                     face: Face {
                         avatar: Some(AvatarKey(*n)),
                         seed: 3,
+                        ..Face::default()
                     },
                 });
                 model.spaces = tabs.clone().collect();
@@ -1421,6 +1423,7 @@ fn the_avatar_drawn_longest_ago_is_dropped(cx: &mut TestAppContext) {
                 face: Face {
                     avatar: Some(shown),
                     seed: 3,
+                    ..Face::default()
                 },
             };
             model.spaces = std::iter::once(space.clone()).collect();

@@ -12169,6 +12169,20 @@ Backfilled on 2026-12-19 (issue 2).
   was proved again.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
+### 2027-01-02, the revised clean-up spec without Verus, slip
+
+- **Check**: clippy on `kyubi-core` (`cargo clippy --all-targets`), on
+  the cloud machine.
+- **Change under test**: the second frozen spec of component 209, before
+  its commit.
+- **What failed**: `RangeModel` was not found in `cleanup.rs`.
+- **Cause**: it was imported for Verus alone (`verus_only`), but a
+  `ghost struct` and the types of its fields stay in a build without
+  Verus. Verus itself had taken the file.
+- **Bug**: none.
+- **Follow-up**: the import is unconditional, in the same commit.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
 ### 2027-01-02, clippy on the picture of a Tor circuit, merge
 
 - **Check**: `cargo clippy` of the workspace with warnings denied, in a
@@ -12216,6 +12230,17 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: the four places that wait for a sent message in
   `e2ee.rs` and `e2ee_mock.rs` take either. 12 of 12 rounds passed.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, clippy on a helper of the sync tests, slip
+
+- **Check**: `just check` in a cloud thread.
+- **Change under test**: direct chats drawn as their person (D1380).
+- **What failed**: `map_unwrap_or` in
+  `crates/kyubi-matrix/tests/latest_names.rs`.
+- **Cause**: the helper was written after clippy had last run.
+- **Bug**: none.
+- **Follow-up**: mended as clippy says.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
 ### 2027-01-01, the first rule for a room's number was one short in a random world, slip

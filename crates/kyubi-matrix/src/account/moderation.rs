@@ -457,6 +457,8 @@ pub struct Rights {
     pub needs: Needs,
     /// The power level of whoever has none of their own.
     pub users_default: i64,
+    /// Whether it may delete what others wrote.
+    pub deletes: bool,
 }
 
 impl std::fmt::Debug for Rights {
@@ -625,6 +627,7 @@ impl Standing {
             own: self.own(),
             needs: self.needs(),
             users_default: self.levels.users_default.into(),
+            deletes: self.levels.user_can_redact_event_of_other(&self.own),
         }
     }
 

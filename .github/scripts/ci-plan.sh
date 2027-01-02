@@ -4,7 +4,7 @@
 #
 # What ci.yml runs for this push (D93), printed as lines for $GITHUB_OUTPUT:
 #
-#   run=all    landing gate jobs (fmt, clippy, test, test-ui, plus verify if needed)
+#   run=all    landing gate jobs (fmt, clippy on both systems, test, test-ui, plus verify if needed)
 #   run=docs   documentation alone changed: the `fmt` job alone
 #   run=caches `gate` passed on this very commit, but master's build caches
 #              are to be saved anew: the jobs that save one (D228)

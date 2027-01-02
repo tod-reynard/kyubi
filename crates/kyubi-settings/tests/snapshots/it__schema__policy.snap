@@ -1432,8 +1432,8 @@ expression: s
     "appearance.shape.round_people": {
       "type": "boolean",
       "title": "Round pictures of people",
-      "description": "Whether people's pictures are round, which tells a person from a room\nor a space. Off, they have the corners of everything else.",
-      "markdownDescription": "Whether people's pictures are round, which tells a person from a room\nor a space. Off, they have the corners of everything else.",
+      "description": "Whether people's pictures are round, which tells a person from a room\nor a space. A direct chat with one other person counts as a person.\nOff, they have the corners of everything else.",
+      "markdownDescription": "Whether people's pictures are round, which tells a person from a room\nor a space. A direct chat with one other person counts as a person.\nOff, they have the corners of everything else.",
       "default": true,
       "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
@@ -5886,8 +5886,8 @@ expression: s
         "shape.round_people": {
           "type": "boolean",
           "title": "Round pictures of people",
-          "description": "Whether people's pictures are round, which tells a person from a room\nor a space. Off, they have the corners of everything else.",
-          "markdownDescription": "Whether people's pictures are round, which tells a person from a room\nor a space. Off, they have the corners of everything else.",
+          "description": "Whether people's pictures are round, which tells a person from a room\nor a space. A direct chat with one other person counts as a person.\nOff, they have the corners of everything else.",
+          "markdownDescription": "Whether people's pictures are round, which tells a person from a room\nor a space. A direct chat with one other person counts as a person.\nOff, they have the corners of everything else.",
           "default": true,
           "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
@@ -7471,8 +7471,8 @@ expression: s
             "round_people": {
               "type": "boolean",
               "title": "Round pictures of people",
-              "description": "Whether people's pictures are round, which tells a person from a room\nor a space. Off, they have the corners of everything else.",
-              "markdownDescription": "Whether people's pictures are round, which tells a person from a room\nor a space. Off, they have the corners of everything else.",
+              "description": "Whether people's pictures are round, which tells a person from a room\nor a space. A direct chat with one other person counts as a person.\nOff, they have the corners of everything else.",
+              "markdownDescription": "Whether people's pictures are round, which tells a person from a room\nor a space. A direct chat with one other person counts as a person.\nOff, they have the corners of everything else.",
               "default": true,
               "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
