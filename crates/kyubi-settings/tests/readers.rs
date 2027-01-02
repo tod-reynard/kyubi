@@ -51,10 +51,12 @@ impl Named {
         let tests = source
             .match_indices("\n#[cfg(test)]\nmod ")
             .find(|(at, head)| {
-                let rest = source[at + head.len()..].lines().next();
+                let rest = source.get(at + head.len()..).and_then(|s| s.lines().next());
                 rest.is_some_and(|line| line.ends_with('{'))
             });
-        let code: Vec<&str> = source[..tests.map_or(source.len(), |(at, _)| at)]
+        let code: Vec<&str> = source
+            .get(..tests.map_or(source.len(), |(at, _)| at))
+            .unwrap_or_default()
             .lines()
             .filter(|line| !line.trim_start().starts_with("//"))
             .collect();
