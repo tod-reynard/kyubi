@@ -8141,7 +8141,7 @@ to a verified rule begins with the verus-specifier.
 - [x] The palette lists what was run lately first (KT-4, D334, component
       100), and the key list waits as long as
       `controls.keyboard.which_key_delay` says (KT-10, B686). Done
-      2027-01-02: the specification (RC-1 to RC-8) is audited and
+      2027-01-02: the specification (HY-1 to HY-8) is audited and
       proved, `palette/recent.rs` numbers the commands, and
       `workspace/palette_tests.rs` tests the palette. The property test
       of component 100 is `kyubi-ui/tests/core/recent_props.rs`, by

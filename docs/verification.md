@@ -300,7 +300,7 @@ attempt, successful or not, is recorded in
 | 103 | Message search | `kyubi-core::message_search` | MS-1 to MS-21 | A search finds exactly the messages every word of the query finds, and none without a word: a word that starts with `from:` or `has:` by a mark that begins with it, any other word by standing in the message's text; the results kept are the newest up to the limit, those of one time in the order found; exactly the places a word covers are highlighted, in spans that rise and do not touch; the part shown of a long text is as long as fits and begins a quarter of that before the first span, as far as the text allows; the valid edit with the greatest time stands, of equal times the last listed; and older messages are asked for until a page brings a message the search did not hold, the room's start, a page that fails or the last page allowed ([D360, D361](architecture.md#decision-records)); what an index is asked for is held by every message the query finds, so none is passed over, and senders' names are read only for a query that asks for one ([D890](architecture.md#decision-records)); words about where and when to look are taken out of the query and leave in exactly the accounts, rooms and days they name; and the lists of several accounts become one that has each message once, the newest first ([D892](architecture.md#decision-records)); specified and proved 2026-12-22, later parts 2026-12-25 and 2026-12-26 (ledger) |
 | 104 | The quick switcher's order | `kyubi-core::switcher` | QS-1 to QS-8 | The switcher lists exactly the places a query finds in their name or their words, `#` among rooms and `@` among direct messages, each once; with nothing typed, the five focused last come first, the latest ahead, then those with a mention, those with something unread and the rest as given, and the place the focus is in is last; with something typed, they stand by the steps of KT-27 over their name and their words, loose matches only where nothing fits better, and ties stand as with nothing typed ([D370, D551](architecture.md#decision-records)); specified and proved 2026-12-22, QS-2, QS-5 and QS-6 amended for D551 and proved again 2026-12-23 |
 | 99 | Kept sends | `kyubi-core::send_queue` | SQ-1 to SQ-9 | What an account's send queue kept after a failure goes again after each step of the account into `Syncing`, and, after a failed send or reports that were missed, when the account's one timer ends; a report starts that timer only while none is pending, with a delay from the sync restarts' window for the timers armed since a request was last sent (1–2 s to 30–60 s, never at once), so rooms that fail together count once; the state is read when the switch is made, for a step as for the timer, and only `Syncing` and `Error` pass, so no signed-out, paused, stopped, locked or unsupported account sends anything again and none waiting for its Tor bridge; over any run, while something is kept either its report is still to come, or the timer is pending, or a switch a step asked for is, or the account is not `Syncing`, so nothing is forgotten ([D320](architecture.md#decision-records), [D11](architecture.md#decision-records), [D6](architecture.md#decision-records)); specified 2026-12-22, amended after the audit and verified the same day |
-| 100 | Recently run commands | `kyubi-core::recent` | RC-1 to RC-8 | After a command was run from the palette, the history of them holds it first and nowhere else, and behind it what it held of others, in the same order, cut to the newest that the bound allows; so a history that began empty holds the commands run last, each once, the latest first. The palette's entries whose command is in the history stand before all others, by the newest run, those of one command by the index, and the rest keep the table's order; every entry is there once ([D334](architecture.md#decision-records)); specified, amended after the audit and verified 2026-12-23 |
+| 100 | Recently run commands | `kyubi-core::recent` | HY-1 to HY-8 | After a command was run from the palette, the history of them holds it first and nowhere else, and behind it what it held of others, in the same order, cut to the newest that the bound allows; so a history that began empty holds the commands run last, each once, the latest first. The palette's entries whose command is in the history stand before all others, by the newest run, those of one command by the index, and the rest keep the table's order; every entry is there once ([D334](architecture.md#decision-records)); specified, amended after the audit and verified 2026-12-23 |
 | 106 | Identity reset | `kyubi-core::identity_reset` | IR-1 to IR-26 | Over any run of inputs an identity reset deletes the old key backup only after the server took the new keys in the same reset, and does nothing before a confirmation that was not refused; every end before the keys are taken leaves the account unchanged; after it nothing can be cancelled, a step that failed is tried again where it stopped, and the only end is the finished one, after all three steps in order; one request is out at a time and no answer is lost; no stage is a dead end; a backup in the way of the new one is deleted through the core before another try; the dialog leaves out a way that loses nothing only when that way is known not to exist; the keys count as taken only when the crypto store holds a new master key with its private keys, whatever the call said; nothing else touches the account's recovery while a reset runs; and a move is offered and the reset's button shown exactly where they count. IR-1 to IR-19 specified and frozen 2026-12-22, amended after the audit and proved the same day. An account whose own device reads as unverified while it holds its self-signing key asks for its own keys again after 5 s and after another 30, never more than twice until the device has read as verified or the account has come back online, and never while a reset runs ([D393](architecture.md#decision-records); IR-20 to IR-24, specified, frozen and proved the same day). Since 2026-12-23 every account also asks for them once, 5 s after each return of its connection, whatever its device reads as, and the core says with each request whether the account may sign after it ([D396](architecture.md#decision-records); IR-20 to IR-24 amended and IR-25 and IR-26 new, specified, frozen, audited and proved that day) |
 | 108 | Completion, the emoji grid and stored drafts | `kyubi-core::completion` | CM-1 to CM-14 | A menu opens only by a sign that starts its word, so an address, `:)` and `10:30` open nothing; what an entry replaces holds no white space and no mention and ends with the word the caret stands in, before a comma, a bracket or a full stop behind it; a command is completed only where the draft would be run as one; the arrows reach every cell of the emoji grid and never land on none; what was typed is never replaced by a stored draft, and an emptied draft takes the stored one away at once ([D410, D411, D412, D413](architecture.md#decision-records)); specified and proved 2026-12-22, CM-14 on 2026-12-26 |
 | 109 | The status bar | `kyubi-core::status_bar` | BA-1 to BA-11 | A message stays 60 ms for each character, at least 6 s and at most 20 s, and a failure or a message that is kept has no limit; a hidden bar is drawn while it has a message; an account that syncs is fine, one that connects, waits for Tor or is paused waits, and any other is in trouble; routes are said for all accounts once one does not go directly; at most six accounts are drawn, in the list's order, those in trouble chosen first, then those that wait ([D420](architecture.md#decision-records)); specified and proved 2026-12-22. A press on a view's button puts away the dock in which the view is on screen, by hiding it or, where it hides itself then, by moving focus to the centre, and otherwise opens the view ([D436](architecture.md#decision-records), BA-10 and BA-11); specified and proved 2026-12-23 |
@@ -33702,7 +33702,7 @@ holds after one more run, and where that puts the palette's entries, are
 choices over plain data (D15): `kyubi-core::recent`. Which entries a
 query finds, and in which order, stays component 122's.
 
-**Status.** Verified on 2026-12-23, RC-1 to RC-8 (ledger entry "Recently
+**Status.** Verified on 2026-12-23, HY-1 to HY-8 (ledger entry "Recently
 run commands, verified"). Specified and frozen, audited (D89) and
 amended the same day (ledger entries "Recently run commands, not
 verified" and "Recently run commands, amended after the audit, not
@@ -33733,61 +33733,61 @@ nothing is typed, and breaks its ties by the index.
 
 **Properties.**
 
-- RC-1. The command that was run. After `after_run` it is first and
+- HY-1. The command that was run. After `after_run` it is first and
   stands nowhere else. Second statements: the first two clauses of
   `after_run` after its equation.
 
-- RC-2. The others. Behind it stands what the history held of other
+- HY-2. The others. Behind it stands what the history held of other
   commands, in the order it had there, and nothing else. At most ten are
   kept in all, the command among them, and what is cut is the oldest.
   Second statements: the clauses of `after_run` on its length, on a
   command the history does not hold, and on one it holds at one place,
   which say of every place of the answer from which place of the history
-  it comes; and `lemma_rc2_histories_in_values`.
+  it comes; and `lemma_hy2_histories_in_values`.
 
-- RC-3. A history as it comes. It may be any numbers. A command other
+- HY-3. A history as it comes. It may be any numbers. A command other
   than the one run that it holds twice stays at both places and counts
   twice for the bound; the one run goes from every place it had. A
   longer history is cut to ten. Second statements: the clause on a
   command the history does not hold, which allows duplicates and any
-  length; and the cases marked RC-3 of `lemma_rc2_histories_in_values`.
+  length; and the cases marked HY-3 of `lemma_hy2_histories_in_values`.
 
-- RC-4. What a history means. One that began empty and was changed by
+- HY-4. What a history means. One that began empty and was changed by
   `after_run` alone holds the commands run last, each once, by their
   last run, the latest first; a command that was run is missing only
   while the history is full, and then every command in it was run since.
-  It relates RC-1 and RC-2 to the runs themselves, and so is a second
-  statement itself: `lemma_rc4_the_commands_run_last`.
+  It relates HY-1 and HY-2 to the runs themselves, and so is a second
+  statement itself: `lemma_hy4_the_commands_run_last`.
 
-- RC-5. The order holds every entry. `recent_first` answers with the
+- HY-5. The order holds every entry. `recent_first` answers with the
   index of every entry, each once. Second statements: its clauses on the
   length, on each index and on two of them.
 
-- RC-6. What was run stands first. The entries whose number is in the
+- HY-6. What was run stands first. The entries whose number is in the
   history stand before all others, by the first place of their number in
   it, and entries of one number by the index. Second statements: the
   clause by which, however many of the newest runs are looked at, an
   entry whose command is among them has none before it whose command is
   not; the clause on two entries of one command;
-  `lemma_rc6_orders_in_values`; and, over both functions,
-  `lemma_rc6_what_was_run_stands_first`: once a command was run, its
+  `lemma_hy6_orders_in_values`; and, over both functions,
+  `lemma_hy6_what_was_run_stands_first`: once a command was run, its
   first entry is the first of all.
 
-- RC-7. The rest keep the table's order. That is every entry while
+- HY-7. The rest keep the table's order. That is every entry while
   nothing was run. Second statements: the clause on two entries whose
   commands were not run, the clause for an empty history, and the fourth
-  case of `lemma_rc6_orders_in_values`.
+  case of `lemma_hy6_orders_in_values`.
 
-- RC-8. One answer, always given. The arguments leave no choice: the
+- HY-8. One answer, always given. The arguments leave no choice: the
   first function's contract names its answer, and for the second
-  `lemma_rc8_the_order_is_the_only_one`. Neither has a precondition or
+  `lemma_hy8_the_order_is_the_only_one`. Neither has a precondition or
   panics.
 
 **Readings chosen**, where D334 is silent:
 
 - **A history is not mended.** `after_run` leaves what an odd history
   holds of other commands as it is, duplicates included, and only cuts
-  it. Its own answers never hold one twice (RC-4), so this matters only
+  it. Its own answers never hold one twice (HY-4), so this matters only
   for data from elsewhere, and each command is put right when it is run.
 - **`recent_first` has no bound.** It uses the whole history it is
   given, however long. Of a command held twice the newer place counts,

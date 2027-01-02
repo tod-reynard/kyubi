@@ -90407,7 +90407,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Component and properties**:
   [100. Recently run commands](verification.md#100-recently-run-commands),
-  a new component, RC-1 to RC-8, in a new module, `kyubi-core::recent`
+  a new component, HY-1 to HY-8, in a new module, `kyubi-core::recent`
   (`after_run`, `recent_first`), for
   [D334](architecture.md#decision-records) (finding KT-4 of the audit of
   2026-12-16). Specified and frozen with stub bodies, in the commit that
@@ -90435,25 +90435,25 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   cannot stand in a trigger, so the orders in values go through
   `spec_is_the_order`. `spec_others` was `Seq::filter` with a closure,
   which a proof could not compare with its own (kyubi gotcha 15), and is
-  a recursion now. And `lemma_rc6_what_was_run_stands_first` was false
+  a recursion now. And `lemma_hy6_what_was_run_stands_first` was false
   for a sequence longer than a `usize` counts, which no slice is, and
   has that in its `requires`.
 
 - **Exec bugs a failed proof exposed**: none. The bodies are not
   written.
 
-- **Second statements**: RC-1: the first three clauses of `after_run`
-  after its equation. RC-2: its clauses on the length, on a command the
+- **Second statements**: HY-1: the first three clauses of `after_run`
+  after its equation. HY-2: its clauses on the length, on a command the
   history does not hold and on one it holds once, and
-  `lemma_rc2_histories_in_values`. RC-3: the clause on a command the
-  history does not hold, and the last five cases of that lemma. RC-4: a
-  relation itself, `lemma_rc4_the_commands_run_last`. RC-5: the clauses
-  of `recent_first` on the length and the indices. RC-6: its clauses on
+  `lemma_hy2_histories_in_values`. HY-3: the clause on a command the
+  history does not hold, and the last five cases of that lemma. HY-4: a
+  relation itself, `lemma_hy4_the_commands_run_last`. HY-5: the clauses
+  of `recent_first` on the length and the indices. HY-6: its clauses on
   `spec_run_within` and on two entries of one command,
-  `lemma_rc6_orders_in_values` and
-  `lemma_rc6_what_was_run_stands_first`. RC-7: the last two clauses, and
-  the fourth case of `lemma_rc6_orders_in_values`. RC-8: the signatures,
-  and `lemma_rc8_the_order_is_the_only_one`.
+  `lemma_hy6_orders_in_values` and
+  `lemma_hy6_what_was_run_stands_first`. HY-7: the last two clauses, and
+  the fourth case of `lemma_hy6_orders_in_values`. HY-8: the signatures,
+  and `lemma_hy8_the_order_is_the_only_one`.
 
 - **Mutants**: planned for the independent mutation pass (D84); Verus
   has run none. The specifier computed each misreading on every small
@@ -90461,46 +90461,46 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   outside Verus and compared the answers with the second statements,
   transcribed by hand; each breaks those named. Misreadings, applied to
   the specification function and the body together:
-  1. RC-1, a command the history holds stays in its place: "first";
-  2. RC-1, the history is a log, so the earlier place stays: "nowhere
-     else", and RC-4's lemma;
-  3. RC-1, only the newest place of the command is taken out: "nowhere
+  1. HY-1, a command the history holds stays in its place: "first";
+  2. HY-1, the history is a log, so the earlier place stays: "nowhere
+     else", and HY-4's lemma;
+  3. HY-1, only the newest place of the command is taken out: "nowhere
      else", and the values;
-  4. RC-1, a `most` of 0 still keeps the command: the clause on it;
-  5. RC-2, the bound counts the others alone, so one more is kept: "at
+  4. HY-1, a `most` of 0 still keeps the command: the clause on it;
+  5. HY-2, the bound counts the others alone, so one more is kept: "at
      most";
-  6. RC-2, the oldest are kept: the clause on a full history, and RC-4's
+  6. HY-2, the oldest are kept: the clause on a full history, and HY-4's
      lemma;
-  7. RC-2, the command changes places with the first one: the clause on
+  7. HY-2, the command changes places with the first one: the clause on
      a command held once;
-  8. RC-2, the history is cut before the command is taken out, so a full
-     one loses an entry for nothing: the same clause, and RC-4's lemma;
-  9. RC-2, the others turned round, the oldest first: the clause on a
+  8. HY-2, the history is cut before the command is taken out, so a full
+     one loses an entry for nothing: the same clause, and HY-4's lemma;
+  9. HY-2, the others turned round, the oldest first: the clause on a
      command the history does not hold;
-  10. RC-3, another command held twice is kept once: the same clause,
+  10. HY-3, another command held twice is kept once: the same clause,
       and the values;
-  11. RC-3, a history longer than `most` is not cut: "at most";
-  12. RC-6, of a command held twice the last place counts: the clause on
+  11. HY-3, a history longer than `most` is not cut: "at most";
+  12. HY-6, of a command held twice the last place counts: the clause on
       `spec_run_within`, and the values;
-  13. RC-6, by how often a command is in the history: the clause on
+  13. HY-6, by how often a command is in the history: the clause on
       `spec_run_within` alone;
-  14. RC-6, the oldest run first: the same, the values, and
-      `lemma_rc6_what_was_run_stands_first`;
-  15. RC-6, the recent entries keep the table's order among themselves:
+  14. HY-6, the oldest run first: the same, the values, and
+      `lemma_hy6_what_was_run_stands_first`;
+  15. HY-6, the recent entries keep the table's order among themselves:
       the same three;
-  16. RC-6, of several entries of one command only the first goes to the
+  16. HY-6, of several entries of one command only the first goes to the
       front: the clause on `spec_run_within`, and the values;
-  17. RC-6, only the newest run goes to the front: the same;
-  18. RC-5, an entry of a command that another entry has is left out:
+  17. HY-6, only the newest run goes to the front: the same;
+  18. HY-5, an entry of a command that another entry has is left out:
       the clause on the length;
-  19. RC-7, the entries that were not run stand by their number: the
+  19. HY-7, the entries that were not run stand by their number: the
       clause on two of them.
 
-  Slips, the body alone: (20) RC-1, the command is put at the end; (21)
-  RC-2, the loop stops one short of the bound; (22) RC-2, `most` of 1
-  keeps nothing; (23) RC-5, the entries that were not run are not added;
-  (24) RC-6, a second place of a command in the history adds its entries
-  again; (25) RC-6, the history is read from its end; (26) RC-7, the
+  Slips, the body alone: (20) HY-1, the command is put at the end; (21)
+  HY-2, the loop stops one short of the bound; (22) HY-2, `most` of 1
+  keeps nothing; (23) HY-5, the entries that were not run are not added;
+  (24) HY-6, a second place of a command in the history adds its entries
+  again; (25) HY-6, the history is read from its end; (26) HY-7, the
   entries are gone through from the last.
 
 - **Second check**: the row "Recently run commands" of
@@ -90540,7 +90540,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 ### 2026-12-23, Recently run commands, amended after the audit, not verified
 
-- **Component and properties**: the same, RC-1 to RC-4.
+- **Component and properties**: the same, HY-1 to HY-4.
 
 - **Why**: the verus-auditor (Fable 5.2, D89) read the frozen spec and
   found nothing that must change. One finding should: the ten of D334
@@ -90569,7 +90569,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Component and properties**:
   [100. Recently run commands](verification.md#100-recently-run-commands),
-  RC-1 to RC-8, against the spec frozen in `76909ec1e` and amended in
+  HY-1 to HY-8, against the spec frozen in `76909ec1e` and amended in
   `62be55589` (the two entries above). Proved: the whole contracts of
   `after_run` and `recent_first`, stubs before, and the five lemmas. Not
   proved: none.
@@ -90604,11 +90604,11 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   errors, one more instance in each of two lemmas, and the fourth none.
   Three runs then trimmed the hints, with 4, 2 and 1 errors where one
   was needed after all. The result passed with three seeds of the
-  solver, but `lemma_rc4_the_commands_run_last` took 26 million of its
+  solver, but `lemma_hy4_the_commands_run_last` took 26 million of its
   30 million rlimit units: a fact on each place of the new history and
   one on what it contains fed each other. It was split, so that
   `lemma_one_more_run` speaks of the history alone and
-  `lemma_rc4_the_commands_run_last` of the runs. That took two more
+  `lemma_hy4_the_commands_run_last` of the runs. That took two more
   failed runs, both for want of one fact, that a history never gets
   shorter. The two lemmas now take 2.6 and 0.5 million units at most,
   and the module passes with seeds 1 to 3. The gate on the final text,
@@ -91267,7 +91267,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Component and properties**:
   [100. Recently run commands](verification.md#100-recently-run-commands),
-  RC-1 to RC-8. No line of it changes.
+  HY-1 to HY-8. No line of it changes.
 
 - **Who ran it**: the agent that ordered the specification and made the
   amendment F1, neither its specifier, its prover nor its auditor.
