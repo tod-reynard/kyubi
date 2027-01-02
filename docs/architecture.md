@@ -15581,6 +15581,82 @@ simpler second check. It stands in the rest.
 Reason: an answer that doesn't fit would be given wrongly, and a check
 with sixty exceptions is read by nobody.
 
+### D1365. An upload is listed by what the send queue says of it (accepted)
+
+2027-01-02. A file waits in its room's send queue, which uploads it,
+keeps it over a restart and tries it again (D320). Tasks lists each one,
+with how much of it is sent, and lets the user cancel it.
+
+- **The queue still decides what goes out when.** An upload takes no
+  turn in the account's line (D1360): it would hold up the bulk work
+  while it waits for a network. It can't be paused alone, since the
+  messages behind it in its room would wait too.
+- **It counts as a file for the settings of the list**: it comes on the
+  list once it is slow, unless it is smaller than
+  `interface.tasks.list_files_from_mb`.
+- **It is over once the homeserver has the file.** Its message follows
+  at once, and the room shows that.
+- **One the homeserver refuses ends as not done.** What becomes of it is
+  decided in its room, as for any message (D251). Sent again from there,
+  it is a new task.
+- **A file to several rooms stays one task**, that of the message, whose
+  rooms are its steps.
+- **A cancel takes the whole message back**, as deleting it in its room
+  does. One that comes as the upload ends removes the message that
+  follows, or deletes it where it is on its way already. A stop waits a
+  quarter of a second for it, since a file whose cancel is lost goes out
+  at the next start.
+
+Reason: an upload is the slow work a user meets most, and the room that
+shows it may be closed.
+
+### D1366. What nobody can stop is listed too, and only watched (accepted)
+
+2027-01-02. The removal of an account, the start of Kyubi's own Tor and
+the setting up of recovery, which saves every room key of the account,
+may take a minute or more. Each has its own steps and its own owner, and
+none can be stopped half way: an account whose keys are deleted is no
+account. Tasks lists them by what their owners say.
+
+- **They take no turn in an account's line** (D1360) and have no
+  buttons. For the core each is like a room's images (BT-16): listed
+  once it is slow, and its end is said where it was not done.
+- **A failure is dealt with where the work was asked for**: in the
+  removal's dialog, on the account's page, in the verification panel.
+  Tasks says why, and offers no second way.
+- **Tor is listed in a window one of whose accounts uses it.** Another
+  profile's use of it is not shown (D134).
+- **A removal belongs to no account in the list**, since it outlives its
+  own.
+- **The check of an account's older photos** (D584) is watched in the
+  same way, with how many are left to download, and it can be cancelled:
+  the account stops between two downloads, and the task has ended once
+  it says so.
+
+Reason: an account's removal and the saving of its keys are what a user
+must not cut off by quitting, so they have to be able to see it.
+
+### D1367. What the user waits for is listed once it is slow (accepted)
+
+2027-01-02. Opening a room, a page of older messages, a search further
+back and a join go out at once and take no turn (D1361). On a slow
+network or a busy homeserver each may take a minute, and nothing said so
+beyond the place where it was asked for, which the user may have left.
+
+- **The account tells of it after a second** and once more as it ends.
+  The list then shows it as it does a room's images: after
+  `interface.tasks.list_after_seconds`, and not at all once it is over.
+- **All of one kind in one account is one line**, "Load messages of 3
+  rooms": an account whose network is slow has a whole window of them.
+- **It has no buttons**, and whether it went well is said where it was
+  asked for. What the user waits for never goes through the line of
+  D1361 for being listed.
+- **Not told of**: what matrix-sdk asks for by itself, requests about
+  one person or setting, and what is drawn on screen as it arrives.
+
+Reason: it is the part that no check of the code can find (D1363), and
+the owner wants whatever takes time to be seen in Tasks.
+
 ### D690. A replied-to message that is not loaded is looked for (accepted as a feature; the choices listed as proposed are proposed)
 
 The owner asked on 2026-12-23 that Kyubi try harder to avoid "A message

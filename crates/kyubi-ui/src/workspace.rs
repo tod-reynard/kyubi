@@ -7769,6 +7769,18 @@ impl Workspace {
                 this.older_photos_counted(index, older, cx);
                 None
             }
+            kyubi_matrix::account::actor::AccountEvent::KeysSaved { saved, all } => {
+                this.keys_saved(index, (saved, all), cx);
+                None
+            }
+            kyubi_matrix::account::actor::AccountEvent::Waits(now) => {
+                this.wait_heard(index, now, cx);
+                None
+            }
+            kyubi_matrix::account::actor::AccountEvent::Upload(now) => {
+                this.upload_heard(index, now, cx);
+                None
+            }
             kyubi_matrix::account::actor::AccountEvent::ImagePacks { room, packs } => {
                 this.packs_loaded(index, room, packs, cx);
                 None
@@ -8120,7 +8132,7 @@ impl Workspace {
         this.heard_failed(index, failed, cx);
         if let Some(state) = state {
             this.hear_tor(index, state, cx);
-            this.photos_follow(index, state);
+            this.photos_follow(index, state, cx);
             this.hear_outage(index, state, cx);
             this.look_whether_unused(index, cx);
         }

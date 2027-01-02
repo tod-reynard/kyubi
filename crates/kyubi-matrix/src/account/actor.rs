@@ -42,6 +42,7 @@ use kyubi_core::timeline::{DiffKind, asks_for_first_screen, refills_first_screen
 use kyubi_decoder::{Decoder, Palette};
 use matrix_sdk::config::RequestConfig;
 use matrix_sdk::encryption::identities::RequestVerificationError;
+use matrix_sdk::encryption::recovery::EnableProgress;
 use matrix_sdk::encryption::verification::{SasVerification, VerificationRequest};
 use matrix_sdk::event_handler::EventHandlerHandle;
 use matrix_sdk::room::reply::{Reply, ReplyError};
@@ -184,6 +185,8 @@ use super::threads::{
 use super::tor_service::{AccountTor, CircuitAsker, Hop};
 use super::typing::Typists;
 use super::unread::{self, UnreadCommand};
+use super::uploads::{Follower, UploadNow, Uploads};
+use super::waits::{SlowWaits, WaitNow, WaitsFor};
 use super::{BackupDownload, ReceiveFrom, Threading};
 use crate::fault::{self, Cause, Fault};
 use crate::key_pool::{self, KeyLookup, KeyPool, Seat};
@@ -410,6 +413,12 @@ pub enum Command {
     /// Count, check or stop checking the account's own older pictures
     /// (D584). Answered with [`AccountEvent::OlderPhotos`].
     OlderPhotos(OlderPhotosAsk),
+    /// Take an upload back, with the message that shows it. Answered with
+    /// [`AccountEvent::Upload`] once that is done.
+    CancelUpload {
+        /// Its number, as the event names it.
+        id: u64,
+    },
     /// Say where the newest message of a room is that holds a file which was
     /// looked at, for the UI to go to it.
     LocateFile {
@@ -941,23 +950,6 @@ pub enum Command {
         browser: u64,
         /// Answered with the rooms, or with why not.
         done: oneshot::Sender<Result<Vec<LeaveRoom>, HierarchyError>>,
-    },
-    /// Leave a browser's space and the chosen rooms of its leave question
-    /// (`spaces::ConfirmLeave`).
-    LeaveSpace {
-        /// The browser.
-        browser: u64,
-        /// The rooms to leave with the space.
-        rooms: Vec<RoomKey>,
-        /// Why, which goes with each room and the space (D463).
-        reason: Option<Reason>,
-        /// Answered when left, or with why not.
-        done: oneshot::Sender<Result<(), HierarchyError>>,
-    },
-    /// Drop a browser's leave question (`spaces::CancelLeave`).
-    CancelLeave {
-        /// The browser.
-        browser: u64,
     },
     /// Close a space browser.
     CloseHierarchy {
@@ -1534,6 +1526,20 @@ pub enum AccountEvent {
     /// What a check of the account's older pictures would do, or does, after
     /// [`Command::OlderPhotos`] and whenever a number changes.
     OlderPhotos(OlderPhotos),
+    /// How an upload stands: as it is queued, now and then while it is sent,
+    /// and as it ends (D1365).
+    Upload(UploadNow),
+    /// The user waits for something that turned out to be slow, or no longer
+    /// does (D1367).
+    Waits(WaitNow),
+    /// The setting up of recovery saves the account's room keys
+    /// ([`Command::EnableRecovery`]), and is so far (D1366).
+    KeysSaved {
+        /// How many are saved.
+        saved: usize,
+        /// Of how many.
+        all: usize,
+    },
     /// A verification flow moved on.
     Verification {
         /// The flow.
@@ -2608,6 +2614,9 @@ pub async fn start_prepared(
         (held.clone(), looks),
     );
     let held_watch = tokio::spawn(watch.run().instrument(span.clone()));
+    // How much of each file is sent (D1365).
+    let (follower, uploads) = Follower::new(client.clone(), keys.clone(), events.clone());
+    tasks.push(tokio::spawn(follower.run().instrument(span.clone())));
     // Whose identity changed (D870), from before the first sync on.
     let (identities, watch) = Identities::new(
         client.clone(),
@@ -2875,7 +2884,8 @@ pub async fn start_prepared(
     let (settled, settling) = crypto::Settled::after_start(client.clone());
     tasks.push(tokio::spawn(settling.instrument(span.clone())));
     let turns = Turns::default();
-    let loads = Loads::at(&turns);
+    let waits = SlowWaits::told(events.clone());
+    let loads = Loads::at(&turns, &waits);
     // Before the first sync, so that the index hears of every one (D893).
     let index = options.index.clone().unwrap_or_else(MessageIndex::none);
     let following = index.follow(&client).await;
@@ -3190,6 +3200,7 @@ pub async fn start_prepared(
             moderation,
             turns,
             loads,
+            waits,
             history,
             following: Some(following),
             join_requests,
@@ -3228,6 +3239,7 @@ pub async fn start_prepared(
             pressed: UnderWay::default(),
             downloads,
             file_looks,
+            uploads,
             items: Items::default(),
             pictures,
             own_users: options.own_users.clone(),
@@ -3380,6 +3392,8 @@ struct Actor {
     /// When the user loads messages, which the fetching of old ones gives
     /// way to.
     loads: Loads,
+    /// Tells what the user waits for, once it is slow.
+    waits: SlowWaits,
     /// What fetches the account's old messages (D893).
     history: History,
     /// The message index's hold on the syncs of this run.
@@ -3458,6 +3472,8 @@ struct Actor {
     downloads: Downloads,
     /// What the files the UI draws give away.
     file_looks: FileLooks,
+    /// Follows the uploads.
+    uploads: Uploads,
     /// The prepared attachments, by handle.
     items: Items,
     /// The account's way to the decoder of pictures.
@@ -3862,6 +3878,7 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 Box::pin(actor.send_held(command)).await;
             }
             Command::OlderPhotos(ask) => actor.file_looks.older(ask),
+            Command::CancelUpload { id } => actor.uploads.cancel(id),
             Command::LoadImagePacks { room, drawn } => {
                 let online = matches!(actor.sync.state().get(), SyncState::Running);
                 actor.packs.load(room, drawn, online);
@@ -4303,21 +4320,6 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 hierarchy_logged("prepare_leave", &result);
                 let _answered = done.send(result);
             }
-            Command::LeaveSpace {
-                browser,
-                rooms,
-                reason,
-                done,
-            } => {
-                let _busy = actor.busy.raise();
-                let result = actor
-                    .hierarchies
-                    .leave(&actor.client, &actor.keys, browser, &rooms, reason.as_ref())
-                    .await;
-                hierarchy_logged("leave_space", &result);
-                let _answered = done.send(result);
-            }
-            Command::CancelLeave { browser } => actor.hierarchies.cancel_leave(browser),
             Command::CloseHierarchy { browser } => actor.hierarchies.close(browser),
             Command::JoinedRooms { done } => {
                 let _answered = done.send(spaces::joined_rooms(&actor.client, &actor.keys));
@@ -4824,8 +4826,8 @@ const STOP_STORES: Duration = Duration::from_secs(5);
 
 /// Runs the command loop until it ends or the actor is told to end at once
 /// ([`Halts`]), which drops the command being carried out and those that
-/// wait, but for the drafts given before the stop and what was asked of the
-/// fetching of old messages; then ends everything the
+/// wait, but for the drafts given before the stop, the uploads taken back and what
+/// was asked of the fetching of old messages; then ends everything the
 /// actor started, and answers each [`Command::Stop`] last.
 async fn serve(mut actor: Actor) {
     let halts = actor.halts.clone();
@@ -4849,6 +4851,7 @@ async fn serve(mut actor: Actor) {
                 command @ (DraftCommand::Store { .. } | DraftCommand::Settle { .. }),
             )) => actor.draft_command(command).await,
             Some(Command::History(command)) => actor.history.command(command),
+            Some(Command::CancelUpload { id }) => actor.uploads.cancel(id),
             Some(_dropped) => {}
             None => break,
         }
@@ -4859,6 +4862,7 @@ async fn serve(mut actor: Actor) {
         match command {
             Command::Stop { done } => actor.commands.owed.push(done),
             Command::History(command) => actor.history.command(command),
+            Command::CancelUpload { id } => actor.uploads.cancel(id),
             _dropped => {}
         }
     }
@@ -5419,9 +5423,15 @@ impl Actor {
     }
 
     /// Runs `join`, a join of `room` by the SDK, and tells the account's
-    /// history that this device joined, if it did.
+    /// history that this device joined, if it did. The user waits for it.
     fn joining<T>(&self, room: RoomKey, join: impl Future<Output = T>) -> impl Future<Output = T> {
-        history_share::joining(self.sharing.own_joins(), self.keys.room_id(room), join)
+        let wait = self.waits.begin(WaitsFor::Join, Some(room));
+        let (joins, id) = (self.sharing.own_joins(), self.keys.room_id(room));
+        let join = Box::pin(history_share::joining(joins, id, join));
+        async move {
+            let _wait = wait;
+            join.await
+        }
     }
 
     async fn join(&self, room: RoomKey) -> CryptoOutcome {
@@ -5443,11 +5453,13 @@ impl Actor {
         let own = self.join_requests.own();
         let accepts = command.ask == room_membership::MembershipAsk::Accept;
         let joins = self.sharing.own_joins().filter(|_| accepts);
+        let wait = accepts.then(|| self.waits.begin(WaitsFor::Join, Some(command.room)));
         let room = self.keys.room_id(command.room);
         let busy = self.busy.raise();
         self.tasks.retain(|task| !task.is_finished());
         self.tasks.push(tokio::spawn(
             async move {
+                let _wait = wait;
                 let change =
                     room_membership::run(&client, &keys, command, |room| own.withdrew(room));
                 Box::pin(history_share::joining(joins, room, change)).await;
@@ -5520,10 +5532,13 @@ impl Actor {
         let read_only = self.read_only.clone();
         let stop = stop.at(&self.turns);
         let joins = self.sharing.own_joins();
+        // A link's room has no key yet.
+        let wait = self.waits.begin(WaitsFor::Join, None);
         let busy = self.busy.raise();
         self.tasks.retain(|task| !task.is_finished());
         self.tasks.push(tokio::spawn(
             async move {
+                let _wait = wait;
                 let why = reason.as_ref();
                 let of = (&client, &keys, &read_only);
                 let joined = links::join_told(of, &href, why, &stop, joins.as_ref());
@@ -5572,10 +5587,12 @@ impl Actor {
         let client = self.client.clone();
         let keys = self.keys.clone();
         let joins = self.sharing.own_joins();
+        let wait = self.waits.begin(WaitsFor::Join, Some(room));
         let busy = self.busy.raise();
         self.tasks.retain(|task| !task.is_finished());
         self.tasks.push(tokio::spawn(
             async move {
+                let _wait = wait;
                 let id = keys.room_id(room);
                 let join = room_membership::rejoin(&client, &keys, room, done);
                 Box::pin(history_share::joining(joins, id, join)).await;
@@ -5598,10 +5615,12 @@ impl Actor {
                 return;
             }
         };
+        let wait = self.waits.begin(WaitsFor::Join, None);
         let busy = self.busy.raise();
         self.tasks.retain(|task| !task.is_finished());
         self.tasks.push(tokio::spawn(
             async move {
+                let _wait = wait;
                 let _answered = done.send(join.await);
                 drop(busy);
             }
@@ -6007,12 +6026,23 @@ impl Actor {
 
     async fn enable_recovery(&mut self) -> RecoveryOutcome {
         self.may_begin(RecoveryAct::SetUp).await?;
-        self.client
-            .encryption()
-            .recovery()
-            .enable()
-            .wait_for_backups_to_upload()
-            .await
+        let recovery = self.client.encryption().recovery();
+        let enable = recovery.enable().wait_for_backups_to_upload();
+        let mut progress = std::pin::pin!(enable.subscribe_to_progress());
+        let mut enable = std::pin::pin!(enable.into_future());
+        let enabled = loop {
+            tokio::select! {
+                enabled = &mut enable => break enabled,
+                // Of the rest the last one holds the recovery key.
+                Some(now) = progress.next() => {
+                    if let Ok(EnableProgress::BackingUp(counts)) = &now {
+                        let (saved, all) = (counts.backed_up, counts.total);
+                        let _gone = self.events.send(AccountEvent::KeysSaved { saved, all });
+                    }
+                }
+            }
+        };
+        enabled
             .map(crypto::recovery_key)
             .map_err(CryptoError::at("recovery setup"))
     }
@@ -6473,7 +6503,7 @@ impl Actor {
     fn fill_first(&mut self, room: RoomKey, opened: Arc<Timeline>) -> oneshot::Receiver<()> {
         let (filled, fills) = oneshot::channel();
         let busy = self.busy.raise();
-        let load = self.loads.begin();
+        let load = self.loads.begin(WaitsFor::Messages, room);
         self.beside(async move {
             let _load = load;
             let older = fill(room, &opened).await;
@@ -6524,7 +6554,7 @@ impl Actor {
         };
         let timeline = Arc::clone(&open.timeline);
         let busy = self.busy.raise();
-        let load = self.loads.begin();
+        let load = self.loads.begin(WaitsFor::Messages, room);
         self.tasks.retain(|task| !task.is_finished());
         self.tasks.push(tokio::spawn(
             async move {
@@ -6629,7 +6659,7 @@ impl Actor {
         };
         let keys = self.keys.clone();
         let busy = self.busy.raise();
-        let load = self.loads.begin();
+        let load = self.loads.begin(WaitsFor::Messages, room);
         self.tasks.retain(|task| !task.is_finished());
         self.tasks.push(tokio::spawn(
             async move {
@@ -7026,7 +7056,8 @@ impl Actor {
     /// starts a queue: they answer that their messages may still go. One
     /// that is taking its message out gets [`STOP_WAITS`] for it, since the
     /// SDK may hold its queue for as long as a request lasts; past that its
-    /// caller hears nothing, which it takes as the same answer.
+    /// caller hears nothing, which it takes as the same answer. An upload
+    /// that is being taken back has as long.
     async fn switch_queues_off(&mut self) {
         self.held_watch.abort();
         let _ended = (&mut self.held_watch).await;
@@ -7038,6 +7069,7 @@ impl Actor {
                 let _ended = wait.await;
             }
         }
+        let _late = tokio::time::timeout_at(end, self.uploads.settle()).await;
         // For a wait that had found the account running just before the
         // signal, and started its queue just after the switch.
         self.client.send_queue().set_enabled(false).await;
@@ -8325,7 +8357,7 @@ impl Forward {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         while fills.try_join_next().is_some() {}
-        let load = self.loads.begin();
+        let load = self.loads.begin(WaitsFor::Messages, room);
         fills.spawn(
             async move {
                 let _load = load;
