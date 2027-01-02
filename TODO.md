@@ -1748,13 +1748,13 @@ What M6 built is under Done. What is left of the rules in
       stubs and pass on the proved bodies.
 
 - [ ] What the Manage view does not set yet
-      ([D471](docs/architecture.md#decision-records)): a room's
-      addresses, an upgrade to a newer room version, and the policy
-      lists and policy servers (MSC2313, MSC4284) many rooms moderate
-      with. Each is another client's work today. Outcome: each is a line
-      or a section of the view, through `kyubi_core::moderation` where
-      it can lock somebody out. Done when each is built with its tests
-      and checked live against the local homeserver.
+      ([D471](docs/architecture.md#decision-records)): an upgrade to a
+      newer room version, and the policy lists and policy servers
+      (MSC2313, MSC4284) many rooms moderate with. Each is another
+      client's work today. Outcome: each is a line or a section of the
+      view, through `kyubi_core::moderation` where it can lock somebody
+      out. Done when each is built with its tests and checked live
+      against the local homeserver.
 
 - [ ] A member list that misses a burst of others' changes (B410,
       [bug-ledger.md](docs/bug-ledger.md)). Sliding sync brings a room
@@ -3568,16 +3568,17 @@ What M6 built is under Done. What is left of the rules in
       when it stands in `kyubi-matrix`, fails on the frozen spec's stubs
       and passes on the proved bodies.
 
-- [ ] Prove and mutate the spec of changing a room's addresses,
-      component 210
-      ([verification.md](docs/verification.md#210-changing-a-rooms-addresses)).
-      It is specified since 2027-01-02, with stubs for bodies, and the
+- [ ] Mutate the spec of changing a room's addresses, component 210
+      ([verification.md](docs/verification.md#210-changing-a-rooms-addresses),
+      AD-1 to AD-11). It was audited (D89) and proved on 2027-01-02; the
       entry "Changing a room's addresses, not verified" of the
       [ledger](docs/verification-ledger.md) holds the plan of mutants.
-      Done when it is audited (D89) and proved, the mutation pass (D84)
-      has run with each survivor fixed or explained, and the owner has
-      read its top-level statements, since it is on the high-stakes list
-      of [the companion](docs/implementation/verus.md).
+      What remains is the independent mutation pass (D84), the property
+      test, which is the item above, and the owner's reading. Done when
+      the pass has run with each survivor fixed or explained, and the
+      owner has read the component's top-level statements, since it is
+      on the high-stakes list of
+      [the companion](docs/implementation/verus.md).
 
 - [ ] The property test of a message on one line
       ([verification.md](docs/verification.md#184-a-message-on-one-line),
@@ -7759,6 +7760,24 @@ to a verified rule begins with the verus-specifier.
       `tests/put_out.rs` and `tests/read_together.rs` of `kyubi-matrix`,
       the last with random accounts against a plain model; and the rules
       HN, IB-42 to IB-45, IN-1 to IN-3 and RR-17 to RR-20, verified.
+
+- [x] A room's addresses in "Manage room"
+      ([D1265](docs/architecture.md#decision-records)). Done 2027-01-02:
+      added, made the main one, listed, left unlisted and taken away, in
+      view tests and against a mock homeserver. Live against the local
+      homeserver: three were added, the main one was freed after its
+      question, and one that leads to another room was refused before
+      anything was sent.
+
+- [x] Audit and prove the spec of changing a room's addresses (AD-1 to
+      AD-11 of component 210,
+      [D1265](docs/architecture.md#decision-records)), done 2027-01-02.
+      The audit (D89) found no contradiction, and its three doubts are
+      kept as specified. Both bodies are proved against the frozen
+      clauses, with no assumption. Evidence: the entry "Changing a
+      room's addresses, verified" of the
+      [ledger](docs/verification-ledger.md). The mutation pass, the
+      property test and the owner's reading are open items.
 
 - [x] The property tests of one run at a time and of the network map's
       member lists, components 211 and 212

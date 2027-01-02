@@ -392,8 +392,26 @@ pub fn step(held: &[Held], wanted: &[Wanted], agreed: &[u64]) -> (step: Step)
                 &&& !agreed@.contains(wanted@[i].address)
             },
 {
-    let _ = (held, wanted, agreed);
-    Step::Ask(Vec::new())
+    proof {
+        lemma_ad6_when_the_user_is_asked(held@, wanted@, agreed@);
+    }
+    let new_main = new_main(wanted);
+    let free = gather(held, wanted, new_main, Goes::Free, Vec::new());
+    if !all_agreed(free.as_slice(), agreed) {
+        return Step::Ask(free);
+    }
+    let create = gather(held, wanted, new_main, Goes::Create, Vec::new());
+    let main_now = main_now(held);
+    let listed_now = listed_now(held);
+    let main = main_then(main_now, wanted, new_main);
+    let stay = stay_with_main(main_now, listed_now.as_slice(), wanted, new_main, main);
+    let others = gather(held, wanted, new_main, Goes::List, stay);
+    let event = if main == main_now && same(others.as_slice(), listed_now.as_slice()) {
+        None
+    } else {
+        Some(Event { main, others })
+    };
+    Step::Do(Plan { create, event, free })
 }
 
 /// Says what an address is to be that the user adds, beside what they want of
@@ -416,8 +434,370 @@ pub fn stands_when_added(held: &[Held], wanted: &[Wanted]) -> (stands: Stands)
         wanted@.len() == 0 ==> (stands is Listed <==> exists|k: int|
             0 <= k < held@.len() && (#[trigger] held@[k]).main),
 {
-    let _ = (held, wanted);
-    Stands::Listed
+    proof {
+        lemma_ad10_without_a_main_one(held@, wanted@);
+    }
+    if main_then(main_now(held), wanted, new_main(wanted)).is_none() {
+        Stands::Main
+    } else {
+        Stands::Listed
+    }
+}
+
+/// [`Part`] outside the specification.
+#[derive(Clone, Copy)]
+enum Goes {
+    /// [`Part::Create`].
+    Create,
+    /// [`Part::List`].
+    List,
+    /// [`Part::Free`].
+    Free,
+}
+
+/// The part that is meant.
+spec fn spec_part(goes: Goes) -> Part {
+    match goes {
+        Goes::Create => Part::Create,
+        Goes::List => Part::List,
+        Goes::Free => Part::Free,
+    }
+}
+
+/// Whether a list has an address.
+fn holds(list: &[u64], address: u64) -> (holds: bool)
+    ensures
+        holds == list@.contains(address),
+{
+    let mut next: usize = 0;
+    while next < list.len()
+        invariant
+            next <= list@.len(),
+            forall|k: int| 0 <= k < next ==> (#[trigger] list@[k]) != address,
+        decreases list@.len() - next,
+    {
+        if list[next] == address {
+            return true;
+        }
+        next += 1;
+    }
+    false
+}
+
+/// Whether two lists are the same, place by place.
+fn same(one: &[u64], other: &[u64]) -> (same: bool)
+    ensures
+        same == (one@ == other@),
+{
+    if one.len() != other.len() {
+        return false;
+    }
+    let mut next: usize = 0;
+    while next < one.len()
+        invariant
+            next <= one@.len() == other@.len(),
+            forall|k: int| 0 <= k < next ==> (#[trigger] one@[k]) == other@[k],
+        decreases one@.len() - next,
+    {
+        if one[next] != other[next] {
+            return false;
+        }
+        next += 1;
+    }
+    assert(one@ =~= other@);
+    true
+}
+
+/// AD-6. Whether the user agreed to all that would be freed.
+fn all_agreed(free: &[u64], agreed: &[u64]) -> (all: bool)
+    ensures
+        all == spec_agreed(free@, agreed@),
+{
+    let mut next: usize = 0;
+    while next < free.len()
+        invariant
+            next <= free@.len(),
+            forall|k: int| 0 <= k < next ==> agreed@.contains(#[trigger] free@[k]),
+        decreases free@.len() - next,
+    {
+        if !holds(agreed, free[next]) {
+            return false;
+        }
+        next += 1;
+    }
+    true
+}
+
+/// One more address in a list, which has it once.
+fn add(list: Vec<u64>, address: u64) -> (more: Vec<u64>)
+    ensures
+        more@ == spec_add(list@, address),
+{
+    let mut more = list;
+    if !holds(more.as_slice(), address) {
+        more.push(address);
+    }
+    more
+}
+
+/// Whether the homeserver's directory leads an address to the room now.
+fn is_here(held: &[Held], address: u64) -> (here: bool)
+    ensures
+        here == spec_here(held@, address),
+{
+    let mut next: usize = 0;
+    while next < held.len()
+        invariant
+            next <= held@.len(),
+            forall|k: int|
+                0 <= k < next ==> !((#[trigger] held@[k]).address == address && held@[k].here),
+        decreases held@.len() - next,
+    {
+        if held[next].address == address && held[next].here {
+            return true;
+        }
+        next += 1;
+    }
+    false
+}
+
+/// The main address in the room's event now.
+fn main_now(held: &[Held]) -> (main: Option<u64>)
+    ensures
+        main == spec_main_now(held@),
+{
+    let mut main: Option<u64> = None;
+    let mut next: usize = 0;
+    while next < held.len()
+        invariant
+            next <= held@.len(),
+            main == spec_main_now(held@.take(next as int)),
+        decreases held@.len() - next,
+    {
+        proof {
+            assert(held@.take(next + 1).drop_last() =~= held@.take(next as int));
+        }
+        if main.is_none() && held[next].main {
+            main = Some(held[next].address);
+        }
+        next += 1;
+    }
+    assert(held@.take(next as int) =~= held@);
+    main
+}
+
+/// The other addresses in the room's event now.
+fn listed_now(held: &[Held]) -> (listed: Vec<u64>)
+    ensures
+        listed@ == spec_listed_now(held@),
+{
+    let mut listed: Vec<u64> = Vec::new();
+    let mut next: usize = 0;
+    while next < held.len()
+        invariant
+            next <= held@.len(),
+            listed@ == spec_listed_now(held@.take(next as int)),
+        decreases held@.len() - next,
+    {
+        proof {
+            assert(held@.take(next + 1).drop_last() =~= held@.take(next as int));
+        }
+        if held[next].listed {
+            listed = add(listed, held[next].address);
+        }
+        next += 1;
+    }
+    assert(held@.take(next as int) =~= held@);
+    listed
+}
+
+/// What the user said last of an address.
+fn word(wanted: &[Wanted], address: u64) -> (word: Option<Wanted>)
+    ensures
+        word == spec_word(wanted@, address),
+{
+    let mut word: Option<Wanted> = None;
+    let mut next: usize = 0;
+    while next < wanted.len()
+        invariant
+            next <= wanted@.len(),
+            word == spec_word(wanted@.take(next as int), address),
+        decreases wanted@.len() - next,
+    {
+        proof {
+            assert(wanted@.take(next + 1).drop_last() =~= wanted@.take(next as int));
+        }
+        if wanted[next].address == address {
+            word = Some(wanted[next]);
+        }
+        next += 1;
+    }
+    assert(wanted@.take(next as int) =~= wanted@);
+    word
+}
+
+/// AD-2. The main address that the user wants.
+fn new_main(wanted: &[Wanted]) -> (main: Option<u64>)
+    ensures
+        main == spec_new_main(wanted@, wanted@.len()),
+{
+    let mut main: Option<u64> = None;
+    let mut next: usize = 0;
+    while next < wanted.len()
+        invariant
+            next <= wanted@.len(),
+            main == spec_new_main(wanted@, next as nat),
+        decreases wanted@.len() - next,
+    {
+        let address = wanted[next].address;
+        if matches!(word(wanted, address), Some(Wanted { stands: Stands::Main, .. })) {
+            main = Some(address);
+        }
+        next += 1;
+    }
+    main
+}
+
+/// AD-2. What an address is to be, with `new_main` at hand.
+fn stands(wanted: &[Wanted], new_main: Option<u64>, address: u64) -> (stands: Option<Stands>)
+    requires
+        new_main == spec_new_main(wanted@, wanted@.len()),
+    ensures
+        stands == spec_stands(wanted@, address),
+{
+    match word(wanted, address) {
+        Some(last) => if matches!(last.stands, Stands::Main) && new_main != Some(address) {
+            Some(Stands::Listed)
+        } else {
+            Some(last.stands)
+        },
+        None => None,
+    }
+}
+
+/// AD-3. Whether an address is to be in no list.
+fn leaves(wanted: &[Wanted], new_main: Option<u64>, address: u64) -> (leaves: bool)
+    requires
+        new_main == spec_new_main(wanted@, wanted@.len()),
+    ensures
+        leaves == spec_leaves(wanted@, address),
+{
+    matches!(stands(wanted, new_main, address), Some(Stands::Unlisted | Stands::Gone))
+}
+
+/// AD-2. The main address afterwards.
+fn main_then(main: Option<u64>, wanted: &[Wanted], new_main: Option<u64>) -> (then: Option<u64>)
+    requires
+        new_main == spec_new_main(wanted@, wanted@.len()),
+    ensures
+        then == spec_main_then(main, wanted@),
+{
+    match (new_main, main) {
+        (Some(new), _) => Some(new),
+        (None, Some(old)) => if word(wanted, old).is_none() {
+            Some(old)
+        } else {
+            None
+        },
+        (None, None) => None,
+    }
+}
+
+/// AD-1, AD-3 and AD-5. Whether an address is one of a part's.
+fn goes_there(
+    held: &[Held],
+    wanted: &[Wanted],
+    new_main: Option<u64>,
+    goes: Goes,
+    address: u64,
+) -> (there: bool)
+    requires
+        new_main == spec_new_main(wanted@, wanted@.len()),
+    ensures
+        there == spec_goes(held@, wanted@, spec_part(goes), address),
+{
+    match word(wanted, address) {
+        Some(last) => match goes {
+            Goes::Create => last.own && !matches!(last.stands, Stands::Gone) && !is_here(
+                held,
+                address,
+            ),
+            Goes::List => matches!(stands(wanted, new_main, address), Some(Stands::Listed)),
+            Goes::Free => last.own && matches!(last.stands, Stands::Gone) && is_here(held, address),
+        },
+        None => false,
+    }
+}
+
+/// The addresses of a part, after those that are in the list already.
+fn gather(
+    held: &[Held],
+    wanted: &[Wanted],
+    new_main: Option<u64>,
+    goes: Goes,
+    start: Vec<u64>,
+) -> (list: Vec<u64>)
+    requires
+        new_main == spec_new_main(wanted@, wanted@.len()),
+    ensures
+        list@ == spec_gather(held@, wanted@, spec_part(goes), start@, wanted@.len()),
+{
+    let ghost first = start@;
+    let mut list = start;
+    let mut next: usize = 0;
+    while next < wanted.len()
+        invariant
+            next <= wanted@.len(),
+            new_main == spec_new_main(wanted@, wanted@.len()),
+            list@ == spec_gather(held@, wanted@, spec_part(goes), first, next as nat),
+        decreases wanted@.len() - next,
+    {
+        let address = wanted[next].address;
+        if goes_there(held, wanted, new_main, goes, address) {
+            list = add(list, address);
+        }
+        next += 1;
+    }
+    list
+}
+
+/// AD-3. What stays of the list, and after it the main address that is it no
+/// longer, unless it leaves too. `main` is the main address afterwards.
+fn stay_with_main(
+    main_now: Option<u64>,
+    listed: &[u64],
+    wanted: &[Wanted],
+    new_main: Option<u64>,
+    main: Option<u64>,
+) -> (stay: Vec<u64>)
+    requires
+        new_main == spec_new_main(wanted@, wanted@.len()),
+        main == spec_main_then(main_now, wanted@),
+    ensures
+        stay@ == spec_stay_with_main(Shown { main: main_now, others: listed@ }, wanted@),
+{
+    let mut stay: Vec<u64> = Vec::new();
+    let mut next: usize = 0;
+    while next < listed.len()
+        invariant
+            next <= listed@.len(),
+            new_main == spec_new_main(wanted@, wanted@.len()),
+            stay@ == spec_stay(listed@.take(next as int), wanted@),
+        decreases listed@.len() - next,
+    {
+        proof {
+            assert(listed@.take(next + 1).drop_last() =~= listed@.take(next as int));
+        }
+        if !leaves(wanted, new_main, listed[next]) {
+            stay.push(listed[next]);
+        }
+        next += 1;
+    }
+    assert(listed@.take(next as int) =~= listed@);
+    match main_now {
+        Some(old) if main != Some(old) && !leaves(wanted, new_main, old) => add(stay, old),
+        _ => stay,
+    }
 }
 
 // What the recursive functions come to, place by place. For the proofs below

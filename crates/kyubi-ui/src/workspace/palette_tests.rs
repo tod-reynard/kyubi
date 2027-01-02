@@ -376,6 +376,7 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("manage::Edit", &[]),
     ("manage::LeaveField", &[]),
     ("manage::SetNumber", &[]),
+    ("manage::AddAddress", &[]),
     ("manage::ShutOut", &[]),
     ("manage::LetIn", &[]),
     ("manage::Confirm", &[]),

@@ -1881,6 +1881,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         const ASKING: &str = "Manage && manage_asking && !Input";
         const SAVING: &str = "Manage && manage_saving && !Input";
         const TOPIC: &str = "ManageTopic > Input";
+        const ADDRESS: &str = "ManageAddress > Input";
         const ENTRY: &str = "ManageEntry > Input";
         const NUMBER: &str = "ManageNumber > Input";
         const NAME: &str = "ManageField > Input";
@@ -1913,11 +1914,12 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             all("escape", manage::Cancel, SAVING),
             bare("p", tasks::TogglePause::default(), SAVING),
             all("enter", manage::LeaveField, NAME),
+            all("enter", manage::AddAddress, ADDRESS),
             all("enter", manage::ShutOut, ENTRY),
             all("secondary-enter", manage::LetIn, ENTRY),
             all("enter", manage::SetNumber, NUMBER),
         ]);
-        rows.extend([NAME, TOPIC, ENTRY, NUMBER].map(|field| {
+        rows.extend([NAME, TOPIC, ADDRESS, ENTRY, NUMBER].map(|field| {
             // In a field `escape` goes back to the lines.
             all("escape", manage::LeaveField, field)
         }));

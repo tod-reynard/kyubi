@@ -1929,7 +1929,7 @@ pub(crate) const ROWS: &[Row] = &[
         ROOM,
         IN_MANAGE,
         "manage::TakeOff",
-        "Keep the selected server out, or take the entry or the picture off",
+        "Take the selected address, entry or picture away, or keep the server out",
     ),
     one(
         ROOM,

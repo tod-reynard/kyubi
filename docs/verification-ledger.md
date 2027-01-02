@@ -94864,69 +94864,6 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Notes**: the specifier's hint, an `assert` with an `exists`, did not
   carry the proof in either of the two forms above.
 
-### 2027-01-02, No video stands before a slow card (VP-17, VP-25, VP-29), verified
-
-- **Component and properties**: 168, the playing process, in
-  `kyubi-core::playing::clock`: `silent_until` (VP-29) lost its rule for
-  a file of which more may come, and `goes_silent` (VP-17) and with it
-  `is_short` (VP-25) got a clause for a file that went on in silence
-  already. For B1683 and B1870.
-
-- **Kind**: core (`kyubi-core`).
-
-- **Versions**: Verus `0.2026.11.22.1ce6a59`,
-  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
-
-- **Model and effort**: specification, bodies, proofs and shell by
-  `claude-opus-5-6` (Claude Code harness, a cloud container), at a
-  reasoning-effort setting of 8, in one session. The roles of D71 were
-  not split.
-
-- **Size**: two exec functions changed, one specification function and
-  two lemmas new, about 80 lines.
-
-- **Effort**: `playing::clock` alone in a file, 55 verified, 0 errors,
-  at the first run of each of the two changes, in 3 s.
-
-- **Exec bugs a failed proof exposed**: none. Both bugs were in the
-  specification.
-
-- **Second statements**: the literal clauses of `silent_until` and
-  `goes_silent`, `lemma_vp29_it_never_stands_before_a_picture`,
-  `lemma_vp29_large_pictures_in_values`, and a case more in
-  `lemma_vp25_loading_in_cases`.
-
-- **Mutants**: three slips in the bodies (the delay left out, the
-  picture's moment rounded down, the new clause left out) and five
-  misreadings, in the body and the specification together (those three,
-  no picture needed after the first silence, any picture enough for the
-  first). Verus rejected all eight.
-
-- **Second check**: `kyubi-player`'s
-  `large_pictures_never_stand_before_a_slow_card`, over sound to the
-  end, that ends early and that pauses, and four delays;
-  `a_very_large_video_ends_with_a_slow_card` through the real program.
-  Each rule was put back for a run, and the tests failed.
-
-- **Human help**: none.
-
-- **Trusted assumptions added**: none.
-
-- **Spec review**: `verus-auditor` (Claude Opus 5.6), 2027-01-02, twice,
-  with a model of the shell's `fill`. Of the first change: a card that
-  is more than half a second behind loses the sound of a large video to
-  its end, which the reading said too mildly (reworded, and a `TODO.md`
-  item); a file without sound went slower than time (B1870, repaired);
-  and a lemma's text promised more than it proves (narrowed). Of the
-  second: the first silence still waits for as many pictures as may wait
-  (B1871, open in `TODO.md`), and the new clause relies on the process
-  to give sound before its pictures (written down as a reading).
-
-- **Left unverified**: that the shell passes the delay it then gives
-  `Clock::heard`, the last picture that waits, and `silent` only until
-  sound comes or the file jumps; and that the process gives sound half a
-  second ahead.
-
 ### 2027-01-02, Changing a room's addresses, not verified
 
 - **Component and properties**:
@@ -95043,3 +94980,153 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `spec_listed_now(held.take(i))`; the lists are those of one helper, by
   `Part`. `PartialEq` of a `Vec` says nothing in Verus without a lemma,
   so the two lists are best compared place by place.
+
+### 2027-01-02, Changing a room's addresses, verified
+
+- **Component and properties**:
+  [210. Changing a room's addresses](verification.md#210-changing-a-rooms-addresses),
+  AD-1 to AD-11, in `kyubi-core::addresses`: the two bodies, `step` and
+  `stands_when_added`, against the specification frozen in `f2246af6`
+  (entry "Changing a room's addresses, not verified"). All eleven
+  proved. No clause, specification function or lemma changed.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as its
+  entry says. The proof, `claude-opus-5-6`, as the verus-prover, a
+  subagent of the session that builds the shell (Claude Code harness,
+  cloud container), at a reasoning-effort setting of 8. Nothing went
+  back to the specifier and no other model took over.
+
+- **Size**: 280 exec lines, types and signatures included, and 1,612
+  proof lines (spec, lemmas, clauses, invariants and hints), ratio 5.8;
+  non-blank lines without comments, counted by a script. Nearly all of
+  the proof lines are the specifier's. New are 15 private functions, one
+  for each specification function that `step` needs, a private enum that
+  names a `Part` outside the specification, and one private
+  specification function between the two.
+
+- **Effort**: one session. The bodies are plain loops that carry the
+  specification function over the first entries, and they verified at
+  their first complete run. Runs of Verus in the container:
+  - The `verus` binary on the module alone, as a crate of its own, under
+    5 s each. The first stopped before any proof: a function was called
+    `has`, and `!has(` is read as Verus's operator `!has`. Renamed, 76
+    verified, 0 errors; the same after two `if`s were put into one each.
+  - Eleven more of the same, each without one `assert`, `proof` block or
+    lemma call of the bodies. Each failed, so all of them stay.
+  - The same with `--no-cheating`: 76 verified, 0 errors.
+  - `cargo verus focus -p kyubi-core -- --verify-only-module addresses`,
+    3 min 14 s with the build: 76 verified, 0 errors.
+  - `just verus kyubi-core` (`--no-cheating`, the whole crate) was
+    stopped after 9 min 50 s, before it gave a result. So the crate's
+    gate has not been run on these bodies.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as in the specifier's entry.
+
+- **Mutants**: planned, not run by the prover (D84). The plan is in the
+  specifier's entry, and the independent pass is still owed.
+
+- **Second check**: missing: the row "Changing a room's addresses" in
+  verification.md's *Property tests in the shell*, an item in
+  [TODO.md](../TODO.md).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: a fresh verus-auditor audited the frozen spec on
+  2027-01-02 (D89). It found no contradiction and had three doubts, all
+  kept as specified:
+  1. An old main address that the directory no longer knows is listed
+     when another takes over, and a homeserver may refuse that event.
+     Kept: the homeserver's answer is shown, and the user can take the
+     address away. For an address of another server nobody here knows
+     whether it leads to the room.
+  2. *Not listed* makes an address of the account's homeserver that the
+     directory does not hold. Kept: it is meant for a new one, and the
+     page offers it only for an address that is new or held.
+  3. Wishes are read as a net result. Kept: the page draws what `step`
+     says, so it shows the same.
+
+  The prover noticed no gap. On the high-stakes list with AD-5 and AD-6;
+  the owner has not read its top-level statements.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what the shell supplies and what section 210
+  lists under *Not proved*.
+
+- **Notes**: as the specifier's entry says, the two lists are compared
+  place by place, since `PartialEq` of a `Vec` says nothing in Verus
+  without a lemma.
+
+### 2027-01-02, No video stands before a slow card (VP-17, VP-25, VP-29), verified
+
+- **Component and properties**: 168, the playing process, in
+  `kyubi-core::playing::clock`: `silent_until` (VP-29) lost its rule for
+  a file of which more may come, and `goes_silent` (VP-17) and with it
+  `is_short` (VP-25) got a clause for a file that went on in silence
+  already. For B1683 and B1870.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: specification, bodies, proofs and shell by
+  `claude-opus-5-6` (Claude Code harness, a cloud container), at a
+  reasoning-effort setting of 8, in one session. The roles of D71 were
+  not split.
+
+- **Size**: two exec functions changed, one specification function and
+  two lemmas new, about 80 lines.
+
+- **Effort**: `playing::clock` alone in a file, 55 verified, 0 errors,
+  at the first run of each of the two changes, in 3 s.
+
+- **Exec bugs a failed proof exposed**: none. Both bugs were in the
+  specification.
+
+- **Second statements**: the literal clauses of `silent_until` and
+  `goes_silent`, `lemma_vp29_it_never_stands_before_a_picture`,
+  `lemma_vp29_large_pictures_in_values`, and a case more in
+  `lemma_vp25_loading_in_cases`.
+
+- **Mutants**: three slips in the bodies (the delay left out, the
+  picture's moment rounded down, the new clause left out) and five
+  misreadings, in the body and the specification together (those three,
+  no picture needed after the first silence, any picture enough for the
+  first). Verus rejected all eight.
+
+- **Second check**: `kyubi-player`'s
+  `large_pictures_never_stand_before_a_slow_card`, over sound to the
+  end, that ends early and that pauses, and four delays;
+  `a_very_large_video_ends_with_a_slow_card` through the real program.
+  Each rule was put back for a run, and the tests failed.
+
+- **Human help**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: `verus-auditor` (Claude Opus 5.6), 2027-01-02, twice,
+  with a model of the shell's `fill`. Of the first change: a card that
+  is more than half a second behind loses the sound of a large video to
+  its end, which the reading said too mildly (reworded, and a `TODO.md`
+  item); a file without sound went slower than time (B1870, repaired);
+  and a lemma's text promised more than it proves (narrowed). Of the
+  second: the first silence still waits for as many pictures as may wait
+  (B1871, open in `TODO.md`), and the new clause relies on the process
+  to give sound before its pictures (written down as a reading).
+
+- **Left unverified**: that the shell passes the delay it then gives
+  `Clock::heard`, the last picture that waits, and `silent` only until
+  sound comes or the file jumps; and that the process gives sound half a
+  second ahead.

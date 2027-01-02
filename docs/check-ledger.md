@@ -13293,6 +13293,20 @@ Backfilled on 2026-12-19 (issue 2).
   workspace runs on Windows before the landing is asked for again.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
+### 2027-01-02, a view test on the buttons of an address, found a bug
+
+- **Check**: `addresses_work_by_mouse`, new with D1265, on a cloud
+  machine.
+- **Change under test**: a room's addresses in the Manage view (D1265).
+- **What failed**: after a click on "Take away" beside an address its
+  value was the old one.
+- **Cause**: the button ran `manage::TakeOff`, which is about the
+  selected line, and the click selects its line only afterwards. So it
+  took another address away. It names its line now.
+- **Bug**: in code of the same hour, mended before its first commit.
+- **Follow-up**: this entry's commit.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
 ### 2027-01-02, `only_tasks_steers_a_job` on a landing of four features, slip
 
 - **Check**: `kyubi-e2e`'s `inventory` test in CI's run on `ci/landing`,
