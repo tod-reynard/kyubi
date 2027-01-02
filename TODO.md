@@ -6414,8 +6414,6 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       way to run a job, the settings of what is listed, and two checks
       for what goes past it. *Left:*
 
-      - a file that is fetched for a new copy of it, which only its
-        review shows (`copy_instead`);
       - `Command::pace` (D1364), which is written and lands by itself.
 
       *Done when:* no command says `Pace::NotYet`, and each kind of work

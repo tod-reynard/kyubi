@@ -2559,7 +2559,9 @@ bottom dock, and the button in the [status bar](#the-status-bar) or
   is joined ([D1367](architecture.md#decision-records)).
 - **The check of the account's older photos** is listed in the same way,
   with how many are left to download, and can be cancelled. A file that
-  is fetched to be forwarded can too, and then no review opens.
+  is fetched to be forwarded can too, and then no review opens. One that
+  is fetched for a new copy of it ends with its review, and a cancel
+  leaves the review open with the file as it is.
 - **Leaving a space with its rooms** is one task, whose steps are the
   rooms and then the space. A room that could not be left does not stop
   the others.
