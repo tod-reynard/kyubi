@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 92;
+pub const PROTOCOL_VERSION: u32 = 93;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -1459,10 +1459,10 @@ pub enum PanelModel {
         /// Their devices, as the account knows them.
         devices: Vec<PersonDeviceSnapshot>,
         /// Whether the account blocks them with all their devices, those they
-        /// add later too; none where that is not known (protocol 92).
+        /// add later too; none where that is not known (protocol 93).
         blocked: Option<bool>,
         /// What `person::BlockPerson` does: `block` or `unblock` (protocol
-        /// 92).
+        /// 93).
         block_button: Option<String>,
         /// Whether the account keeps the list of devices up to date.
         devices_followed: bool,
@@ -3197,10 +3197,10 @@ pub struct IdentitySnapshot {
     pub people: usize,
     /// Whether nothing encrypted is sent into the room meanwhile.
     pub holds: bool,
-    /// How many of them `timeline::BlockIdentity` covers (protocol 92).
+    /// How many of them `timeline::BlockIdentity` covers (protocol 93).
     pub blockable: usize,
     /// The question before they are blocked, while it waits, or a length
-    /// marker (protocol 92).
+    /// marker (protocol 93).
     pub asks: Option<String>,
 }
 
@@ -3272,7 +3272,7 @@ pub struct BlockFailedSnapshot {
 }
 
 /// A person view's question about a device (protocol 65), or about all of
-/// them (protocol 92).
+/// them (protocol 93).
 #[derive(Serialize, Deserialize, schemars::JsonSchema)]
 pub struct BlockAskSnapshot {
     /// `device:<k>`; none where it is about all devices of the person.

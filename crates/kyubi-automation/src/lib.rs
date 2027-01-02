@@ -3954,7 +3954,7 @@ mod reveal {
 
     #[test]
     fn a_question_about_a_block_is_shown_only_under_a_permit_for_text() {
-        let identity = IdentitySnap {
+        let identity = kyubi_ui::snapshot::IdentitySnap {
             change: "reset",
             people: 1,
             holds: false,
@@ -3963,7 +3963,7 @@ mod reveal {
         };
         let text = permit(&fixture(), &[], Reveal::SnapshotText);
         let asks = |clear| {
-            identity_snapshot(&identity, clear)
+            super::identity_snapshot(&identity, clear)
                 .asks
                 .expect("a question")
         };

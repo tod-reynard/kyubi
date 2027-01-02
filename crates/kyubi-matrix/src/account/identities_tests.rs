@@ -492,6 +492,7 @@ async fn a_block_that_comes_too_late_is_not_said_to_be_set() {
     }
     assert_eq!(rig.identities.blocks(pair.bob()).await, Some(false));
     assert!(!pair.bob_gets_nothing().await);
+    assert_eq!(rig.says().await, None);
 
     pair.bob_resets().await;
     let seen = rig.about_bob(IdentityChange::Reset, false).await;

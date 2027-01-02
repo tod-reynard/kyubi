@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 92,
+  "protocol_version": 93,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -2353,14 +2353,14 @@ expression: schema
                 }
               },
               "blocked": {
-                "description": "Whether the account blocks them with all their devices, those they\nadd later too; none where that is not known (protocol 92).",
+                "description": "Whether the account blocks them with all their devices, those they\nadd later too; none where that is not known (protocol 93).",
                 "type": [
                   "boolean",
                   "null"
                 ]
               },
               "block_button": {
-                "description": "What `person::BlockPerson` does: `block` or `unblock` (protocol\n92).",
+                "description": "What `person::BlockPerson` does: `block` or `unblock` (protocol\n93).",
                 "type": [
                   "string",
                   "null"
@@ -4355,13 +4355,13 @@ expression: schema
             "type": "boolean"
           },
           "blockable": {
-            "description": "How many of them `timeline::BlockIdentity` covers (protocol 92).",
+            "description": "How many of them `timeline::BlockIdentity` covers (protocol 93).",
             "type": "integer",
             "format": "uint",
             "minimum": 0
           },
           "asks": {
-            "description": "The question before they are blocked, while it waits, or a length\nmarker (protocol 92).",
+            "description": "The question before they are blocked, while it waits, or a length\nmarker (protocol 93).",
             "type": [
               "string",
               "null"
@@ -5911,7 +5911,7 @@ expression: schema
         ]
       },
       "BlockAskSnapshot": {
-        "description": "A person view's question about a device (protocol 65), or about all of\nthem (protocol 92).",
+        "description": "A person view's question about a device (protocol 65), or about all of\nthem (protocol 93).",
         "type": "object",
         "properties": {
           "device": {

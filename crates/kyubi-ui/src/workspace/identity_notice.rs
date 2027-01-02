@@ -530,12 +530,16 @@ impl Workspace {
             )
             // While the question waits it alone has buttons.
             .when(answers, |bar| {
-                bar.children(verify).children(block).child(
-                    // Whoever is writing goes on writing.
-                    div()
-                        .flex_none()
-                        .on_mouse_down(MouseButton::Left, questions::keep_focus)
-                        .child(accept),
+                // The buttons go to the next line together.
+                let buttons = div().flex().flex_wrap().gap(scaled(8.)).max_w_full();
+                bar.child(
+                    buttons.children(verify).children(block).child(
+                        // Whoever is writing goes on writing.
+                        div()
+                            .flex_none()
+                            .on_mouse_down(MouseButton::Left, questions::keep_focus)
+                            .child(accept),
+                    ),
                 )
             });
         Some(
