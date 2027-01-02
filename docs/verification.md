@@ -62363,8 +62363,14 @@ for the question):
   where it names no room that can be found.
 - `people` has an entry for each creator of the room, whether they are
   in it or not, and for each other member who has the level; more of
-  them do no harm. `others` counts those who have joined the room,
-  without the account.
+  them do no harm. Past 100 it has only the creators first and then the
+  others in the order of their keys, the same ones each time: where the
+  level is 0 everybody has it, and nobody picks from thousands. `others`
+  counts those who have joined the room, without the account.
+- For the second call, after the yes, the level, the join rule, whether
+  the room is encrypted, the mark and the members are read from the
+  homeserver, in one turn of the account with the request: no sync may
+  have brought yet what somebody else just changed.
 - `encrypted` is true also where it is not known.
 - After `Ask` the shell shows the question, and hands the same one in
   when the user says yes, with the same wish and with the facts as they

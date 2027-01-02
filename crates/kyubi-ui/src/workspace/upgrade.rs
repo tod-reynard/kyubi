@@ -406,6 +406,10 @@ fn listed(answer: &UpgradeAnswer) -> (Item, Option<String>) {
         ),
         UpgradeAnswer::Failed(failure) => (failed_item(*failure), Some(failure.to_string())),
         UpgradeAnswer::Invited(answer) => step_of(*answer),
+        UpgradeAnswer::Gone => (
+            Item::Refused,
+            Some("They are not in the old room any more".to_owned()),
+        ),
     }
 }
 
@@ -427,7 +431,9 @@ impl Came {
             UpgradeAnswer::Replaced(room) => self.new = Some(*room),
             UpgradeAnswer::Changed => self.changed = true,
             UpgradeAnswer::Placed => {}
-            UpgradeAnswer::Invited(_) => self.people += usize::from(item != Item::Done),
+            UpgradeAnswer::Invited(_) | UpgradeAnswer::Gone => {
+                self.people += usize::from(item != Item::Done);
+            }
             _ => {
                 self.spaces += 1;
                 self.upgrade = why;
@@ -438,6 +444,9 @@ impl Came {
     /// What was not done, in whole sentences. `upgrades` says whether the
     /// room was to be replaced too.
     fn problems(&self, upgrades: bool) -> Vec<String> {
+        if self.changed {
+            return vec![CHANGED.to_owned()];
+        }
         if upgrades && self.new.is_none() {
             let why = self.upgrade.as_deref();
             let why = why.unwrap_or("The account was stopped before it was done");
@@ -460,8 +469,16 @@ impl Came {
     }
 }
 
+/// What was agreed to is not what would be done any more.
+const CHANGED: &str = "The room changed since you were asked, so nothing was done.";
+
 /// Over those who can be creators of the new room.
 const CREATORS: &str = "Creators beside you, whose power nobody can ever take away:";
+
+/// A room's name in a sentence, which anybody in it may have made long.
+fn shortened(name: &str) -> String {
+    plain_name(name).chars().take(80).collect()
+}
 
 /// What a label calls somebody.
 fn called(somebody: &Somebody) -> String {
@@ -664,6 +681,7 @@ impl Workspace {
             upgrade: Upgrade {
                 room,
                 agreed,
+                new_room: look.new_room,
                 spaces,
                 people: users,
             },
@@ -737,10 +755,8 @@ impl Workspace {
         if let Some((panel, at)) = found
             && came.changed
         {
-            // What was agreed to is not what would be done any more.
-            let note = "The room changed since you were asked, so nothing was done. Look at the \
-                        question again.";
-            self.look_at_upgrade(panel, at, Some(note.to_owned()), window, cx);
+            let note = format!("{CHANGED} Look at the question again.");
+            self.look_at_upgrade(panel, at, Some(note), window, cx);
         } else if problems.is_empty() {
             self.notice = Some(
                 if upgrades {
@@ -1024,9 +1040,15 @@ impl Workspace {
         let mut said = match upgrading.asks() {
             Some(Ok(agreed)) => sentences(&agreed.question, space),
             Some(Err(refusal)) => vec![format!("{}.", refusal_text(refusal))],
-            None if brings(look) => vec![format!(
-                "This {what} was replaced. What is chosen here is done for the new one."
-            )],
+            None if brings(look) => vec![match look.new_name.as_deref().map(shortened) {
+                Some(name) if !name.is_empty() => format!(
+                    "This {what} was replaced by \u{201c}{name}\u{201d}. What is chosen here is \
+                     done for that one."
+                ),
+                _ => format!(
+                    "This {what} was replaced. What is chosen here is done for the new one."
+                ),
+            }],
             None => vec!["Choose a version.".to_owned()],
         };
         let places = open_places(look).count();

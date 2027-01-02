@@ -14,6 +14,7 @@
 //! Without the request, in a room that somebody has replaced already, the same
 //! brings the others along.
 
+use std::collections::HashSet;
 use std::time::Duration;
 
 use kyubi_core::layout::AcctRef;
@@ -30,6 +31,7 @@ use matrix_sdk::ruma::api::client::discovery::get_capabilities::v3::{
 };
 use matrix_sdk::ruma::api::client::room::upgrade_room;
 use matrix_sdk::ruma::events::room::create::RoomCreateEventContent;
+use matrix_sdk::ruma::events::room::join_rules::JoinRule;
 use matrix_sdk::ruma::events::room::tombstone::RoomTombstoneEventContent;
 use matrix_sdk::ruma::events::space::parent::SpaceParentEventContent;
 use matrix_sdk::ruma::events::{
@@ -51,6 +53,7 @@ use super::room_admin::{joins, spaces_of};
 use super::rows::{Keys, RoomKey, UserKey};
 use super::space_edits::{self, SpaceEdit, SpaceEditError};
 use super::spaces::SpaceRef;
+use super::steer::GRACE;
 use crate::log_events;
 
 /// How long the homeserver may take to make the new room. One with a long list
@@ -58,7 +61,30 @@ use crate::log_events;
 const MAKING_WAITS: Duration = Duration::from_mins(10);
 
 /// How long the account's sync may take to bring the new room.
-const COMING_WAITS: Duration = Duration::from_mins(2);
+const COMING_WAITS: Duration = if cfg!(test) {
+    Duration::from_secs(2)
+} else {
+    Duration::from_mins(2)
+};
+
+/// How long to wait before each look at the old room after an answer was lost:
+/// the homeserver may still be at it.
+const MARK_AFTER: [Duration; 5] = if cfg!(test) {
+    [Duration::ZERO, MARK_TEST, MARK_TEST, MARK_TEST, MARK_TEST]
+} else {
+    [
+        Duration::ZERO,
+        Duration::from_secs(5),
+        Duration::from_secs(15),
+        Duration::from_secs(40),
+        Duration::from_mins(1),
+    ]
+};
+const MARK_TEST: Duration = Duration::from_millis(50);
+
+/// How many people are offered as creators at most: each has a box in the
+/// question, and where the level is 0 everybody would be one of them.
+const MOST_LEADERS: usize = 100;
 
 /// How long the change of a space's list may take.
 const PLACE_WAITS: Duration = Duration::from_mins(3);
@@ -128,6 +154,8 @@ pub struct Look {
     pub line: Line,
     /// The room that replaced it, where the account is in that.
     pub new_room: Option<RoomKey>,
+    /// That room's name, if it has one.
+    pub new_name: Option<String>,
     /// The versions to choose from, in the order they are shown.
     pub versions: Vec<OfferedVersion>,
     /// The one chosen at first, by its place in `versions`.
@@ -260,6 +288,8 @@ pub struct Upgrade {
     pub room: RoomKey,
     /// The upgrade, or `None` where the room is replaced already.
     pub agreed: Option<Agreed>,
+    /// The room that replaced it when the user was asked, where one had.
+    pub new_room: Option<RoomKey>,
     /// The spaces in which the new room takes the old one's place.
     pub spaces: Vec<RoomKey>,
     /// Who is invited to the new room.
@@ -285,6 +315,8 @@ pub enum UpgradeAnswer {
     NoPlace,
     /// What came of an invitation.
     Invited(Answer),
+    /// Somebody who is not in the old room any more was not invited.
+    Gone,
 }
 
 impl UpgradeAnswer {
@@ -303,6 +335,7 @@ impl UpgradeAnswer {
             Self::Placed => "placed",
             Self::NoPlace => "no_place",
             Self::Invited(answer) => answer.name(),
+            Self::Gone => "gone",
         }
     }
 }
@@ -529,6 +562,14 @@ fn with_people(
             }
         }
     }
+    // Those with a power that counts, in an order that stays. The core asks
+    // for no others, and nobody reads hundreds of names.
+    people.retain(|other| match other.power {
+        Power::Creator => true,
+        Power::Level(level) => level >= known.needed,
+    });
+    people.sort_unstable_by_key(|other| (other.power != Power::Creator, other.user));
+    people.truncate(MOST_LEADERS);
     known.people = people;
 }
 
@@ -563,6 +604,7 @@ pub(super) async fn look(
         }
         None => Vec::new(),
     };
+    let there: HashSet<OwnedUserId> = there.into_iter().map(|member| member.user).collect();
     let named = |user: &UserId, name: Option<String>| Somebody {
         user: keys.user(user),
         name,
@@ -571,7 +613,7 @@ pub(super) async fn look(
     let others: Vec<Somebody> = members
         .iter()
         .filter(|member| member.user != room.own_user_id())
-        .filter(|member| there.iter().all(|there| there.user != member.user))
+        .filter(|member| !there.contains(&member.user))
         .map(|member| named(&member.user, member.name.clone()))
         .collect();
     let mut leaders = Vec::new();
@@ -613,6 +655,10 @@ pub(super) async fn look(
     Ok(Box::new(Look {
         room: key,
         line: known.line(next.is_some()),
+        new_name: next
+            .as_ref()
+            .and_then(|next| next.cached_display_name())
+            .map(|name| name.to_string()),
         new_room: next.map(|next| keys.room(next.room_id())),
         versions,
         chosen,
@@ -660,7 +706,7 @@ impl With<'_> {
                     | UpgradeAnswer::Placed
                     | UpgradeAnswer::Invited(Answer::Done)
             );
-            if !matches!(answer, UpgradeAnswer::Invited(_)) {
+            if !matches!(answer, UpgradeAnswer::Invited(_) | UpgradeAnswer::Gone) {
                 log_events::ended!(
                     good, info | warn,
                     name: log_events::ACCOUNT_ROOM_UPGRADED,
@@ -673,6 +719,7 @@ impl With<'_> {
         let Upgrade {
             room,
             agreed,
+            new_room: asked_about,
             spaces,
             people,
         } = upgrade;
@@ -691,10 +738,11 @@ impl With<'_> {
             }
         } else {
             let old = room_of(self.client, self.keys, room).ok();
-            let Some(new) = old.and_then(|old| new_room(self.client, &old)) else {
-                for at in 0..spaces.len() + people.len() {
-                    say(at, UpgradeAnswer::Failed(Failure::UnknownRoom));
-                }
+            let new = old.and_then(|old| new_room(self.client, &old));
+            let same = |new: &Room| Some(self.keys.room(new.room_id())) == asked_about;
+            let Some(new) = new.filter(same) else {
+                // The yes was to another room, or to one that is none now.
+                say(0, UpgradeAnswer::Changed);
                 return Vec::new();
             };
             new.room_id().to_owned()
@@ -712,8 +760,12 @@ impl With<'_> {
             } else {
                 Failure::UnknownRoom
             };
-            for at in next..next + spaces.len() + people.len() {
+            for at in next..next + spaces.len() {
                 say(at, UpgradeAnswer::Failed(why));
+            }
+            let first = next + spaces.len();
+            for at in first..first + people.len() {
+                say(at, UpgradeAnswer::Invited(Answer::Failed(why)));
             }
             return Vec::new();
         }
@@ -728,10 +780,44 @@ impl With<'_> {
             say(next, answer);
             next += 1;
         }
+        if people.is_empty() {
+            return Vec::new();
+        }
+        // Somebody may have left, or been put out, since the user was asked.
+        let here = self.still_here(room, &stop).await;
+        let mut invited = Vec::new();
+        for (at, user) in people.into_iter().enumerate() {
+            match &here {
+                Ok(here) if here.contains(&user) => invited.push((next + at, user)),
+                Ok(_) => say(next + at, UpgradeAnswer::Gone),
+                Err(why) => say(next + at, UpgradeAnswer::Invited(Answer::Failed(*why))),
+            }
+        }
+        let (places, people): (Vec<usize>, Vec<UserKey>) = invited.into_iter().unzip();
         self.invite(&new, people, &stop.step(next), |at, answer| {
-            say(next + at, UpgradeAnswer::Invited(answer));
+            if let Some(place) = places.get(at) {
+                say(*place, UpgradeAnswer::Invited(answer));
+            }
         })
         .await
+    }
+
+    /// Who is in the old room now, as the homeserver has it.
+    async fn still_here(self, room: RoomKey, stop: &Stop) -> Result<HashSet<UserKey>, Failure> {
+        let old = room_of(self.client, self.keys, room)?;
+        let mut stop = stop.clone();
+        let members = stop
+            .within(COMING_WAITS, members_of(&old, RoomMemberships::JOIN))
+            .await;
+        let members = members.and_then(|members| members).map_err(|_unread| {
+            if stop.asked() {
+                Failure::Stopped
+            } else {
+                Failure::Unreadable
+            }
+        })?;
+        let here = members.iter().map(|member| self.keys.user(&member.user));
+        Ok(here.collect())
     }
 
     /// Has the homeserver make the new room, once the core has given its
@@ -750,9 +836,9 @@ impl With<'_> {
                 Ok(Sent::Paused) => {}
                 // It may have been done. The old room says so then.
                 Err(UpgradeAnswer::Failed(Failure::Unclear)) => {
-                    return match self.replaced_by(&old, &mut tries.stop).await {
-                        Ok(Some(new)) => Ok(new),
-                        _ => Err(UpgradeAnswer::Failed(Failure::Unclear)),
+                    return match self.was_done(&old, &mut tries.stop).await {
+                        Ok(new) => Ok(new),
+                        Err(_unknown) => Err(UpgradeAnswer::Failed(Failure::Unclear)),
                     };
                 }
                 Err(answer) => return Err(answer),
@@ -777,6 +863,17 @@ impl With<'_> {
             .await
             .map_err(failed)?;
         let mut known = known(self.client, self.keys, old, &standing).await;
+        // No sync may have brought yet what somebody else just changed.
+        let stop = &mut tries.stop;
+        let rules = state(self.client, old, StateEventType::RoomJoinRules, "", stop)
+            .await
+            .map_err(failed)?
+            .and_then(|rules| serde_json::from_value::<JoinRule>(Value::Object(rules)).ok());
+        known.join = joins(rules.as_ref());
+        known.encrypted |= state(self.client, old, StateEventType::RoomEncryption, "", stop)
+            .await
+            .map_err(failed)?
+            .is_some();
         known.replaced |= self
             .mark(old, &mut tries.stop)
             .await
@@ -841,6 +938,27 @@ impl With<'_> {
         stop: &mut Stop,
     ) -> Result<Option<Map<String, Value>>, Failure> {
         state(self.client, old, StateEventType::RoomTombstone, "", stop).await
+    }
+
+    /// The room that this account's request made, whose answer was lost:
+    /// the old room names it, and it names the old one and this account as
+    /// its creator. Somebody else can have marked the room meanwhile.
+    async fn was_done(self, old: &Room, stop: &mut Stop) -> Result<OwnedRoomId, Failure> {
+        for wait in MARK_AFTER {
+            stop.within(wait + GRACE, tokio::time::sleep(wait)).await?;
+            let Ok(Some(new)) = self.replaced_by(old, stop).await else {
+                continue;
+            };
+            let room = stop
+                .within(COMING_WAITS, self.client.await_room_remote_echo(&new))
+                .await?;
+            let before = room.predecessor_room().map(|before| before.room_id);
+            let creator = room.create_content().map(|create| create.creator);
+            let ours = before.as_deref() == Some(old.room_id())
+                && creator.as_deref() == Some(old.own_user_id());
+            return ours.then_some(new).ok_or(Failure::Unclear);
+        }
+        Err(Failure::Unclear)
     }
 
     /// The room that the homeserver says replaced `old`.
@@ -934,7 +1052,10 @@ impl With<'_> {
             ParentAsk::ChildOnly
         };
         let in_child = Some(in_child.facts(here()));
-        let permit = space_add_permit(space.0, &[editor], here(), key.0, in_child, ask)
+        let permit = |ask| space_add_permit(space.0, &[editor], here(), key.0, in_child, ask);
+        // Without the power in the new room it is in the list all the same.
+        let permit = permit(ask)
+            .or_else(|_refused| permit(ParentAsk::ChildOnly))
             .map_err(|_refused| Failure::NotAllowed)?;
         Ok(SpaceEdit::AddLike(permit, gone.clone()))
     }

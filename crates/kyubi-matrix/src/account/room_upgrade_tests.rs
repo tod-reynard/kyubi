@@ -19,7 +19,7 @@ use matrix_sdk::test_utils::wiremock::{Mock, Request, Respond, ResponseTemplate}
 use matrix_sdk_test::JoinedRoomBuilder;
 use serde_json::json;
 
-use super::super::moderation::stopper;
+use super::super::moderation::{Stopper, stopper};
 use super::*;
 use crate::storage::AcctId;
 
@@ -51,6 +51,11 @@ enum Upgrades {
     AnswerLost,
     /// The request is lost on the way.
     RequestLost,
+    /// The same, and somebody else says just then that the new room replaced
+    /// this one.
+    SomebodyElse,
+    /// It is done after the answer "I don't know".
+    Late,
 }
 
 #[derive(Default)]
@@ -62,6 +67,12 @@ struct Inner {
     upgrades: Upgrades,
     /// How many requests to upgrade are answered with a pause first.
     pauses: u32,
+    /// Whom to stop once a change of this kind was asked for.
+    stops: Option<(&'static str, Stopper)>,
+    /// Whether somebody else made the new room.
+    foreign: bool,
+    /// Who leaves the old room once the new one is made.
+    leaves: Option<&'static str>,
 }
 
 /// The homeserver.
@@ -93,11 +104,13 @@ impl Home {
     }
 
     fn events(&self, room: &str) -> Vec<Value> {
+        let foreign = self.with(|home| home.foreign);
         self.with(|home| {
             let held = home.state.iter().filter(|((at, ..), _)| at == room);
             held.enumerate()
                 .map(|(at, ((_, kind, key), content))| {
-                    let creator = if room == OLD { ADA } else { OWN };
+                    let ada = room == OLD || room == NEW && foreign;
+                    let creator = if ada { ADA } else { OWN };
                     json!({
                         "type": kind, "state_key": key, "content": content,
                         "sender": if kind == MEMBER { key } else { creator },
@@ -111,6 +124,9 @@ impl Home {
 
     /// Makes the new room, with this account alone in it.
     fn upgrade(&self, body: &Value) {
+        if let Some(user) = self.with(|home| home.leaves.take()) {
+            self.set(OLD, MEMBER, user, json!({ "membership": "leave" }));
+        }
         let mut create = json!({
             "room_version": body["new_version"],
             "predecessor": { "room_id": OLD },
@@ -132,6 +148,11 @@ impl Home {
             ResponseTemplate::new(403)
                 .set_body_json(json!({ "errcode": "M_FORBIDDEN", "error": "no" }))
         };
+        self.with(|home| {
+            if let Some((_, stopper)) = home.stops.take_if(|(kind, _)| *kind == what) {
+                stopper.stop();
+            }
+        });
         if what != "upgrade" {
             let to = if what == "invite" {
                 body["user_id"].as_str().unwrap_or_default().to_owned()
@@ -166,6 +187,19 @@ impl Home {
                 ResponseTemplate::new(502)
             }
             Upgrades::RequestLost => ResponseTemplate::new(502),
+            Upgrades::SomebodyElse => {
+                self.upgrade(&body);
+                self.with(|home| home.foreign = true);
+                ResponseTemplate::new(502)
+            }
+            Upgrades::Late => {
+                let (home, body) = (self.clone(), body.clone());
+                std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_millis(80));
+                    home.upgrade(&body);
+                });
+                ResponseTemplate::new(504)
+            }
         }
     }
 }
@@ -334,21 +368,26 @@ impl Fixture {
     fn upgrade(&self, agreed: Option<Agreed>, spaces: &[&str], people: &[&str]) -> Upgrade {
         Upgrade {
             room: self.room(OLD),
+            new_room: agreed.is_none().then(|| self.room(NEW)),
             agreed,
             spaces: spaces.iter().map(|space| self.room(space)).collect(),
             people: people.iter().map(|user| self.user(user)).collect(),
         }
     }
 
-    /// Carries out `upgrade`; the account hears of the new room a while after
-    /// it is made. Gives the name of each step's answer.
-    async fn run(&self, upgrade: Upgrade, stop: Stop) -> Vec<(usize, &'static str)> {
-        let with = With {
+    fn with(&self) -> With<'_> {
+        With {
             client: &self.client,
             keys: &self.keys,
             read_only: &self.read_only,
             reaches: &self.reaches,
-        };
+        }
+    }
+
+    /// Carries out `upgrade`; the account hears of the new room a while after
+    /// it is made. Gives the name of each step's answer.
+    async fn run(&self, upgrade: Upgrade, stop: Stop) -> Vec<(usize, &'static str)> {
+        let with = self.with();
         let (answers, mut come) = mpsc::unbounded_channel();
         let hearing = async {
             loop {
@@ -458,10 +497,24 @@ async fn an_upgrade_is_one_request_and_what_follows() {
 async fn what_changed_since_is_not_upgraded() {
     let f = fixture().await;
     let agreed = f.agree("12", &[]).await;
+    // No sync has brought it yet.
     f.home.set(OLD, RULES, "", json!({ "join_rule": "public" }));
-    f.sync(OLD).await;
     let answers = f.go(f.upgrade(Some(agreed), &[SPACE], &[BEN])).await;
     assert_eq!(answers, [(0, "changed")]);
+    f.home.set(OLD, RULES, "", json!({ "join_rule": "invite" }));
+
+    let old = f.client.get_room(id(OLD)).expect("it is synced");
+    let known = old.latest_encryption_state().await;
+    assert!(!known.expect("the homeserver says").is_encrypted());
+    let agreed = f.agree("12", &[]).await;
+    let content = json!({ "algorithm": "m.megolm.v1.aes-sha2" });
+    f.home.set(OLD, "m.room.encryption", "", content);
+    let answers = f.go(f.upgrade(Some(agreed), &[], &[])).await;
+    assert_eq!(answers, [(0, "changed")]);
+    f.home.with(|home| {
+        let key = (OLD.into(), "m.room.encryption".into(), String::new());
+        home.state.remove(&key)
+    });
     assert_eq!(f.home.sent(), []);
 
     let agreed = f.agree("12", &[ADA]).await;
@@ -498,7 +551,10 @@ async fn one_more_member_is_no_other_question() {
 async fn a_lost_answer_makes_no_second_room() {
     for (upgrades, then) in [
         (Upgrades::AnswerLost, vec![(0, "replaced"), (1, "placed")]),
+        (Upgrades::Late, vec![(0, "replaced"), (1, "placed")]),
         (Upgrades::RequestLost, vec![(0, "unclear")]),
+        // That is none of this account's: nobody is brought there.
+        (Upgrades::SomebodyElse, vec![(0, "unclear")]),
         (Upgrades::Refused, vec![(0, "not_allowed")]),
     ] {
         let f = fixture().await;
@@ -598,8 +654,95 @@ async fn a_room_that_does_not_say_so_replaced_nothing() {
     assert_eq!(look.line, Line::Nothing(Why::NotInNewRoom));
     assert_eq!(look.new_room, None);
     let answers = f.go(f.upgrade(None, &[SPACE], &[BEN])).await;
-    assert_eq!(answers, [(0, "unknown_room"), (1, "unknown_room")]);
+    assert_eq!(answers, [(0, "changed")]);
     assert_eq!(f.home.sent(), []);
+}
+
+/// The yes was to one room. If another has taken its place since, it is asked
+/// about again.
+#[tokio::test]
+async fn the_others_go_where_the_user_was_asked_about() {
+    let f = fixture().await;
+    f.home.upgrade(&json!({ "new_version": "12" }));
+    f.sync(OLD).await;
+    f.sync(NEW).await;
+    let mut upgrade = f.upgrade(None, &[SPACE], &[BEN]);
+    upgrade.new_room = Some(f.room("!other:b.example"));
+    assert_eq!(f.go(upgrade).await, [(0, "changed")]);
+    assert_eq!(f.home.sent(), []);
+}
+
+/// Somebody who left the old room since the question is not invited.
+#[tokio::test]
+async fn who_left_since_is_not_invited() {
+    let f = fixture().await;
+    f.home.with(|home| home.leaves = Some(BEN));
+    let agreed = f.agree("12", &[]).await;
+    let answers = f.go(f.upgrade(Some(agreed), &[], &[BEN, CLEO])).await;
+    assert_eq!(answers, [(0, "replaced"), (1, "gone"), (2, "done")]);
+    let invited = format!("{NEW} {CLEO}");
+    let sent = requests(&[("upgrade", OLD), ("invite", &invited)]);
+    assert_eq!(f.home.sent(), sent);
+}
+
+/// Stopped between the two changes of a space, both rooms are in it, and
+/// nobody is invited.
+#[tokio::test]
+async fn a_stop_leaves_both_rooms_in_the_space() {
+    let f = fixture().await;
+    let agreed = f.agree("12", &[]).await;
+    let (stopper, stop) = stopper();
+    f.home.with(|home| home.stops = Some((CHILD, stopper)));
+    let upgrade = f.upgrade(Some(agreed), &[SPACE], &[BEN]);
+    let answers = f.run(upgrade, stop).await;
+    assert_eq!(answers[0], (0, "replaced"));
+    assert_eq!(answers.len(), 3);
+    assert!(answers[1..].iter().all(|(_, name)| *name == "stopped"));
+    for room in [OLD, NEW] {
+        assert_ne!(f.content(SPACE, CHILD, room)["via"], Value::Null);
+    }
+    assert!(f.home.sent().iter().all(|(what, _)| what != "invite"));
+}
+
+/// Where no sync brings the new room, each step says what became of it: an
+/// invitation as an invitation.
+#[tokio::test]
+async fn a_room_that_does_not_come_is_not_gone_on_with() {
+    let f = fixture().await;
+    let agreed = f.agree("12", &[]).await;
+    let upgrade = f.upgrade(Some(agreed), &[SPACE], &[BEN]);
+    let (answers, mut come) = mpsc::unbounded_channel();
+    let (_stopper, stop) = stopper();
+    let _invited = Box::pin(f.with().run(upgrade, stop, &answers)).await;
+    drop(answers);
+    let mut all = Vec::new();
+    while let Some((_, answer)) = come.recv().await {
+        all.push(answer);
+    }
+    assert!(matches!(
+        all[..],
+        [
+            UpgradeAnswer::Replaced(_),
+            UpgradeAnswer::Failed(Failure::UnknownRoom),
+            UpgradeAnswer::Invited(Answer::Failed(Failure::UnknownRoom)),
+        ]
+    ));
+    assert_eq!(f.home.sent(), requests(&[("upgrade", OLD)]));
+}
+
+/// Somebody else made the new room, and this account has no power there. It
+/// takes the old one's place all the same, without naming the space itself.
+#[tokio::test]
+async fn a_room_of_others_gets_its_place_too() {
+    let f = fixture().await;
+    f.home.with(|home| home.foreign = true);
+    f.home.upgrade(&json!({ "new_version": "12" }));
+    f.sync(OLD).await;
+    f.sync(NEW).await;
+    let answers = f.go(f.upgrade(None, &[SPACE], &[])).await;
+    assert_eq!(answers, [(0, "placed")]);
+    assert_eq!(f.content(NEW, PARENT, SPACE), Value::Null);
+    assert_eq!(f.content(SPACE, CHILD, OLD)["via"], Value::Null);
 }
 
 /// Without enough power in the room there is nothing to do, and the line says

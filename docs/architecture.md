@@ -24913,12 +24913,15 @@ on elsewhere.
   about:
   - **Invite the others.** On unless anybody can join (**proposed**).
     Everybody who is in the old room is invited, one after the other,
-    under the rules of every invitation.
+    under the rules of every invitation. Who is there is read again
+    right before, and somebody who left it since the question, or was
+    put out, is not invited.
   - **Put it in the old room's place in its spaces.** On. Only in spaces
     whose list this account may change. The new room is put in before
     the old one is taken out, so a stop in between leaves both. It gets
     the old one's place in the order and its mark as suggested, and
-    names the space as its own if the old one did.
+    names the space as its own if the old one did and the account may
+    say so there.
   - **Creators.** Where both versions have creators with unlimited
     power, the other creators stay creators: on, since the homeserver
     doesn't carry them over by itself. Where only the new one has, the
@@ -24927,13 +24930,18 @@ on elsewhere.
 - **It is one task** in the list of tasks (D1360), and can be paused and
   stopped between its requests: the upgrade first, then the spaces, then
   the invitations. The upgrade itself goes out once. Where its answer is
-  lost, the old room says whether it was done.
+  lost, Kyubi looks for two minutes whether the old room was marked as
+  replaced, and goes on only if the room named there names the old one
+  as well and this account as its creator: somebody else can have marked
+  the old room meanwhile.
 - **What was left undone can be done later.** In a replaced room whose
   successor the account is in, "Manage room" offers "Bring the others
   along" in the place of "Upgrade": the same question with the first two
   choices, also where another client or person made the new room. The
   new room has to name the old one as the one it replaced: who marks a
   room as replaced can name any other, and nobody is invited to that.
+  The question names the new room, and if another one has taken its
+  place by the time of the yes, nothing is done.
 - **Not done yet**: taking over what Kyubi keeps for the old room
   (notification level, its own settings), which the design promises as
   an offer.

@@ -4903,8 +4903,9 @@ the new room takes the old one's place in its spaces
 each version, person and choice is a control of its own. `y` or
 `secondary-enter` agrees; a bare `enter` does not. Changes that wait are
 saved or discarded first. In a room that was replaced the button is
-"Bring the others along…", and asks the same without a version. The
-upgrade goes on as one of the [tasks](#tasks) when the view is closed.
+"Bring the others along…", and asks the same without a version, with the
+name of the room that replaced it. The upgrade goes on as one of the
+[tasks](#tasks) when the view is closed.
 
 The topic is written as Markdown, whatever `writing.composer.markdown`
 says of the room's messages (D950). Its field starts from the Markdown

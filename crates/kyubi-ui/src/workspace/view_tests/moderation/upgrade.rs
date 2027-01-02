@@ -15,9 +15,10 @@ use kyubi_matrix::account::actor::{AccountEvent, AccountState};
 use kyubi_matrix::account::facts::RoomFactsData;
 use kyubi_matrix::account::room_admin::RoomAdmin;
 use kyubi_matrix::account::room_upgrade::{
-    Known, Leads, Linked, Look, OfferedVersion, Place, Somebody, Upgrade,
+    Known, Leads, Linked, Look, OfferedVersion, Place, Somebody, Upgrade, UpgradeAnswer,
 };
 use kyubi_matrix::account::rows::{RoomKey, UserKey};
+use tokio::sync::mpsc::UnboundedSender;
 
 use super::{
     Heard, click, deliver, drawn, hear, manage, managed, open, open_manage, press, room, said,
@@ -61,6 +62,7 @@ fn look() -> Look {
         room: RoomKey(1),
         line: Line::Upgrade,
         new_room: None,
+        new_name: None,
         versions: vec![
             offered("12", true),
             offered("11", true),
@@ -110,6 +112,7 @@ fn replaced() -> Look {
     let mut look = look();
     look.line = Line::BringAlong;
     look.new_room = Some(RoomKey(9));
+    look.new_name = Some("New garden".to_owned());
     look.versions = Vec::new();
     look.chosen = None;
     look.others = vec![somebody(3), somebody(5)];
@@ -346,6 +349,31 @@ fn a_changed_room_is_asked_about_again(cx: &mut TestAppContext) {
     assert_eq!(managed(&workspace, cx).problems, 1, "person 4");
 }
 
+/// The view may be closed while the task goes on: what came of it is said all
+/// the same, a room that changed as such.
+#[gpui::test]
+fn a_changed_room_is_told_of_without_its_view(cx: &mut TestAppContext) {
+    let (workspace, heard, cx) = manage_with(cx, look);
+    press(cx, "v");
+    heard.lock().expect("no thread panicked with it").hold = true;
+    press(cx, "y");
+    workspace.update_in(cx, |ws, window, cx| {
+        let panel = ws.layout.focused_panel();
+        ws.edit(window, cx, |l| l.close(panel));
+    });
+    cx.run_until_parked();
+    {
+        let mut heard = heard.lock().expect("no thread panicked with it");
+        let (_stop, channel) = heard.held.pop().expect("the upgrade is under way");
+        let answers = channel.downcast::<UnboundedSender<(usize, UpgradeAnswer)>>();
+        let _sent = answers
+            .expect("the upgrade's")
+            .send((0, UpgradeAnswer::Changed));
+    }
+    cx.run_until_parked();
+    assert!(said(&workspace, cx).contains("so nothing was done"));
+}
+
 /// What can't be read, or isn't possible any more, is said in the view.
 #[gpui::test]
 fn what_cannot_be_asked_is_said(cx: &mut TestAppContext) {
@@ -401,6 +429,7 @@ fn the_others_are_brought_along(cx: &mut TestAppContext) {
     press(cx, "v");
     let view = asked(&workspace, cx);
     assert!(view.bring && view.versions.is_empty());
+    assert!(tree(cx).contains("replaced by \u{201c}New garden\u{201d}"));
     assert_eq!((view.invite, view.spaces), ((2, true), (1, true)));
     press(cx, "i s y");
     assert!(said(&workspace, cx).contains("nothing is chosen"));
@@ -409,6 +438,7 @@ fn the_others_are_brought_along(cx: &mut TestAppContext) {
     hear(&heard, |h| {
         let upgrade = h.upgraded.first().expect("one upgrade");
         assert!(upgrade.agreed.is_none());
+        assert_eq!(upgrade.new_room, Some(RoomKey(9)), "the one asked about");
         assert_eq!(also(upgrade), (vec![], vec![3, 5]));
     });
     assert_eq!(snap(&workspace, cx), None);
