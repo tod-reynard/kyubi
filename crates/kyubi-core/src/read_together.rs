@@ -114,21 +114,23 @@ pub struct Follows {
 }
 
 /// Decides what another account does once one account read something.
+/// `marked_unread` is whether the user marked the room as unread in it by hand.
 /// `sends` is whether its own `privacy.activity.read_receipts` sends any receipt in the
 /// room, which the read-only gate can refuse too.
 ///
-/// - RR-19: nothing at `off`; else it counts the messages as read.
+/// - RR-19: nothing at `off`, and nothing where the user marked the room as
+///   unread; else it counts the messages as read.
 /// - RR-20: a receipt leaves only at `private`, and never for an account that
 ///   sends none by itself.
-pub fn follows(together: Together, sends: bool) -> (then: Follows)
+pub fn follows(together: Together, marked_unread: bool, sends: bool) -> (then: Follows)
     ensures
-        then.counts <==> !(together is Off),
-        then.tells <==> together is Private && sends,
+        then.counts <==> !(together is Off) && !marked_unread,
+        then.tells <==> together is Private && !marked_unread && sends,
         then.tells ==> then.counts,
 {
     Follows {
-        counts: !matches!(together, Together::Off),
-        tells: matches!(together, Together::Private) && sends,
+        counts: !matches!(together, Together::Off) && !marked_unread,
+        tells: matches!(together, Together::Private) && !marked_unread && sends,
     }
 }
 

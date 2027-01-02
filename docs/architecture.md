@@ -21132,7 +21132,8 @@ stayed unread in the second account after it was read in the first.
 - **Each account goes by its own events**, in its own order, and never
   by a time, which is a sender's word. It counts as read up to the first
   message that the others have not read: one that they never got, could
-  not decrypt, or had from somebody they ignore (RR-17, RR-18).
+  not decrypt, or had from somebody they ignore (RR-17, RR-18). A call,
+  or an edit that mentions the user, stops it as a message does.
 - **A thread is read by its own receipts**, and the room without them. A
   room that the user marked as unread stays so.
 - **The other account's own setting counts**, not that of the account
@@ -21149,10 +21150,10 @@ stayed unread in the second account after it was read in the first.
 - **An entry shows who else has the message**, and its menu opens it in
   each of them (`notifications::OpenAs`).
 - **What another account has not read stays listed.** Where the account
-  an entry is under has read it, and another counts it as unread, the
-  entry goes under that one (IB-46). So it is with `off`, after "Mark
-  read for this account only", and where an account stops before a
-  message that the others have not read.
+  an entry is under has read it, or is muted, and another that isn't
+  counts it as unread, the entry goes under that one (IB-46). So it is
+  with `off`, after "Mark read for this account only", and where an
+  account stops before a message that the others have not read.
 - **`notifications::MarkReadAlone`** marks a room read for its account
   only. Nothing up to there is handed over from then on, be it loaded
   then or later, and only what the account reads after it is. The others

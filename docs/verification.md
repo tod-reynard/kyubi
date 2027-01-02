@@ -35766,27 +35766,32 @@ is written in the same change and was not there to read):
   [component 138](#138-background-tasks) has it.
 - IB-42. How many messages of a room are missing (`missing`, D1244): of
   those that notify at its level, and of the mentions, how many its
-  account counts and has not heard, or none. A reply in a thread is in
-  no count, so what was heard in threads has no say. The room's number
-  (HN-2) is what was heard there and notifies, and these.
+  account counts and has not heard, or none, and no more mentions than
+  messages. A reply in a thread is in no count, so what was heard in
+  threads has no say. The room's number (HN-2) is what was heard there
+  and notifies, and these.
 - IB-43. The number on the row under a room (`not_loaded`): what is
   missing of what the filter wants, while the room can be looked through
   further, and 0 for an invitation, a room muted itself and under
   `Threads`. The row stands exactly where it is above 0.
 - IB-44. The rooms that the last line is about (`unchecked`): those that
-  can be looked through further and have no such row, each once and in
-  the order given; none of a muted account and no invitation.
+  can be looked through further and have no such row under the filter
+  shown, each once and in the order given; none of a muted account and
+  no invitation. So under `Mentions` a room that misses other messages
+  is one of them.
 - IB-45. Which entries a tab is made of (`notes_on`, `rooms_on`). An
   entry of an account that was put out of a room, and one of deletions
   of its messages, is on the Removals tab and on no other; every other
   entry is on the Messages tab. So their numbers add up to all there is.
   No room of the Removals tab asks for older messages.
 - IB-46. Under which account a message is once it is read where it was
-  (`handed_on`, D1249): one that is unread where it is stays there. Any
-  other goes to the first account that it mentions of those it is unread
-  in, or else to the first that it is unread in, and stays where there
-  is none. An entry about what others did to the user stays. Each keeps
-  its place and its time. So what an account counts is listed.
+  (`handed_on`, D1249): one that is shown as unread where it is stays
+  there. A message is so where it is unread and its account is not
+  muted, which has nothing in the inbox (IB-7). Any other goes to the
+  first account that it mentions of those it is shown as unread in, or
+  else to the first of these, and stays where there is none. An entry
+  about what others did to the user stays. Each keeps its place and its
+  time. So what an account that isn't muted counts is listed.
 
 **Second statements** ([D77](architecture.md#decision-records)).
 
@@ -36014,7 +36019,8 @@ is written in the same change and was not there to read):
   message, a ban and a deletion.
 - IB-46: the literal clauses of `handed_on`, one a case; and
   `lemma_ib46_what_waits_is_unread`, which says it for the reader: no
-  message is read in the list while another account counts it as unread.
+  message is read in the list, or under a muted account, while another
+  account that isn't muted counts it as unread.
 
 The values of IB-4 to IB-8 and IB-10 are one example, nine rooms of two
 accounts and seven messages (`spec_example_rooms`,
@@ -40022,9 +40028,12 @@ are in one room, and one of them has read it up to some event.
 *What the shell gives.* `events`: those of the other account's own
 events that follow what it has read, in its own order. `read` of each:
 whether an account of the profile holds it and has read it, and neither
-ignores who sent it nor lacks its key. `counts`: whether matrix-sdk
-counts it as an unread message, and it is of the part that a receipt is
-for. `together`: the account's `notifications.messages.read_together`.
+ignores who sent it nor lacks its key. `counts`: whether the user would
+miss it, since matrix-sdk counts it as an unread message or it notifies,
+as a call does, or an edit that mentions them; and it is of the part
+that a receipt is for. `together`: the account's
+`notifications.messages.read_together`. `marked_unread`: whether the
+user marked the room as unread in it, and the part is the room itself.
 `sends`: whether a receipt of its own would leave (SA-9, WA-2).
 
 - RR-17. No event counts as read that the user would miss: each of them
@@ -40032,8 +40041,9 @@ for. `together`: the account's `notifications.messages.read_together`.
   (`caught_up`).
 - RR-18. As many as RR-17 allows, and 0 where nothing is new. So what an
   account has read never goes back.
-- RR-19. Nothing happens under `off`. Otherwise the messages count as
-  read on this computer (`follows`).
+- RR-19. Nothing happens under `off`, nor in a room that the user marked
+  as unread. Otherwise the messages count as read on this computer
+  (`follows`).
 - RR-20. A receipt leaves only under `private`, and never for an account
   that sends none by itself.
 

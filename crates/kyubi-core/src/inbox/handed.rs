@@ -13,14 +13,23 @@
 //!   waits in.
 use vstd::prelude::*;
 
+use super::scan::place_of;
 use super::{InboxRoom, Note, note_read};
 #[cfg(verus_only)]
 use super::{spec_notifies, spec_place_of, spec_unread};
 
 verus! {
 
+/// IB-46. Whether the inbox shows the message at place `i` as unread: it is so,
+/// and the account isn't muted, which has no group in the inbox (IB-7).
+pub closed spec fn spec_shown(rooms: Seq<InboxRoom>, notes: Seq<Note>, i: int) -> bool {
+    &&& spec_unread(rooms, notes, i)
+    &&& exists|r: int| #[trigger]
+        spec_place_of(rooms, notes[i].account, notes[i].room, r) && !rooms[r].muted
+}
+
 /// IB-46. Whether the message at place `j` of what the other accounts heard is
-/// the event, unread there, and a mention if one is asked for.
+/// the event, shown as unread there, and a mention if one is asked for.
 pub closed spec fn spec_waits(
     rooms: Seq<InboxRoom>,
     heard: Seq<Note>,
@@ -28,7 +37,7 @@ pub closed spec fn spec_waits(
     mention: bool,
     j: int,
 ) -> bool {
-    &&& spec_unread(rooms, heard, j)
+    &&& spec_shown(rooms, heard, j)
     &&& heard[j].event == event
     &&& mention ==> heard[j].mention
 }
@@ -47,9 +56,9 @@ pub closed spec fn spec_first_waits(
 }
 
 /// IB-46. Whether the entry at place `i` stays as it is, whatever the others
-/// heard: it is no message, or it is unread where it is.
+/// heard: it is no message, or it is shown as unread where it is.
 pub closed spec fn spec_stays(rooms: Seq<InboxRoom>, notes: Seq<Note>, i: int) -> bool {
-    notes[i].stands || notes[i].out || spec_unread(rooms, notes, i)
+    notes[i].stands || notes[i].out || spec_shown(rooms, notes, i)
 }
 
 /// IB-46. The entry at place `i` once it is handed on.
@@ -148,8 +157,9 @@ proof fn lemma_handed(rooms: Seq<InboxRoom>, notes: Seq<Note>, heard: Seq<Note>,
     ) by {}
 }
 
-/// IB-46, for the reader: no message is read in the list while an account that
-/// `heard` has it for counts it as unread, whoever it was listed under.
+/// IB-46, for the reader: no message is missing from the list, or read there,
+/// while an account that isn't muted, and that `heard` has it for, counts it as
+/// unread, whoever it was listed under.
 pub proof fn lemma_ib46_what_waits_is_unread(
     rooms: Seq<InboxRoom>,
     notes: Seq<Note>,
@@ -163,12 +173,12 @@ pub proof fn lemma_ib46_what_waits_is_unread(
         list[i] == spec_handed(rooms, notes, heard, i),
         !notes[i].stands && !notes[i].out,
         0 <= j < heard.len() && heard[j].event == notes[i].event,
-        spec_unread(rooms, heard, j),
+        spec_shown(rooms, heard, j),
     ensures
-        spec_unread(rooms, list, i),
+        spec_shown(rooms, list, i),
 {
     let event = notes[i].event;
-    if spec_unread(rooms, notes, i) {
+    if spec_shown(rooms, notes, i) {
         lemma_unread_alike(rooms, notes, i, list, i);
     } else {
         lemma_handed(rooms, notes, heard, i);
@@ -207,16 +217,55 @@ proof fn lemma_some_first(
 /// A message's time has no say in whether it is read.
 proof fn lemma_unread_alike(rooms: Seq<InboxRoom>, one: Seq<Note>, i: int, other: Seq<Note>, j: int)
     requires
-        spec_unread(rooms, one, i),
+        spec_shown(rooms, one, i),
         0 <= j < other.len(),
         other[j] == (Note { at: other[j].at, ..one[i] }),
     ensures
-        spec_unread(rooms, other, j),
+        spec_shown(rooms, other, j),
 {
     let r = choose|r: int| #[trigger]
         spec_place_of(rooms, one[i].account, one[i].room, r) && spec_notifies(rooms[r], one[i]);
     assert(spec_place_of(rooms, other[j].account, other[j].room, r));
     assert(spec_notifies(rooms[r], other[j]));
+    let m = choose|m: int| #[trigger]
+        spec_place_of(rooms, one[i].account, one[i].room, m) && !rooms[m].muted;
+    assert(spec_place_of(rooms, other[j].account, other[j].room, m));
+}
+
+/// Whether the message at place `at` is shown as unread.
+fn is_shown(rooms: &[InboxRoom], notes: &[Note], at: usize) -> (shown: bool)
+    ensures
+        shown == spec_shown(rooms@, notes@, at as int),
+{
+    if note_read(rooms, notes, at) {
+        return false;
+    }
+    let home = place_of(rooms, notes[at].account, notes[at].room);
+    proof {
+        let note = notes@[at as int];
+        if home < rooms@.len() {
+            assert forall|r: int| #[trigger]
+                spec_place_of(rooms@, note.account, note.room, r) implies r == home by {
+                lemma_place_is_one(rooms@, note, r, home as int);
+            }
+        }
+    }
+    home < rooms.len() && !rooms[home].muted
+}
+
+/// A room of an account has one place that counts.
+proof fn lemma_place_is_one(rooms: Seq<InboxRoom>, note: Note, p: int, q: int)
+    requires
+        spec_place_of(rooms, note.account, note.room, p),
+        spec_place_of(rooms, note.account, note.room, q),
+    ensures
+        p == q,
+{
+    if p < q {
+        assert(!(rooms[p].account == note.account && rooms[p].room == note.room));
+    } else if q < p {
+        assert(!(rooms[q].account == note.account && rooms[q].room == note.room));
+    }
 }
 
 /// The first place of `heard` that [`spec_first_waits`] names.
@@ -237,7 +286,7 @@ fn first_waits(rooms: &[InboxRoom], heard: &[Note], event: u64, mention: bool) -
         decreases heard@.len() - at,
     {
         let note = heard[at];
-        if note.event == event && (!mention || note.mention) && !note_read(rooms, heard, at) {
+        if note.event == event && (!mention || note.mention) && is_shown(rooms, heard, at) {
             return Some(at);
         }
         at += 1;
@@ -249,11 +298,11 @@ fn first_waits(rooms: &[InboxRoom], heard: &[Note], event: u64, mention: bool) -
 /// account, under that account. `heard` is what the profile's other accounts
 /// heard, in the accounts' order; what the list has itself may be among it.
 ///
-/// - IB-46: a message that is unread where it is stays there, and so does an
-///   entry about what others did to the user. Any other goes to the first
-///   account that it mentions of those it is unread in, or else to the first
-///   that it is unread in, and stays where there is none. Each keeps its
-///   place and its time.
+/// - IB-46: a message that is shown as unread where it is stays there, and so
+///   does an entry about what others did to the user. Any other, read there or
+///   of a muted account, goes to the first account that it mentions of those
+///   it is shown as unread in, or else to the first of these, and stays where
+///   there is none. Each keeps its place and its time.
 /// - IB-13: the function has no precondition and never panics, and the
 ///   contract allows one answer.
 pub fn handed_on(rooms: &[InboxRoom], notes: &[Note], heard: &[Note]) -> (list: Vec<Note>)
@@ -308,7 +357,7 @@ pub fn handed_on(rooms: &[InboxRoom], notes: &[Note], heard: &[Note]) -> (list: 
     {
         let note = notes[at];
         let mut now = note;
-        if !note.stands && !note.out && note_read(rooms, notes, at) {
+        if !note.stands && !note.out && !is_shown(rooms, notes, at) {
             let called = first_waits(rooms, heard, note.event, true);
             let to = if called.is_some() {
                 called

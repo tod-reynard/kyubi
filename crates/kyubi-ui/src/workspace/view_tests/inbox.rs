@@ -1577,7 +1577,9 @@ fn a_room_that_may_have_older_messages_is_not_listed_for_that(cx: &mut TestAppCo
         },
     );
     cx.run_until_parked();
-    assert_eq!(rows(&workspace, cx), [unchecked]);
+    // Neither has a row now, so the line is about both.
+    let both = "2 rooms were not checked further back";
+    assert_eq!(rows(&workspace, cx), [both]);
 }
 
 /// A room's line opens at its unread mention, and at its newest message

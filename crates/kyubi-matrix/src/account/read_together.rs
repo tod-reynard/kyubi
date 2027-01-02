@@ -329,12 +329,10 @@ async fn after_read(
 }
 
 impl Parts {
-    /// The room, while the account is in it and the user has not marked it
-    /// unread by hand.
+    /// The room, while the account is in it.
     fn room(&self, part: &Part) -> Option<Room> {
         let room = self.client.get_room(&part.room)?;
         let open = room.state() == RoomState::Joined
-            && !(part.root.is_none() && room.is_marked_unread())
             // Without threads apart a reply is a message of the room.
             && (self.threaded || part.root.is_none());
         open.then_some(room)
@@ -358,7 +356,8 @@ impl Parts {
             Together::Private => own_reads::goes(&self.client, settings, room, target).await,
             Together::Off | Together::Local => ReceiptGoes::Nowhere,
         };
-        let then = follows(together, goes != ReceiptGoes::Nowhere);
+        let marked = part.root.is_none() && room.is_marked_unread();
+        let then = follows(together, marked, goes != ReceiptGoes::Nowhere);
         (then.counts, then.tells)
     }
 
@@ -377,8 +376,7 @@ impl Parts {
                 read: event
                     .event_id()
                     .is_some_and(|id| there.iter().any(|there| there.0.1.contains(id))),
-                counts: own_reads::counts_as_message(event, own)
-                    && part.holds(event, self.threaded),
+                counts: own_reads::would_be_missed(event, own) && part.holds(event, self.threaded),
             })
             .collect();
         let upto = |from: usize| {

@@ -409,6 +409,13 @@ pub(super) fn counts_as_message(event: &TimelineEvent, own: &UserId) -> bool {
     seen.message && !seen.own
 }
 
+/// Whether the user would miss an event that is passed as read: matrix-sdk
+/// counts it, or it notifies, as a call does, or an edit that mentions them.
+pub(super) fn would_be_missed(event: &TimelineEvent, own: &UserId) -> bool {
+    let seen = seen(event, None, None, Some(own));
+    (seen.message || seen.notifies) && !seen.own
+}
+
 /// An event as the core counts it: `kept` and `known` are the events the
 /// account read up to, and `own` the account where its own messages count as
 /// read. What counts as a message is what matrix-sdk 0.20.1 counts

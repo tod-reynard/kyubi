@@ -9,8 +9,10 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use gpui::TestAppContext;
+use kyubi_core::quiet::Mute;
 use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, AccountState, ActorGone, Command};
 use kyubi_matrix::account::notify::ReadPart;
+use kyubi_matrix::account::quiet::Mutes;
 use kyubi_matrix::account::read_together::ReadThere;
 use kyubi_matrix::account::rows::RoomKey;
 use kyubi_matrix::key_pool::{FAN_OUT_MAX_GAP_MS, FAN_OUT_MIN_GAP_MS};
@@ -199,6 +201,40 @@ fn what_is_read_leaves_the_desktop(cx: &mut TestAppContext) {
     assert_eq!(standing(cx), 1);
     act(cx, OpenInbox);
     assert_eq!(inbox(&workspace, cx).waiting, 1);
+}
+
+/// What one account has read goes under one that shows it. A muted account
+/// shows nothing in the inbox, so it is passed over, and what was listed under
+/// it goes under another.
+#[gpui::test]
+fn a_muted_account_hides_nothing_of_another(cx: &mut TestAppContext) {
+    let (handles, _) = accounts(3);
+    let (workspace, cx) = workspace_of(cx, handles);
+    act(cx, OpenInbox);
+    let mute = |cx: &mut gpui::VisualTestContext, account, mute| {
+        let mutes = Mutes {
+            account: mute,
+            rooms: Vec::new(),
+        };
+        tell(&workspace, cx, account, AccountEvent::Mutes(mutes));
+    };
+    for account in 0..3 {
+        list(&workspace, cx, account, vec![room(1, "general", 1, 0)]);
+        arrive(&workspace, cx, account, message(1, 10, "for all"));
+    }
+    mute(cx, 1, Some(Mute::Always));
+    let read = AccountEvent::ReadUpTo {
+        room: RoomKey(1),
+        part: ReadPart::Main,
+        at: NOON + 10,
+    };
+    tell(&workspace, cx, 0, read);
+    assert_eq!(rows(&workspace, cx), ["3 room general", "  for all"]);
+    mute(cx, 1, None);
+    mute(cx, 2, Some(Mute::Always));
+    assert_eq!(rows(&workspace, cx), ["2 room general", "  for all"]);
+    mute(cx, 1, Some(Mute::Always));
+    assert_eq!(rows(&workspace, cx), Vec::<String>::new());
 }
 
 /// What one account has read, and another has not, is listed under the other,

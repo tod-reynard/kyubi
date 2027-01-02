@@ -91255,7 +91255,8 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Trusted assumptions added**: none.
 
-- **Spec review**: not audited yet.
+- **Spec review**: read by the verus-auditor (`claude-opus-5-6`, a
+  subagent) on 2027-01-02, which found nothing to change.
 
 - **Upgrade breakage**: none yet.
 
@@ -91584,7 +91585,9 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Trusted assumptions added**: none.
 
-- **Spec review**: not audited yet.
+- **Spec review**: the change was read by the verus-auditor
+  (`claude-opus-5-6`, a subagent) on 2027-01-02, which found nothing to
+  change. It read neither the rest of `levels.rs` nor the callers.
 
 - **Upgrade breakage**: none yet.
 
@@ -91632,7 +91635,14 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Trusted assumptions added**: none.
 
-- **Spec review**: not audited yet.
+- **Spec review**: read by the verus-auditor (`claude-opus-5-6`, a
+  subagent) on 2027-01-02, which found two gaps, both closed the same
+  day. IB-44 went by what is missing of any kind, so that under
+  `Mentions` a room that misses ordinary messages had neither a row nor
+  a part in the last line: it goes by the row now, and a clause says
+  that each room has one of the two. IB-42 left open how many mentions
+  are missing: a clause says it. Two mutants of IB-44, in the body alone
+  and in both, are rejected.
 
 - **Upgrade breakage**: none yet.
 
@@ -91666,7 +91676,12 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Human help**: none.
 - **Unsupported features met**: none.
 - **Trusted assumptions added**: none.
-- **Spec review**: not audited yet.
+- **Spec review**: read by the verus-auditor (`claude-opus-5-6`, a
+  subagent) on 2027-01-02, which found that the rule knew no mute: an
+  entry went under a muted account, which has nothing in the inbox,
+  though another counted it (B1605). It goes by what the inbox shows now
+  (`spec_shown`): 11 verified, no errors, and two mutants without the
+  mute, in the body alone and in both, are rejected.
 - **Upgrade breakage**: none yet.
 - **Left unverified**: that the shell gives it what all accounts heard.
 - **Notes**: none.
@@ -91705,7 +91720,8 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Trusted assumptions added**: none.
 
-- **Spec review**: not audited yet.
+- **Spec review**: read by the verus-auditor (`claude-opus-5-6`, a
+  subagent) on 2027-01-02, which found nothing to change.
 
 - **Upgrade breakage**: none yet.
 
@@ -91751,7 +91767,13 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Trusted assumptions added**: none.
 
-- **Spec review**: not audited yet.
+- **Spec review**: read by the verus-auditor (`claude-opus-5-6`, a
+  subagent) on 2027-01-02, which found two gaps, both closed the same
+  day. RR-19 said nothing of a room marked as unread, which only the
+  shell looked at: `follows` is told now, and two mutants that pass over
+  it are rejected. And what the shell gave as `counts` was what
+  matrix-sdk counts, so that a call that another account never got was
+  passed over (B1606).
 
 - **Upgrade breakage**: none yet.
 

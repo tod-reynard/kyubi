@@ -151,7 +151,7 @@ impl Workspace {
     }
 
     /// The message of a row and the account it is listed under.
-    fn message_of(line: Line) -> Option<(usize, u64)> {
+    fn message_on(line: Line) -> Option<(usize, u64)> {
         match line {
             Line::Note { at, event, .. } => Some((at.0, event)),
             Line::Room { at, opens, .. } => Some((at.0, opens?)),
@@ -161,7 +161,7 @@ impl Workspace {
 
     /// The other accounts that the message of a row can be opened in.
     pub(super) fn others_of(&self, line: Line) -> Vec<Place> {
-        Self::message_of(line)
+        Self::message_on(line)
             .map_or_else(Vec::new, |(account, event)| self.also_in(account, event))
     }
 
@@ -185,7 +185,7 @@ impl Workspace {
         let other = others
             .into_iter()
             .find(|(account, _)| named.is_none_or(|named| named == Some(*account)));
-        let message = Self::message_of(line).and_then(|(_, number)| {
+        let message = Self::message_on(line).and_then(|(_, number)| {
             let mut notes = self.inbox.notes().iter();
             let root = notes
                 .find(|note| note.event == number)

@@ -89,9 +89,9 @@ pub open spec fn spec_not_loaded(room: InboxRoom, filter: Filter) -> u64 {
 
 /// IB-44. Whether the last line of the tab is about a room: it was not looked
 /// through to where the user stopped reading, and no row under it says so,
-/// since its account counts nothing there that is not loaded.
+/// since nothing that the filter wants is counted there and not loaded.
 pub open spec fn spec_unchecked(room: InboxRoom, filter: Filter) -> bool {
-    &&& spec_stops_short(room) && room.missing == 0 && !room.muted
+    &&& spec_stops_short(room) && spec_not_loaded(room, filter) == 0 && !room.muted
     &&& match filter {
         Filter::All | Filter::Mentions | Filter::Threads => true,
         Filter::Direct => room.direct,
@@ -122,10 +122,12 @@ pub fn missing(level: Option<Level>, badge: RoomBadge, heard: Heard) -> (missing
         missing.mentions <= badge.mentions,
         // IB-42. Every mention that is counted and not heard is among them,
         // but where as many other messages were heard as are counted.
-        missing.mentions == missing.messages || missing.mentions == spec_over(
-            badge.mentions as int,
-            heard.main.mentions as int,
-        ),
+        missing.mentions == if spec_over(badge.mentions as int, heard.main.mentions as int)
+            <= missing.messages {
+            spec_over(badge.mentions as int, heard.main.mentions as int)
+        } else {
+            missing.messages as int
+        },
         level == Some(Level::Mute) ==> missing.messages == 0,
         badge.count == 0 && badge.mentions == 0 ==> missing.messages == 0,
 {
@@ -197,7 +199,15 @@ pub fn unchecked(rooms: &[InboxRoom], filter: Filter) -> (places: Vec<usize>)
             )),
         forall|k: int| 0 <= k < places@.len() ==> (#[trigger] places@[k]) < rooms@.len(),
         forall|j: int, k: int| 0 <= j < k < places@.len() ==> places@[j] < places@[k],
-        // IB-44. No room has both the line and a row.
+        // IB-44. No room has both the line and a row, and one that the line
+        // could be about has one of them.
+        forall|r: int|
+            0 <= r < rooms@.len() && (#[trigger] rooms@[r]).further && !rooms@[r].invited
+                && !rooms@[r].silenced && !rooms@[r].muted && (filter is All || filter is Mentions
+                || filter is Threads) ==> (places@.contains(r as usize) <==> spec_not_loaded(
+                rooms@[r],
+                filter,
+            ) == 0),
         forall|k: int|
             0 <= k < places@.len() ==> spec_not_loaded(
                 rooms@[(#[trigger] places@[k]) as int],
@@ -230,7 +240,7 @@ pub fn unchecked(rooms: &[InboxRoom], filter: Filter) -> (places: Vec<usize>)
         };
         let stops = !room.invited && !room.silenced && room.further;
         let ghost before = places@;
-        let named = stops && wanted && room.missing == 0 && !room.muted;
+        let named = stops && wanted && not_loaded(room, filter) == 0 && !room.muted;
         if named {
             places.push(at);
         }

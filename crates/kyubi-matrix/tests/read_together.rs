@@ -267,6 +267,44 @@ async fn the_others_count_it_as_read_here() {
     }
 }
 
+/// A call that the first account never got is not passed over in the other,
+/// where it notified, though it is no message.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_call_is_not_passed_over() {
+    let one = Account::new("local", "private").await;
+    let other = Account::new("local", "private").await;
+    // The push rules are applied once the account knows itself in the room.
+    let own = other.client.user_id().expect("logged in");
+    let factory = EventFactory::new().room(here());
+    let joined = factory.sender(own).member(own).into_raw_sync_state();
+    let known = JoinedRoomBuilder::new(here()).add_state_event(joined);
+    other.server.sync_room(&other.client, known).await;
+    let call = serde_json::from_value(json!({
+        "type": "m.call.invite",
+        "event_id": id(2),
+        "sender": "@other:hs.test",
+        "origin_server_ts": 1_002,
+        "content": {
+            "call_id": "call", "party_id": "party", "version": "1", "lifetime": 60_000,
+            "offer": { "type": "offer", "sdp": "v=0" },
+        },
+    }));
+    one.hears([1, 3].map(|n| message(n, None, false))).await;
+    other
+        .hears([
+            message(1, None, false),
+            call.expect("a raw event"),
+            message(3, None, false),
+        ])
+        .await;
+    let main = ReceiptThread::Main;
+    let there = one.read_there(&main, 3).await.expect("it holds the event");
+    other.told(there, Duration::ZERO);
+    other.gets_to(&main, 1).await;
+    a_while().await;
+    assert_eq!(other.kept(&main).await, Some(id(1)));
+}
+
 /// Nothing is counted under `off`, and not in a room that the user marked as
 /// unread.
 #[tokio::test(flavor = "multi_thread")]
