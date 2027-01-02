@@ -800,6 +800,15 @@ impl PollWatch {
         self.lock().waiting.insert(room.to_owned());
     }
 
+    /// As [`Self::wait`], where the polls module is about to become active in
+    /// `room`: a setting can turn it on in every account at once.
+    pub(super) fn wait_for_new(&self, room: &RoomId) {
+        let mut store = self.lock();
+        if !store.rooms.contains(room) {
+            store.waiting.insert(room.to_owned());
+        }
+    }
+
     /// The account's turn came for the rooms that `of` names: asks for
     /// their back-fills held.
     pub(super) fn release(&self, of: impl Fn(&RoomId) -> bool) {

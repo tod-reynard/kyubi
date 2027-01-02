@@ -3037,6 +3037,7 @@ pub async fn start_prepared(
             events,
             timelines: HashMap::new(),
             unfilled: Vec::new(),
+            again: Vec::new(),
             unbuilt: Vec::new(),
             closed: HashMap::new(),
             tasks,
@@ -3199,6 +3200,10 @@ struct Actor {
     /// The open timelines whose first screen was not asked for yet, in the
     /// order they were opened ([`Command::FetchTimelines`]).
     unfilled: Vec<RoomKey>,
+    /// The open timelines that were opened once more, whose rooms' members
+    /// the next [`Command::FetchTimelines`] asks for where they are still
+    /// missing and somebody is warned of.
+    again: Vec<RoomKey>,
     /// The timelines to open at the next [`Command::FetchTimelines`], since
     /// building them asks the homeserver.
     unbuilt: Vec<(RoomKey, TimelineClaims)>,
@@ -4242,6 +4247,11 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                     .await
                 {
                     Ok(permit) => {
+                        if let PollCommand::Room { room, active: true } = &command
+                            && let Some(id) = actor.keys.room_id(*room)
+                        {
+                            actor.polls.watch().wait_for_new(&id);
+                        }
                         // A row of a thread panel is looked for in the
                         // thread's open timeline, in its own key space.
                         let room = command.room();
@@ -5990,6 +6000,7 @@ impl Actor {
         if let Some(open) = self.timelines.get(&room) {
             if open.claims.same(&claims) && open.hides == hides {
                 let _asked = open.resend.send(());
+                self.again.push(room);
                 return;
             }
             generation = open.generation + 1;
@@ -6086,9 +6097,8 @@ impl Actor {
             fills: std::sync::Mutex::default(),
             carried: std::sync::Mutex::default(),
         };
-        if !known {
-            self.polls.watch().wait(&forward.room_id);
-        }
+        // Also where it is built again, which may show other polls.
+        self.polls.watch().wait(&forward.room_id);
         let task = tokio::spawn(forward.run(items, stream, resends).in_current_span());
         let forward = task.abort_handle();
         self.tasks.push(task);
@@ -6133,6 +6143,18 @@ impl Actor {
         self.polls.watch().release(|_any| true);
         let rooms = std::mem::take(&mut self.unfilled);
         self.fetch_rooms(rooms).await;
+        for room in std::mem::take(&mut self.again) {
+            self.look_at_members(room);
+        }
+    }
+
+    /// Asks for the members of `room` where they are missing and somebody is
+    /// warned of (D870).
+    fn look_at_members(&self, room: RoomKey) {
+        let id = self.keys.room_id(room);
+        if let Some(room) = id.and_then(|id| self.client.get_room(&id)) {
+            self.identities.opened(&room);
+        }
     }
 
     /// As [`Self::fetch_timelines`], for `room` alone: its opening was put
@@ -6184,10 +6206,7 @@ impl Actor {
         }
         for room in &rooms {
             self.sharing.may_ask(*room);
-            let id = self.keys.room_id(*room);
-            if let Some(room) = id.and_then(|id| self.client.get_room(&id)) {
-                self.identities.opened(&room);
-            }
+            self.look_at_members(*room);
         }
         // The first screens, one after the other, which hold the next
         // command back no longer together than one would (B1261).
@@ -6232,6 +6251,7 @@ impl Actor {
     fn close_timeline(&mut self, room: RoomKey) {
         self.unbuilt.retain(|(waiting, _)| *waiting != room);
         self.unfilled.retain(|waiting| *waiting != room);
+        self.again.retain(|waiting| *waiting != room);
         let Some(open) = self.timelines.remove(&room) else {
             return;
         };

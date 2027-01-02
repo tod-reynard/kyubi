@@ -1200,16 +1200,6 @@ What M6 built is under Done. What is left of the rules in
       in the row. Done when it fails on the frozen spec's stub bodies
       and passes on the proved ones.
 
-- [ ] Every command of the window against D350 (component 102; D77). The
-      independent test of the wrong-account guards asks about every act
-      and every paste. Its third part, written on 2026-12-23, sends the
-      actor every `Command`, classed through a `match` with no wildcard,
-      with a room, a space, a thread or an account read-only, and looks
-      at what the SDK's mock homeserver gets. It found nothing. About
-      forty commands have come or changed since, so it has to be fitted
-      to those of today. Done when `read_only_requests` is in
-      `kyubi-matrix`'s tests.
-
 - [ ] The mutation pass of component 96 (verification.md section 96,
       [D84](docs/architecture.md#decision-records)): mutants 14 to 22
       have not been run. Done when each is killed or explained.
@@ -2048,6 +2038,14 @@ What M6 built is under Done. What is left of the rules in
       (the review's finding 5). Done when both rules are specified,
       audited, proved and called, and a hidden panel asks for
       nothing.
+
+- [ ] **The order of the accounts' turns in the core** (D15, D333).
+      Which account asks first when timelines of several change is
+      decided in `kyubi-ui`'s `page_turns.rs`, `ask_for_changed`: the
+      focused panel's, then those on screen, and who is held back while
+      accounts have yet to say which rooms their panels show. It is a
+      decision over plain data. Done when `kyubi-core::timing` makes it,
+      specified, audited and proved, and the shell only asks it.
 
 - [ ] **Requests of a workspace that pass no queue of turns.** What the
       timelines of a layout need takes turns since 2026-12-23 (B472,
@@ -7334,6 +7332,15 @@ to a verified rule begins with the verus-specifier.
       homeserver, `pictures_on_buttons_are_in_the_row`. Whether a room's
       setting lets a preview load is asked in one place for all of them,
       and tested there (D190).
+
+- [x] Every command of the window against D350 (component 102; D77). The
+      third part of the independent test of the wrong-account guards
+      sends the actor every `Command`, classed through a `match` with no
+      wildcard, with a room, a space, a thread or an account read-only
+      or its setting unreadable, and looks at what a mock homeserver
+      gets. Fitted to the commands of 2027-01-01. Evidence:
+      `read_only_requests` in `kyubi-matrix`'s tests, fifteen tests,
+      passes; it found no fault.
 
 - [x] Second statements for the misreadings of bot commands that Verus
       accepted

@@ -272,3 +272,25 @@ fn a_module_that_goes_has_the_accounts_take_turns(cx: &mut TestAppContext) {
     workspace.update(cx, Workspace::refresh_features);
     assert_eq!(pass(cx, &handles, QUIET), []);
 }
+
+/// What a task does once an answer has come names the workspace `this`, and
+/// is no press: it opens rooms with `open_room_later` and `show_room_later`.
+/// The click on a notification is one, and names it so as well.
+#[test]
+fn no_answer_opens_a_room_at_once() {
+    let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace");
+    let mut seen = 0;
+    for entry in std::fs::read_dir(folder).expect("the sources") {
+        let path = entry.expect("a source").path();
+        let name = path.file_name().expect("a name").to_string_lossy();
+        if path.is_dir() || name.ends_with("_tests.rs") || name == "notifier.rs" {
+            continue;
+        }
+        let source = std::fs::read_to_string(&path).expect("it can be read");
+        seen += source.matches("this.show_room_later(").count();
+        for at_once in ["this.show_room(", "this.open_room("] {
+            assert!(!source.contains(at_once), "{name}: {at_once}");
+        }
+    }
+    assert!(seen > 5, "the sources are read");
+}

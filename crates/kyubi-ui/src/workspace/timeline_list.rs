@@ -826,6 +826,7 @@ impl Workspace {
             if let Some(model) = self.accounts.get(account) {
                 let handle = std::sync::Arc::clone(&model.handle);
                 self.features.open_timeline(account, &handle, room, cx);
+                self.timelines_changed(account, cx);
             }
         }
         let changed = batch

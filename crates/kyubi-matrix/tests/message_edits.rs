@@ -1778,12 +1778,20 @@ async fn the_account_does_not_wait_for_a_locked_queue() {
         requests.iter().filter(|r| to(r)).count()
     };
     let before = subscribed(&account).await;
+    let members = account.asked("/members").await;
 
     down.store(false, Ordering::SeqCst);
     until_free(&mut account).await;
     account.settle().await;
     let after = subscribed(&account).await;
     assert!(after > before, "the room opened late is asked about");
+    tokio::time::timeout(STEP, async {
+        while account.asked("/members").await == members {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("its members are asked for");
     let text = place(&account, "a text");
     change(&mut account, text, DELETE)
         .await

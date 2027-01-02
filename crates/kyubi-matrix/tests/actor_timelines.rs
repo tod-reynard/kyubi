@@ -947,6 +947,25 @@ async fn opening_and_closing_ask_nothing_until_told_to_fetch() {
     assert!(asked <= pages + given_again, "nothing is new");
     assert_eq!(account.asked("/members").await, 1, "the members, once");
 
+    // The polls module goes off and on again, as a setting does for every
+    // account in one moment (B1454).
+    let votes = account.asked("/relations/").await;
+    for active in [false, true] {
+        let room = account.room;
+        account.command(Command::Polls(PollCommand::Room { room, active }));
+    }
+    account.served().await;
+    account.settle().await;
+    assert_eq!(account.asked("/relations/").await, votes, "nor for that");
+    account.command(Command::FetchTimelines);
+    tokio::time::timeout(STEP, async {
+        while account.asked("/relations/").await == votes {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("the votes are asked for in the account's turn");
+
     account.command(Command::CloseTimeline { room: account.room });
     account.served().await;
     let syncs = more_syncs(&account).await;
@@ -1081,6 +1100,67 @@ async fn a_fetch_leaves_the_members_known() {
     .await
     .expect("the members of both rooms are known, and stay so");
     assert_eq!(account.asked("/members").await, 2, "once for each room");
+    account.stop().await;
+}
+
+/// B1261, B472: one fetch for several rooms, of a homeserver that is slow to
+/// answer, holds the commands after it back no longer than one room would.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_fetch_for_many_slow_rooms_holds_little_back() {
+    struct NoAnswer;
+    impl Respond for NoAnswer {
+        fn respond(&self, request: &Request) -> ResponseTemplate {
+            History.respond(request).set_delay(Duration::from_secs(30))
+        }
+    }
+    let mut first = first_sync(100, 1);
+    for n in 0..7 {
+        let other = first["rooms"][ROOM].clone();
+        first["rooms"][format!("!slow{n}:hs.test")] = other;
+    }
+    first["lists"]["all_rooms"]["count"] = json!(8);
+    let syncs = Syncs {
+        first: Mutex::new(Some(first)),
+    };
+    let mut account = Account::start_over("slow", syncs, Options::default(), async |_| {}).await;
+    account.settle().await;
+    account.server.server().reset().await;
+    account
+        .server
+        .mock_sliding_sync()
+        .respond_with(Syncs {
+            first: Mutex::new(None),
+        })
+        .mount()
+        .await;
+    account
+        .server
+        .mock_room_messages()
+        .ignore_access_token()
+        .respond_with(NoAnswer)
+        .mount()
+        .await;
+    let rooms: Vec<RoomKey> = account.listed.iter().map(|entry| entry.room).collect();
+    assert_eq!(rooms.len(), 8);
+    for room in rooms {
+        account.command(Command::OpenTimeline {
+            room,
+            claims: TimelineClaims::none(),
+        });
+    }
+    account.served().await;
+    let begun = tokio::time::Instant::now();
+    account.command(Command::FetchTimelines);
+    account.served().await;
+    let held = begun.elapsed();
+    assert!(held < Duration::from_secs(5), "{held:?}, a second at best");
+    tokio::time::timeout(STEP, async {
+        while account.messages_requests().await < 8 {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("every room's first screen is asked for");
     account.stop().await;
 }
 

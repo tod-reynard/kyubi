@@ -8082,7 +8082,8 @@ where the store lacked rows (bugs B472, B681).
 - **A timeline built again** counts as one that opened. A setting that
   turns the threads module on or off has every account build its open
   timelines again in one moment, and their first screens take turns too
-  (B685).
+  (B685). So do the votes of polls where the polls module is turned on
+  (B1454).
 - **Who goes first**: the account of the focused panel, then those with
   a room on screen. A saved layout names rooms, and each account says
   which of its rooms they are. The focused panel's account goes as soon

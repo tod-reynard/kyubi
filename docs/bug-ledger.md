@@ -69,7 +69,7 @@ found is answered under I or V, which would have come before it.
 | R. Library sequences | random sequences of calls through the real library | an invariant kyubi relies on (a record inside an account span carries its account; every room the client holds is listed; a call about one room changes no other) | 25: B6, B80, B127, B212, B215, B220, B224, B302, B320, B321, B611, B614, B783, B923, B925, B928, B1012, B1080, B1217, B1230, B1233, B1234, B1281, B1296, B1313 | no |
 | S. Idle soak | an hour of an idle app with fixture accounts on each OS | rate budgets on log events (wakes, restarts, requests a minute) | 8: B11, B725, B781, B784, B788, B1013, B1014, B1110 | no; `TODO.md`, "An idle soak with rate budgets" |
 | Q. Clean machines | the packages and the installed app, each installed, started, updated over an older version and removed on machines that never built or ran kyubi: old and new releases of several systems | it starts and shows its window, its helper answers, what the system's menu shows is complete, the user's files stay byte for byte, and nothing of the program is left behind | 8: B810, B811, B812, B813, B814, B932, B966, B1300 | yes for the packages, but for an update under a running app, since 2026-12-23: `packages.yml`, with `packaging/linux/try.sh` and `packaging/windows/try.ps1` |
-| T. Account timing | runs of two or more accounts in more than one profile, under random user actions that reach several accounts (settings changes, undecryptable rows, paging keys, drags that span frames) while the shell is busy, on a virtual clock | D11's budget, read from each account's request instants: no two accounts' requests that one action caused are closer than the least gap | 18: B52, B53, B54, B55, B193, B195, B383, B384, B472, B473, B681, B682, B685, B865, B1015, B1314, B1336, B1452 | no; `TODO.md`, "Account timing under D11's budget" |
+| T. Account timing | runs of two or more accounts in more than one profile, under random user actions that reach several accounts (settings changes, undecryptable rows, paging keys, drags that span frames) while the shell is busy, on a virtual clock | D11's budget, read from each account's request instants: no two accounts' requests that one action caused are closer than the least gap | 19: B52, B53, B54, B55, B193, B195, B383, B384, B472, B473, B681, B682, B685, B865, B1015, B1314, B1336, B1452, B1454 | no; `TODO.md`, "Account timing under D11's budget" |
 | F. Fuzzers | fuzzed input to parsers and boundaries | no panic; round trips; an invariant of the output (masked text stays masked, an empty result says so) | 27: B17, B21, B22, B23, B59, B74, B140, B200, B234, B276, B392, B514, B516, B531, B570, B573, B580, B581, B620, B688, B1119, B1213, B1220, B1277, B1307, B1312, B1410 | yes, nightly (`fuzz.yml`), judging no panic, round trips and limits only |
 | O. Every OS | the same tests on each OS | two outputs that describe one thing agree (the accessibility tree's key and the automation endpoint's); a name kyubi asks the platform for (a face's family) resolves there | 6: B16, B93, B126, B269, B350, B1051 | nightly only on macOS |
 | V. Second statements | each rule stated a second time from the design in another form: the design's worked examples and sentences in values, cases at its corners, relational properties (a set in another order is the same set) (D77) | Verus proves each against the frozen spec | 5: B24, B25, B26, B551, B653 | yes, for properties specified or changed since 2026-12-12 (D77); older properties have them where a change touched them |
@@ -19061,3 +19061,42 @@ found is answered under I or V, which would have come before it.
   `message_edits::the_account_does_not_wait_for_a_locked_queue`.
 - **Fixed by**: this entry's commit: an opening that is put off notes
   that its account's turn came, and asks as it is carried out.
+
+### B1454. 2027-01-01, turning polls on asks the homeservers of several accounts in one instant
+
+- **Found by**: the D90 shell review of the fix of B472 as fitted to
+  today's code (`shell-reviewer`, 2027-01-01), by reading, finding 1.
+- **Where**: `kyubi-matrix`, `account/polls.rs`, `PollWatch::attach`;
+  unverified shell.
+- **What goes wrong**: votes were held only until a room's first fetch.
+  The polls switch changes for every account at once, and each then
+  asked for the votes of the polls among its loaded rows in the same
+  moment. The threads switch did so too, where a timeline built again
+  shows a poll that it had left out.
+- **Since**: polls are followed.
+- **Would have caught it first**: the account-timing run
+  ([T](#checks-the-entries-call-for)), which names settings changes
+  among its actions. It does not exist.
+- **Regression test**: `kyubi-matrix`'s
+  `actor_timelines::opening_and_closing_ask_nothing_until_told_to_fetch`.
+- **Fixed by**: this entry's commit: votes wait for the account's turn
+  wherever the module comes or a timeline is built, and a module that
+  comes or goes for a room has the account take one.
+
+### B1455. 2027-01-01, a room opened once more asked for too little
+
+- **Found by**: the same review, findings 2 and 3, before the change
+  landed.
+- **Where**: `kyubi-matrix`, `account/actor.rs`, `fetch_rooms`;
+  `kyubi-ui`, `workspace/timeline_list.rs`, `timeline_batch`; unverified
+  shell.
+- **What goes wrong**: opening a room that was open no longer asked
+  again for members an earlier request had failed to bring, so a warning
+  about a changed identity came late. And a timeline opened again
+  because its rows were out of step asked for no turn.
+- **Since**: the change under review.
+- **Would have caught it first**: a random walk of the workspace with
+  failing requests, as for B684. It does not exist.
+- **Regression test**: none.
+- **Fixed by**: this entry's commit: the members are looked at with the
+  account's next turn, and such an opening asks for one.

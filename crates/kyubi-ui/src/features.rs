@@ -360,8 +360,8 @@ pub struct FeatureState {
     /// The timelines asked to be built again since the workspace last took
     /// them ([`Self::take_rebuilt`]), by (account index, room).
     rebuilt: Vec<(usize, RoomKey)>,
-    /// The accounts with open timelines whose account-level resolution
-    /// changed since the workspace last took them ([`Self::take_moved`]).
+    /// The accounts whose resolutions changed since the workspace last took
+    /// them ([`Self::take_moved`]).
     moved: Vec<usize>,
 }
 
@@ -563,10 +563,11 @@ impl FeatureState {
         std::mem::take(&mut self.rebuilt)
     }
 
-    /// The accounts whose modules came or went for the whole account since
-    /// the last call, of those with an open timeline. The actor may have
-    /// built these again (`ThreadCommand::HideThreaded`), and is to be told
-    /// when to fill them (`Command::FetchTimelines`).
+    /// The accounts whose modules came or went since the last call, for the
+    /// whole account where it has an open timeline, or for a room. The actor
+    /// may have built timelines again (`ThreadCommand::HideThreaded`), or
+    /// show polls whose votes it lacks (`PollCommand::Room`), and is to be
+    /// told when to ask for what is missing (`Command::FetchTimelines`).
     pub fn take_moved(&mut self) -> Vec<usize> {
         std::mem::take(&mut self.moved)
     }
@@ -1152,6 +1153,10 @@ impl FeatureState {
                 .and_then(|e| e.module.account_hooks())
             {
                 hooks.on_gate_changed(handle.as_ref(), Some(room), *resolution, cx);
+                // What the module shows of the room now may be missing.
+                if self.moved.last() != Some(&index) {
+                    self.moved.push(index);
+                }
             }
         }
     }
