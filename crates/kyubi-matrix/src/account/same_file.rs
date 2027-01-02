@@ -7,7 +7,7 @@
 //! The user turns it on (`privacy.attachments.forward_without_copying`).
 //! Whether it may be done for a room is the core's to say
 //! ([`kyubi_core::same_file`], SF-1 to SF-4); this file gathers the facts,
-//! holds what the review shows of such a file, and has [`send`], the one
+//! holds what the review shows of such a file, and has `send`, the one
 //! function that sends one. Nothing is fetched or uploaded, and nobody looks
 //! at the bytes, so the review says that too.
 //!

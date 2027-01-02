@@ -12160,3 +12160,15 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: both mended.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, the documentation build of a file forwarded as it is, slip
+
+- **Check**: `cargo doc` of the workspace with warnings denied, in a
+  cloud thread.
+- **Change under test**: forwarding an encrypted file as it is (D1372).
+- **What failed**: the module's comment in `kyubi-matrix` linked to a
+  private function (`private_intra_doc_links`).
+- **Cause**: as said.
+- **Bug**: none.
+- **Follow-up**: it is named without a link.
+- **Model**: Claude Opus 5.6 in Claude Code.
