@@ -13,7 +13,7 @@ use gpui::{
 use gpui_component::Root;
 use kyubi_core::layout::{Axis, OpenKind, Side};
 use kyubi_matrix::account::rows::{
-    Reaction, RoomKey, RowContent, RowKey, RowReader, Shield, TimelineRow, UserKey,
+    Reaction, RoomKey, RowContent, RowKey, RowReader, SentAs, Shield, TimelineRow, UserKey,
 };
 use kyubi_settings::groups::KeymapPreset;
 
@@ -876,6 +876,94 @@ fn a_messages_buttons_leave_its_marks_alone(cx: &mut TestAppContext) {
     settle(cx);
     assert_eq!(with_buttons(cx, p), [9], "its buttons are there too");
     assert!(found(cx, "tip").is_some(), "the shield's tooltip");
+}
+
+/// B1770: a message's buttons stand in one place on every message, in the
+/// middle of its first line and as far from its right edge, with a head or
+/// without, answering something or not, pointed at or chosen with the mouse,
+/// whether messages lie on cards or not and however far apart they are. With
+/// the keys those of one without a head end as far to the right, and lie over
+/// the message above, clear of the chosen one's words (D700).
+#[gpui::test]
+fn a_messages_buttons_have_one_place(cx: &mut TestAppContext) {
+    use super::stage_tests::Config;
+    use crate::settings::SettingsGlobal;
+
+    let said = |key: u64, words: usize| {
+        let mut row = message_row(key, false);
+        (row.time, row.sender) = (Some(1_765_000_000_000), Some(UserKey(1)));
+        row.content = RowContent::Message {
+            body: "word ".repeat(words).trim_end().to_owned(),
+            sent_as: SentAs::Text,
+        };
+        row
+    };
+    for look in [
+        "",
+        r#""appearance.shape.spacing": 200"#,
+        r#""appearance.shape.message_cards": true"#,
+        r#""appearance.shape.message_cards": true, "appearance.shape.message_gaps": 20"#,
+    ] {
+        let config = Config::new(&[]);
+        config.write("settings.jsonc", &format!("{{ {look} }}"));
+        let settings = config.load();
+        cx.update(|cx| cx.set_global(SettingsGlobal(settings)));
+        // The first has a head, and the others none: of one line, of several,
+        // and one that somebody read.
+        let mut read = said(4, 2);
+        read.readers.push(RowReader {
+            person: person(11, Some("Ren"), "@ren:example.org"),
+            at: None,
+        });
+        let (ws, cx, p) = room(cx, vec![said(1, 2), said(2, 2), said(3, 300), read]);
+        cx.simulate_resize(size(px(1000.), px(900.)));
+        ws.update_in(cx, Workspace::apply_appearance);
+        settle(cx);
+        let mut places = Vec::new();
+        for row in 1..=4 {
+            let frame = bounds(cx, &format!("row-{p}-{row}-frame"));
+            let line = if row == 1 { "head" } else { "time" };
+            let line = bounds(cx, &format!("row-{p}-{row}-{line}"));
+            assert_eq!(
+                found(cx, &format!("row-{p}-{row}-head")).is_some(),
+                row == 1
+            );
+            for chosen in [false, true] {
+                let at = point(frame.left() + px(60.), frame.bottom() - px(3.));
+                point_at(cx, at);
+                if chosen {
+                    clicks(cx, at, 1);
+                }
+                let buttons = bounds(cx, &format!("row-buttons-{p}-{row}"));
+                let case = format!("{look}, row {row}, {chosen}: {buttons:?} in {frame:?}");
+                // Without a head the time's place is as high as the message.
+                let middle = line.top() + line.size.height.min(px(20.)) / 2.;
+                let off = f32::from(buttons.center().y - middle).abs();
+                assert!(off <= 1.5, "{case}: on its first line, {line:?}");
+                places.push((f32::from(frame.right() - buttons.right()), case));
+            }
+        }
+        for row in 2..=4 {
+            let before = bounds(cx, &format!("row-{p}-{}-frame", row - 1));
+            point_at(cx, before.center());
+            clicks(
+                cx,
+                point(before.left() + px(60.), before.bottom() - px(3.)),
+                1,
+            );
+            cx.simulate_keystrokes("j");
+            settle(cx);
+            let frame = bounds(cx, &format!("row-{p}-{row}-frame"));
+            let buttons = bounds(cx, &format!("row-buttons-{p}-{row}"));
+            let case = format!("{look}, row {row}, by key: {buttons:?} in {frame:?}");
+            assert!(buttons.bottom() <= frame.top() + px(1.), "{case}");
+            places.push((f32::from(frame.right() - buttons.right()), case));
+        }
+        let (first, _) = places[0].clone();
+        for (place, case) in places {
+            assert!((place - first).abs() <= 1., "{case}: {place}, not {first}");
+        }
+    }
 }
 
 /// A drag over a text file in the media viewer selects of it, and the copy is

@@ -19161,6 +19161,39 @@ found is answered under I or V, which would have come before it.
   `a_map_that_opens_again_waits_for_the_reading_on_its_way`.
 - **Fixed by**: this entry's commit (D1274).
 
+### B1770. 2027-01-02, a message's buttons hang over the edge of its card
+
+- **Found by**: the owner, in the installed build, with a screenshot.
+- **Where**: `kyubi-ui` `workspace/timeline_view.rs`
+  (`render_row_buttons`), unverified shell.
+- **What goes wrong**: where messages lie on cards, or further apart
+  than usual (`appearance.shape`), the buttons of a message without a
+  head stood over its upper edge, and those of one with a head too high:
+  their place was a fixed number of pixels from the usual look. Those of
+  a message without a head also ended 12 px further left, since the
+  readers' column is wider than a time.
+- **Since**: messages could lie on cards (D1008, 2026-12-26).
+- **Would have caught it first**: a layout property over every look: for
+  random `appearance.shape` settings, whatever lies over a row is inside
+  the row it belongs to, and the same control has the same distance from
+  its row's edges on every row. It does not exist.
+- **Regression test**: `a_messages_buttons_have_one_place`.
+- **Fixed by**: this entry's commit.
+
+### B1771. 2027-01-02, buttons that name their keys reach into the message below them
+
+- **Found by**: the test for B1770.
+- **Where**: as B1770.
+- **What goes wrong**: with their keys the buttons are 29 px high, not
+  22. They were placed by their upper edge, so those of the chosen
+  message reached 7 px into the line under its sender's name, and
+  those over the message above into the chosen one's words.
+- **Since**: the buttons name their keys (D700 or before it).
+- **Would have caught it first**: the property of B1770, with "over the
+  message above" judged by "covers nothing of the chosen one".
+- **Regression test**: `a_messages_buttons_have_one_place`.
+- **Fixed by**: this entry's commit.
+
 ### B1680. 2027-01-01, a copied link to a message names the user's own homeservers
 
 - **Found by**: the owner, in the installed build.

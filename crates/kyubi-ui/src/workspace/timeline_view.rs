@@ -1736,11 +1736,19 @@ impl Workspace {
             let above = runs.get(..ix)?.iter().rposition(|r| r.goes_on)?;
             let beside = !runs.get(above)?.head;
             let above = rows.get(above)?;
-            let notes = self.row_notes(p, Reader::Eye, above, false);
-            beside.then_some(row_notes::placed(notes).sending.len())
+            beside.then(|| self.beside_readers(p, above))
         });
         let above = above.map(Option::unwrap_or_default);
         row.child(self.render_row_buttons(view, (p, account), (r, run), (named, above), cx))
+    }
+
+    /// How many notes of message `r` may stand beside its readers: how far an
+    /// edit of it is sent. A message that is being sent has no readers, so
+    /// its own note stands in their place.
+    fn beside_readers(&self, p: u64, r: &TimelineRow) -> usize {
+        let notes = row_notes::placed(self.row_notes(p, Reader::Eye, r, false));
+        let sent = matches!(r.send_state, SendState::Sending | SendState::Failed(_));
+        notes.sending.len().saturating_sub(sent.into())
     }
 
     /// Where the pointer is among the messages of panel `p`.
@@ -2045,18 +2053,8 @@ impl Workspace {
         };
         let row_group = SharedString::from(format!("{id}-{key}-row"));
         let tick = ticks.then(|| {
-            let line = if run.head {
-                1. + ROW_PAD + head_line::LINE / 2.
-            } else {
-                RUN_PAD + TEXT * BODY_LINE / 2.
-            };
-            self.message_tick(
-                p,
-                key,
-                row_group.clone(),
-                &format!("message from {}", accounts::sender_label(r)),
-                line,
-            )
+            let label = format!("message from {}", accounts::sender_label(r));
+            self.message_tick(p, key, row_group.clone(), &label)
         });
         // Drawn as selected only while the panel's list holds the keys.
         let marked = selected && shown;
@@ -2428,13 +2426,17 @@ impl Workspace {
         let edge = t.divider;
         // As wide as the marks drawn there, and drawn nowhere: the head's,
         // or those beside the text of this row and of the one above, since
-        // the buttons reach into both.
-        let own = row_notes::placed(self.row_notes(p, Reader::Eye, r, false));
-        let own = own.sending.len();
+        // the buttons reach into both. With a head or without they are as
+        // wide as the readers' column at least, so that the buttons end in
+        // one place on every message (B1770).
         let marks = match above {
             None => row_notes::marks_apart(run.late.into(), short_time(r, run)),
-            Some(above) => row_notes::marks_apart(own.max(above), None).child(row_readers::apart()),
+            Some(above) => {
+                let own = self.beside_readers(p, r);
+                row_notes::marks_apart(own.max(above), None)
+            }
         };
+        let marks = row_readers::beside(marks, above.is_some_and(|notes| notes > 0));
         container_query(move |size, window, _| {
             let buttons = if size.width < ROW_BUTTONS.to_pixels(window.rem_size()) {
                 narrow
@@ -2442,9 +2444,14 @@ impl Workspace {
                 wide
             };
             div()
-                .w_full()
+                .size_full()
                 .flex()
                 .flex_row()
+                // With their keys they are higher than the line they are on.
+                .map(|d| match as_ {
+                    ButtonsAs::Above => d.items_end(),
+                    _ => d.items_center(),
+                })
                 .justify_end()
                 .gap(scaled(MARK_GAP))
                 .child(
@@ -2468,11 +2475,7 @@ impl Workspace {
         })
         .absolute()
         // Their right edge is the head's.
-        .top(scaled(match as_ {
-            // What the message replies to stands over that line (D693).
-            ButtonsAs::OnHead { .. } if r.reply.is_some() => as_.top() + QUOTE_APART,
-            _ => as_.top(),
-        }))
+        .top(as_.top(r.reply.is_some()))
         .left(scaled(16.))
         .right(scaled(20. + row_notes::LOCK_APART))
         .w_auto()
@@ -2756,12 +2759,34 @@ impl ButtonsAs {
     /// How high the buttons are.
     const HIGH: f32 = 22.;
 
-    /// Where they start below the row's top.
-    const fn top(self) -> f32 {
+    /// Where they start below the row's top: in the middle of the line they
+    /// are on, under what the message `replies` to (D693), or right over the
+    /// message's box.
+    fn top(self, replies: bool) -> gpui::Rems {
+        let card = shape::message_cards();
+        let middle = |line: f32| scaled((line - Self::HIGH) / 2.);
+        let head = matches!(self, Self::OnHead { .. });
+        // What lies between the row's top and that of its box.
+        let over = match card {
+            Some(gap) => scaled(gap / 2.),
+            None => spaced(if head { 1. } else { 0. }),
+        };
         match self {
-            Self::OnHead { .. } => 5.,
-            Self::Above => -22.,
-            Self::OnLine => RUN_PAD + (TEXT * BODY_LINE - Self::HIGH) / 2.,
+            Self::Above => over - scaled(Self::HIGH),
+            Self::OnHead { .. } | Self::OnLine => {
+                let pad = if head || card.is_some() {
+                    ROW_PAD
+                } else {
+                    RUN_PAD
+                };
+                let line = if head {
+                    head_line::LINE
+                } else {
+                    TEXT * BODY_LINE
+                };
+                let quote = scaled(if replies { QUOTE_APART } else { 0. });
+                over + spaced(pad) + quote + middle(line)
+            }
         }
     }
 }
