@@ -28,8 +28,8 @@ const SPACE: &str = "!s:example.org";
 const SUBSPACE: &str = "!inside:example.org";
 const OTHER: &str = "!other:example.org";
 const AUTOLOAD: &str = "privacy.media.autoload";
-const TYPING: &str = "privacy.typing.send";
-const SORT: &str = "navigator.sort";
+const TYPING: &str = "privacy.activity.typing_notices";
+const SORT: &str = "interface.navigator.sort";
 
 /// The store over an account file with `account`, and nothing else.
 fn load(test: &str, account: &str) -> Settings {
@@ -299,14 +299,14 @@ fn an_edit_is_for_a_room_of_its_account() {
             Err(WriteError::InvalidTarget)
         ));
     }
-    let tor = edit(room(), "network.require_tor", EditOp::Set(json!(false)));
+    let tor = edit(room(), "network.tor.required", EditOp::Set(json!(false)));
     assert!(matches!(
         settings.edit_rooms(ACCT, &[tor]),
         Err(WriteError::NotPermitted(_))
     ));
 }
 
-/// `navigator.sort` in each of two spaces, the second inside the first, as
+/// `interface.navigator.sort` in each of two spaces, the second inside the first, as
 /// the navigator asks for it: the space's own value, and the one that
 /// applies.
 fn orders(settings: &Settings) -> Vec<(Option<Value>, Option<Value>)> {
@@ -373,7 +373,8 @@ fn a_space_s_own_order_is_not_the_one_it_takes() {
     give(&mut settings, RoomsText::Unread);
     assert_eq!(orders(&settings), none, "a lost file has no order");
 
-    let plain = format!(r#"{{ "spaces": {{ "{SPACE}": {{ "navigator.sort": "name" }} }} }}"#);
+    let plain =
+        format!(r#"{{ "spaces": {{ "{SPACE}": {{ "interface.navigator.sort": "name" }} }} }}"#);
     let mut settings = load("own-order-plain", &plain);
     give(&mut settings, RoomsText::Missing);
     assert_eq!(orders(&settings)[0], (name(), name()));
@@ -415,7 +416,7 @@ fn a_report_says_where_a_rooms_values_come_from() {
 
     let room = report(&settings, false);
     assert!(!room.space);
-    assert!(!room.settings.contains_key("network.require_tor"));
+    assert!(!room.settings.contains_key("network.tor.required"));
     let autoload = &room.settings[AUTOLOAD];
     assert_eq!(autoload.inspection.value, json!("all"));
     assert_eq!(autoload.own, Some(json!("all")));
@@ -437,7 +438,7 @@ fn a_report_says_where_a_rooms_values_come_from() {
     assert_eq!(autoload.own, Some(json!("never")));
     assert!(autoload.layer.is_some());
     // The order a space's rooms are listed in is no setting of a room (D450).
-    let has_order = |report: &RoomReport| report.settings.contains_key("navigator.sort");
+    let has_order = |report: &RoomReport| report.settings.contains_key("interface.navigator.sort");
     assert!(has_order(&space) && !has_order(&room));
     for report in [&room, &space] {
         let said = format!("{report:?}");
@@ -485,9 +486,9 @@ fn clearing_a_room_leaves_the_others() {
     ));
 }
 
-const LEVEL: &str = "notifications.level";
+const LEVEL: &str = "notifications.messages.level";
 
-/// `notifications.level` in two rooms of the account, the first in the
+/// `notifications.messages.level` in two rooms of the account, the first in the
 /// space and the second in none, as the account's actor asks for it: the
 /// value, whether the room sets it, and whether a policy does.
 fn levels(settings: &Settings) -> Vec<Option<(Value, bool, bool)>> {
@@ -543,11 +544,14 @@ fn a_room_s_level_defers_to_the_next_scope_outside_it() {
         );
     }
 
-    let mut settings = load("levels-account", r#"{ "notifications.level": "mute" }"#);
+    let mut settings = load(
+        "levels-account",
+        r#"{ "notifications.messages.level": "mute" }"#,
+    );
     give(&mut settings, RoomsText::Missing);
     assert_eq!(levels(&settings), [is("mute", false), is("mute", false)]);
 
-    let blocks = r#"{ "[favourite]": { "notifications.level": "all" } }"#;
+    let blocks = r#"{ "[favourite]": { "notifications.messages.level": "all" } }"#;
     let mut settings = load("levels-condition", blocks);
     give(&mut settings, RoomsText::Missing);
     assert_eq!(levels(&settings), outermost, "neither is a favourite");
@@ -592,7 +596,7 @@ fn every_room_has_the_answer_it_has_by_itself() {
         let favourite = n / 20 % 2 == 1;
         rooms.push((id, Facts { favourite, ..plain }));
     }
-    let text = r#"{ "[favourite]": { "notifications.level": "mute" },
+    let text = r#"{ "[favourite]": { "notifications.messages.level": "mute" },
         "rooms": { "!r7:example.org": { "settings_parent": "!s0:example.org" } } }"#;
     let mut settings = load("levels-kin", text);
     give(&mut settings, RoomsText::Missing);

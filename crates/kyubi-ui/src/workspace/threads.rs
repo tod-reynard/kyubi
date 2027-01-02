@@ -176,7 +176,7 @@ impl Default for ListData {
 
 /// A thread panel's send that waits for the user's answer.
 enum ThreadWaiting {
-    /// What `composer.confirm_send` asks about: the panel's reply, as
+    /// What `writing.composer.confirm_send` asks about: the panel's reply, as
     /// `PendingSend::Text` without a reply target, or a module's send held
     /// in it, such as a poll vote (`PendingSend::Module`).
     Send(PendingSend),
@@ -190,7 +190,7 @@ enum ThreadWaiting {
         /// carries again.
         root_confirmed: bool,
     },
-    /// What `composer.confirm_send` asks about once the user has confirmed
+    /// What `writing.composer.confirm_send` asks about once the user has confirmed
     /// this reply to a pooled root, which it carries again.
     PooledSend(DraftText),
     /// A reply the actor refused because the thread's root is one the key
@@ -202,7 +202,7 @@ enum ThreadWaiting {
         /// The reply.
         body: DraftText,
         /// Whether it already carried the user's confirmation that
-        /// `composer.confirm_send` asked for, which it carries again.
+        /// `writing.composer.confirm_send` asked for, which it carries again.
         send_confirmed: bool,
     },
     /// A sticker or a file the actor refused for the same reason.
@@ -210,7 +210,7 @@ enum ThreadWaiting {
         /// The sticker or the file.
         send: NonText,
         /// Whether it already carried the user's confirmation that
-        /// `composer.confirm_send` asked for, which it carries again.
+        /// `writing.composer.confirm_send` asked for, which it carries again.
         send_confirmed: bool,
     },
     /// A command to a bot the actor refused for the same reason.
@@ -218,7 +218,7 @@ enum ThreadWaiting {
         /// The command.
         send: ToBot,
         /// Whether it already carried the user's confirmation that
-        /// `composer.confirm_send` asked for, which it carries again.
+        /// `writing.composer.confirm_send` asked for, which it carries again.
         send_confirmed: bool,
     },
     /// A reaction to one of the thread's messages (`thread_reactions.rs`).
@@ -236,7 +236,7 @@ struct SentReply {
     place: DraftPlace,
     body: DraftText,
     /// Whether it carried the user's confirmation that
-    /// `composer.confirm_send` asked for.
+    /// `writing.composer.confirm_send` asked for.
     send_confirmed: bool,
     /// Whether the user confirmed this reply to a pooled root.
     root_confirmed: bool,
@@ -2321,14 +2321,14 @@ impl Workspace {
         Ok(())
     }
 
-    /// Whether `threads.open_in` has account `account`'s threads open in a
+    /// Whether `messages.threads.open_in` has account `account`'s threads open in a
     /// tab of their timeline's group.
     pub(super) fn threads_open_in_tab(&self, account: usize, cx: &App) -> bool {
         let model = self.accounts.get(account);
         model.is_some_and(|model| open_in_tab(&model.profile, cx))
     }
 
-    /// Opens a thread panel from `from`, where `threads.open_in` says.
+    /// Opens a thread panel from `from`, where `messages.threads.open_in` says.
     pub(super) fn open_thread(
         &mut self,
         from: PanelId,
@@ -2374,7 +2374,7 @@ impl Workspace {
         let groups = self.layout.reading_order(Region::Centre).len();
         let replaces = tab_replaces(&profile, cx);
         // The room whose tab a thread is, where only asking makes a tab and
-        // `threads.tab_replaces` asks for one for each thread.
+        // `messages.threads.tab_replaces` asks for one for each thread.
         let asked = self.tabs_only_when_asked(cx);
         let navigator = self.layout.find(ViewKind::Navigator.key());
         let tabs_of = (asked && in_tab && !replaces)
@@ -2394,7 +2394,7 @@ impl Workspace {
                 self.open_beside(from, facts, place, window, cx);
             }
             // `tab` (D60): a tab of the timeline's own group, in place of
-            // its earlier thread tab when `threads.tab_replaces` is on
+            // its earlier thread tab when `messages.threads.tab_replaces` is on
             // (LT-43).
             (true, true) => {
                 self.edit(window, cx, |l| l.open_thread_tab(from, facts, replaces));
@@ -2597,7 +2597,7 @@ impl Workspace {
     }
 
     /// Sends a threaded read receipt for the thread (MSC3771), public or
-    /// private as `privacy.receipts.send` resolves for the thread's room:
+    /// private as `privacy.activity.read_receipts` resolves for the thread's room:
     /// the actor reads it, as it does for an automatic receipt (D54). The
     /// handler that asks runs on the focused thread panel, whose account is
     /// the one that sends (D11).
@@ -2775,7 +2775,7 @@ impl Workspace {
 
     /// Carries out the actor's answer to a thread reply: clears the draft
     /// once it is queued, keeps the reply for the confirmation
-    /// `composer.confirm_send` asks for unless another send waits there
+    /// `writing.composer.confirm_send` asks for unless another send waits there
     /// (the core's `hold_send`, D70), and otherwise says it failed. A reply
     /// refused or failed keeps its draft.
     fn thread_sent(
@@ -3471,19 +3471,19 @@ pub(super) fn paging_name(list: &ListData) -> &'static str {
     }
 }
 
-/// `threads.open_in` for `profile`, the account's: `tab`, or else `split`, the
+/// `messages.threads.open_in` for `profile`, the account's: `tab`, or else `split`, the
 /// default, also when it cannot be read.
 fn open_in_tab(profile: &str, cx: &App) -> bool {
     cx.try_global::<SettingsGlobal>().is_some_and(|settings| {
         settings
             .0
             .stack(&kyubi_settings::store::Context::Window { profile })
-            .and_then(|stack| stack.get("threads.open_in"))
+            .and_then(|stack| stack.get("messages.threads.open_in"))
             .is_ok_and(|r| r.value.as_str() == Some("tab"))
     })
 }
 
-/// `threads.tab_replaces` for `profile`, the account's (D60): whether a thread
+/// `messages.threads.tab_replaces` for `profile`, the account's (D60): whether a thread
 /// opened as a tab takes the place of its timeline's earlier thread tab.
 /// The setting's default is `true`; a value that cannot be read keeps the
 /// earlier behaviour, another tab, which closes nothing.
@@ -3492,7 +3492,7 @@ fn tab_replaces(profile: &str, cx: &App) -> bool {
         settings
             .0
             .stack(&kyubi_settings::store::Context::Window { profile })
-            .and_then(|stack| stack.get("threads.tab_replaces"))
+            .and_then(|stack| stack.get("messages.threads.tab_replaces"))
             .is_ok_and(|r| r.value.as_bool() == Some(true))
     })
 }

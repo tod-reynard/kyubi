@@ -3,7 +3,7 @@
 
 //! T1a, the send-as check through kyubi-a's actor against the throwaway
 //! tuwunel ([accounts-and-crypto.md, Never sending from the wrong account](../../../docs/accounts-and-crypto.md#never-sending-from-the-wrong-account)):
-//! a command naming another `acct-id` is refused, `composer.confirm_send =
+//! a command naming another `acct-id` is refused, `writing.composer.confirm_send =
 //! always` asks first, and the confirmed send reaches `peer-a`; neither
 //! refused text does.
 //!
@@ -43,11 +43,11 @@ async fn send(
 #[ignore = "needs the T1a homeserver; run it through `just e2e`"]
 async fn a_send_goes_only_as_its_own_account_and_after_the_confirmation() {
     let fixture = fixture();
-    // `composer.confirm_send = always` and `composer.markdown = true` in
+    // `writing.composer.confirm_send = always` and `writing.composer.markdown = true` in
     // every room.
     let lookups = settings_route(vec![
-        ("composer.confirm_send", json!("always")),
-        ("composer.markdown", json!(true)),
+        ("writing.composer.confirm_send", json!("always")),
+        ("writing.composer.markdown", json!(true)),
     ]);
     let mut kyubi = Kyubi::login_full(
         &fixture,

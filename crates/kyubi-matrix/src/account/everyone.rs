@@ -47,7 +47,7 @@ use super::quiet;
 use super::rows::TimelineRow;
 
 /// The setting of what `@room` counts as (D506).
-pub const ROOM_MENTIONS: &str = "notifications.room_mentions";
+pub const ROOM_MENTIONS: &str = "notifications.messages.room_mentions";
 
 /// The rules for a message to everyone in the room: the one of `m.mentions`,
 /// and the one of the text that it took the place of (Matrix 1.7).

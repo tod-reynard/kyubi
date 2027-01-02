@@ -76,15 +76,15 @@ const RESERVED: [&str; 9] = ["on", "no", "true", "null", "yes", "off", "false", 
 fn yaml_value_for(key: &'static str) -> BoxedStrategy<Value> {
     let hazard = || proptest::sample::select(HAZARDS.to_vec());
     match key {
-        "log.filter" | "accounts.marker_tag" => {
+        "advanced.logs.filter" | "accounts.names.tag" => {
             prop_oneof![value_for(key), hazard().prop_map(|s| json!(s))].boxed()
         }
-        "composer.spellcheck.languages" => {
+        "writing.spelling.languages" => {
             proptest::collection::vec(prop_oneof![Just("en-GB"), hazard()], 0..=3)
                 .prop_map(|v| json!(v))
                 .boxed()
         }
-        "timeline.event_visibility" => proptest::collection::btree_map(
+        "messages.timeline.event_visibility" => proptest::collection::btree_map(
             prop_oneof![Just("m.room.member"), Just("org.example.x"), hazard()],
             prop_oneof![Just("shown"), Just("collapsed"), Just("hidden")],
             0..=2,
@@ -623,75 +623,70 @@ fn room(id: &str) -> Section {
 /// sequence keeps the file's four-space indentation and its last comment.
 #[test]
 fn a_replaced_block_sequence_keeps_the_files_indentation() {
-    let text = "composer:\n    spellcheck:\n        languages:\n            - \"a\"\n            - \"b\" # last\nlog.filter: info\n";
+    let text = "composer:\n    spellcheck:\n        languages:\n            - \"a\"\n            - \"b\" # last\nadvanced.logs.filter: info\n";
     let new = apply(
         text,
         &set(
             Section::top(),
-            "composer.spellcheck.languages",
+            "writing.spelling.languages",
             json!(["c", "d"]),
         ),
     )
     .expect("edits");
     assert_eq!(
         new,
-        "composer:\n    spellcheck:\n        languages:\n            - \"c\"\n            - \"d\" # last\nlog.filter: info\n"
+        "composer:\n    spellcheck:\n        languages:\n            - \"c\"\n            - \"d\" # last\nadvanced.logs.filter: info\n"
     );
 }
 
 #[test]
 fn a_compact_sequence_stays_compact() {
-    let text = "composer.spellcheck.languages:\n- en\n- de\nlog.filter: info\n";
+    let text = "writing.spelling.languages:\n- en\n- de\nadvanced.logs.filter: info\n";
     let new = apply(
         text,
-        &set(
-            Section::top(),
-            "composer.spellcheck.languages",
-            json!(["fr"]),
-        ),
+        &set(Section::top(), "writing.spelling.languages", json!(["fr"])),
     )
     .expect("edits");
     assert_eq!(
         new,
-        "composer.spellcheck.languages:\n- fr\nlog.filter: info\n"
+        "writing.spelling.languages:\n- fr\nadvanced.logs.filter: info\n"
     );
 }
 
 #[test]
 fn a_flow_value_stays_flow_and_a_scalar_keeps_its_quotes_and_comment() {
-    let text =
-        "timeline.event_visibility: {m.room.member: hidden} # c\nappearance.mode: 'dark' # mine\n";
+    let text = "messages.timeline.event_visibility: {m.room.member: hidden} # c\nappearance.colours.mode: 'dark' # mine\n";
     let new = apply(
         text,
         &set(
             Section::top(),
-            "timeline.event_visibility",
+            "messages.timeline.event_visibility",
             json!({ "m.reaction": "shown" }),
         ),
     )
     .expect("edits");
     let new = apply(
         &new,
-        &set(Section::top(), "appearance.mode", json!("light")),
+        &set(Section::top(), "appearance.colours.mode", json!("light")),
     )
     .expect("edits");
     assert_eq!(
         new,
-        "timeline.event_visibility: {m.reaction: shown} # c\nappearance.mode: 'light' # mine\n"
+        "messages.timeline.event_visibility: {m.reaction: shown} # c\nappearance.colours.mode: 'light' # mine\n"
     );
 }
 
 #[test]
 fn a_block_value_replaced_by_a_scalar_goes_after_the_colon() {
-    let text = "composer.spellcheck.languages: # langs\n  - en\n  - de\nlog.filter: info\n";
+    let text = "writing.spelling.languages: # langs\n  - en\n  - de\nadvanced.logs.filter: info\n";
     let new = apply(
         text,
-        &set(Section::top(), "composer.spellcheck.languages", json!([])),
+        &set(Section::top(), "writing.spelling.languages", json!([])),
     )
     .expect("edits");
     assert_eq!(
         new,
-        "composer.spellcheck.languages: [] # langs\nlog.filter: info\n"
+        "writing.spelling.languages: [] # langs\nadvanced.logs.filter: info\n"
     );
 }
 
@@ -709,13 +704,17 @@ fn strings_yaml_would_misread_are_quoted() {
         ("warn", "warn"),
     ] {
         let new = apply(
-            "log.filter: info\n",
-            &set(Section::top(), "log.filter", json!(value)),
+            "advanced.logs.filter: info\n",
+            &set(Section::top(), "advanced.logs.filter", json!(value)),
         )
         .expect("edits");
-        assert_eq!(new, format!("log.filter: {written}\n"), "{value:?}");
         assert_eq!(
-            read(&new).top().and_then(|t| t.get("log.filter")),
+            new,
+            format!("advanced.logs.filter: {written}\n"),
+            "{value:?}"
+        );
+        assert_eq!(
+            read(&new).top().and_then(|t| t.get("advanced.logs.filter")),
             Some(&json!(value))
         );
     }
@@ -723,11 +722,15 @@ fn strings_yaml_would_misread_are_quoted() {
 
 #[test]
 fn a_key_with_no_value_gets_one() {
-    let text = "log.filter: # set me\nappearance.mode: dark\n";
-    let new = apply(text, &set(Section::top(), "log.filter", json!("info"))).expect("edits");
+    let text = "advanced.logs.filter: # set me\nappearance.colours.mode: dark\n";
+    let new = apply(
+        text,
+        &set(Section::top(), "advanced.logs.filter", json!("info")),
+    )
+    .expect("edits");
     assert_eq!(
         new,
-        "log.filter: \"info\" # set me\nappearance.mode: dark\n"
+        "advanced.logs.filter: \"info\" # set me\nappearance.colours.mode: dark\n"
     );
 }
 
@@ -737,54 +740,58 @@ fn a_key_with_no_value_gets_one() {
 fn a_kept_container_left_empty_is_written_as_an_empty_mapping() {
     for (text, expected) in [
         (
-            "privacy: # mine\n  typing:\n    send: true\nlog.filter: info\n",
-            "privacy: {} # mine\nlog.filter: info\n",
+            "privacy: # mine\n  activity:\n    typing_notices: true\nadvanced.logs.filter: info\n",
+            "privacy: {} # mine\nadvanced.logs.filter: info\n",
         ),
         (
-            "privacy:\n  # about typing\n  typing.send: true\n",
+            "privacy:\n  # about typing\n  activity.typing_notices: true\n",
             "privacy: {}\n  # about typing\n",
         ),
     ] {
-        let new = apply(text, &remove(Section::top(), "privacy.typing.send")).expect("edits");
+        let new = apply(
+            text,
+            &remove(Section::top(), "privacy.activity.typing_notices"),
+        )
+        .expect("edits");
         assert_eq!(new, expected);
         assert!(read(&new).diagnostics.is_empty(), "{new}");
     }
-    let text = "rooms:\n  \"!r:x\": # my room\n    composer.send_key: enter\n";
-    let new = apply(text, &remove(room("!r:x"), "composer.send_key")).expect("edits");
+    let text = "rooms:\n  \"!r:x\": # my room\n    writing.composer.send_key: enter\n";
+    let new = apply(text, &remove(room("!r:x"), "writing.composer.send_key")).expect("edits");
     assert_eq!(new, "rooms:\n  \"!r:x\": {} # my room\n");
     assert!(read(&new).diagnostics.is_empty(), "{new}");
     let block = Section {
         table: Table::Top,
         condition: Some(vec!["dm".to_owned()]),
     };
-    let text = "\"[dm]\":\n  # quiet in direct chats\n  notifications.enabled: false\n";
-    let new = apply(text, &remove(block, "notifications.enabled")).expect("edits");
+    let text = "\"[dm]\":\n  # quiet in direct chats\n  notifications.messages.enabled: false\n";
+    let new = apply(text, &remove(block, "notifications.messages.enabled")).expect("edits");
     assert_eq!(new, "\"[dm]\": {}\n  # quiet in direct chats\n");
     assert!(read(&new).diagnostics.is_empty(), "{new}");
 }
 
 #[test]
 fn a_container_without_comments_goes_with_its_last_entry() {
-    let text = "log.filter: info\nrooms:\n  \"!r:x\":\n    composer:\n      send_key: enter\n";
-    let new = apply(text, &remove(room("!r:x"), "composer.send_key")).expect("edits");
-    assert_eq!(new, "log.filter: info\n");
+    let text = "advanced.logs.filter: info\nrooms:\n  \"!r:x\":\n    writing:\n      composer:\n        send_key: enter\n";
+    let new = apply(text, &remove(room("!r:x"), "writing.composer.send_key")).expect("edits");
+    assert_eq!(new, "advanced.logs.filter: info\n");
 }
 
 #[test]
 fn new_keys_nest_in_the_files_indentation_unit() {
-    let text = "privacy:\n    typing:\n        send: true\n";
+    let text = "privacy:\n    activity:\n        typing_notices: true\n";
     let new = apply(
         text,
         &set(
             room("!new:example.org"),
-            "composer.send_key",
+            "writing.composer.send_key",
             json!("ctrl-enter"),
         ),
     )
     .expect("edits");
     assert_eq!(
         new,
-        "privacy:\n    typing:\n        send: true\nrooms:\n    \"!new:example.org\":\n        composer:\n            send_key: \"ctrl-enter\"\n"
+        "privacy:\n    activity:\n        typing_notices: true\nrooms:\n    \"!new:example.org\":\n        writing:\n            composer:\n                send_key: \"ctrl-enter\"\n"
     );
 }
 
@@ -792,13 +799,20 @@ fn new_keys_nest_in_the_files_indentation_unit() {
 fn a_new_key_in_a_flow_mapping_is_written_in_flow() {
     let new = apply(
         "privacy: {} # none yet\n",
-        &set(Section::top(), "privacy.typing.send", json!(true)),
+        &set(
+            Section::top(),
+            "privacy.activity.typing_notices",
+            json!(true),
+        ),
     )
     .expect("edits");
-    assert_eq!(new, "privacy: {typing: {send: true}} # none yet\n");
+    assert_eq!(
+        new,
+        "privacy: {activity: {typing_notices: true}} # none yet\n"
+    );
     let new = apply(
-        "privacy: {typing.send: true, attachments.unstrippable: ask}\n",
-        &remove(Section::top(), "privacy.typing.send"),
+        "privacy: {activity.typing_notices: true, attachments.unstrippable: ask}\n",
+        &remove(Section::top(), "privacy.activity.typing_notices"),
     )
     .expect("edits");
     assert_eq!(new, "privacy: {attachments.unstrippable: ask}\n");
@@ -806,31 +820,38 @@ fn a_new_key_in_a_flow_mapping_is_written_in_flow() {
 
 #[test]
 fn crlf_a_bom_and_no_final_newline_are_kept() {
-    let text = "\u{feff}log.filter: info\r\nappearance.mode: dark";
+    let text = "\u{feff}advanced.logs.filter: info\r\nappearance.colours.mode: dark";
     let new = apply(
         text,
-        &set(Section::top(), "composer.send_key", json!("enter")),
+        &set(Section::top(), "writing.composer.send_key", json!("enter")),
     )
     .expect("edits");
     assert_eq!(
         new,
-        "\u{feff}log.filter: info\r\nappearance.mode: dark\r\ncomposer:\r\n  send_key: \"enter\""
+        "\u{feff}advanced.logs.filter: info\r\nappearance.colours.mode: dark\r\nwriting:\r\n  composer:\r\n    send_key: \"enter\""
     );
 }
 
 #[test]
 fn edits_through_anchors_aliases_and_merge_keys_are_refused() {
-    let alias = "privacy.typing.send: &no false\nnotifications.enabled: *no\n";
+    let alias = "privacy.activity.typing_notices: &no false\nnotifications.messages.enabled: *no\n";
     // The anchored value: an edit would change the alias's value too.
     assert_eq!(
         apply(
             alias,
-            &set(Section::top(), "privacy.typing.send", json!(true))
+            &set(
+                Section::top(),
+                "privacy.activity.typing_notices",
+                json!(true)
+            )
         ),
         Err(EditError::Alias)
     );
     assert_eq!(
-        apply(alias, &remove(Section::top(), "notifications.enabled")),
+        apply(
+            alias,
+            &remove(Section::top(), "notifications.messages.enabled")
+        ),
         Err(EditError::Alias)
     );
     // A key that comes from a merge key, and a mapping that holds one.
@@ -838,7 +859,7 @@ fn edits_through_anchors_aliases_and_merge_keys_are_refused() {
     assert_eq!(
         apply(
             merged,
-            &set(Section::top(), "composer.send_key", json!("enter"))
+            &set(Section::top(), "writing.composer.send_key", json!("enter"))
         ),
         Err(EditError::Alias)
     );
@@ -847,7 +868,11 @@ fn edits_through_anchors_aliases_and_merge_keys_are_refused() {
     assert_eq!(
         apply(
             anchored,
-            &set(Section::top(), "composer.send_key", json!("ctrl-enter"))
+            &set(
+                Section::top(),
+                "writing.composer.send_key",
+                json!("ctrl-enter")
+            )
         ),
         Err(EditError::Alias)
     );
@@ -855,7 +880,11 @@ fn edits_through_anchors_aliases_and_merge_keys_are_refused() {
     assert_eq!(
         apply(
             through,
-            &set(Section::top(), "composer.send_key", json!("ctrl-enter"))
+            &set(
+                Section::top(),
+                "writing.composer.send_key",
+                json!("ctrl-enter")
+            )
         ),
         Err(EditError::Alias)
     );
@@ -865,8 +894,8 @@ fn edits_through_anchors_aliases_and_merge_keys_are_refused() {
 fn a_file_with_a_second_document_is_refused() {
     assert_eq!(
         apply(
-            "log.filter: info\n---\nlog.filter: debug\n",
-            &set(Section::top(), "log.filter", json!("warn"))
+            "advanced.logs.filter: info\n---\nadvanced.logs.filter: debug\n",
+            &set(Section::top(), "advanced.logs.filter", json!("warn"))
         ),
         Err(EditError::FurtherDocuments)
     );
@@ -878,7 +907,7 @@ fn a_file_with_a_second_document_is_refused() {
 fn an_explicit_key_beside_a_merge_key_is_refused() {
     let text = "base: &b\n  spellcheck:\n    languages: [en]\ncomposer:\n  <<: *b\n  send_key: ctrl-enter\n";
     assert_eq!(
-        apply(text, &remove(Section::top(), "composer.send_key")),
+        apply(text, &remove(Section::top(), "writing.composer.send_key")),
         Err(EditError::Alias)
     );
 }
@@ -886,13 +915,16 @@ fn an_explicit_key_beside_a_merge_key_is_refused() {
 /// A key YAML writes as an explicit `? ` key is not one the editor handles.
 #[test]
 fn an_explicit_key_form_is_unsupported() {
-    let text = "? log.filter\n: info\n";
+    let text = "? advanced.logs.filter\n: info\n";
     assert_eq!(
-        read(text).top().and_then(|t| t.get("log.filter")),
+        read(text).top().and_then(|t| t.get("advanced.logs.filter")),
         Some(&json!("info"))
     );
     assert_eq!(
-        apply(text, &set(Section::top(), "log.filter", json!("warn"))),
+        apply(
+            text,
+            &set(Section::top(), "advanced.logs.filter", json!("warn"))
+        ),
         Err(EditError::Unsupported)
     );
 }

@@ -173,7 +173,7 @@ use super::threads::ThreadKeys;
 use super::threads::{
     Roots, ThreadCommand, ThreadError, ThreadEvent, ThreadKey, ThreadMessage, Threads, next_generic,
 };
-use super::tor_service::AccountTor;
+use super::tor_service::{AccountTor, CircuitAsker, Hop};
 use super::typing::Typists;
 use super::unread::{self, UnreadCommand};
 use super::{BackupDownload, ReceiveFrom, Threading};
@@ -755,7 +755,7 @@ pub enum Command {
         key: String,
     },
     /// Move a space to a place on the space rail (D940), as the core
-    /// arranges it. With `navigator.share_space_order` on, the order of
+    /// arranges it. With `interface.navigator.share_space_order` on, the order of
     /// top-level spaces goes to the account's homeserver too. A place or a
     /// space that is not on the rail changes nothing.
     ArrangeSpace {
@@ -1019,6 +1019,13 @@ pub enum Command {
     /// Read or ask what the account gives away, for the privacy dashboard
     /// (`super::exposure`, D590, D591).
     Exposure(ExposureCommand),
+    /// Which Tor circuits the account's open connections use, from the
+    /// memory of kyubi's own Tor (`bridge`, D1350). Sends nothing.
+    TorCircuits {
+        /// Answered with each circuit's hops in order, that of the newest
+        /// connection first; dropped where nobody can tell.
+        done: oneshot::Sender<Vec<Vec<Hop>>>,
+    },
     /// The account's devices, and the server's own page for them
     /// (`super::devices`).
     Devices(DevicesCommand),
@@ -1152,14 +1159,14 @@ pub struct Options {
     /// The key pool the account takes part in (D46); none for an account
     /// outside any pool.
     pub pool: Option<KeyPool>,
-    /// The `encryption.receive_from` the account's client was built with.
+    /// The `security.encryption.receive_from` the account's client was built with.
     pub receive_from: ReceiveFrom,
-    /// The `encryption.backup_download` the account's client was built with:
+    /// The `security.encryption.backup_download` the account's client was built with:
     /// whether the account fetches single keys from its backup (KS-42).
     /// Only an account in a key pool does, since the pool's seat is what
     /// sees its rows; the account manager gives every account one.
     pub backup_download: BackupDownload,
-    /// The `encryption.send_to` the account's client was built with, which
+    /// The `security.encryption.send_to` the account's client was built with, which
     /// the person panel tells each device's answer by.
     pub send_to: super::SendTo,
     /// Where room-scope settings lookups go (D54); none, and watched rooms
@@ -1523,7 +1530,7 @@ pub enum AccountEvent {
         /// Its room.
         room: RoomKey,
     },
-    /// The account was not started: `network.require_tor` is on and its
+    /// The account was not started: `network.tor.required` is on and its
     /// network policy does not use Tor (NP-4). Its state becomes `Stopped`
     /// next.
     TorRequired,
@@ -1734,11 +1741,11 @@ pub enum SendError {
     /// has been since; nothing was redacted.
     #[error("it has been sent meanwhile, so deleting it asks again")]
     SentMeanwhile,
-    /// `composer.markdown` is not what it was when the edit began, so its
+    /// `writing.composer.markdown` is not what it was when the edit began, so its
     /// text would go out in a form it was not written for; nothing was sent.
-    #[error("composer.markdown has changed since the edit began: cancel it and edit again")]
+    #[error("writing.composer.markdown has changed since the edit began: cancel it and edit again")]
     MarkdownChanged,
-    /// `composer.confirm_send` asks the user to confirm the send, in a
+    /// `writing.composer.confirm_send` asks the user to confirm the send, in a
     /// dialog that names the account, and the command carried no
     /// confirmation for its own account.
     #[error("the send needs a confirmation that names the account")]
@@ -1746,12 +1753,12 @@ pub enum SendError {
     /// The send-as check refused the command.
     #[error("the send-as check refused the send: {0}")]
     Refused(SendRefusal),
-    /// `composer.confirm_send` could not be read for the room; nothing
+    /// `writing.composer.confirm_send` could not be read for the room; nothing
     /// was sent.
-    #[error("composer.confirm_send could not be read")]
+    #[error("writing.composer.confirm_send could not be read")]
     SettingUnread,
-    /// `composer.markdown` could not be read for the room; nothing was sent.
-    #[error("composer.markdown could not be read")]
+    /// `writing.composer.markdown` could not be read for the room; nothing was sent.
+    #[error("writing.composer.markdown could not be read")]
     MarkdownUnread,
     /// The message hides text and is too long to go out formatted; nothing
     /// was sent.
@@ -1879,6 +1886,10 @@ impl std::fmt::Debug for RoomNumbers {
     }
 }
 
+/// What asks kyubi's own Tor for the account's circuits, once the actor of a
+/// `tor` account runs.
+type Circuits = Arc<std::sync::OnceLock<CircuitAsker>>;
+
 /// A counter of operations in flight, raised by a [`BusyGuard`].
 #[derive(Clone, Default, Debug)]
 pub struct Busy(Arc<AtomicUsize>);
@@ -1915,6 +1926,7 @@ pub struct ActorHandle {
     halt: Halt,
     table: KeyTable,
     numbers: RoomNumbers,
+    circuits: Circuits,
 }
 
 impl AccountHandle for ActorHandle {
@@ -1932,6 +1944,14 @@ impl AccountHandle for ActorHandle {
                     Some(command) => Command::Quotes(command),
                 }
             }
+            // The homeserver has no part in the answer.
+            Command::TorCircuits { done } => match self.circuits.get() {
+                Some(asker) => {
+                    asker.ask(done);
+                    return Ok(());
+                }
+                None => Command::TorCircuits { done },
+            },
             command => command,
         };
         let stops = matches!(command, Command::Stop { .. });
@@ -2065,6 +2085,7 @@ pub struct Pending {
     halt: Halt,
     table: KeyTable,
     numbers: RoomNumbers,
+    circuits: Circuits,
 }
 
 /// An account's commands: its end of their channel, those taken out of it
@@ -2243,6 +2264,7 @@ pub(super) fn prepare_with(
     let busy = Busy::default();
     let halt = Halt::default();
     let numbers = RoomNumbers::default();
+    let circuits = Circuits::default();
     let handle = ActorHandle {
         acct,
         commands,
@@ -2250,6 +2272,7 @@ pub(super) fn prepare_with(
         halt: halt.clone(),
         table: table.clone(),
         numbers: numbers.clone(),
+        circuits: Arc::clone(&circuits),
     };
     let pending = Pending {
         acct,
@@ -2259,6 +2282,7 @@ pub(super) fn prepare_with(
         halt,
         table,
         numbers,
+        circuits,
     };
     (handle, pending, events_rx)
 }
@@ -2285,7 +2309,11 @@ pub async fn start_prepared(
         halt,
         table,
         numbers,
+        circuits,
     } = pending;
+    if let Some(tor) = &options.tor {
+        let _first = circuits.set(tor.lease().circuit_asker());
+    }
     let halts = Halts {
         own: halt,
         shared: options.halt.clone(),
@@ -4454,6 +4482,7 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 let _asked = actor.look_further.send(room);
             }
             Command::Exposure(command) => actor.exposure(command),
+            Command::TorCircuits { done } => actor.bridge.tell_circuits(done),
             Command::RenameDevice(command) => {
                 let (client, keys) = (actor.client.clone(), actor.keys.clone());
                 let (acct, turn) = (actor.acct, actor.naming.give());
@@ -7214,7 +7243,7 @@ impl Actor {
         let _sent = self.events.send(AccountEvent::ReactionUses(uses));
     }
 
-    /// `timeline.most_used_reactions` for a room or a thread of it, or for the
+    /// `messages.reactions.most_used` for a room or a thread of it, or for the
     /// account as a whole; the registered default for an actor started without
     /// settings, and `None` where it cannot be read.
     async fn most_used_setting(&self, place: Option<(RoomKey, LookupFor)>) -> Option<usize> {

@@ -340,7 +340,7 @@ fn a_thread_where_no_split_fits_opens_in_one_that_is_there() {
     assert_eq!(layout.reading_order(Region::Centre), groups);
 }
 
-/// `threads.open_in = "tab"` with `threads.tab_replaces` off: "the thread is
+/// `messages.threads.open_in = "tab"` with `messages.threads.tab_replaces` off: "the thread is
 /// another tab", and still never a second panel of one thread, nor one in a
 /// dock.
 #[test]

@@ -23,6 +23,8 @@ mod convert;
 mod derive;
 #[path = "../examples.rs"]
 mod examples;
+#[path = "../former_keys.rs"]
+mod former_keys;
 #[path = "../keymap.rs"]
 mod keymap;
 #[path = "../look.rs"]
@@ -31,6 +33,8 @@ mod look;
 mod profiles;
 #[path = "../random_stacks.rs"]
 mod random_stacks;
+#[path = "../readers.rs"]
+mod readers;
 #[path = "../reformat.rs"]
 mod reformat;
 #[path = "../registry.rs"]

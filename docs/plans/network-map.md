@@ -410,17 +410,21 @@ registered in the command palette and usable via `kyubi-ctl do`):
 
 **Settings (`network_map.*`, application and profile scopes):**
 
-- `network_map.size_mode`: `"dual"` (default) | `"members"` |
+- `interface.network_map.size_mode`: `"dual"` (default) | `"members"` |
   `"activity"`
-- `network_map.window`: `"24h"` | `"7d"` (default) | `"30d"` | `"all"`
-- `network_map.show_hierarchy`: `true` (default)
-- `network_map.show_hulls`: `true` (default)
-- `network_map.show_people`: `true` (default)
-- `network_map.labels`: `"auto"` (default) | `"all"` | `"none"`
-- `network_map.live_signals`: `true` (default; overridden to off when
-  reduced motion is active)
-- `network_map.max_people_per_room`: integer, default `12` (`0..=100`)
-- `network_map.max_people_total`: integer, default `400` (`0..=2000`)
+- `interface.network_map.window`: `"24h"` | `"7d"` (default) | `"30d"` |
+  `"all"`
+- `interface.network_map.show_hierarchy`: `true` (default)
+- `interface.network_map.show_hulls`: `true` (default)
+- `interface.network_map.show_people`: `true` (default)
+- `interface.network_map.labels`: `"auto"` (default) | `"all"` |
+  `"none"`
+- `interface.network_map.live_signals`: `true` (default; overridden to
+  off when reduced motion is active)
+- `interface.network_map.max_people_per_room`: integer, default `12`
+  (`0..=100`)
+- `interface.network_map.max_people_total`: integer, default `400`
+  (`0..=2000`)
 
 **`kyubi-ctl` semantic snapshot (`ModelSnap::NetworkMap`):** exposes
 counts (`spaces`, `rooms`, `people`, `accounts`, `canonical_edges`,

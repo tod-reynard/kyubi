@@ -60,7 +60,7 @@ struct Asked {
     /// The rows reacted to one at a time.
     reactions: Vec<u64>,
     deletions: Vec<deleting::Deletion>,
-    /// Whether it asks which account sends, as `composer.confirm_send` has
+    /// Whether it asks which account sends, as `writing.composer.confirm_send` has
     /// it do.
     asks: bool,
 }

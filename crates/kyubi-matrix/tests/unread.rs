@@ -151,7 +151,7 @@ async fn a_room_from_the_last_run_is_answered_for_as_it_is_now() {
             if let Some(lookup) = request.into_lookup() {
                 let answer = lookup.keys.iter().map(|key| match key.as_str() {
                     READ_ONLY => Some(json!(false)),
-                    "privacy.receipts.send" => Some(json!("private")),
+                    "privacy.activity.read_receipts" => Some(json!("private")),
                     _ => None,
                 });
                 let _answered = lookup.reply.send(answer.collect());

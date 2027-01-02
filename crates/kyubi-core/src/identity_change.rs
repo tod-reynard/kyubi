@@ -131,7 +131,7 @@ pub closed spec fn spec_goes_encrypted(what: Outgoing) -> bool {
 
 /// CK-4 and CK-5. Whether something that goes out into a room is held back,
 /// and for whose sake: a broken member under every value of
-/// `encryption.send_to`, else a lapsed one under `cross-signed-devices`.
+/// `security.encryption.send_to`, else a lapsed one under `cross-signed-devices`.
 pub closed spec fn spec_held(
     what: Outgoing,
     standings: Seq<Standing>,
@@ -563,7 +563,7 @@ pub fn notice(standings: &[Standing], encryption: RoomEncryption) -> (says: Noti
 ///   pin, an invitation, a step of a verification and anything else never are,
 ///   nor is anything in a room known not to be encrypted.
 /// - CK-5: a broken member holds it back under every value of
-///   `encryption.send_to`; else a lapsed one under `cross-signed-devices`
+///   `security.encryption.send_to`; else a lapsed one under `cross-signed-devices`
 ///   alone; one whose identity was reset never does.
 /// - CK-9: the function has no precondition and never panics.
 pub fn held(
