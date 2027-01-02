@@ -264,7 +264,9 @@ fn to_whom(event: &AnySyncMessageLikeEvent) -> (Option<OwnedEventId>, Vec<OwnedU
         }
         _ => None,
     };
-    let mentions = message.mentions.map(|named| named.user_ids);
+    // What calls the whole room is to none of its people.
+    let mentions = message.mentions.filter(|named| !named.room);
+    let mentions = mentions.map(|named| named.user_ids);
     (answers, mentions.into_iter().flatten().collect())
 }
 

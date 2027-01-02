@@ -167,6 +167,9 @@ impl Numbers {
 
 /// What `choice` shows of `seen`.
 pub(super) fn graph_of(seen: &mut Observed, filter: &Filter, choice: &Choice) -> Drawn {
+    if let Some(account) = filter.account {
+        keep_rooms_of(seen, account);
+    }
     // Who is in each direct chat: the own accounts of it, and the others.
     let own: HashMap<u64, u64> = seen
         .accounts
@@ -236,6 +239,21 @@ pub(super) fn graph_of(seen: &mut Observed, filter: &Filter, choice: &Choice) ->
             .retain(|edge| !gone(edge.member_kind, edge.member));
     }
     draw_lines(graph, &chats, &seen.talk, &choice.hidden)
+}
+
+/// Takes the rooms out of `seen` that `account` isn't in, with who is there and
+/// what is said there: with one account chosen, nothing shows that another
+/// alone knows (NM-6).
+fn keep_rooms_of(seen: &mut Observed, account: u64) {
+    let its: HashSet<u64> = seen
+        .rooms
+        .iter()
+        .filter(|room| room.account == account)
+        .map(|room| room.room)
+        .collect();
+    seen.rooms.retain(|room| its.contains(&room.room));
+    seen.people.retain(|person| its.contains(&person.room));
+    seen.talk.retain(|said| its.contains(&said.room));
 }
 
 /// Takes out of `seen` what `choice` doesn't show, and says which nodes are
@@ -722,6 +740,50 @@ mod tests {
         }
         let (nodes, drawn) = shown_of(large, &usual(), &lines);
         assert!(nodes.contains(&(Room, 13)) && drawn.is_empty());
+    }
+
+    /// B1654: account 1 alone is in room 20, where 501 and 502, whom account 0
+    /// knows too, speak with each other and with 503.
+    #[test]
+    fn an_account_shows_nothing_that_another_alone_knows() {
+        let both = || {
+            let mut seen = seen();
+            seen.accounts.push(AccountObs {
+                account: 1,
+                user_id: 901,
+            });
+            seen.rooms.push(room(1, 20, false, &[]));
+            for who in [501, 502, 503] {
+                seen.people.push(person(1, who, 20));
+            }
+            for ends in [[501, 502], [502, 503]] {
+                seen.talk.push(Spoken {
+                    room: 20,
+                    ends: ends.map(|who| node(Person, who)),
+                    messages: 4,
+                });
+            }
+            seen
+        };
+        let of = |account| Filter { account, ..usual() };
+        let between = [node(Person, 501), node(Person, 502)];
+        let chosen = Choice {
+            chosen: vec![node(Person, 501)],
+            steps: 2,
+            ..all(Directs::Rooms)
+        };
+
+        let (nodes, lines) = shown_of(both(), &of(None), &all(Directs::Rooms));
+        assert!(nodes.contains(&(Person, 503)));
+        assert!(lines.iter().any(|line| line.ends == between));
+        let (nodes, _) = shown_of(both(), &of(None), &chosen);
+        assert!(nodes.contains(&(Person, 502)));
+
+        let (nodes, lines) = shown_of(both(), &of(Some(0)), &all(Directs::Rooms));
+        assert!(nodes.contains(&(Person, 502)) && !nodes.contains(&(Person, 503)));
+        assert_eq!(lines, []);
+        let (nodes, _) = shown_of(both(), &of(Some(0)), &chosen);
+        assert!(nodes.contains(&(Person, 501)) && !nodes.contains(&(Person, 502)));
     }
 
     /// B1652: whatever is switched on, each room is a node, the chat behind a

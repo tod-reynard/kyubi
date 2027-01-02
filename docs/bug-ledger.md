@@ -19775,6 +19775,37 @@ found is answered under I or V, which would have come before it.
   that check for one crowd.
 - **Fixed by**: this entry's commit (D1292).
 
+### B1654. 2027-01-02, one account's network map shows who speaks in another's rooms
+
+- **Found by**: the `shell-reviewer`, before this landed.
+- **Where**: `kyubi_ui::workspace::network_map::filter` (`graph_of`,
+  `narrow`), unverified shell.
+- **What goes wrong**: with the map narrowed to one account, two people
+  it knows had a line for what they said in a room that only another
+  account is in, and a chosen node's connections led through such rooms.
+- **Since**: D1290 and D1295, neither of which had landed.
+- **Would have caught it first**: a check over random profiles that the
+  map of one account is the map of a profile with that account alone.
+- **Regression test**:
+  `an_account_shows_nothing_that_another_alone_knows`.
+- **Fixed by**: this entry's commit.
+
+### B1655. 2027-01-02, a person opens a direct chat that they have left
+
+- **Found by**: the `shell-reviewer`, before this landed.
+- **Where**: `kyubi_matrix::account::network_map`, unverified shell.
+- **What goes wrong**: who wrote in a room counts as being in it, for
+  not everybody who is in it is known. So somebody who left an old
+  direct chat could be tied by it still, and opening them opened it.
+- **Since**: D1291, which had not landed.
+- **Would have caught it first**: a model of two accounts that join,
+  write and leave, with the members that the map names compared to those
+  that are there.
+- **Regression test**:
+  `who_speaks_with_whom_and_who_left_a_direct_chat`.
+- **Fixed by**: this entry's commit. Where the SDK doesn't know that the
+  person left, they still count.
+
 ### B1660. 2027-01-01, a green lock on every device of a person, signed or not
 
 - **Found by**: the owner, in the installed build.

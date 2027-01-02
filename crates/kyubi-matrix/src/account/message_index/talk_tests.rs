@@ -145,6 +145,14 @@ fn a_call_to_everybody_is_to_nobody() {
         ],
     );
     assert_eq!(spoke(&connection, 0).len(), 8);
+
+    // Nor is what calls the whole room, whoever it names besides.
+    let mut all = mentions(&many[..1]);
+    all["m.mentions"]["room"] = json!(true);
+    let dir = Temp::new();
+    let mut connection = dir.open();
+    take(&mut connection, &[message("$3", A, 3_000, &all)]);
+    assert_eq!(spoke(&connection, 0), []);
 }
 
 #[test]
@@ -179,7 +187,7 @@ fn an_index_made_before_learns_it() {
     drop(connection);
     let mut connection = dir.open();
     assert!(whole_rooms(&mut connection).expect("read").is_empty());
-    assert!(spoke(&connection, 0).is_empty());
+    assert_eq!(spoke(&connection, 0), []);
     take(&mut connection, &some());
     assert_eq!(spoke(&connection, 0).len(), 3);
 }

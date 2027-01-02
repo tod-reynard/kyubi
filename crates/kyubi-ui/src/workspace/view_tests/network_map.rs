@@ -6,6 +6,7 @@
 //! encoding, account filtering, multi-account open safety (D11), keyboard
 //! navigation, pinning, reduced motion, and snapshot ID hygiene.
 
+use std::collections::HashSet;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -15,7 +16,7 @@ use gpui::{
 };
 use kyubi_core::network_map::{NodeKind, NodeRef};
 use kyubi_matrix::account::actor::{AccountHandle, AccountState, ActorGone, Command};
-use kyubi_matrix::account::avatars::Face;
+use kyubi_matrix::account::avatars::{AvatarAsk, AvatarKey, Face};
 use kyubi_matrix::account::network_map::{
     NetworkMapSnapshot, NetworkMembersSyncProgress, NetworkMembership, NetworkPersonInfo,
     NetworkPulse, NetworkRoomInfo, NetworkTalk,
@@ -66,6 +67,8 @@ pub(super) struct Recorded {
     /// How often the account was told to forget what it read for the map.
     left: usize,
     gone: bool,
+    /// The pictures that were asked for.
+    pictures: Vec<AvatarAsk>,
 }
 
 pub(super) type Log = Arc<Mutex<Recorded>>;
@@ -95,6 +98,7 @@ impl AccountHandle for FakeAccount {
                 }
             }
             Command::LeaveNetworkMap => rec.left += 1,
+            Command::LoadAvatars { asks } => rec.pictures.extend(asks),
             Command::WatchNetworkPulses { enabled } => {
                 rec.watch_calls.push(enabled);
             }
@@ -348,6 +352,44 @@ pub(super) fn map_snap(ws: &Entity<Workspace>, cx: &mut VisualTestContext) -> Ne
             .find_map(find)
             .expect("NetworkMap panel snapshot present")
     })
+}
+
+/// The pictures of nodes come from what is stored: an open map would else have
+/// several accounts ask for hundreds at once (D11, D1294).
+#[gpui::test]
+fn the_map_asks_no_server_for_pictures(cx: &mut TestAppContext) {
+    let (_ws, logs, cx) = setup_two_accounts(cx);
+    for log in &logs {
+        let mut log = log.lock().unwrap_or_else(PoisonError::into_inner);
+        let snap = log.snapshot.as_mut().expect("a snapshot");
+        for room in &mut snap.rooms {
+            room.avatar = Some(AvatarKey(room.shared_id));
+        }
+        for person in &mut snap.people {
+            person.avatar = Some(AvatarKey(person.shared_id));
+        }
+    }
+    cx.dispatch_action(Open);
+    cx.run_until_parked();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+
+    let mut wanted = HashSet::new();
+    for log in &logs {
+        let log = log.lock().unwrap_or_else(PoisonError::into_inner);
+        for ask in &log.pictures {
+            assert!(
+                !ask.want.asks,
+                "a server is asked for {:?}",
+                ask.want.avatar
+            );
+            assert!(ask.want.room.is_some());
+            wanted.insert(ask.want.avatar);
+        }
+    }
+    for of in [101, 501] {
+        assert!(wanted.contains(&AvatarKey(of)), "{of}");
+    }
 }
 
 #[gpui::test]

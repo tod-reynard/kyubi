@@ -32,7 +32,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use matrix_sdk::ruma::events::StateEventType;
-use matrix_sdk::ruma::{OwnedUserId, RoomId};
+use matrix_sdk::ruma::events::room::member::MembershipState;
+use matrix_sdk::ruma::{OwnedUserId, RoomId, UserId};
 use matrix_sdk::{Client, Room, RoomState};
 use tokio::sync::{mpsc, oneshot, watch};
 
@@ -346,6 +347,10 @@ pub async fn collect_at(
         // known to be members.
         let mut wrote: HashMap<u64, u64> = HashMap::new();
         for (sender, count) in indexed_senders.get(room_id).into_iter().flatten() {
+            // Who has left a direct chat can't be spoken to there.
+            if is_direct && has_left(room, sender).await {
+                continue;
+            }
             wrote.insert(known.meet(sender, None, false, (ids, keys)), *count);
         }
         let here = known.joined(client, room, (ids, keys)).await;
@@ -409,6 +414,18 @@ pub async fn collect_at(
         talk,
         activity_partial,
     }
+}
+
+/// Whether `user` is known to have left `room`. Of a room whose members load
+/// lazily not everybody is known.
+async fn has_left(room: &Room, user: &UserId) -> bool {
+    let member = room.get_member_no_sync(user).await.ok().flatten();
+    member.is_some_and(|member| {
+        matches!(
+            member.membership(),
+            MembershipState::Leave | MembershipState::Ban
+        )
+    })
 }
 
 /// Fetches full joined-member lists (`GET /rooms/{roomId}/members`) for this

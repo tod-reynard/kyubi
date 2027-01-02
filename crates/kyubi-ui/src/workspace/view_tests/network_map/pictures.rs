@@ -27,9 +27,11 @@ const SPACES: [(&str, &[(usize, bool)]); 5] = [
     ("Model Trains", &[]),
 ];
 
-/// Its rooms: a name, how many of the people are in it, messages in the week,
+/// A room: its name, how many of the people are in it, messages in the week,
 /// and its spaces with whether they are canonical.
-const ROOMS: [(&str, u64, u64, &[(usize, bool)]); 20] = [
+type MadeUpRoom = (&'static str, u64, u64, &'static [(usize, bool)]);
+
+const ROOMS: [MadeUpRoom; 20] = [
     ("Town Square", 44, 900, &[(0, true)]),
     ("Announcements", 52, 12, &[(0, true), (1, false)]),
     ("Ferry Times", 18, 60, &[(0, true)]),
@@ -107,7 +109,7 @@ fn town(account: u64) -> NetworkMapSnapshot {
             .map(|(space, canonical)| (1_000 + *space as u64, *canonical, 100))
             .collect::<Vec<_>>()
     };
-    let picture = |id: u64, every: u64| (id % every != 0).then_some(AvatarKey(id));
+    let picture = |id: u64, every: u64| (!id.is_multiple_of(every)).then_some(AvatarKey(id));
     let mut rooms = Vec::new();
     for (at, (name, of)) in (0_u64..).zip(SPACES) {
         let id = 1_000 + at;
@@ -358,8 +360,10 @@ fn draw(file: &str, settings: &str) {
         })
         .expect("the window is open");
     }
+    let mut png = std::io::Cursor::new(Vec::new());
     cx.capture_screenshot(window.into())
         .expect("the window is drawn")
-        .save(file)
-        .expect("the picture is written");
+        .write_to(&mut png, image::ImageFormat::Png)
+        .expect("the picture is encoded");
+    std::fs::write(file, png.into_inner()).expect("the picture is written");
 }

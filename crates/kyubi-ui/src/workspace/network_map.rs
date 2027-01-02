@@ -101,7 +101,8 @@ pub(super) struct RoomMeta {
     pub(super) name: String,
     pub(super) colour_seed: u64,
     pub(super) is_space: bool,
-    pub(super) is_direct: bool,
+    /// Active-profile account indices that have this as a direct chat.
+    pub(super) direct_to: HashSet<usize>,
     pub(super) encrypted: bool,
     /// Active-profile account indices that observe this room or space.
     pub(super) seen_by_accounts: HashSet<usize>,
@@ -112,6 +113,16 @@ pub(super) struct RoomMeta {
     pub(super) keys: HashMap<usize, RoomKey>,
     /// Its picture, from the first account that knows of one.
     picture: Option<look::Pictured>,
+}
+
+impl RoomMeta {
+    /// Whether this is a direct chat: to the one account that the map is
+    /// narrowed to, or else to any.
+    fn is_direct(&self, under: Option<usize>) -> bool {
+        under.map_or(!self.direct_to.is_empty(), |account| {
+            self.direct_to.contains(&account)
+        })
+    }
 }
 
 /// UI metadata for a merged person node.
@@ -1633,7 +1644,9 @@ impl Workspace {
                         meta.colour_seed = entry.face.seed;
                     }
                     meta.is_space |= is_space;
-                    meta.is_direct |= entry.direct;
+                    if entry.direct {
+                        meta.direct_to.insert(index);
+                    }
                     meta.encrypted |= entry.encrypted;
                     meta.seen_by_accounts.insert(index);
                     meta.keys.insert(index, entry.room);

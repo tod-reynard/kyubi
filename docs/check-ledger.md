@@ -12170,3 +12170,38 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the variant's users are read by name. The map keeps
   nobody's power level, so the new flag changes nothing in it.
 - **Model**: Claude Opus 5.6 in a Claude project.
+
+### 2027-01-02, the map's tests after the merge with matrix-sdk 0.21, slip
+
+- **Check**: the build of `kyubi-matrix`'s tests, and
+  `every_kyubi_action_is_documented_buildable_and_reachable` in
+  `kyubi-ui`, in a cloud container, among 282 chosen tests.
+- **Change under test**: arrow keys and the search of the network map
+  (D1296, D1297) on a master with matrix-sdk 0.21.
+- **What failed**: `add_range` is gone from the builder of a sliding
+  sync list, and the keyboard's way to `SelectNode` named two actions
+  that have no key in the Standard preset any more.
+- **Cause**: 0.21 has one range, set with `range`; the arrows took the
+  keys of `StepNext` and `StepPrev`.
+- **Bug**: none.
+- **Follow-up**: both in the commit of this entry; the list names
+  `StepTowards` and `FindNode` now.
+- **Model**: Claude Opus 5.6 in a Claude project.
+
+### 2027-01-02, clippy on the map's filters, looks and arrow keys, slip
+
+- **Check**: clippy with warnings denied on the seven changed crates, in
+  a cloud container.
+- **Change under test**: D1290 to D1297.
+- **What failed**: `kyubi-ctl` didn't compile, for five switches of the
+  snapshot were given as texts; and pedantic remarks: casts that `From`
+  does, an emptiness check by `assert!`, a long type, a hand-written
+  `is_multiple_of`, and `ImageBuffer::save` in the pictures test, which
+  is disallowed as it writes a picture to disk in the clear (D637).
+- **Cause**: the tests chosen while writing left out `kyubi-ctl`, and
+  clippy ran last.
+- **Bug**: none.
+- **Follow-up**: all repaired in the commit of this entry. The pictures
+  test, which draws made-up rooms and runs only when asked for, writes
+  its file with `std::fs`.
+- **Model**: Claude Opus 5.6 in a Claude project.

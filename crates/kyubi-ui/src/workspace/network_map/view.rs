@@ -974,7 +974,11 @@ impl Workspace {
             NodeKind::Account => "Profile account",
             NodeKind::Space => "Space",
             NodeKind::Room => {
-                if nm.room_meta.get(&node.id).is_some_and(|m| m.is_direct) {
+                if nm
+                    .room_meta
+                    .get(&node.id)
+                    .is_some_and(|m| m.is_direct(nm.account_filter))
+                {
                     "Direct message"
                 } else {
                     "Room"

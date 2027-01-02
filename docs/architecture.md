@@ -22127,7 +22127,10 @@ lines between people. It answers the fourth question of
   it, and of those the busiest. Where several accounts have one Kyubi
   asks, as for a room (D11). Messages that arrive run along the line.
 - A direct chat is what the account's `m.direct` says, as everywhere in
-  Kyubi. Nothing is asked of a server.
+  Kyubi. Where two accounts disagree about a room, the map of one goes
+  by what that one says, and the map of all draws the line, which only
+  an account that has the chat can open. Who is known to have left the
+  chat is not in it. Nothing is asked of a server.
 
 Reason: a room with two people in it says nothing that a line doesn't,
 and takes the place of a node and two lines.
@@ -22231,7 +22234,7 @@ colour for the kind and not for who it is.
   in both.
 - **`network_map.pictures`** draws the picture of a room, a space or a
   person on its node where that is large enough. Only pictures the
-  account already has are drawn: the map asks no server for any.
+  account already has are drawn: no node asks a server for one.
 - **Sizes.** A person is larger the more they wrote in the chosen time.
   A space is as large as it has members; with
   `network_map.count_space_rooms` those of the rooms in it count too,
@@ -22253,14 +22256,17 @@ The owner on 2027-01-01 asked to consider it.
   keep one line, and one without is fainter.
 - **A message that mentions more than eight people is to nobody**
   (**proposed**; `is_to_people`, MV-8), and one that mentions the whole
-  room neither.
+  room neither, whoever it names besides.
 - **It is read from the local message index** (D890), which keeps for
   each message whom it mentions and what it answers. Both are deleted
-  with the message. An index made before this is given them when it is
-  opened, and its rooms are read once more from what is stored here. No
-  server is asked. Without the index there are no such lines.
+  with the message; the bare ID of who was mentioned stays in the
+  encrypted index, as that of a sender does, and names no room. An index
+  made before this is given them when it is opened, and its rooms are
+  read once more from what is stored here. No server is asked. Without
+  the index there are no such lines.
 - **`network_map.talk_lines`**, on by default, and `t` turn them off.
-  Two people are tied only while both are shown.
+  Two people are tied only while both are shown, and with one account
+  chosen only by what was said in its own rooms.
 
 Reason: who is in a room together says little; who speaks with whom is
 what a map of people is for.

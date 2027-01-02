@@ -370,8 +370,8 @@ mod tests {
         let nearest = Nearest::of(&places, 8.0);
         assert_eq!(nearest.region(&[true, true, true]).len(), 2);
         assert_eq!(nearest.region(&[true, true, false]).len(), 1);
-        assert!(nearest.region(&[false, false, false]).is_empty());
-        assert!(Nearest::of(&[], 8.0).region(&[]).is_empty());
+        assert_eq!(nearest.region(&[false, false, false]).len(), 0);
+        assert_eq!(Nearest::of(&[], 8.0).region(&[]).len(), 0);
     }
 
     /// A room that isn't in the space makes a hole in it.

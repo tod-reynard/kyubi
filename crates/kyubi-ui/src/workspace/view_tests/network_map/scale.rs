@@ -87,7 +87,7 @@ fn made_up(scale: &Scale, account: u64) -> NetworkMapSnapshot {
     for room in 0..scale.rooms {
         let size = ((scale.memberships as f64 / harmonic / (room + 1) as f64) as u64).max(2);
         let shared_id = 20_000 + room;
-        let mut seen = std::collections::HashSet::new();
+        let mut seen = HashSet::new();
         for _ in 0..size.min(scale.people) {
             let spread = numbers.below(scale.people) + 1;
             let person = numbers.below(spread);

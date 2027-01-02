@@ -342,6 +342,14 @@ impl Workspace {
             }
             let own = chat.people.iter();
             for own in own.filter(|who| who.kind == NodeKind::Account) {
+                // The account that has it as a direct chat opens it.
+                let has = usize::try_from(own.id).is_ok_and(|own| {
+                    let meta = map.room_meta.get(&room);
+                    meta.is_some_and(|meta| meta.direct_to.contains(&own))
+                });
+                if !has {
+                    continue;
+                }
                 let (rooms, chats) = with.entry(own.id).or_default();
                 rooms.push(room);
                 chats.push(With {

@@ -141,7 +141,7 @@ impl Workspace {
                 let Some(meta) = map.room_meta.get(&id) else {
                     return false;
                 };
-                if meta.is_direct && map.choice.directs == Directs::Hidden {
+                if meta.is_direct(map.account_filter) && map.choice.directs == Directs::Hidden {
                     map.choice.directs = Directs::Lines;
                     return true;
                 }
@@ -152,7 +152,7 @@ impl Workspace {
                 };
                 // A direct chat is hidden with the people in it.
                 let told = map.snapshots.values().flat_map(|(_, s)| &s.memberships);
-                let hidden = told.filter(|m| meta.is_direct && m.room == id);
+                let hidden = told.filter(|m| meta.is_direct(map.account_filter) && m.room == id);
                 let hidden = hidden.map(|m| NodeRef {
                     kind: NodeKind::Person,
                     id: m.person,

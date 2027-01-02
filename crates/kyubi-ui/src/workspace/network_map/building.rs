@@ -98,9 +98,12 @@ impl Parts {
             add_rooms(account, &mut rooms, &mut room_meta);
             add_people(account, &mut people);
         }
+        let under = filter
+            .account
+            .and_then(|account| usize::try_from(account).ok());
         let directs = room_meta
             .iter()
-            .filter(|(_, meta)| meta.is_direct && !meta.is_space)
+            .filter(|(_, meta)| meta.is_direct(under) && !meta.is_space)
             .map(|(room, _)| *room)
             .collect();
         let talk = spoken(&told, &accounts);
@@ -307,7 +310,9 @@ fn add_rooms(account: &Told, rooms: &mut Vec<RoomObs>, room_meta: &mut HashMap<u
             meta.colour_seed = room.colour_seed;
         }
         meta.is_space |= room.is_space;
-        meta.is_direct |= room.is_direct;
+        if room.is_direct {
+            meta.direct_to.insert(account.index);
+        }
         meta.encrypted |= room.encrypted;
         meta.seen_by_accounts.insert(account.index);
         if room.members_synced {
@@ -357,4 +362,44 @@ fn add_people(account: &Told, people: &mut Vec<PersonObs>) {
             0
         },
     }));
+}
+
+#[cfg(test)]
+mod tests {
+    use kyubi_matrix::account::network_map::NetworkTalk;
+
+    use super::*;
+
+    /// Two accounts in one room read the same messages, so they count once.
+    /// Counts of another window don't count.
+    #[test]
+    fn what_two_accounts_read_counts_once() {
+        let told = |index, same_window, messages| Told {
+            index,
+            same_window,
+            snapshot: Arc::new(NetworkMapSnapshot {
+                talk: vec![NetworkTalk {
+                    room: 20,
+                    people: [501, 900],
+                    messages,
+                }],
+                ..NetworkMapSnapshot::default()
+            }),
+        };
+        let own = [AccountObs {
+            account: 0,
+            user_id: 900,
+        }];
+        let said = spoken(
+            &[told(0, true, 3), told(1, true, 5), told(2, false, 9)],
+            &own,
+        );
+        let ends = [(NodeKind::Person, 501), (NodeKind::Account, 0)];
+        let one = Spoken {
+            room: 20,
+            ends: ends.map(|(kind, id)| NodeRef { kind, id }),
+            messages: 5,
+        };
+        assert_eq!(said, [one]);
+    }
 }

@@ -97,7 +97,7 @@ impl Workspace {
     pub(super) fn node_picture(&self, node: NodeRef) -> Option<Rc<Picture>> {
         let map = &self.network_map;
         let (account, want) = match node.kind {
-            NodeKind::Account => return self.account_image(usize::try_from(node.id).ok()?),
+            NodeKind::Account => return self.held_account_image(usize::try_from(node.id).ok()?),
             NodeKind::Person => map.person_meta.get(&node.id)?.picture?,
             NodeKind::Room | NodeKind::Space => map.room_meta.get(&node.id)?.picture?,
         };

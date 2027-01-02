@@ -1083,7 +1083,7 @@ fn far(from: Spot, to: Spot, way: Way) -> (r: Option<i64>)
         r is Some <==> spec_lies(from, to, way),
         r matches Some(far) ==> far == spec_far(from, to, way),
 {
-    let (right, down) = (to.x as i64 - from.x as i64, to.y as i64 - from.y as i64);
+    let (right, down) = (i64::from(to.x) - i64::from(from.x), i64::from(to.y) - i64::from(from.y));
     let (ahead, by) = match way {
         Way::Right => (right, down),
         Way::Left => (-right, down),
@@ -1104,6 +1104,10 @@ fn far(from: Spot, to: Spot, way: Way) -> (r: Option<i64>)
 
 /// MV-9. The nearest of `spots` that lies `way` from `from`, and of several as
 /// near the first.
+#[expect(
+    clippy::manual_map,
+    reason = "a closure would need a contract of its own"
+)]
 pub fn nearest_towards(spots: &[Spot], from: Spot, way: Way) -> (r: Option<usize>)
     ensures
         r is None <==> forall|i: int|

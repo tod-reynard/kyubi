@@ -517,12 +517,20 @@ impl Workspace {
     /// [`Self::account_face`] with an image that is here already, or the
     /// letters: nothing is asked for ([`Self::held_room_face`]).
     pub(super) fn held_account_face(&self, account: usize, size: f32) -> Div {
-        let image = self
+        self.account_tile(self.held_account_image(account), account, size)
+    }
+
+    /// Account `account`'s own image if it is here already; it is not asked
+    /// for.
+    pub(super) fn held_account_image(&self, account: usize) -> Option<Rc<Picture>> {
+        let avatar = self
             .accounts
-            .get(account)
-            .and_then(|model| model.own_profile.as_ref()?.face.avatar)
-            .and_then(|avatar| self.avatars.held(account, avatar, self.frames));
-        self.account_tile(image, account, size)
+            .get(account)?
+            .own_profile
+            .as_ref()?
+            .face
+            .avatar?;
+        self.avatars.held(account, avatar, self.frames)
     }
 
     /// `shown`, the avatar of a room or a person, with the account's own as

@@ -30,8 +30,11 @@ use kyubi_matrix::account::network_map::{
 use kyubi_matrix::account::notify::ProfileIds;
 use kyubi_matrix::account::rows::Keys;
 use matrix_sdk::ruma::events::AnySyncStateEvent;
+use matrix_sdk::ruma::events::room::member::MembershipState;
 use matrix_sdk::ruma::serde::Raw;
-use matrix_sdk::ruma::{RoomId, RoomVersionId, UserId, device_id, event_id, room_id, user_id};
+use matrix_sdk::ruma::{
+    EventId, RoomId, RoomVersionId, UserId, device_id, event_id, room_id, user_id,
+};
 use matrix_sdk::store::StoreConfig;
 use matrix_sdk::test_utils::client::MockClientBuilder;
 use matrix_sdk::test_utils::mocks::MatrixMockServer;
@@ -593,6 +596,81 @@ async fn two_accounts_share_profile_ids_and_respect_window_cutoffs() {
     idx2.index.stop().await;
 }
 
+/// Who answers whom comes with the snapshot, and somebody who left a direct
+/// chat is not in it, though they wrote there (D1291, D1295).
+#[tokio::test(flavor = "multi_thread")]
+async fn who_speaks_with_whom_and_who_left_a_direct_chat() {
+    let server = MatrixMockServer::new().await;
+    let indexed = Indexed::new().await;
+    let client = indexed
+        .client(server.client_builder_for_crypto_end_to_end(fox(), device_id!("DEV1")))
+        .await;
+    indexed.index.attend(client.clone());
+    let direct = room_id!("!direct:hs.test");
+    let now: u64 = 1_750_000_000_000;
+    let said = |room: &'static RoomId, hello: &'static EventId| {
+        let f = EventFactory::new().room(room).server_ts(now - 1_000);
+        JoinedRoomBuilder::new(room)
+            .add_state_event(f.member(fox()).sender(fox()))
+            .add_state_event(f.member(mira()).sender(mira()))
+            .add_timeline_event(f.text_msg("hello").sender(mira()).event_id(hello))
+    };
+    let f = EventFactory::new().sender(fox()).server_ts(now - 500);
+    let answer = f.text_msg("hello yourself").reply_to(event_id!("$there"));
+    let left = EventFactory::new().sender(mira()).server_ts(now - 400);
+    let left = left.member(mira()).membership(MembershipState::Leave);
+    server
+        .mock_sync()
+        .ok_and_run(&client, |sync| {
+            sync.add_global_account_data(f.direct().add_user(mira(), direct));
+            sync.add_joined_room(
+                said(chat_room(), event_id!("$there"))
+                    .add_timeline_event(answer.event_id(event_id!("$answer"))),
+            );
+            sync.add_joined_room(said(direct, event_id!("$here")).add_timeline_event(left));
+        })
+        .await;
+
+    let ids = ProfileIds::default();
+    let keys = Keys::default();
+    let mut known = Known::default();
+    let mut snap = None;
+    for _ in 0..40 {
+        let read = collect_at(
+            &client,
+            &indexed.index,
+            &ids,
+            &keys,
+            &mut known,
+            now - 86_400_000,
+            now,
+        )
+        .await;
+        let whole = read.rooms.iter().all(|room| room.msgs_in_window > 0);
+        if whole && !read.talk.is_empty() {
+            snap = Some(read);
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    let snap = snap.expect("both rooms are indexed");
+    let (one, two) = (ids.user(fox()), ids.user(mira()));
+    let [talk] = snap.talk[..] else {
+        panic!("one pair spoke");
+    };
+    assert_eq!(talk.room, ids.room(chat_room()));
+    assert_eq!(talk.people, [one.min(two), one.max(two)]);
+    assert_eq!(talk.messages, 1);
+    let in_room = |room| {
+        let there = snap.memberships.iter();
+        there
+            .filter(|m| m.room == ids.room(room) && m.person == two)
+            .count()
+    };
+    assert_eq!((in_room(chat_room()), in_room(direct)), (1, 0));
+    indexed.index.stop().await;
+}
+
 /// Opt-in `sync_missing_members` (D1071) honours `turn` gating and cancellation
 /// (zero HTTP when cancelled before turn), fetches `/members` only for unsynced
 /// rooms, and populates `are_members_synced()` + full member lists so a follow-up
@@ -924,7 +1002,7 @@ async fn slide(server: &MatrixMockServer, client: &Client, rooms: serde_json::Va
         .expect("a name for the sync")
         .add_list(
             SlidingSyncList::builder("all")
-                .sync_mode(SlidingSyncMode::new_selective().add_range(0..=10)),
+                .sync_mode(SlidingSyncMode::new_selective().range(0..=10)),
         )
         .build()
         .await
