@@ -1321,7 +1321,8 @@ document in brackets at the end of an entry is the one that raised it.
   of kind `Unknown`, which the user may confirm under `ask` and which
   `refuse` refuses. A parser that ran and failed is still a failed
   parse, refused under either value (Q141). A change in `kyubi-media`;
-  AT-6 is unchanged ([D80](architecture.md#decision-records)).
+  AT-6 is unchanged ([D80](architecture.md#decision-records)). Built
+  2027-01-02; until then such a file was refused.
 
 - **Q187. Is every part a keep list drops a finding?** For a JPEG, PNG,
   WebP or GIF image, `kyubi-media` lists as a finding every part a strip
@@ -3827,6 +3828,11 @@ document in brackets at the end of an entry is the one that raised it.
   They hold for the file of any image, sticker or custom emoji that is
   to play, encrypted or not, whose size the event may not say.
 
+  *The sizes answered 2027-01-01
+  ([D1202](architecture.md#decision-records)):* they are settings, with
+  the values there were as defaults. The decode limits protect the
+  process that reads a hostile file and stay fixed (D1200).
+
   *Proposed 2026-12-21, not answered:* the core's spec of image previews
   ([verification.md §82](verification.md#82-image-previews)) takes 8 MiB
   without a click and 64 MiB on one, for the encrypted image and for its
@@ -5226,6 +5232,9 @@ document in brackets at the end of an entry is the one that raised it.
   ([D840](architecture.md#decision-records)): the sizes stay, 256 KiB
   and 4 MiB.
 
+  *Answered 2027-01-01* ([D1202](architecture.md#decision-records)):
+  they are the defaults of two settings.
+
 - **Q861. Are the joiners and the variation selectors named in a text
   file?** (Raised 2026-12-23 with the specification of
   [D570](architecture.md#decision-records).) A text file names what
@@ -6393,6 +6402,18 @@ document in brackets at the end of an entry is the one that raised it.
   account shares a direct chat with. All and none are the other choices.
   [plans/notifications-and-inbox.md](plans/notifications-and-inbox.md#4-notifications-for-invitations-and-requests)
 
+- **Q1390. Should decoding videos on the graphics card become an
+  option?** Off by default, and saying that a hostile video then reaches
+  the graphics driver, part of which runs in the system's kernel. It
+  would save battery with large videos: 4K at 60 pictures a second takes
+  about two processor cores ([D1206](architecture.md#decision-records)).
+  The confined process would need a second, weaker kind of confinement
+  on each system, and FFmpeg its hardware decoding (D851).
+  *Recommendation:* not before somebody finds 4K too slow or too hungry,
+  and then measured first on a laptop with a graphics card, which
+  neither CI nor a cloud machine has. [architecture.md,
+  plans/compromises.md]
+
 - **Q1434. What reading a message in one account does in the profile's
   others.** *Answered by the owner, 2027-01-01:* a setting, and by
   default it counts as read there on this computer alone.
@@ -6414,6 +6435,20 @@ document in brackets at the end of an entry is the one that raised it.
   encrypted room with has no notice to settle, so the panel needs a
   button of its own for it. Recommended: (a). Raised 2027-01-01 by the
   audit of component 217. [accounts-and-crypto.md, verification.md]
+
+- **Q1610. Whether Kyubi builds post-quantum sessions of its own before
+  Matrix has PQXDH.** (a) In steps: a formal model and the key backup
+  first, then the account's own devices, and a look at upstream before
+  anybody else is involved. (b) The model and the backup alone, and
+  PQXDH when it is out. (c) Nothing until then. Recommended: (a), since
+  its first two steps are (b). Nothing is built until this is answered.
+  Raised 2027-01-02.
+  [plans/post-quantum-sessions.md](plans/post-quantum-sessions.md#steps-each-with-a-place-to-stop)
+
+- **Q1611. Who is asked to review that protocol, and under which name.**
+  Needed before it is ever on by default, and only if Q1610 is (a).
+  Raised 2027-01-02.
+  [plans/post-quantum-sessions.md](plans/post-quantum-sessions.md#before-it-is-ever-on-by-default)
 
 ## Settled by a test or prototype
 
@@ -7922,6 +7957,13 @@ document in brackets at the end of an entry is the one that raised it.
   does a connection live long enough through a sleep for it to matter?
   Inferred 2027-01-01, not seen. If so: end the connections on sleep, or
   have the core's schedule open them again. [privacy-and-security.md]
+
+- **Q1612. What other clients do with an unknown event inside Olm.** The
+  [plan for post-quantum sessions](plans/post-quantum-sessions.md) sends
+  one small such message to each of the account's devices, and expects
+  Element Web, Element X and Sable to drop it without a word. Inferred
+  2027-01-02, not seen. Test: send one to each on the local server and
+  read their logs.
 
 ## Waiting on upstream
 

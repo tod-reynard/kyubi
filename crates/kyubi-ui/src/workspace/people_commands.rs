@@ -28,7 +28,7 @@ use kyubi_matrix::account::actor::{AccountHandle, Command};
 use kyubi_matrix::account::deleting::Who;
 use kyubi_matrix::account::members::{Candidate, Member, MembersCommand};
 use kyubi_matrix::account::mentions::{DraftText, MentionTo};
-use kyubi_matrix::account::moderation::{ModerationCommand, Rights, Stopper, stopper};
+use kyubi_matrix::account::moderation::{ModerationCommand, Rights, Stopper};
 use kyubi_matrix::account::newcomers::Search;
 use kyubi_matrix::account::rows::{RoomKey, UserKey};
 use kyubi_matrix::account::steer::Stop;
@@ -43,6 +43,7 @@ use super::link_opener::LINK_WAITS;
 use super::members::member_name;
 use super::staged::InPlace as _;
 use super::status::StatusLine;
+use super::tasks::job::unlisted;
 use super::typed_in::TypedIn;
 
 /// A command about people.
@@ -546,7 +547,7 @@ impl Workspace {
         let reads = joined.is_some();
         let joined = joined.map(|range| {
             Self::watch_reading(turn, typed.clone(), window, cx);
-            let (stopper, stop) = stopper();
+            let (stopper, stop) = unlisted();
             self.people_commands.reading = Some(Reading(stopper));
             (range, stop)
         });

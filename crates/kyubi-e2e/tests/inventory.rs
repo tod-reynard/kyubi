@@ -307,6 +307,11 @@ const SANCTIONED: &[(&str, &str, Class)] = &[
         Class::BlockingSleep,
     ),
     (
+        "crates/kyubi-decoder/tests/it/client.rs",
+        "pause",
+        Class::BlockingSleep,
+    ),
+    (
         "crates/kyubi-player/src/bin/hostile.rs",
         "crate",
         Class::BlockingSleep,
@@ -876,6 +881,110 @@ fn constructors_appear_only_at_sanctioned_sites() {
         stray.is_empty(),
         "client constructors or sockets outside the sanctioned sites: {stray:#?}"
     );
+}
+
+/// Who makes the two ends that steer a job, how often and what for (D1364).
+/// The interface does it in the one file that lists the job in Tasks; an
+/// account does for what it starts by itself, or for one room.
+const STEERED: [(&str, usize, &str); 7] = [
+    (
+        "crates/kyubi-matrix/src/account/history.rs",
+        1,
+        "the fetching of old messages, which Tasks lists by its own row",
+    ),
+    (
+        "crates/kyubi-matrix/src/account/history_share/ahead.rs",
+        2,
+        "keys shared ahead: the run is handed to Tasks, and one room's is short",
+    ),
+    (
+        "crates/kyubi-matrix/src/account/mark_read.rs",
+        1,
+        "one room, which nothing pauses",
+    ),
+    (
+        "crates/kyubi-matrix/src/account/pins.rs",
+        1,
+        "one change of one room's pins",
+    ),
+    (
+        "crates/kyubi-matrix/src/account/resend_state.rs",
+        2,
+        "the checks of one room",
+    ),
+    (
+        "crates/kyubi-matrix/src/account/room_admin.rs",
+        1,
+        "the Manage view's reading of one room",
+    ),
+    (
+        "crates/kyubi-matrix/src/account/several_rooms.rs",
+        1,
+        "what a question about several rooms waits for",
+    ),
+];
+
+/// What the interface runs without a line in Tasks, and why: `unlisted` of
+/// `job.rs`, by which a feature could go past the list.
+const UNLISTED: [(&str, usize, &str); 5] = [
+    (
+        "crates/kyubi-ui/src/workspace/deleting.rs",
+        1,
+        "the search for messages, whose question counts along and ends it",
+    ),
+    (
+        "crates/kyubi-ui/src/workspace/own_member.rs",
+        1,
+        "the user's own name or picture in one room",
+    ),
+    (
+        "crates/kyubi-ui/src/workspace/people_commands.rs",
+        1,
+        "who joined lately, read for the question, which ends with the command",
+    ),
+    (
+        "crates/kyubi-ui/src/workspace/resend_state.rs",
+        1,
+        "one room's encrypted state, sent again in a few requests",
+    ),
+    (
+        "crates/kyubi-ui/src/workspace/room_commands.rs",
+        2,
+        "what a command would change, for its question, and one room's change",
+    ),
+];
+
+/// Nothing else steers work of its own, past Tasks. With `Command::pace`,
+/// which asks a job for its `Stop`, this is what notices a job that Tasks
+/// does not run.
+#[test]
+fn only_tasks_steers_a_job() {
+    let hint = "a job is run with `Workspace::run_job`, which lists it in Tasks; \
+                see docs/implementation/rust.md, \"Slow work goes through Tasks\"";
+    assert_eq!(calls_of("stopper()"), places(&STEERED), "{hint}");
+    assert_eq!(calls_of("unlisted()"), places(&UNLISTED), "{hint}");
+}
+
+fn places(listed: &[(&str, usize, &str)]) -> Vec<(String, usize)> {
+    listed
+        .iter()
+        .map(|(path, calls, _)| ((*path).to_owned(), *calls))
+        .collect()
+}
+
+/// The files that ship and call `name`, with how often, but for the two that
+/// define what steers a job.
+fn calls_of(name: &str) -> Vec<(String, usize)> {
+    sources()
+        .into_iter()
+        .filter(|(path, _)| {
+            !is_for_tests(path)
+                && path != "crates/kyubi-matrix/src/account/steer.rs"
+                && path != "crates/kyubi-ui/src/workspace/tasks/job.rs"
+        })
+        .map(|(path, text)| (path, shipping_code(&text).matches(name).count()))
+        .filter(|(_, calls)| *calls > 0)
+        .collect()
 }
 
 /// The mock server, and matrix-sdk's feature that brings it, are named among

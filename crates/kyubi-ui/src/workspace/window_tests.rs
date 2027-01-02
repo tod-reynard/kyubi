@@ -11,10 +11,12 @@ use gpui::{
 };
 use kyubi_core::rich_text::Rgb;
 use kyubi_core::see_through::{Can, Transparency};
+use kyubi_core::system_looks::mixed;
 use kyubi_core::theme::{Need, meets};
 use kyubi_core::theme_lookup::{Contrast, readable};
 use kyubi_matrix::storage::AcctId;
 use kyubi_settings::groups::AccountRail;
+use kyubi_settings::theme::Colour;
 
 use super::Workspace;
 use super::identity::Element;
@@ -27,13 +29,13 @@ use crate::settings::SettingsGlobal;
 use crate::theme::{Mark, Place, Tokens, tinted, to_rgb};
 use crate::views::ViewKind;
 
-/// A system that can blur and draw the wallpaper, with a yellow accent that
+/// A system that can blur and draw Mica, with a yellow accent that
 /// is hard to read on a light ground.
 fn system() -> SystemWindow {
     SystemWindow {
         transparency: Transparency::On,
         can: Can {
-            wallpaper: true,
+            mica: true,
             blur: true,
             clear: false,
         },
@@ -96,7 +98,7 @@ fn themed<'a>(
 /// One that the user chose is drawn whatever the system's own setting says.
 #[gpui::test]
 fn the_system_and_the_settings_decide_what_shows_through(cx: &mut TestAppContext) {
-    let profile = r#"{ "appearance.window.effect": "wallpaper" }"#;
+    let profile = r#"{ "appearance.window.effect": "mica" }"#;
     let (ws, cx) = window(profile, SystemWindow::default(), cx);
     let drawn = |says: SystemWindow, cx: &mut VisualTestContext| {
         cx.update(|_, cx| report(says, cx));
@@ -109,7 +111,7 @@ fn the_system_and_the_settings_decide_what_shows_through(cx: &mut TestAppContext
     assert!(navigator_is_through(&ws, cx));
     let blurs = SystemWindow {
         can: Can {
-            wallpaper: false,
+            mica: false,
             blur: true,
             clear: false,
         },
@@ -146,7 +148,7 @@ fn a_themes_effect_gives_way_to_the_system(cx: &mut TestAppContext) {
     let high = r#""appearance.colours.contrast": "high""#;
     let (_config, ws, cx) = themed(theme, high, system(), cx);
     assert_eq!(tokens(&ws, cx).made.window(), Drawn::Opaque);
-    let theme = format!("{theme}in_high_contrast = true\nopacity = 0\nsystem_accent = true\n");
+    let theme = format!("{theme}in_high_contrast = true\nopacity = 0\n");
     let (_config, ws, cx) = themed(&theme, high, system(), cx);
     let t = tokens(&ws, cx);
     assert_eq!(t.made.window(), Drawn::Blurred);
@@ -164,6 +166,43 @@ fn a_themes_effect_gives_way_to_the_system(cx: &mut TestAppContext) {
     let more = format!(r#"{high}, "appearance.window.in_high_contrast": false"#);
     let (_config, ws, cx) = themed(&theme, &more, system(), cx);
     assert_eq!(tokens(&ws, cx).made.window(), Drawn::Opaque);
+}
+
+/// The settings say beside the effect what is drawn instead, and why, and
+/// nothing where it is the one asked for (D1222).
+#[gpui::test]
+fn the_settings_say_what_is_drawn_instead(cx: &mut TestAppContext) {
+    let (ws, cx) = window(
+        r#"{ "appearance.window.effect": "vibrancy" }"#,
+        system(),
+        cx,
+    );
+    let said = |cx: &mut VisualTestContext| {
+        ws.update(cx, |ws, cx| {
+            let notes = ws.editor_notes(None, cx).said;
+            let of = |(key, said)| (key == crate::theme::EFFECT).then_some(said);
+            notes.into_iter().find_map(of)
+        })
+    };
+    assert_eq!(said(cx), Some("This can't be drawn here, so you see Mica"));
+    let blurs = SystemWindow {
+        can: Can {
+            mica: false,
+            blur: true,
+            clear: false,
+        },
+        ..system()
+    };
+    cx.update(|_, cx| report(blurs, cx));
+    cx.run_until_parked();
+    assert_eq!(said(cx), None);
+    cx.update(|_, cx| report(SystemWindow::default(), cx));
+    cx.run_until_parked();
+    let solid = "This can't be drawn here, so the window is solid";
+    assert_eq!(said(cx), Some(solid));
+    cx.update(|_, cx| crate::os_contrast::report(kyubi_core::appearance::OsContrast::High, cx));
+    cx.run_until_parked();
+    assert_eq!(said(cx), Some("Not drawn in high contrast"));
 }
 
 /// What is behind the window is shown as it is where the system can and the
@@ -403,7 +442,7 @@ fn outlines_can_go(cx: &mut TestAppContext) {
 fn the_shape_changes_no_opacity(cx: &mut TestAppContext) {
     let effects = [
         r#""appearance.window.effect": "blur""#,
-        r#""appearance.window.effect": "wallpaper", "appearance.window.opacity": 70"#,
+        r#""appearance.window.effect": "mica", "appearance.window.opacity": 70"#,
         r#""appearance.window.effect": "blur", "appearance.window.keep_readable": false,
             "appearance.window.navigator_opacity": 20, "appearance.window.messages_opacity": 50"#,
     ];
@@ -597,8 +636,7 @@ fn the_user_can_have_less_than_is_readable(cx: &mut TestAppContext) {
 /// own wins over it.
 #[gpui::test]
 fn the_systems_accent_is_taken_where_the_user_chose_none(cx: &mut TestAppContext) {
-    let taken =
-        r#"{ "appearance.window.system_accent": true, "appearance.colours.mode": "light" }"#;
+    let taken = r#"{ "appearance.colours.system": "accent", "appearance.colours.mode": "light" }"#;
     let (ws, cx) = window(taken, SystemWindow::default(), cx);
     let own = tokens(&ws, cx);
     cx.update(|_, cx| report(system(), cx));
@@ -612,10 +650,38 @@ fn the_systems_accent_is_taken_where_the_user_chose_none(cx: &mut TestAppContext
     assert!(meets(to_rgb(t.on_accent), to_rgb(t.accent), Need::Text));
 }
 
+/// A theme gets the colours of the system's that it asks for, made readable,
+/// and mixes them; the setting turns that off. What it has for one system is
+/// seen there alone (D1221).
+#[gpui::test]
+fn a_theme_is_drawn_in_the_systems_colours(cx: &mut TestAppContext) {
+    let theme = "name = \"Sample\"\n[light]\naccent = \"#123456\"\n\
+        selection = \"mix(system(accent, #0d6a6d), #ffffff, 10%)\"\n\
+        [platform.linux.light]\naccent = \"system(accent, #0d6a6d)\"\n\
+        [platform.kde.light]\naccent = \"#654321\"\n";
+    let light = r#""appearance.colours.mode": "light""#;
+    let (_config, ws, cx) = themed(theme, light, system(), cx);
+    let t = tokens(&ws, cx);
+    let yellow = system().accent.expect("a colour");
+    let white = to_rgb(gpui::white());
+    let (selection, wanted) = (to_rgb(t.selection), mixed(yellow, white, 10));
+    assert_eq!(Colour::from(selection), Colour::from(wanted));
+    for ground in t.grounds() {
+        assert!(meets(to_rgb(t.accent), to_rgb(ground), Need::NonText));
+    }
+    assert!(meets(to_rgb(t.on_accent), to_rgb(t.accent), Need::Text));
+    assert_ne!(to_rgb(t.accent), yellow);
+
+    let off = format!(r#"{light}, "appearance.colours.system": "off""#);
+    let (_config, ws, cx) = themed(theme, &off, system(), cx);
+    let accent = to_rgb(tokens(&ws, cx).accent);
+    assert_eq!((accent.red, accent.green, accent.blue), (0x0d, 0x6a, 0x6d));
+}
+
 /// The user's own accent stays.
 #[gpui::test]
 fn the_users_own_accent_stays(cx: &mut TestAppContext) {
-    let own = r##"{ "appearance.window.system_accent": true, "appearance.colours.mode": "light",
+    let own = r##"{ "appearance.colours.system": "accent", "appearance.colours.mode": "light",
         "appearance.custom.light": { "accent": "#0d6a6d" } }"##;
     let (ws, cx) = window(own, system(), cx);
     let accent = to_rgb(tokens(&ws, cx).accent);
