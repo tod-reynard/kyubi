@@ -277,6 +277,10 @@ async fn round(kind: RoomKind) {
         .handle
         .command(Command::Polls(PollCommand::Room { room, active: true }))
         .expect("the actor takes commands");
+    kyubi
+        .handle
+        .command(Command::FetchTimelines)
+        .expect("the actor takes commands");
 
     // In the encrypted room kyubi sends first, which has its client fetch
     // the peer's device keys and identity, and the peer reads it: the room
@@ -698,6 +702,10 @@ async fn a_poll_in_a_thread_is_tallied_and_takes_a_vote() {
     kyubi
         .handle
         .command(Command::Polls(PollCommand::Room { room, active: true }))
+        .expect("the actor takes commands");
+    kyubi
+        .handle
+        .command(Command::FetchTimelines)
         .expect("the actor takes commands");
 
     peer.sync_once().await.expect("the peer syncs");

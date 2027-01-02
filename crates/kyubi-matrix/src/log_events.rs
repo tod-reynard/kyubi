@@ -370,7 +370,8 @@ pub const ACCOUNT_PERSON_LOOKED: &str = "account.person_looked";
 /// `mutual_rooms`, `devices` or `device_names`, `outcome` how.
 pub const ACCOUNT_PERSON_ANSWERED: &str = "account.person_answered";
 /// The account blocked a device of a person, or lifted its block (D444), or
-/// could not; `act` is `block` or `unblock`, `outcome` is `done`,
+/// could not; `act` is `block` or `unblock`, or `block_all` or `unblock_all`
+/// for the person with all their devices (D1301). `outcome` is `done`,
 /// `needs_turn` or why not.
 pub const ACCOUNT_PERSON_BLOCKED: &str = "account.person_blocked";
 /// A search ended a run; `scope` is `room` or `account`, `looked` counts the
@@ -548,7 +549,7 @@ pub const ACCOUNT_IDENTITY_NOTICE: &str = "account.identity_notice";
 pub const ACCOUNT_IDENTITY_SETTLED: &str = "account.identity_settled";
 /// Whether an identity changed could not be read; `what` names which
 /// reading failed: `member`, `identity`, `own` (the account's own, or whose
-/// verification is owed) or `list` (whom the SDK follows).
+/// verification is owed), `blocks` (whom the account blocks) or `list` (whom the SDK follows).
 pub const ACCOUNT_IDENTITY_UNREAD: &str = "account.identity_unread";
 /// The account's own identity was replaced by one this device does not
 /// trust (D872), or no longer is.

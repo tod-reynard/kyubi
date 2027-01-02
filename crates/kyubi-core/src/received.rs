@@ -5,7 +5,7 @@
 //! the permit for what may happen to a received file's bytes.
 //!
 //! Component 97 of [verification.md](../../../docs/verification.md),
-//! "Received files", properties RF-1 to RF-17, for D301 and D841 of
+//! "Received files", properties RF-1 to RF-18, for D301, D841 and D1202 of
 //! [architecture.md](../../../docs/architecture.md#decision-records). The
 //! viewer shows the image itself and never a thumbnail, so its question is
 //! smaller than the preview's ([`crate::egress::preview_fetch`]): opening it
@@ -44,6 +44,9 @@
 use vstd::prelude::*;
 
 use crate::key_pool::AcctId;
+use crate::media_limits::MediaLimits;
+#[cfg(verus_only)]
+use crate::media_limits::{lemma_bl4_the_defaults_in_values, spec_default_limits};
 
 verus! {
 
@@ -251,20 +254,15 @@ pub closed spec fn spec_zoom_clicked(zoom: ViewZoom, fit: u32) -> ViewZoom {
     }
 }
 
-/// RF-4. The most bytes an image may have to be shown in the viewer: 64 MiB.
-/// An image known to be larger is not fetched, and a larger body is refused
-/// before it is kept or decoded. A proposed value (Q355).
-pub const VIEW_BYTES: u64 = 64 * 1024 * 1024;
-
 /// RF-1 to RF-3. What the viewer does for an image: it reads a pending
 /// upload from the account's own store, does not fetch an image known to be
 /// larger than the limit, and fetches any other.
-pub closed spec fn spec_image_fetch(image: ReceivedImage) -> WholeFetch {
+pub closed spec fn spec_image_fetch(image: ReceivedImage, limits: MediaLimits) -> WholeFetch {
     if image.pending {
         WholeFetch::Stored
     } else {
         match image.size {
-            Some(bytes) => if bytes <= VIEW_BYTES {
+            Some(bytes) => if bytes <= limits.spec_largest_bytes() {
                 WholeFetch::Fetch
             } else {
                 WholeFetch::TooLarge
@@ -275,8 +273,8 @@ pub closed spec fn spec_image_fetch(image: ReceivedImage) -> WholeFetch {
 }
 
 /// RF-4. Whether a body of `body` bytes is accepted.
-pub closed spec fn spec_image_kept(body: u64) -> bool {
-    body <= VIEW_BYTES
+pub closed spec fn spec_image_kept(body: u64, limits: MediaLimits) -> bool {
+    body <= limits.spec_largest_bytes()
 }
 
 /// What is known of an image the user opened in the viewer.
@@ -302,7 +300,8 @@ pub enum WholeFetch {
     Stored,
     /// Fetch it, whole.
     Fetch,
-    /// Fetch nothing: the image is known to be larger than [`VIEW_BYTES`].
+    /// Fetch nothing: the image is known to be larger than
+    /// [`MediaLimits::largest_bytes`].
     TooLarge,
 }
 
@@ -311,32 +310,33 @@ pub enum WholeFetch {
 /// - RF-1: a pending upload is read from the account's own store, whatever
 ///   its size, and only a pending upload is.
 /// - RF-2: any other image is too large exactly when its size is known and
-///   more than [`VIEW_BYTES`].
+///   more than [`MediaLimits::largest_bytes`].
 /// - RF-3: any other image is fetched exactly when its size is not known, or
-///   is at most [`VIEW_BYTES`].
+///   is at most [`MediaLimits::largest_bytes`].
 /// - RF-6: the function has no precondition and never panics.
-pub fn image_fetch(image: &ReceivedImage) -> (answer: WholeFetch)
+pub fn image_fetch(image: &ReceivedImage, limits: &MediaLimits) -> (answer: WholeFetch)
     ensures
-        answer == spec_image_fetch(*image),
+        answer == spec_image_fetch(*image, *limits),
         // RF-1. The account's own store, exactly for a pending upload.
         answer == WholeFetch::Stored <==> image.pending,
-        // RF-2. Too large, exactly when the size is known and over 64 MiB.
+        // RF-2. Too large, exactly when the size is known and over the
+        // limit.
         answer == WholeFetch::TooLarge <==> {
             &&& !image.pending
             &&& image.size is Some
-            &&& image.size->0 > 67_108_864
+            &&& image.size->0 > limits.spec_largest_bytes()
         },
         // RF-3. Fetched, exactly when nothing known speaks against it.
         answer == WholeFetch::Fetch <==> {
             &&& !image.pending
-            &&& (image.size is None || image.size->0 <= 67_108_864)
+            &&& (image.size is None || image.size->0 <= limits.spec_largest_bytes())
         },
 {
     if image.pending {
         return WholeFetch::Stored;
     }
     match image.size {
-        Some(bytes) if bytes > VIEW_BYTES => WholeFetch::TooLarge,
+        Some(bytes) if bytes > limits.largest_bytes() => WholeFetch::TooLarge,
         _ => WholeFetch::Fetch,
     }
 }
@@ -345,35 +345,46 @@ pub fn image_fetch(image: &ReceivedImage) -> (answer: WholeFetch)
 /// read from the store or fetched. A refused one is neither kept nor
 /// decoded, and the shell gives its length from then on as the image's size.
 ///
-/// RF-4: it is accepted exactly when it has at most [`VIEW_BYTES`] bytes.
+/// RF-4: it is accepted exactly when it has at most
+/// [`MediaLimits::largest_bytes`] bytes.
 /// RF-6: the function has no precondition and never panics.
-pub fn image_kept(body: u64) -> (kept: bool)
+pub fn image_kept(body: u64, limits: &MediaLimits) -> (kept: bool)
     ensures
-        kept == spec_image_kept(body),
-        kept <==> body <= 67_108_864,
+        kept == spec_image_kept(body, *limits),
+        kept <==> body <= limits.spec_largest_bytes(),
+        // RF-4. And never more than 256 MiB, whatever the settings say.
+        kept ==> body <= 268_435_456,
 {
-    body <= VIEW_BYTES
+    body <= limits.largest_bytes()
 }
 
 /// RF-1. Nothing but its being a pending upload matters to one: two of them,
 /// of any sizes, are answered alike, and no other image shares the answer.
-pub proof fn lemma_rf1_a_pending_upload_is_read_from_the_store(a: ReceivedImage, b: ReceivedImage)
+pub proof fn lemma_rf1_a_pending_upload_is_read_from_the_store(
+    a: ReceivedImage,
+    b: ReceivedImage,
+    limits: MediaLimits,
+)
     ensures
-        a.pending && b.pending ==> spec_image_fetch(a) == spec_image_fetch(b),
-        a.pending && !b.pending ==> spec_image_fetch(a) != spec_image_fetch(b),
+        a.pending && b.pending ==> spec_image_fetch(a, limits) == spec_image_fetch(b, limits),
+        a.pending && !b.pending ==> spec_image_fetch(a, limits) != spec_image_fetch(b, limits),
 {
 }
 
 /// RF-2 and RF-3. A smaller image is never refused where a larger one is
 /// fetched, and an image of unknown size is answered as one of no bytes.
-pub proof fn lemma_rf2_only_a_size_refuses(smaller: u64, larger: u64)
+pub proof fn lemma_rf2_only_a_size_refuses(smaller: u64, larger: u64, limits: MediaLimits)
     requires
         smaller <= larger,
     ensures
-        spec_image_fetch(ReceivedImage { pending: false, size: Some(larger) }) is Fetch
-            ==> spec_image_fetch(ReceivedImage { pending: false, size: Some(smaller) }) is Fetch,
-        spec_image_fetch(ReceivedImage { pending: false, size: None }) == spec_image_fetch(
+        spec_image_fetch(ReceivedImage { pending: false, size: Some(larger) }, limits) is Fetch
+            ==> spec_image_fetch(
+            ReceivedImage { pending: false, size: Some(smaller) },
+            limits,
+        ) is Fetch,
+        spec_image_fetch(ReceivedImage { pending: false, size: None }, limits) == spec_image_fetch(
             ReceivedImage { pending: false, size: Some(0) },
+            limits,
         ),
 {
 }
@@ -382,12 +393,12 @@ pub proof fn lemma_rf2_only_a_size_refuses(smaller: u64, larger: u64)
 /// refused: an image that is no pending upload, asked about with the measured
 /// length of its body as its size, is too large exactly when that body is
 /// refused, and fetched exactly when it is accepted.
-pub proof fn lemma_rf5_a_refused_body_is_not_fetched_again(body: u64)
+pub proof fn lemma_rf5_a_refused_body_is_not_fetched_again(body: u64, limits: MediaLimits)
     ensures
-        spec_image_fetch(ReceivedImage { pending: false, size: Some(body) }) is TooLarge
-            <==> !spec_image_kept(body),
-        spec_image_fetch(ReceivedImage { pending: false, size: Some(body) }) is Fetch
-            <==> spec_image_kept(body),
+        spec_image_fetch(ReceivedImage { pending: false, size: Some(body) }, limits) is TooLarge
+            <==> !spec_image_kept(body, limits),
+        spec_image_fetch(ReceivedImage { pending: false, size: Some(body) }, limits) is Fetch
+            <==> spec_image_kept(body, limits),
 {
 }
 
@@ -395,14 +406,15 @@ pub proof fn lemma_rf5_a_refused_body_is_not_fetched_again(body: u64)
 /// either side of it.
 pub proof fn lemma_rf4_the_limit_in_values()
     ensures
-        VIEW_BYTES == 67_108_864,
-        spec_image_kept(0),
-        spec_image_kept(67_108_864),
-        !spec_image_kept(67_108_865),
-        !spec_image_kept(u64::MAX),
+        spec_default_limits().spec_largest_bytes() == 67_108_864,
+        spec_image_kept(0, spec_default_limits()),
+        spec_image_kept(67_108_864, spec_default_limits()),
+        !spec_image_kept(67_108_865, spec_default_limits()),
+        !spec_image_kept(u64::MAX, spec_default_limits()),
         ({
+            let limits = spec_default_limits();
             let answer = |pending: bool, size: Option<u64>|
-                spec_image_fetch(ReceivedImage { pending, size });
+                spec_image_fetch(ReceivedImage { pending, size }, limits);
             &&& answer(false, None) == WholeFetch::Fetch
             &&& answer(false, Some(0)) == WholeFetch::Fetch
             &&& answer(false, Some(200_000)) == WholeFetch::Fetch
@@ -412,6 +424,43 @@ pub proof fn lemma_rf4_the_limit_in_values()
             &&& answer(true, None) == WholeFetch::Stored
             &&& answer(true, Some(200_000)) == WholeFetch::Stored
             &&& answer(true, Some(67_108_865)) == WholeFetch::Stored
+        }),
+{
+    lemma_bl4_the_defaults_in_values();
+}
+
+/// RF-18. Under higher limits nothing is too large, and no body is refused, that
+/// was not before; and what was fetched or read from the store still is.
+pub proof fn lemma_rf18_a_higher_limit_refuses_nothing_more(
+    image: ReceivedImage,
+    body: u64,
+    lower: MediaLimits,
+    higher: MediaLimits,
+)
+    requires
+        lower.spec_nowhere_over(higher),
+    ensures
+        !(spec_image_fetch(image, lower) is TooLarge) ==> spec_image_fetch(image, higher)
+            == spec_image_fetch(image, lower),
+        spec_image_kept(body, lower) ==> spec_image_kept(body, higher),
+{
+}
+
+/// RF-18, in values: a user who wants nothing over 100 MiB, and nothing over 1
+/// MiB. The limit for what loads by itself has no say here.
+pub proof fn lemma_rf18_limits_of_ones_own_in_values(limits: MediaLimits)
+    ensures
+        ({
+            let answer = |size: u64|
+                spec_image_fetch(ReceivedImage { pending: false, size: Some(size) }, limits);
+            &&& limits.spec_largest_bytes() == 104_857_600 ==> {
+                &&& answer(104_857_600) is Fetch && spec_image_kept(104_857_600, limits)
+                &&& answer(104_857_601) is TooLarge && !spec_image_kept(104_857_601, limits)
+            }
+            &&& limits.spec_largest_bytes() == 1_048_576 ==> {
+                &&& answer(1_048_576) is Fetch && spec_image_kept(1_048_576, limits)
+                &&& answer(1_048_577) is TooLarge && !spec_image_kept(1_048_577, limits)
+            }
         }),
 {
 }

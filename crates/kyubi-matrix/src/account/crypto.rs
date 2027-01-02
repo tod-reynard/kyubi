@@ -352,6 +352,18 @@ pub enum CryptoError {
     /// since the user answered about it; nothing was sent.
     #[error(transparent)]
     HeldBack(#[from] super::read_only::HeldBack),
+    /// What was said of somebody's identity no longer held when the user had
+    /// them blocked for it, so they were not (D1301).
+    #[error("nobody was blocked, since what was said of them here has changed meanwhile")]
+    NobodyBlocked,
+    /// Of several people to block only some are.
+    #[error("only some of them are blocked; the profile of each says whether they are")]
+    BlockedInPart,
+    /// They are blocked, and the change of their identity is not settled.
+    #[error(
+        "they are blocked, but what is said of their identity here is not settled; see what it says now"
+    )]
+    BlockedNotSettled,
     /// The actor has stopped.
     #[error("the account is not connected")]
     Gone,
@@ -382,6 +394,9 @@ impl CryptoError {
             Self::InviteFailed(_) => "invite_failed",
             Self::ReasonNotSent => "reason_not_sent",
             Self::HeldBack(why) => why.name(),
+            Self::NobodyBlocked => "nobody_blocked",
+            Self::BlockedInPart => "blocked_in_part",
+            Self::BlockedNotSettled => "blocked_not_settled",
             Self::Gone => "gone",
         })
     }

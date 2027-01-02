@@ -55,6 +55,7 @@ fn core_answers() -> Vec<Box<dyn Action>> {
     use super::deed_dialog::actions as deed;
     use super::deleting::actions as deleting;
     use super::devices_sheet::actions as devices;
+    use super::identity_notice::actions as identity;
     use super::invites::actions as invite;
     use super::knocking::actions::question as knock;
     use super::link_opener::actions as link;
@@ -94,6 +95,8 @@ fn core_answers() -> Vec<Box<dyn Action>> {
         Box::new(person::BlockForAll),
         Box::new(person::BlockForOthers),
         Box::new(person::CancelBlock),
+        Box::new(identity::ConfirmBlock),
+        Box::new(identity::CancelBlock),
         Box::new(leave::Confirm),
         Box::new(leave::Cancel),
         Box::new(rooms::Confirm),
