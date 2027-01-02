@@ -12792,7 +12792,7 @@ another server, and homeservers do not see one address for all of them.
 - **Nothing is chosen unasked.** No account gets an exit until the user
   presses for one, in the form that adds an account or in the one that
   changes its connection.
-- **The core draws** (component 234, VX-1 to VX-9). An exit is drawn at
+- **The core draws** (component 234, VX-1 to VX-10). An exit is drawn at
   random from those that the list says are up, that the account's
   country settings allow and that no other account has, in any profile,
   paused ones included. Where none is left, none is drawn and nothing
@@ -12861,8 +12861,8 @@ exit, since a proxy typed by hand does that already.
   VPNs of one's own and programs such as `wireproxy` or
   `nym-socks5-client` on this computer. A public proxy does not stop
   working with the VPN and would see the computer's address, so it is
-  refused here with that reason; one can still be typed as an account's
-  proxy, where the form warns.
+  refused here, and the sheet says which addresses are taken; one can
+  still be typed as an account's proxy, where the form warns.
 - **IPv4 addresses only** (proposed), for the proxies themselves. A
   homeserver with IPv6 is reached all the same, from the exit.
 - **Sealed** (D32). The lists, and which exit an account had before, are
