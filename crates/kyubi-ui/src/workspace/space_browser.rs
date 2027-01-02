@@ -50,7 +50,7 @@ use gpui_base::input::InputState;
 use kyubi_core::knocking::{WayIn, way_in};
 use kyubi_core::layout::{AcctRef, PanelAccounts, PanelFacts, PanelId, PanelRole};
 use kyubi_core::membership::JoinRule as CoreRule;
-use kyubi_core::navigator::Step;
+use kyubi_core::navigator::{Entry, Step, kept_row};
 use kyubi_core::room_list::Membership as CoreMembership;
 use kyubi_core::space::{
     BrowserContext, ChildLink, CollapseTarget, ExpandAnswer, Expanded, HeldBy, JoinAnswer,
@@ -189,8 +189,10 @@ pub(super) struct BrowserUi {
     pub(super) handle: Option<SpaceRef>,
     /// The space's name, from its first page.
     pub(super) name: String,
-    /// The children, in the SDK's order.
+    /// The children, in the space's order.
     pub(super) rows: Vector<SpaceChild>,
+    /// How many more rooms the space names, of which nothing is known yet.
+    pub(super) waiting: usize,
     /// Where paging stands.
     pub(super) paging: Paging,
     /// The selected child's place.
@@ -218,6 +220,7 @@ impl BrowserUi {
             handle,
             name: String::new(),
             rows: Vector::new(),
+            waiting: 0,
             paging: Paging::Idle { end: false },
             selection: 0,
             confirm: None,
@@ -259,8 +262,10 @@ pub(super) struct Expansion {
     /// What the core reads: from the panel's space down to this subspace,
     /// each child a page listed, with the account whose page it was.
     pub(super) chain: Vec<ChildLink>,
-    /// Its children, in the SDK's order.
+    /// Its children, in its own order.
     pub(super) rows: Vector<SpaceChild>,
+    /// How many more rooms it names, of which nothing is known yet.
+    pub(super) waiting: usize,
     /// Where its paging stands.
     pub(super) paging: Paging,
 }
@@ -298,6 +303,32 @@ fn chain_below(
         listed_by,
     });
     Some(chain)
+}
+
+/// A shown row as the core places a selection by it.
+fn entry(row: &Shown<'_>) -> Entry {
+    Entry {
+        room: row.child.room.0,
+        under: row.list,
+    }
+}
+
+/// What the browser says below its rows: whether a list is loading, its own or
+/// one shown in place, and how many more rooms are to come.
+fn paging_text(paging: Paging, waiting: usize, unfolding: bool) -> String {
+    let more = match waiting {
+        1 => "1 more room".to_owned(),
+        n => format!("{n} more rooms"),
+    };
+    match (paging, waiting) {
+        (Paging::Failed, 0) => "Loading failed.".to_owned(),
+        (Paging::Failed, _) => format!("Loading failed. {more} could not be read."),
+        (Paging::Loading, 1..) => format!("Loading {more}…"),
+        (Paging::Loading, 0) => "Asking the homeserver…".to_owned(),
+        (Paging::Idle { .. }, 1..) => more,
+        (Paging::Idle { .. }, 0) if unfolding => "Loading…".to_owned(),
+        (Paging::Idle { .. }, 0) => String::new(),
+    }
 }
 
 /// Where a list's paging stands, as the core names it: the variant of the
@@ -469,6 +500,7 @@ impl BrowserUi {
             account: self.account,
             chain,
             rows: Vector::new(),
+            waiting: 0,
             paging: Paging::Idle { end: false },
         })
     }
@@ -489,6 +521,38 @@ impl BrowserUi {
         let gone = dropped_with(&expanded, browser);
         self.expanded.retain(|e| !gone.contains(&e.browser));
         gone
+    }
+
+    /// The selected row, as the core keeps the selection on it: a room under
+    /// the subspace whose list holds it.
+    fn selected_entry(&self) -> Option<Entry> {
+        self.selected().map(|s| entry(&s))
+    }
+
+    /// Takes in new rows, by `change`. The selection stays on its room, also
+    /// where others come above it (the core's `kept_row`, NV-9), and a
+    /// question or a summary about a room that has no row any more goes.
+    fn change_rows(&mut self, change: impl FnOnce(&mut Self)) {
+        let was = self.selected_entry();
+        change(self);
+        let (place, listed): (Option<usize>, Vec<RoomKey>) = {
+            let shown = self.shown();
+            let rows: Vec<Entry> = shown.iter().map(entry).collect();
+            (
+                was.and_then(|was| kept_row(&rows, was, self.selection)),
+                shown.iter().map(|s| s.child.room).collect(),
+            )
+        };
+        if let Some(place) = place {
+            self.selection = place;
+        }
+        self.clamp_selection();
+        if self.confirm.is_some_and(|room| !listed.contains(&room)) {
+            self.confirm = None;
+        }
+        if (self.preview.as_ref()).is_some_and(|preview| !listed.contains(&preview.room)) {
+            self.preview = None;
+        }
     }
 
     /// Keeps the selection on a row.
@@ -519,6 +583,23 @@ impl BrowserUi {
         } else {
             "Navigation SpaceBrowser"
         }
+    }
+
+    /// What stands below the rows. Rooms waited for under a subspace that is
+    /// shown in place count too.
+    fn footer(&self) -> String {
+        let unfolding = self.expanded.iter().any(|e| e.paging == Paging::Loading);
+        let under = self.expanded.iter().filter(|e| e.paging == Paging::Loading);
+        // What failed to load is the browser's own list, and no other's.
+        let under: usize = match self.paging {
+            Paging::Failed => 0,
+            _ => under.map(|e| e.waiting).sum(),
+        };
+        let paging = match self.paging {
+            Paging::Idle { .. } if under > 0 => Paging::Loading,
+            paging => paging,
+        };
+        paging_text(paging, self.waiting + under, unfolding)
     }
 
     /// Paging's written-out state, for snapshots and the panel.
@@ -1331,12 +1412,12 @@ impl Workspace {
                 ui.handle = Some(handle);
             }
             HierarchyUpdate::Space { name, .. } => ui.name = name,
-            HierarchyUpdate::Rooms(diffs) => {
+            HierarchyUpdate::Waiting(waiting) => ui.waiting = waiting,
+            HierarchyUpdate::Rooms(diffs) => ui.change_rows(|ui| {
                 for diff in diffs {
                     diff.apply(&mut ui.rows);
                 }
-                ui.clamp_selection();
-            }
+            }),
             HierarchyUpdate::Paging(paging) => ui.paging = paging,
         }
     }
@@ -1351,21 +1432,31 @@ impl Workspace {
         else {
             return;
         };
-        let Some(expansion) = ui
+        let Some(at) = ui
             .expanded
-            .iter_mut()
-            .find(|e| e.browser == browser && e.account == account)
+            .iter()
+            .position(|e| e.browser == browser && e.account == account)
         else {
             return;
         };
         match update {
-            HierarchyUpdate::Rooms(diffs) => {
-                for diff in diffs {
-                    diff.apply(&mut expansion.rows);
+            HierarchyUpdate::Rooms(diffs) => ui.change_rows(|ui| {
+                if let Some(expansion) = ui.expanded.get_mut(at) {
+                    for diff in diffs {
+                        diff.apply(&mut expansion.rows);
+                    }
                 }
-                ui.clamp_selection();
+            }),
+            HierarchyUpdate::Waiting(waiting) => {
+                if let Some(expansion) = ui.expanded.get_mut(at) {
+                    expansion.waiting = waiting;
+                }
             }
-            HierarchyUpdate::Paging(paging) => expansion.paging = paging,
+            HierarchyUpdate::Paging(paging) => {
+                if let Some(expansion) = ui.expanded.get_mut(at) {
+                    expansion.paging = paging;
+                }
+            }
             HierarchyUpdate::Opened { .. } | HierarchyUpdate::Space { .. } => {}
         }
     }
@@ -2023,6 +2114,7 @@ impl Workspace {
                 handle: Some(handle.clone()),
                 name,
                 rows: Vector::new(),
+                waiting: 0,
                 paging: Paging::Idle { end: false },
                 selection: 0,
                 confirm: None,
@@ -2136,6 +2228,7 @@ impl Workspace {
         let paging = ui.paging_name();
         let space = ui.space;
         let space_name = ui.name.clone();
+        let waiting = ui.waiting;
         let preview = ui.preview.as_ref().map(preview_snap);
         let leave = ui.leave.as_ref().map(|l| SpaceLeaveSnap {
             loading: l.loading,
@@ -2185,6 +2278,7 @@ impl Workspace {
             space,
             space_name,
             paging,
+            waiting,
             entries,
             confirm: confirm.map(|r| r.0),
             preview,
@@ -2258,6 +2352,7 @@ impl Workspace {
         let selection = ui.selection;
         let confirm = ui.confirm;
         let paging = ui.paging_name();
+        let footer = ui.footer();
         let preview = ui.preview.as_ref().map(|preview| {
             let said = match &preview.state {
                 PreviewState::Loading => "Loading the summary…".to_owned(),
@@ -2501,11 +2596,10 @@ impl Workspace {
                         &[],
                     ))
             });
-        let (footer, more) = match paging {
-            "more" => ("", Some("Load more")),
-            "loading" => ("Loading…", None),
-            "failed" => ("Loading failed.", Some("Try again")),
-            _ => ("", None),
+        let more = match paging {
+            "more" => Some("Load more"),
+            "failed" => Some("Try again"),
+            _ => None,
         };
         let more =
             more.and_then(|text| Answer::module("more", text, false, "spaces::LoadMore", cx));
@@ -2548,7 +2642,11 @@ impl Workspace {
                 div()
                     .id(SharedString::from(format!("sbpaging-{p}")))
                     .role(Role::Status)
-                    .aria_label(paging)
+                    .aria_label(if footer.is_empty() {
+                        SharedString::from(paging)
+                    } else {
+                        footer.clone().into()
+                    })
                     .accessibility_id(format!("kyubi.panel.space_browser.{p}.paging"))
                     .text_color(t.text_muted)
                     .text_size(scaled(12.))
@@ -2575,7 +2673,9 @@ mod tests {
     use kyubi_matrix::account::rows::RoomKey;
     use kyubi_matrix::account::spaces::{LeaveRoom, Paging};
 
-    use super::{BrowserUi, Expansion, LeaveUi, browser_keeps, chain_below, list_paging};
+    use super::{
+        BrowserUi, Expansion, LeaveUi, browser_keeps, chain_below, list_paging, paging_text,
+    };
 
     /// An action of `module` whose palette entry is meant for `when`.
     fn entry(module: &'static str, when: &'static str) -> kyubi_feature_api::actions::ActionEntry {
@@ -2676,6 +2776,7 @@ mod tests {
             name: String::new(),
             rows: eyeball_im::Vector::new(),
             paging: Paging::Idle { end: false },
+            waiting: 0,
             selection: 0,
             confirm: None,
             preview: None,
@@ -2699,6 +2800,7 @@ mod tests {
             name: String::new(),
             rows: eyeball_im::Vector::new(),
             paging: Paging::Idle { end: false },
+            waiting: 0,
             selection: 0,
             confirm: None,
             preview: None,
@@ -2718,7 +2820,44 @@ mod tests {
             chain,
             rows: eyeball_im::Vector::new(),
             paging: Paging::Idle { end: false },
+            waiting: 0,
         }
+    }
+
+    /// What stands below the rows says what is going on, for the browser's own
+    /// list and for a subspace shown in place.
+    #[test]
+    fn the_footer_says_what_is_still_to_come() {
+        let (idle, end) = (Paging::Idle { end: false }, Paging::Idle { end: true });
+        for (paging, waiting, text) in [
+            (Paging::Loading, 0, "Asking the homeserver…"),
+            (Paging::Loading, 1, "Loading 1 more room…"),
+            (Paging::Loading, 5, "Loading 5 more rooms…"),
+            (Paging::Failed, 0, "Loading failed."),
+            (
+                Paging::Failed,
+                2,
+                "Loading failed. 2 more rooms could not be read.",
+            ),
+            (idle, 3, "3 more rooms"),
+            (idle, 0, ""),
+            (end, 0, ""),
+        ] {
+            assert_eq!(paging_text(paging, waiting, false), text);
+        }
+        let mut ui = browser();
+        ui.paging = end;
+        let mut under = expansion(3, None, 5, Vec::new());
+        under.paging = Paging::Loading;
+        ui.expanded.push(under);
+        assert_eq!(ui.footer(), "Loading…");
+        ui.expanded[0].waiting = 4;
+        assert_eq!(ui.footer(), "Loading 4 more rooms…");
+        ui.paging = Paging::Failed;
+        assert_eq!(ui.footer(), "Loading failed.");
+        ui.paging = end;
+        ui.expanded[0].paging = end;
+        assert_eq!(ui.footer(), "");
     }
 
     /// The chain the browser records for a subspace two levels down leads

@@ -136,6 +136,7 @@ async fn hierarchy_requests(server: &MatrixMockServer) -> Vec<String> {
 struct Seen {
     rooms: eyeball_im::Vector<SpaceChild>,
     paging: Option<Paging>,
+    waiting: usize,
     handle: Option<SpaceRef>,
     space_name: Option<String>,
 }
@@ -152,6 +153,7 @@ impl Seen {
                             diff.apply(&mut self.rooms);
                         }
                     }
+                    HierarchyUpdate::Waiting(waiting) => self.waiting = waiting,
                     HierarchyUpdate::Paging(state) => self.paging = Some(state),
                 }
             }

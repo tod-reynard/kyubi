@@ -1320,10 +1320,10 @@ def test_start_checks() -> None:
         def ask(answer: object) -> tuple[bool, list[str]]:
             return faked(lambda: start_checks.since_good({}, "ci-e2e.yml", paths), {}, answer)
 
-        def choose(**hours: dict | list[dict]) -> str:
+        def choose(after: str = "", **hours: dict | list[dict]) -> str:
             names = {"windows": "ci-windows.yml", "e2e": "ci-e2e.yml", "codeql": "codeql.yml", "release": "release-check.yml"}
             runs = {names[key]: one if isinstance(one, list) else [one] for key, one in hours.items()}
-            return faked(lambda: start_checks.choose({}, now), runs)
+            return faked(lambda: start_checks.choose({}, now, after), runs)
 
         old = {"windows": run(9), "e2e": run(10), "codeql": run(8), "release": run(20)}
         expect("nothing is started for a master already checked", (ask(good)[0], choose(**old)), (False, ""))
@@ -1342,6 +1342,8 @@ def test_start_checks() -> None:
         expect("the one that waits longest starts, if what it checks changed", choose(**old), "ci-e2e.yml")
         expect("one that never ran is first", choose(windows=run(9), e2e=run(10), release=run(20)), "codeql.yml")
         expect("none starts while another runs", choose(**{**old, "windows": run(1, "", "in_progress")}), "")
+        expect("but one may while the one that asks for it ends", choose(
+            "ci-windows.yml", **{**old, "windows": run(1, "", "in_progress")}), "ci-e2e.yml")
         expect("none starts twice in four hours, failed or not", choose(
             windows=run(3.9, "failure"), e2e=run(3), codeql=run(1), release=run(2)), "")
         expect("a run that was cancelled is no run", choose(
@@ -1353,11 +1355,14 @@ def test_start_checks() -> None:
     for name in start_checks.CHECKS:
         expect(f"{name} is started by master-checks.yml, not by a landing or a schedule",
                [word in triggers[name] for word in ("workflow_dispatch:", "branches:", "schedule:")], [True, False, False])
+        names = re.findall(r"^  ([\w-]+):\n", files[name].split("\njobs:")[1], re.M)
+        last = files[name].split("\n  next:\n")[1]
+        expect(f"the last job of {name} waits for all others and asks for the next check", (
+            names[-1], re.search(r"needs: \[(.+)\]", last)[1].split(", "), f"-f after={name}\n" in last),
+            ("next", names[:-1], True))
     starter = triggers["master-checks.yml"]
-    followed = re.search(r"^    workflows: \[(.+)\]$", starter, re.M)[1].split(", ")
-    expect("master-checks.yml follows each of them, and a nightly run", (
-        sorted(set(followed) - {"kani"}), "schedule:" in triggers["kani.yml"]),
-        (sorted(name.removesuffix(".yml") for name in start_checks.CHECKS), True))
+    expect("master-checks.yml follows a nightly run", (
+        "    workflows: [kani]\n" in starter, "schedule:" in triggers["kani.yml"]), (True, True))
     expect("a landing that starts no check is one of documentation alone",
            re.search(r"paths-ignore: (.+)", starter)[1], '["docs/**", "*.md", ".agents/**", ".claude/**"]')
     expect("release-check.yml is started for the paths a pull request names",

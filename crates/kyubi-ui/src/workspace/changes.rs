@@ -33,11 +33,10 @@ use super::context_menu::actions::Subject;
 use super::focused_row::Shows;
 use super::rich_rows::actions::ToggleDetails;
 use super::row_actions::{Dispatched, row_kind};
-use super::row_notes::{self, LOCK_APART, Note};
+use super::row_notes::{self, Note};
 use super::row_readers::Group;
 use super::timeline_view::{
-    AVATAR_GAP, BODY_LINE, FRAME_APART, RoundEdge, account_edge, divider_text, frame_from,
-    frame_pad,
+    AVATAR_GAP, BODY_LINE, FRAME_APART, RoundEdge, account_edge, divider_text, row_side,
 };
 use super::{Workspace, labels, link_tips, text_select};
 use crate::a11y::Pressable as _;
@@ -617,8 +616,7 @@ impl Workspace {
             })
             .relative()
             .w_full()
-            .pl(scaled(frame_from(view)))
-            .pr(scaled(FRAME_APART))
+            .px(scaled(FRAME_APART))
             .child(
                 div()
                     .id(SharedString::from(format!("{id}-{key}-frame")))
@@ -631,10 +629,7 @@ impl Workspace {
                     .when(shape::message_cards().is_some(), |d| {
                         d.border(OUTLINE).border_color(gpui::transparent_black())
                     })
-                    .pl(scaled(frame_pad()))
-                    // Free for a shield, so that the times stand in one
-                    // column with those of messages.
-                    .pr(scaled(frame_pad() + LOCK_APART))
+                    .px(scaled(row_side()))
                     .py(spaced(2.))
                     .flex()
                     .flex_row()
@@ -685,13 +680,12 @@ impl Workspace {
                             .child(time)
                             .debug_selector(|| format!("row-{p}-{key}-time"))
                     }))
-                    // In the column that a message has for it (D1409).
+                    // In the side that a message has for it (D1409, D1430).
                     .children(lock.map(|lock| {
-                        div()
+                        row_notes::lock_side(Some(lock))
                             .absolute()
                             .top(spaced(2.))
-                            .right(scaled(frame_pad()))
-                            .child(lock)
+                            .right_0()
                     })),
             )
             .into_any_element()

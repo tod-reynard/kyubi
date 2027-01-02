@@ -13096,6 +13096,32 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: on a reply they start where the quote ends.
 - **Model**: Claude Opus 5.6.
 
+### 2027-01-02, `the_lucide_icons_have_one_stroke`, slip
+
+- **Check**: unit test of `kyubi-ui`, on a cloud thread's own machine.
+- **Change under test**: one mark for a shield and a key (D1430), from
+  two new icon files.
+- **What failed**: the new icons kept their thickness whatever
+  `appearance.icons.stroke` said.
+- **Cause**: only files in `icons/lucide/` were given the thickness that
+  was asked for, by their path.
+- **Bug**: none; it had not landed.
+- **Follow-up**: every icon whose lines are as thick as Lucide's gets
+  it, wherever its file lies.
+- **Model**: Claude Opus 5.6.
+
+### 2027-01-02, `a_messages_buttons_have_one_place`, wrong check
+
+- **Check**: view test of `kyubi-ui`, in a run of the whole suite on a
+  cloud thread's own machine.
+- **Change under test**: equal sides of a message (D1430).
+- **What failed**: after a click the message had no buttons.
+- **Cause**: the test clicked 60 px from the message's edge, where the
+  sender's avatar now is, which opens the person.
+- **Bug**: none.
+- **Follow-up**: it clicks beside the text.
+- **Model**: Claude Opus 5.6.
+
 ### 2027-01-02, `a_frozen_window_leaves_a_report_that_says_where_it_was`, wrong check
 
 - **Check**: a desktop test of `kyubi-e2e`, run for the first time, on a
@@ -13446,6 +13472,19 @@ Backfilled on 2026-12-19 (issue 2).
   The walk passed with its own seed and with the seeds 2 to 9.
 - **Model**: Claude Opus 5.6.
 
+### 2027-01-02, type check of the space browser's new fields, slip
+
+- **Check**: `cargo check --workspace --all-targets`, on a cloud
+  thread's machine.
+- **Change under test**: the rooms of a space at once (D1440).
+- **What failed**: six values of `BrowserUi` and `Expansion` in
+  `kyubi-ui`'s tests lacked the new field `waiting`, and a `match` in
+  `kyubi-matrix`'s the new update.
+- **Cause**: the crates' tests were not searched when the types grew.
+- **Bug**: none.
+- **Follow-up**: added.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
 ### 2027-01-02, `a_frozen_window_leaves_a_report_that_says_where_it_was`, wrong check again
 
 - **Check**: the same desktop test, on the merge with the new structure
@@ -13474,6 +13513,21 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: this entry's commit splits the block; clippy over the
   workspace runs on Windows before the landing is asked for again.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, clippy and rustdoc of the space list, slip
+
+- **Check**: `cargo clippy` and `cargo doc` over the workspace with
+  warnings denied, on a cloud thread's machine before the landing.
+- **Change under test**: the rooms of a space at once (D1440).
+- **What failed**: two arguments passed by value and not used up, a
+  `Debug` that left out a new field without saying so, and a public
+  comment that linked a private item.
+- **Cause**: only the type check and the tests had run while the code
+  was written.
+- **Bug**: none.
+- **Follow-up**: repaired; a permit is still taken by value, with the
+  reason beside it.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
 ### 2027-01-02, `the_workspace_holds_under_a_random_walk`, older bug

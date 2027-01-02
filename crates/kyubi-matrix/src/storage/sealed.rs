@@ -71,6 +71,9 @@ pub enum Purpose {
     /// room: the room's name, hashed under the account's store key, is in
     /// the label, so that one room's does not open in another's place.
     Arrivals([u8; 32]),
+    /// What the homeserver last said of a space's rooms (D1440), such a custom
+    /// value for each space, labelled in the same way.
+    SpaceList([u8; 32]),
     /// The bans from rooms the account's client had never heard of (D439),
     /// another such custom value.
     OtherBans,
@@ -113,6 +116,11 @@ impl Purpose {
             Self::Arrivals(room) => {
                 let mut label = b"kyubi arrivals v1 ".to_vec();
                 label.extend(room);
+                return label.into();
+            }
+            Self::SpaceList(space) => {
+                let mut label = b"kyubi space list v1 ".to_vec();
+                label.extend(space);
                 return label.into();
             }
             Self::AccountSettings(acct) => {

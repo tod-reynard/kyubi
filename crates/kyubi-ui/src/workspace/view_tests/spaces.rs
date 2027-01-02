@@ -216,7 +216,6 @@ pub(super) fn child(
         is_space,
         membership,
         suggested: false,
-        children: u64::from(is_space),
     }
 }
 
@@ -240,6 +239,7 @@ pub(super) fn open_browser(
                 name: "team".to_owned(),
                 rows,
                 paging: Paging::Idle { end: true },
+                waiting: 0,
                 selection: 0,
                 confirm: None,
                 preview: None,
@@ -335,6 +335,73 @@ fn offer(snap: Option<SpaceEditSnap>) -> Option<(&'static str, Option<usize>, Ve
 /// What the actor heard, written out.
 fn said(heard: &Arc<Mutex<Heard>>) -> Vec<String> {
     heard.lock().map_or_else(|_| Vec::new(), |h| h.said.clone())
+}
+
+/// D1440: rooms that come above the selected one leave it selected, in the
+/// browser's own list and in one shown in place; the snapshot says how many
+/// more are waited for; and a question and a summary stay while their room
+/// has a row, and go with it.
+#[gpui::test]
+fn the_selection_stays_on_its_room_while_others_come(cx: &mut TestAppContext) {
+    let keys = Keys::default();
+    let room_of = |id: &str| keys.room(id.try_into().expect("a room ID"));
+    let team = room_of("!team:example.org");
+    let named = |name: &str, membership| {
+        let room = room_of(&format!("!{name}:example.org"));
+        child(&keys, room, name, name == "projects", membership)
+    };
+    let (handle, _heard) = editing(EditorLocal::default(), Vec::new());
+    let (workspace, cx) = workspace_of(cx, vec![handle]);
+    let held = [named("planning", Membership::Joined)]
+        .into_iter()
+        .collect();
+    let team_ref = SpaceRef::of(&keys, team).expect("an interned room");
+    open_browser(&workspace, cx, (team, team_ref), held);
+    let planning = room_of("!planning:example.org");
+    workspace.update(cx, |ws, _| {
+        ws.browsers.get_mut(&BROWSER).expect("open").confirm = Some(planning);
+    });
+    let tell = |cx: &mut VisualTestContext, rooms: &[&str], waiting| {
+        let rooms = rooms.iter().map(|room| named(room, Membership::None));
+        let values = rooms.collect();
+        workspace.update(cx, |ws, _| {
+            let waiting = HierarchyUpdate::Waiting(waiting);
+            ws.apply_hierarchy(0, BROWSER, waiting);
+            let rooms = HierarchyUpdate::Rooms(vec![VectorDiff::Reset { values }]);
+            ws.apply_hierarchy(0, BROWSER, rooms);
+        });
+        draw(cx);
+        cx.update(
+            |_, cx| match workspace.read(cx).browser_model(BROWSER, cx) {
+                Some(ModelSnap::SpaceBrowser {
+                    entries,
+                    waiting,
+                    confirm,
+                    ..
+                }) => {
+                    let selected = entries.iter().find(|entry| entry.selected);
+                    let selected = selected.map(|entry| entry.name.clone());
+                    (selected.unwrap_or_default(), waiting, confirm)
+                }
+                _ => panic!("the browser is open"),
+            },
+        )
+    };
+    let asked = Some(planning.0);
+    assert_eq!(
+        tell(cx, &["lobby", "projects", "planning", "roadmap"], 2),
+        ("planning".to_owned(), 2, asked),
+    );
+    assert_eq!(
+        tell(cx, &["lobby", "planning", "roadmap"], 1),
+        ("planning".to_owned(), 1, asked),
+        "a row above it went"
+    );
+    assert_eq!(
+        tell(cx, &["lobby", "roadmap"], 0),
+        ("roadmap".to_owned(), 0, None),
+        "its own went, and the question with it"
+    );
 }
 
 /// A subspace row expands in place: `spaces::Expand` on it opens a list of

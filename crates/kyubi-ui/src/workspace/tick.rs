@@ -117,6 +117,8 @@ pub(super) struct RowTick {
 /// Where a row's box stands, in design pixels.
 #[derive(Clone, Copy)]
 pub(super) struct TickPlace {
+    /// How far the margin starts from the row's left edge.
+    pub from: f32,
     /// How wide the margin is.
     pub width: f32,
     /// Whether the box of a row that is higher than the list stays in sight
@@ -127,6 +129,7 @@ pub(super) struct TickPlace {
 impl TickPlace {
     /// In a list whose rows have one line.
     pub(super) const MIDDLE: Self = Self {
+        from: 0.,
         width: TICK_MARGIN,
         in_sight: false,
     };
@@ -272,7 +275,7 @@ impl Workspace {
             })
             .cursor_pointer()
             .absolute()
-            .left_0()
+            .left(scaled(place.from))
             .top_0()
             .h_full()
             .w(scaled(place.width))

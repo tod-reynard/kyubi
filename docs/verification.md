@@ -221,6 +221,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [239. What hangs from the own master key](#239-what-hangs-from-the-own-master-key)
   - [240. The post-quantum upgrade of a session](#240-the-post-quantum-upgrade-of-a-session)
   - [241. What is said of post-quantum protection](#241-what-is-said-of-post-quantum-protection)
+  - [248. The rooms a space lists](#248-the-rooms-a-space-lists)
 - [Order of work](#order-of-work)
   - [168. The playing process](#168-the-playing-process)
 - [Property tests in the shell](#property-tests-in-the-shell)
@@ -432,6 +433,7 @@ attempt, successful or not, is recorded in
 | 239 | What hangs from the own master key | `kyubi-core::trust_chain` | GV-1 to GV-11 | By signatures Kyubi checked itself: a person is verified, a device is given the key of messages to come, a room's past, a whole room key or a secret, the key backup gets an upload and a message counts as its sender's only where the chain leads there from the account's own master key or from the person's one master key; whole keys and secrets go to the account's own devices alone, a blocked device gets nothing, somebody who was verified gets nothing under another key, whatever `send_to` says, and a kind of message without a rule goes to nobody ([D1414](architecture.md#decision-records)); specified and proved 2027-01-02 |
 | 240 | The post-quantum upgrade of a session | `kyubi-core::pq_session` | PQ-1 to PQ-9 | Once two devices use an upgraded session, no message and no order of messages sends a key through another, only the user can allow it, and a key needs a permit that names the session and is checked again when it is used; a session is installed only for an answer with a right tag to the offer that waits; no offer gets two keys; the one that answered keeps the session until it is used or a newer one replaces it; of two offers at once one counts; starting over after a lost session asks first; a device with the secret of own devices insists on it ([D1420](architecture.md#decision-records)); verified 2027-01-02 |
 | 241 | What is said of post-quantum protection | `kyubi-core::pq_claim` | PQ-10 to PQ-13 | A message is called protected exactly where this device sent it, every device that got its key got it through an upgraded session, none is dehydrated, and no backup that Kyubi knows or has to expect holds it; else the first reason is named ([D1420](architecture.md#decision-records)); verified 2027-01-02 |
+| 248 | The rooms a space lists | `kyubi-core::space_list` | CH-1 to CH-7 | The browser of a space lists, each once, the rooms that a page of the homeserver's answer listed, those the space names and the account is in, and until the answer is whole those that were kept of the last one and that the space still names; a room the account is in is drawn from its own store, and another from the newest answer there is; the rooms stand in the space's order, and no page moves a row that is there; what the space names and nothing is known of is counted until the answer is whole; and what is kept is what the pages listed and, until then, what was kept before ([D1440](architecture.md#decision-records)); specified, audited and proved 2027-01-02 |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -62568,6 +62570,178 @@ pub fn claim(recipients: &[Recipient], own_backup: bool, complete: bool) -> (say
 also lie about its backup, its user can export its keys, and it can give
 a key to another device in a way this one never hears of.
 
+### 248. The rooms a space lists
+
+**Purpose.** "Browse space" used to show nothing until the homeserver
+had answered `GET /hierarchy`, which takes ten seconds and more where
+the server of one child is slow. It now shows at once what the account
+holds, and each page of the answer fills in the rest
+([D1440](architecture.md#decision-records)). Which rooms then have a
+row, in which order, where the facts of each come from, how many rooms
+are still waited for, and what of the answer is kept on disk for the
+next time are choices over plain lists, so the core makes them (D15):
+`kyubi-core::space_list`. Who may ask for a page is
+[component 28](#28-space-hierarchy-paging)'s.
+
+**Status.** Specified with stub bodies on 2027-01-02 (ledger entry "The
+rooms a space lists, not verified"), and audited before the proof (D89),
+which found no wrong rule and corrected what is said of the shell below.
+Proved as frozen the same day, with no assumption (ledger entry "The
+rooms a space lists, verified"). Its second check is
+`tests/space_list_props.rs` of `kyubi-matrix`
+(*Property tests in the shell*). The mutation pass (D84) is owed.
+
+*Sketch (as frozen):*
+
+```rust
+pub enum Source { Own, Page, Kept }
+pub struct HeldRoom { pub room: u64, pub membership: Membership }
+pub struct ListRow { pub room: u64, pub from: Source }
+pub struct SpaceRows { pub rows: Vec<ListRow>, pub waiting: usize }
+
+pub fn space_rows(named: Option<&[u64]>, space: Option<Membership>, held: &[HeldRoom],
+                  paged: &[u64], kept: &[u64], whole: bool) -> (list: SpaceRows);
+pub fn kept_next(paged: &[u64], kept: &[u64], whole: bool, most: usize) -> (next: Vec<ListRow>);
+```
+
+**What the shell supplies** (`kyubi-matrix`'s `account/space_list.rs`),
+assumed and not proved:
+
+- Rooms are the account's interned keys: two are the same number exactly
+  where they are the same room. The space itself is in none of the
+  lists. `SpaceRoomList` leaves it out of its pages, but a space may
+  name itself in its own state, and would then have a row.
+- `named`: the rooms of the space's own `m.space.child` events that name
+  a server in `via`, in the order that the Matrix specification gives
+  them (`space_children::named_children`). `None` only where the store
+  holds no `m.space.child` event for the space at all, void ones
+  included, or cannot be read. A space whose every child event is void,
+  since its rooms were removed, gives `Some` of an empty list: with
+  `None`, its last removed room would come back as a kept one.
+- `space` and `held`: `Room::state` of the account's client. A room that
+  it does not know is in no entry, and neither is one that was joined a
+  moment ago, whose state no sync has brought, where a page, or the kept
+  answer before the whole one, tells of it: its facts are then theirs.
+  Where the account isn't in the space, `named` is `None`.
+- `paged`: the rooms of one `SpaceRoomList`, in its order. matrix-sdk-ui
+  0.21.0 (`src/spaces/room_list.rs`) sorts the rooms of each page by the
+  space's order, puts them after those of the earlier pages, and then
+  only replaces an entry where it stands, so an older `paged` is the
+  start of a newer one. It does not look whether a later page names a
+  room again. `reset` empties the list, and `whole` is false again with
+  it.
+- `whole`: `end_reached` of its paging state. A page that was refused or
+  failed leaves it false, so the kept rows stay, and rooms are still
+  waited for. That the browser says beside them that loading failed is
+  the shell's. So is starting over where the homeserver no longer knows
+  the token of the next page (B1862).
+- `kept`: the rooms of the answer kept for this account and this space,
+  as the browser read them when it opened, for as long as it is open.
+  Not what `kept_next` made of them since: that list may have been cut,
+  and a row that it lost would go from the browser.
+- What a row says is read from where `from` points. A kept `ListRow`
+  with `Page` is written from what the page said, and one with `Kept`
+  stays as it is on disk, also where the account is in the room.
+
+**Properties.** A space's state *counts* where the store has it
+(`named`) and the account is in the space (`space` is `Joined`).
+Otherwise it is stale or stripped, and is not looked at.
+
+- CH-1. No room has two rows, however often the lists name it. Second
+  statement: the literal clause of `space_rows` over two rows.
+- CH-2. A room has a row exactly where (a) a page listed it; or (b) the
+  state counts and names it, and the account is in it; or (c) the answer
+  is not whole, the kept one has the room, and the state, where it
+  counts, names it. Second statements: the four clauses of `space_rows`
+  by what the homeserver has said of the room so far, in the arguments
+  themselves; and `lemma_ch2_a_space_in_values`, one space as it opens,
+  after a page, after the last, and once the account has left it.
+- CH-3. The facts of a room that the account is in are its own. Those of
+  another come from a page where one listed it, and else from what was
+  kept. Second statements: the clause of `space_rows` over each row,
+  which says "is in it" by the first entry of `held` for the room; the
+  last part of `lemma_ch4_a_page_moves_no_row`, that with the same
+  memberships no row goes back to older facts and an own one stays so;
+  and the example of CH-2.
+- CH-4. First the rooms that the state names, where it counts, in the
+  space's order; then the others that pages listed, in theirs; then
+  those that only the kept answer has, in its. A room stands where its
+  list names it first. Second statements: the clause of `space_rows`
+  over two rows (`spec_above`); `lemma_ch4_a_page_moves_no_row`: while
+  the state counts and is the same, two rows that stay never change
+  places when pages come, whatever became of the memberships and of what
+  was kept, and until the answer is whole a page takes no row away, so
+  it only adds some between them; and the example of CH-2.
+- CH-5. `waiting` is how many different rooms the state names that have
+  no row, until the answer is whole. It is 0 once it is, and 0 where the
+  state does not count. Second statements: the two literal clauses of
+  `space_rows`, the second by the size of a set, the rooms named without
+  those of the rows; and the example of CH-2.
+- CH-6. What is kept after a page is first what pages listed, in their
+  order, then, until the answer is whole, what was kept and no page
+  listed yet, in its; each room once, and of all these the first `most`.
+  So a whole answer is kept as it is, an empty one leaves nothing, and a
+  first page does not throw away what is kept of later ones. Its
+  specification function takes it as the list of a space of which the
+  account holds nothing, cut. Second statements: the clauses of
+  `kept_next`, the one on the cut among them, that a room is left out
+  only where `most` others stand above it; and
+  `lemma_ch6_pages_in_values`.
+- CH-7. Totality. No function has a precondition, and none panics. The
+  signatures carry that.
+
+**Readings chosen.**
+
+1. **The first entry of `held` for a room counts**, as in every list
+   here the first mention does.
+2. **A state that names nothing counts.** With `named` an empty list, a
+   kept room has no row. `None` is the case in which nothing is known.
+3. **The own store is the source wherever the account is in the room**,
+   for a room that only a page or the kept answer lists too, and for
+   every room of a space that the account is not in.
+4. **A joined room that the space does not name has no row by itself.**
+   It gets one only from a page, or from what was kept where the state
+   does not count.
+5. **A kept room goes with the whole answer that leaves it out, though
+   the space names it.** The homeserver leaves out what the account may
+   not see, so nothing is waited for then either.
+6. **A room of which the account holds only an invitation is waited
+   for** while nothing else is known of it, though the store may have
+   its name. D1440 has only a joined room drawn from the store.
+7. **Where the state does not count, a page may move kept rows down**,
+   since those it lists go above them. The promise of CH-4 that nothing
+   moves is for a space whose state counts. D1440 states the exception.
+8. **`kept_next` does not ask what the space names.** What is kept of a
+   room that it names no longer stays on disk until a whole answer
+   comes. CH-2 hides it while the state counts. If the state stops
+   counting before that, as when the account leaves the space, the room
+   may show again until then.
+9. **The cut is made at the end**, so of an answer longer than `most`
+   the last rooms are not kept. The next browser waits for those again.
+10. **`waiting` is a `usize`**: it is never more than `named` is long.
+11. **A room that the space names only after the whole answer is not
+    waited for.** It has a row at once if the account is in it, and else
+    when the browser is opened again and asks again.
+12. **A room that a page listed keeps its row although the state names
+    it no more**, until the browser is opened again.
+13. **That rows do not jump means that they do not change places.** New
+    ones come between them, so a row may be drawn further down.
+
+Readings 7, 8 and 11 to 13 were put to the audit and accepted
+(2027-01-02).
+
+**Not proved.** What the shell supplies, above: in the first place that
+it passes what the account holds, that it builds the rows again at each
+change of any of it, and that the kept answer is this account's own, for
+this space. That facts are read from where `from` says. That what is on
+disk in the end is the same whether `kept_next` is given what was kept
+at first or what it made of that at the page before; only the example of
+CH-6 shows such a step. How old a kept answer may be, and that it is on
+disk only in the account's encrypted storage.
+
+**Effort.** Small: two functions over short lists, with loops in loops,
+and a prefix invariant for each.
+
 ## Order of work
 
 **Proposed.** Every function in a verified crate verifies from its first
@@ -62725,6 +62899,7 @@ island lands.
 | Poll tally | `kyubi-feature-polls` | Random end events and responses against ruma's `compile_poll_results`, the function matrix-sdk tallies unstable polls with, leaving out timestamps of 0; the cases MSC3381 names: a changed vote, a vote withdrawn with an empty selection, a spoiled vote, a vote after the end, an end by a user who may not end the poll, a second end; for the ballot a toggle sends, random polls, counted selections and answers against a model written with sets, and against the core's own tally: every answer of the ballot, and no other, counts the voter; toggling twice gives the ballot back; the draft check on each of its bounds, and in `kyubi-matrix` an actor test that a draft the core refuses is not sent; for a vote (2026-12-06), random polls, ends, responses, queued responses and back-fill states against a model of the tally's count for one user written apart, a second toggle before the echo that keeps the first answer, and in `kyubi-matrix` actor tests that a vote after a failed back-fill sends nothing, that a second toggle starts from the response still on its way, and that it starts from the tally again once the echo is held; for the back-fill watch (2026-12-07, in `kyubi-matrix`'s `tests/poll_backfill.rs`), every run of up to six steps from ten (ends under the running number, the one before and the one after, waits for the failure count and its neighbours, a vote) and 4,000 runs of sixty steps from a fixed generator, each step against a record of the run kept apart and against PL-20, PL-21 and PL-24; five retries and then only a vote; every second of the first wait's bounds; and the runs the stepping rule was walked through; in the actor (2026-12-07, `kyubi-matrix`'s `tests/polls.rs`), a failed back-fill asked again only after the core's wait (30 to 60 seconds after the first failure, released by the test) and a vote that then goes through, a vote on a failed poll that asks again at once and the next vote that goes through, a wait of a dropped watch that asks nothing of the next watch of the same poll, and a response the room's send queue held before the actor watched it that the next vote starts from; and in `polls.rs`'s unit tests the store's notes, reports and watches in the orders the tasks can bring them: a report before its note, a cancellation before its note, an echo matched by its transaction alone, an echo before the note, the queue's held responses before later notes, the bound on reports no note matched, and a dropped watch's end, wait and events reaching nothing; for a back-fill on the return of sync (2026-12-13, `kyubi-matrix`'s `tests/poll_return.rs`, by neither Verus role, D77), `sync_returned` over every pair of sync states, the list built through a `match` with no wildcard, a failed poll asked for again once after a return, also with its five retries spent, and 4,000 runs of sixty steps of ends, failure waits, votes, returns and return waits from a fixed generator, counting the back-fills each kind asked for against the answer to Q179 written as code, failing on the frozen spec's stubs and passing on the proved bodies; the cases that rest on a reading of [Q286](open-questions.md#for-the-user) are left out; in the actor (2026-12-22, `tests/polls.rs`), a failed poll asked for again once its wait after a return is over, a complete one not, and a wait that ends while sync is stopped asking nothing; and in `kyubi-e2e`'s `outage`, a running account whose network goes and comes back asks for the votes again |
 | Thread rules | `kyubi-feature-threads` | Tables of subscription state, participation, mention, counts and `messages.threads.notify` written from features-and-mscs.md's prose; random thread sets against a naive sum; a module test that no thread reply notifies when the push rules say none. For TH-14 to TH-16 (the move that waits for the thread list; in `kyubi-ui`'s `tests/core/unread_wait.rs`, 2026-12-15, by neither Verus role, [D77](architecture.md#decision-records)), on what rests on no reading of [Q320](open-questions.md#for-the-user): every press and every look over every way the list stands, every list of up to three marks and every place of the panel's thread, with the thread shown worked out by a walk of the list, and 2,000 seeded runs of presses and changes with a look after each, counting the threads shown: a move is made at most once for each press, only in the focused panel showing the thread it was asked from with no draft, only from a held list whose first page has ended, and no move waits past that page; where everything allows it the move is made. They fail on the frozen spec's stubs and pass on the proved bodies (a scratch crate on `kyubi-core` alone, at each commit). Not built (Q320 was answered on 2026-12-22): a press while a move waits, a press between the first page's threads and its end, a list whose last page failed, the order of the drops and a draft before the page ends, a look with no list, and a move whose panel loses focus and gets it back ([TODO.md](../TODO.md), "Threads: the rest of the module", under `threads::NextUnread`) |
 | Space hierarchy paging | `kyubi-feature-spaces` | A module test that no page of a hierarchy is requested without a permit, and that a space two accounts have joined is paged through the panel's account alone, before and after "browse as". For SH-9 to SH-13 (2026-12-06, in `kyubi-matrix`'s `tests/room_list.rs`): every state of a list's paging; every sequence of up to four rows of three rooms in three lists against a search written apart; every way to nest five expansions made one after another, for every target, against a fixed point and against the chain of each expansion's parents; the three cases of a collapse, of a removal and of an expansion. For SH-14 and SH-15 (2026-12-07, the same file): every selection over every number of rows up to eight against a count of the rows after it, and the largest numbers; `Open` and `Join` for every membership and both kinds of row against a table written from the rule's sentence |
+| The rooms a space lists (CH-1 to CH-7) | `kyubi-matrix` | Built 2027-01-02, by the author of D1440 and by neither Verus role ([D77](architecture.md#decision-records)), `tests/space_list_props.rs`, from D1440 and the prose of section 248; its author had read the bodies and the clauses of the contracts, not the specification functions. `space_rows` over every space that two rooms are said to be in, by lists of up to three and no list, every membership of the space and of both rooms, built through a `match` with no wildcard, and random longer ones of twelve rooms in which the client says two things of one, against a reference that asks of each room by itself whether it has a row and at which place, and sorts; runs of pages over one answer, in which no row moves or goes while the state counts, but for kept ones at the last page, and no more rooms are waited for than before; and `kept_next` at each page of such a run against the record's sentence, and after the last against one page with all of it |
 | Registry duplicates | `kyubi-feature-api` | Random lists of keys against a naive first-seen map; the registry test of features-and-mscs.md's "Adding a module" over the linked modules; a renderer key held twice refused under both values of `debug_build`; a slash command and a default binding registered twice, refused in a debug build and dropped in a release build, and one keystroke in two contexts kept |
 | Timeline filter | `kyubi-matrix` (the deny table), `kyubi-feature-api` | The pin test: every message-like type of ruma's enum is classified, and every name of `protocol_deny_list` is one ruma knows; tables of events (claimed, declared by an inactive module, an aggregation, denied, unknown) against the classification in features-and-mscs.md; a timeline test that an unknown message-like event reaches the fallback and a denied one makes no item; for the rebuild rule, a module whose item the fallback admits anyway against one whose state type only its claim admits, under each change of the gates; and since 2026-12-23, by neither Verus role (D77), every table of up to three entries over two names, both kinds, every role and two modules, under every gate and every change of the gates, so also a type one module only reads and another registers (`a_type_a_module_only_reads_changes_nothing`); for EF-12, since 2027-01-02 and by neither role, every batch of up to three diffs with 0 to 31 rows, under four sizes of a screen and before and after the turn (`first_screen_rule.rs`), and the mock-server tests `a_limited_sync_resets_the_list_and_a_refill_restores_it` and `opening_and_closing_ask_nothing_until_told_to_fetch`, which counts pages |
 | Renderer choice and fallback row | `kyubi-feature-api`, `kyubi-ui` | Every shape and holder against the matching order in features-and-mscs.md; every row of the fallback's table under each value of `messages.timeline.unsupported_events`, with mixed lists of representations |

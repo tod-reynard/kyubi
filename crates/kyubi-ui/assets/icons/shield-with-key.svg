@@ -1,0 +1,25 @@
+<!-- SPDX-FileCopyrightText: 2026 Lucide Icons and Contributors -->
+<!-- SPDX-FileCopyrightText: 2027 The Kyubi contributors -->
+<!-- SPDX-License-Identifier: ISC AND GPL-3.0-or-later -->
+<!-- Lucide's shield-alert (lucide-static 1.92.0) with room for key-of-shield.svg cut out of its corner (D1430). -->
+<svg
+  xmlns="http://www.w3.org/2000/svg"
+  width="30"
+  height="30"
+  viewBox="0 0 30 30"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <mask id="m" maskUnits="userSpaceOnUse" x="0" y="0" width="30" height="30">
+    <rect width="30" height="30" fill="#fff" stroke="none" />
+    <g fill="#000" stroke="none"><circle cx="24" cy="18.5" r="6.85" /><path d="M19.1 18.8 23.7 23.4 17.8 29.3 13.2 24.7z" /><circle cx="15.5" cy="27" r="3.25" /><circle cx="20.6" cy="27.1" r="3.25" /></g>
+  </mask>
+  <g mask="url(#m)">
+    <path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" />
+    <path d="M12 8v4" />
+    <path d="M12 16h.01" />
+  </g>
+</svg>

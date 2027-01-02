@@ -16124,7 +16124,7 @@ of a message's time.
 Reason: a clock time is enough while a room is read as it goes, and not
 when somebody looks for when something was said.
 
-### D703. Each of a row's notes has the place of what it is about (accepted; at which line the sending stands superseded by D1400; the choices listed as proposed are proposed)
+### D703. Each of a row's notes has the place of what it is about (accepted; at which line the sending stands superseded by D1400; where the encryption's column stands and its one icon by D1430; the choices listed as proposed are proposed)
 
 The owner saw on 2026-12-23 that the shields of messages under one name
 did not line up with the shield of the first, asked for the shield at
@@ -21241,7 +21241,9 @@ of it stays.
 
 - **`master-checks.yml` starts them.** It runs after each landing of
   code, after each of the four checks, and after `kani.yml`, which runs
-  at night. `scripts/start_checks.py` decides.
+  at night. The last job of each check asks for it, since the end of a
+  run that GitHub's own token started starts no other.
+  `scripts/start_checks.py` decides.
 - **One at a time.** It starts the check that waits longest, so the four
   never ask for their runners at once beside a landing's.
 - **Each at most every four hours**, and only if master changed what it
@@ -22711,7 +22713,7 @@ looks like belongs in it. Writing into several themes at once also
 changed themes that the user had not chosen, as soon as a part of them
 was borrowed.
 
-### D1010. One way to tick several things, in every list (accepted; the choices listed as proposed are proposed)
+### D1010. One way to tick several things, in every list (accepted; the margin of a message superseded by D1430; the choices listed as proposed are proposed)
 
 The owner asked on 2026-12-26 to act on several messages at once, and
 found that the boxes of the member list did nothing when clicked and
@@ -25618,7 +25620,7 @@ A list of somebody's own words has the names of people and places in it.
   decides itself which word is meant, and its action carries the word,
   so Kyubi draws its marks as decorations instead.
 
-### D1400. A message's readers stand at its end, on its last line (accepted; the choices listed as proposed are proposed)
+### D1400. A message's readers stand at its end, on its last line (accepted; the column kept free on every line superseded by D1431; the choices listed as proposed are proposed)
 
 The owner asked on 2027-01-01 for the readers' avatars at the end of a
 message of several lines, at the right edge as before, and said on
@@ -25659,6 +25661,64 @@ This adds to D1010 and D1011.
 
 Reason: the owner's request. A box belongs to the whole message, not to
 its first line.
+
+### D1430. Both sides of a message are as wide, with its box in one and its encryption in the other (accepted)
+
+The owner found on 2027-01-02 that the times looked out of line, since
+nothing stood to the right of most of them while the left side had no
+such space. They proposed equal room on both sides inside the message's
+box, for ticking on one side and for the encryption on the other, and
+one icon for any two about the encryption. This supersedes where D703
+puts the column of the encryption, and the margin outside a message's
+frame that D1010's box stood in.
+
+- **Equal sides.** Inside a row's frame, 25 px on the left and 25 px on
+  the right hold nothing that belongs to the text. What the row shows
+  lies between them. An event's line has the same edges as a message. On
+  cards, 10 px of each side are the card's padding, which the theme or
+  the user can change (D1223); the rest stays, so the box always fits.
+- **The box for ticking** stands in the middle of the left side, in the
+  message's own frame, and still in the middle of its height (D1401).
+  The side is as wide where no box shows, so ticking moves nothing.
+- **The mark of the encryption** stands in the middle of the right side,
+  on the row's first line, beside the time.
+- **One mark for two.** A message with a shield that another account's
+  keys decrypted (D46) has the shield, red or grey, with a small key in
+  the key's own colour at its corner. No other two can meet. The label
+  and the tooltip say both, as before. The shield keeps its exclamation
+  mark and its size, so a warning looks no weaker for the key.
+- **The thickness of icons** (D600) applies to both parts.
+
+Considered and not taken: the key inside the shield, in the place of the
+exclamation mark, which read as "encrypted and well". The mark on the
+other side of the time, with the time at the edge, which left the two
+sides unequal.
+
+Reason: the owner's proposal, which they chose from pictures of four
+layouts on 2027-01-02. The room kept for a mark that is mostly absent
+reads as a margin once the other side has the same.
+
+### D1431. The text of a message has its whole width, and its readers the end of the last line (accepted)
+
+D1400 kept the readers' column free on every line. With D1430 that left
+an empty strip inside the message. This supersedes the third point of
+D1400 and what it did not take.
+
+- **The text runs to the time's right edge** on every line.
+- **The last line leaves room** for the readers and how far the sending
+  is. Where it is too full for them, an empty line follows it, and they
+  stand there. They never lie over the text.
+- **Always**, read or not. So a receipt that comes or goes still moves
+  no message and wraps no line.
+- **What ends a message and is no text**, such as a picture, its
+  reactions or the line of its thread, is as much narrower as the
+  readers are wide, and what stands above it isn't.
+
+The cost: a message whose last line is nearly full is a line higher,
+also while nobody has read it.
+
+Reason: the owner chose it with D1430 on 2027-01-02. A strip on every
+line costs more room than a line on some messages.
 
 ### D1402. Nothing public names the Claude project or account behind it (accepted)
 
@@ -26148,6 +26208,72 @@ the menu of several messages now, by the same rules
 - **Event panels and the pinned list** still have no boxes.
 
 Reason: as D1436.
+
+### D1440. A space's rooms are listed at once from what the account holds, and the homeserver's pages fill in the rest (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2027-01-02 why browsing a space takes ten seconds and
+more, for small spaces too. There were two causes. The first is at the
+homeserver. Synapse answers `GET /hierarchy` by going through the rooms
+one after another, and for each that it isn't in it asks other servers,
+which may be slow or gone
+([`room_summary.py`](https://github.com/element-hq/synapse/blob/develop/synapse/handlers/room_summary.py),
+read 2027-01-02). Kyubi can't speed that up, but it showed nothing until
+the answer was whole. The second is Kyubi's: the account's actor waited
+for the answer, and so did everything else the account was asked to do
+(B1860). Neither was measured on the owner's computer.
+
+- **What is shown at once.** The rooms that the space's own
+  `m.space.child` events name and the account is in, as its store knows
+  them, and the rooms of the homeserver's last answer, which is kept for
+  this. Each page then fills in the rest. Opening a browser asks for the
+  first page as it did before, and for nothing else.
+- **The order** is the space's own from the start, so a page puts its
+  rooms between those that are there, and none of them change places.
+  The selection stays on its room. Where the account isn't in the space,
+  or its store doesn't have the space's rooms, nobody knows the order
+  yet, and a page may move kept rows down.
+- **What is still to come is said**: "Loading 5 more rooms…", by the
+  rooms that the space names and of which nothing is known. They have no
+  rows, since there is nothing to draw but an ID. After the whole answer
+  nothing is waited for: the homeserver leaves out what the account may
+  not see. When loading fails, the rows stay.
+- **Whose word counts.** A room that the account is in is drawn from its
+  own store, which follows it. A room joined a moment ago, of which no
+  sync has brought anything yet, still is drawn as the homeserver
+  described it. Any other is drawn from the page, and until a page has
+  it from the kept answer. A room that the space no longer names isn't
+  shown from the kept answer.
+- **The kept answer** (**proposed**) is one value for each space in the
+  account's own store, sealed under the account's store key, and named
+  by a keyed hash of the space's ID. It has each room's ID, name, topic,
+  number of members, join rule, kind and `via` servers, for at most 500
+  rooms, with names and topics cut to 300 characters. Each page replaces
+  what it lists, and the last one the whole. It has no setting: the same
+  store holds the names of the account's own rooms. No other account
+  reads it, in the same profile either ([D11, D134](#decision-records)).
+  It is deleted when the account leaves the space, and with the account.
+- **Pages are as large as the homeserver makes them.** Small ones would
+  come sooner, but other programs on matrix-rust-sdk send no `limit`
+  here, so one would tell Kyubi's users apart
+  ([D23](#decision-records)).
+- **Pages, joins and previews run beside the account's other commands.**
+  A join through a slow server held the account up in the same way. A
+  page that is under way ends when its browser closes. A join under way
+  doesn't, so a room can still be joined after its space was left; it is
+  then in the list of rooms.
+- **Pages that the homeserver forgot start over.** Synapse forgets after
+  some minutes how far the pages came, and then refuses the next one.
+  "Load more" failed from then on (B1862). Now the pages are asked for
+  again from the first, up to one that has something new, or one that
+  adds nothing.
+- **The core decides** which rooms have a row, in which order, from
+  which source, how many are waited for, and what is kept
+  (`kyubi_core::space_list`, CH-1 to CH-7,
+  [verification.md §248](verification.md#248-the-rooms-a-space-lists)).
+
+Reason: most of what a browser shows, the account knows already, and the
+rest changes seldom. Waiting for the slowest of other people's servers
+before showing any of it helps nobody.
 
 ### D1444. Another app's level for a room is shown as such, and the default can leave it behind (accepted; the choices listed as proposed are proposed)
 

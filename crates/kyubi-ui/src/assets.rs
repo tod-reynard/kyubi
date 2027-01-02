@@ -142,6 +142,11 @@ icons! {
     Shield => "lucide/shield",
     /// A shield with a check mark.
     ShieldCheck => "lucide/shield-check",
+    /// A shield with an exclamation mark and, at its corner, room for the key
+    /// below, which is drawn over it in its own colour (D1430).
+    ShieldWithKey => "shield-with-key",
+    /// The key at the corner of the shield above.
+    KeyOfShield => "key-of-shield",
     /// A shield with an exclamation mark.
     ShieldWarning => "lucide/shield-alert",
     /// Several people: the member sidebar.
@@ -316,6 +321,8 @@ impl Icon {
                 | Self::Shield
                 | Self::ShieldCheck
                 | Self::ShieldWarning
+                | Self::ShieldWithKey
+                | Self::KeyOfShield
                 | Self::Key
         )
     }
@@ -398,11 +405,11 @@ pub(crate) fn icon_path(icon: Icon) -> SharedString {
     format!("{path}#{stroke}").into()
 }
 
-/// The file of the icon at `path` as GPUI is given it: a Lucide file with
-/// its lines `stroke` percent as thick, any other as it is.
-fn drawn(path: &str, file: &'static [u8], stroke: u32) -> Cow<'static, [u8]> {
+/// An icon's `file` as GPUI is given it: one whose lines are as thick as
+/// Lucide's with them `stroke` percent as thick, any other as it is.
+fn drawn(file: &'static [u8], stroke: u32) -> Cow<'static, [u8]> {
     match str::from_utf8(file) {
-        Ok(svg) if path.starts_with("kyubi/lucide/") => {
+        Ok(svg) if svg.contains(LUCIDE_STROKE) => {
             // Lucide's stroke is 2, so a percent of it is two hundredths.
             let width = format!("stroke-width=\"{}.{:02}\"", stroke / 50, stroke % 50 * 2);
             Cow::Owned(svg.replacen(LUCIDE_STROKE, &width, 1).into_bytes())
@@ -445,7 +452,7 @@ impl AssetSource for Assets {
         Ok(ICONS
             .iter()
             .find(|(name, _)| *name == path)
-            .map(|(name, file)| drawn(name, file, stroke)))
+            .map(|(_, file)| drawn(file, stroke)))
     }
 
     fn list(&self, path: &str) -> anyhow::Result<Vec<SharedString>> {
@@ -601,7 +608,8 @@ mod tests {
         }
     }
 
-    /// D210: every icon but the mark is a Lucide file, whose one stroke
+    /// D210: every icon but the mark is a Lucide file, or one made from it
+    /// for a mark of two (D1430), whose one stroke
     /// width is the one kyubi replaces, and is given to GPUI with the one
     /// asked for (D600).
     #[test]
@@ -610,7 +618,11 @@ mod tests {
             if *path == Icon::Kamon.path() {
                 continue;
             }
-            assert!(path.starts_with("kyubi/lucide/"), "{path}");
+            let ours = [Icon::ShieldWithKey.path(), Icon::KeyOfShield.path()];
+            assert!(
+                path.starts_with("kyubi/lucide/") || ours.contains(path),
+                "{path}"
+            );
             let count = |svg: &[u8], stroke: &str| {
                 let svg = str::from_utf8(svg).expect("UTF-8");
                 (
@@ -626,7 +638,7 @@ mod tests {
                 (133, "stroke-width=\"2.66\""),
                 (200, "stroke-width=\"4.00\""),
             ] {
-                assert_eq!(count(&drawn(path, file, stroke), width), (1, 1), "{path}");
+                assert_eq!(count(&drawn(file, stroke), width), (1, 1), "{path}");
             }
         }
     }
