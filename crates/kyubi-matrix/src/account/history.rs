@@ -116,9 +116,12 @@ const SPREAD: u32 = 30;
 const STOOD_IN_LINE: Duration = Duration::from_millis(100);
 
 /// When the user loaded messages of the account's rooms: fetching old ones
-/// gives way to that.
+/// gives way to that, and so does all else that goes on behind (D1361).
 #[derive(Clone, Debug, Default)]
-pub struct Loads(Arc<Mutex<Loading>>);
+pub struct Loads {
+    loading: Arc<Mutex<Loading>>,
+    turns: Turns,
+}
 
 #[derive(Debug, Default)]
 struct Loading {
@@ -127,11 +130,22 @@ struct Loading {
 }
 
 impl Loads {
+    /// Those of the account whose turns `turns` are.
+    pub(super) fn at(turns: &Turns) -> Self {
+        Self {
+            loading: Arc::default(),
+            turns: turns.clone(),
+        }
+    }
+
     /// Loading begins, until what this returns is dropped.
     #[must_use]
     pub fn begin(&self) -> Load {
         self.with(|loading| loading.now += 1);
-        Load(self.clone())
+        Load {
+            loads: self.clone(),
+            _awaited: self.turns.awaited(),
+        }
     }
 
     fn user(&self) -> User {
@@ -143,7 +157,7 @@ impl Loads {
     }
 
     fn with<T>(&self, work: impl FnOnce(&mut Loading) -> T) -> T {
-        work(&mut self.0.lock().unwrap_or_else(PoisonError::into_inner))
+        work(&mut self.loading.lock().unwrap_or_else(PoisonError::into_inner))
     }
 }
 
@@ -190,11 +204,14 @@ impl Clock {
 
 /// The user loads messages for as long as this lives.
 #[derive(Debug)]
-pub struct Load(Loads);
+pub struct Load {
+    loads: Loads,
+    _awaited: steer::Awaited,
+}
 
 impl Drop for Load {
     fn drop(&mut self) {
-        self.0.with(|loading| {
+        self.loads.with(|loading| {
             loading.now = loading.now.saturating_sub(1);
             loading.ended_ms = Some(now_ms());
         });
