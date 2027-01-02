@@ -404,8 +404,8 @@ attempt, successful or not, is recorded in
 | 225 | The wish to choose a profile | `kyubi-core::choose_profile` | CP-1 to CP-5 | What a second start hands over is a link from outside, the one word `profiles`, or nothing that Kyubi takes, and no bytes are both; what is written for either reads back as the same; a start with the wish activates no profile, whatever else it was told, and one without it does what PF-1 says; and a Kyubi that runs opens the profile switcher where it is closed, leaves an open one as it is, and waits while the passphrase is asked for ([D1340](architecture.md#decision-records)); specified, audited and proved 2027-01-01 |
 | 227 | What the picture of a Tor circuit says | `kyubi-core::tor_circuit` | TR-1 to TR-10 | A circuit is drawn from this computer to the homeserver with each of its hops once and in order, an onion homeserver has a meeting relay and no exit, and a list of hops that no circuit has gives no picture; an account's page shows circuits only under kyubi's own Tor, while the account can be connected, and only from an answer about the very actor it has now that is at most ten seconds old, so that after "New Tor circuit" the old one is never shown as the new; the helper is asked only for a page that is watched and shows what it answers, three seconds after the last question or ten after one without an answer, so that a lost answer does not end the asking ([D1350](architecture.md#decision-records)); specified, audited, amended and proved 2027-01-01 |
 | 229 | An account's line | `kyubi-core::task_line` | TQ-1 to TQ-10 | What the user waits for on screen is under way at once and is counted against nothing; of an account's commands and of what goes on behind no more than the line's width is under way together; a command goes before what goes on behind, and of one rank the one that stood first, so two commands take turns step by step; what goes on behind begins only once nothing awaited and no command has been in the line for half a second; the homeserver's pause holds for both, and never gets shorter; where there is room somebody is always next, at once or after exactly the time that is named, and nobody who left holds anybody up ([D1361](architecture.md#decision-records)); specified, audited and proved 2027-01-01 |
-| 238 | The own master key | `kyubi-core::own_master` | OI-1 to OI-8 | A cross-signing identity counts as the account's own only if it has exactly one master key under its own name and something speaks for that very key: Kyubi's record of it, the private key where it was made here, opened with the recovery key or found at the first look, or a comparison of emoji with the account's own user that the user said yes to and that covered it; a private key that another device sent speaks for nothing; and of matrix-sdk's answer and Kyubi's own, only two yeses are a yes ([D1414, D1417](architecture.md#decision-records)); specified 2027-01-02, not proved |
-| 239 | What hangs from the own master key | `kyubi-core::trust_chain` | GV-1 to GV-11 | By signatures Kyubi checked itself: a person is verified, a device is given the key of messages to come, a room's past, a whole room key or a secret, the key backup gets an upload and a message counts as its sender's only where the chain leads there from the account's own master key or from the person's one master key; whole keys and secrets go to the account's own devices alone, a blocked device gets nothing, somebody who was verified gets nothing under another key, and a kind of message without a rule goes to nobody ([D1414](architecture.md#decision-records)); specified 2027-01-02, not proved |
+| 238 | The own master key | `kyubi-core::own_master` | OI-1 to OI-8 | A cross-signing identity counts as the account's own only if it has exactly one master key under its own name and something speaks for that very key: Kyubi's record of it, the private key where it was made here, opened with the recovery key or found at the first look, or a comparison of emoji with the account's own user that the user said yes to and that covered it alone; a private key that another device sent speaks for nothing, however often it is stored again; and of matrix-sdk's answer and Kyubi's own, only two yeses are a yes ([D1414, D1417](architecture.md#decision-records)); specified 2027-01-02, not proved |
+| 239 | What hangs from the own master key | `kyubi-core::trust_chain` | GV-1 to GV-11 | By signatures Kyubi checked itself: a person is verified, a device is given the key of messages to come, a room's past, a whole room key or a secret, the key backup gets an upload and a message counts as its sender's only where the chain leads there from the account's own master key or from the person's one master key; whole keys and secrets go to the account's own devices alone, a blocked device gets nothing, somebody who was verified gets nothing under another key, whatever `send_to` says, and a kind of message without a rule goes to nobody ([D1414](architecture.md#decision-records)); specified 2027-01-02, not proved |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -60089,11 +60089,12 @@ pub struct Held { gives: Key, came: Came }
 pub struct Comparison<'a> { with: &'a str, shown: &'a [u8], confirmed: &'a [u8], covered: &'a [NamedKey] }
 pub struct OwnFacts<'a> { me: &'a str, of: &'a str, keys: &'a [NamedKey],
     kept: Option<Key>, held: Option<Held>, compared: Option<Comparison<'a>> }
+pub struct Arrival { gives: Key, opened: Option<Key>, known: Option<Held>, first_look: bool, with_identity: bool }
 pub struct OwnMaster { /* token */ }
 pub fn own_master(facts: OwnFacts) -> Result<OwnMaster, OwnRefusal>;
 pub fn only_key(keys: &[NamedKey]) -> Option<Key>;
 pub fn came(arrival: Arrival) -> Came;
-pub fn to_keep(own: &OwnMaster, kept: Option<Key>) -> Option<Key>;
+pub fn to_keep(own: &OwnMaster, me: &str, kept: Option<Key>) -> Option<Key>;
 pub fn verdict(sdk: bool, ours: bool) -> Verdict;
 ```
 
@@ -60108,16 +60109,28 @@ pub fn verdict(sdk: bool, ours: bool) -> Verdict;
 - `compared` is a comparison that matrix-sdk says has ended well.
   `shown` are the emoji the panel handed back with the user's yes,
   `confirmed` those read from the comparison as it was confirmed, and
-  `covered` the master keys of the identities matrix-sdk says it
-  verified. Which keys the codes really covered stays inside matrix-sdk
-  (Q1606).
-- `came`: `first_look` only when the account has no record of any kind,
-  not even an empty one, and one is written right after, whatever came
-  of it. `recovering` while the user's `Recover` command runs.
-  `with_identity` when matrix-sdk stores the public identity in the same
-  change as the private keys. It does so where it makes an identity and
-  where it imports one with the recovery key, and not where another
-  device sent a key (`import_secret`; 0.21.0, read 2027-01-02).
+  `covered` the `keys` of the own master key, where matrix-sdk says that
+  it verified the own identity, and else empty. Which keys the codes
+  really covered stays inside matrix-sdk (Q1606).
+- `came` is asked each time matrix-sdk stores a private master key, and
+  its answer is noted beside the record. `gives` is derived here.
+  `opened` is derived from the private master key in the account's
+  secret storage, which Kyubi opens itself with the recovery key the
+  user gave, and is none where that holds no such key: *that* a recovery
+  runs or went well says nothing. `known` is what was noted of the key
+  stored before. `first_look` only when the account has no record of any
+  kind, not even an empty one; one is written right after, whatever came
+  of it. `with_identity` when matrix-sdk stores the public identity in
+  the same change.
+- What the last one rests on (0.21.0, read 2027-01-02): a private key
+  that is *new* to the store comes in one change with the identity where
+  matrix-sdk makes an identity, imports one with the recovery key, or
+  signs in by a code, which Kyubi does not do. One that another device
+  sent is stored first by itself (`import_secret`). A key that is
+  *there already* is stored again with the identity in a recovery that
+  opened nothing and after a key query that changed another of the keys,
+  and by itself once the homeserver has a new identity. That is why
+  `known` goes before.
 
 **Properties.**
 
@@ -60128,19 +60141,23 @@ pub fn verdict(sdk: bool, ours: bool) -> Verdict;
   that very key: the record, a private key (OI-3), or a comparison
   (OI-4).
 - OI-3. A private key speaks for the public key it gives when it was
-  made here, opened with the recovery key, or found at the first look;
-  one that another device sent speaks for nothing.
-- OI-4. A comparison speaks for the keys it covered under their own
-  names, if it was with the account's own user and its emoji are those
-  the user said yes to (KV-26).
+  made here or opened with the recovery key, and when it was found at
+  the first look, as long as there is no record. One that another device
+  sent speaks for nothing.
+- OI-4. A comparison speaks for the one key it covered, under its own
+  name, if it was with the account's own user and its emoji are those
+  the user said yes to (KV-26). One that covered several speaks for
+  none.
 - OI-5. Each refusal has its reason, the first that holds: somebody
   else's identity; not one key; a comparison with somebody else; other
-  emoji; evidence for another key; only a key that was sent; nothing.
-- OI-6. A private key was *found* exactly at the first look; else
-  *recovered* exactly while the recovery runs; else *made* exactly when
-  the identity came with it; else *sent*.
-- OI-7. The record gets the own master key exactly when it has another
-  or none.
+  emoji; evidence for another key; only a key that was sent; nothing. A
+  comparison that covered no key is no evidence for another.
+- OI-6. A private key was *recovered* when the recovery key opened this
+  very key; else, where it is the key that was there already, it is what
+  was noted of it; else it was *found* at the first look, *made* when
+  the identity came with it, and else *sent*.
+- OI-7. The record gets the own master key exactly when it is that of
+  the record's account and the record has another or none.
 - OI-8. Of the two answers about one thing, it is trusted exactly when
   both say yes, and they disagree exactly when matrix-sdk alone does.
 
@@ -60150,8 +60167,10 @@ No function has a precondition or panics. `OwnMaster` is a token: only
 Second statements (D77): the clauses of each function that name no
 specification function; `lemma_oi1_a_second_key`;
 `lemma_oi2_a_new_identity_needs_evidence_of_its_own`, over two
-identities; `lemma_oi3_a_key_that_was_sent_is_no_evidence`; and
-`lemma_oi_by_example`, the flaws of matrix-sdk-crypto 0.20.0 beside
+identities; `lemma_oi3_a_key_that_was_sent_is_no_evidence`;
+`lemma_oi6_a_key_that_was_sent_stays_sent` and
+`lemma_oi6_a_key_that_was_made_stays_made`, over two stores of one key;
+and `lemma_oi_by_example`, the flaws of matrix-sdk-crypto 0.20.0 beside
 ordinary use.
 
 **Readings chosen.**
@@ -60168,6 +60187,8 @@ ordinary use.
   sent before that day is not told from a true one
   ([Q1605](open-questions.md#for-the-user) is about accounts without the
   private key).
+- *Where Kyubi alone says yes, that is no disagreement* (OI-8). Nothing
+  is trusted then either, and the user already sees *not verified*.
 - *Codes are left out*: Kyubi neither shows nor scans any.
 
 **Not proved.** What the shell supplies, as said above; that an account
@@ -60192,10 +60213,12 @@ pub enum Says<'a> { SelfSigning { user, key }, UserSigning { user, key }, Master
     Device { user, device, signing, agreement }, Backup { key } }
 pub struct Checked<'a> { by: Key, says: Says<'a> }
 pub enum Payload { RoomKey, History, WholeKey, Secret, Nothing, Unknown }
+pub struct Owner { master: Option<Key>, verified_as: Option<Key> }
+pub enum Sender { Verified, Changed, Signed, Unknown }
 pub fn person_verified(me: &str, own: &Option<OwnMaster>, person: &str, master: Option<Key>, checked: &[Checked]) -> bool;
 pub fn give(me: &str, own: &Option<OwnMaster>, payload: Payload, send_to: SendTo, to: Recipient, owner: Owner, checked: &[Checked]) -> Result<(), GiveRefusal>;
-pub fn back_up(me: &str, own: &Option<OwnMaster>, key: Key, gives: Key, source: BackupSource, checked: &[Checked]) -> bool;
-pub fn sender(me: &str, own: &Option<OwnMaster>, master: Option<Key>, heard: Heard, checked: &[Checked]) -> Sender;
+pub fn back_up(me: &str, own: &Option<OwnMaster>, key: Key, gives: Key, opened: Option<Key>, checked: &[Checked]) -> bool;
+pub fn sender(me: &str, own: &Option<OwnMaster>, owner: Owner, heard: Heard, checked: &[Checked]) -> Sender;
 ```
 
 `SendTo` is `person`'s, and `OwnMaster` is component 238's.
@@ -60208,13 +60231,24 @@ pub fn sender(me: &str, own: &Option<OwnMaster>, master: Option<Key>, heard: Hea
   does no harm.
 - `to` has the keys that matrix-sdk is about to encrypt to. `owner` is
   read from the store in the same moment: `master` is `only_key` of the
-  person's master key, and `once_verified` Kyubi's own record, written
-  from `person_verified` and taken back where the user lets a
-  verification go (D870).
+  person's master key, and `verified_as` the one they were verified
+  under by Kyubi's own record, written from `person_verified` and taken
+  back where the user lets a verification go (D870), and not while a new
+  one is owed (D873).
 - `key` is the public key of the backup that the homeserver names, and
-  `gives` is derived from the private one here.
+  `gives` is derived from the private one here. `opened` is derived from
+  the backup's private key in the secret storage that the recovery key
+  opened, and kept in the record. A recovery that went well does not say
+  that the backup's key came from it: matrix-sdk leaves an enabled
+  backup as it is.
 - `heard` has the keys of the device that the room key came from, as the
-  store has them beside it.
+  store has them beside it. `sender` is asked when the room key is
+  stored, and the answer is kept: after a reset, messages from before it
+  would otherwise lose their sender.
+- A forwarded room key is a `WholeKey` unless the one who asks knows
+  that it starts where the device was given it before. At hook 1 that is
+  not known, so somebody else's device that asks again gets nothing
+  until the hook is told.
 - Step 1 of [the plan](plans/trust-check.md#the-order) asks `give` for
   room keys only and logs the answer. Its other kinds are first asked
   about in step 3.
@@ -60230,24 +60264,28 @@ pub fn sender(me: &str, own: &Option<OwnMaster>, master: Option<Key>, heard: Hea
 - GV-3. What carries nothing may go to any device. A kind of message
   without a rule goes to none. A blocked device is given nothing else.
 - GV-4. Under `all-devices` the key of messages to come goes to every
-  device that is not blocked.
+  device that is not blocked, but for GV-7.
 - GV-5. Everything else needs the account's own master key. A device of
   the account's own user is given it exactly when that key leads to the
   device.
 - GV-6. Whole room keys and secrets go to nobody else's device.
-- GV-7. Somebody who was verified is given nothing under a master key
-  the account has not verified.
+- GV-7. Somebody who was verified and has another master key now is
+  given nothing until the account has verified that one too, whatever
+  `send_to` says (*broken*, D871). Where the key is the same and the
+  verification no longer holds (*lapsed*), they are given only what
+  `all-devices` lets everybody have.
 - GV-8. Another person's device needs the chain from their one master
   key; under `verified-devices` they have to be verified too.
 - GV-9. Room keys are uploaded exactly when the private key here gives
-  the public key of the backup, and the recovery key opened it or the
-  own master key signed it.
+  the public key of the backup, and the recovery key opened this very
+  key or the own master key signed it.
 - GV-10. A message is from the person it names exactly when its room key
   came from its device itself, and their master key leads to a device
   with these very keys. For the account's own user that is the own
   master key.
 - GV-11. It is from a *verified* person exactly when they are the
-  account's own user, or verified as by GV-2; else from a *signed* one.
+  account's own user, or verified as by GV-2; else from a *changed* one
+  exactly when they were verified once; and else from a *signed* one.
 
 No function has a precondition or panics.
 
@@ -60263,7 +60301,7 @@ for; and `lemma_gv_by_example`, what has to go through.
 **Readings chosen.**
 
 - *A block comes before `all-devices`, and before the question of an own
-  master key.*
+  master key.* So does a changed identity of somebody verified.
 - *A person without an identity is given nothing* but under
   `all-devices`, and the reason is *not signed*.
 - *A backup whose public key only a device signed is refused*, unless

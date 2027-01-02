@@ -150,7 +150,7 @@ pub enum Payload {
     /// Where to find the keys of a room's past, and how to open them.
     History,
     /// A forwarded room key from the first message on that the account can
-    /// read with it.
+    /// read with it, or a forwarded one where that isn't known.
     WholeKey,
     /// A private cross-signing key, or the key of the backup.
     Secret,
@@ -181,9 +181,9 @@ pub struct Owner {
     /// The one key of their master key, none when it has another shape
     /// ([`only_key`](crate::own_master::only_key)).
     pub master: Option<Key>,
-    /// Kyubi's own record: the user verified them, and has not let that go
-    /// (D870).
-    pub once_verified: bool,
+    /// The master key under which the user verified them, by Kyubi's own
+    /// record, until they let that go (D870).
+    pub verified_as: Option<Key>,
 }
 
 /// Why a device is not given something.
@@ -242,6 +242,24 @@ pub open spec fn spec_verified(
         }
 }
 
+/// GV-7. The user verified this person once, and they are not verified under
+/// the master key they have now.
+pub open spec fn spec_changed(
+    checked: Seq<Checked>,
+    own: Option<Key>,
+    me: Seq<char>,
+    person: Seq<char>,
+    owner: Owner,
+) -> bool {
+    owner.verified_as is Some && !(own is Some && owner.master is Some && spec_verified(
+        checked,
+        own->0,
+        me,
+        person,
+        owner.master->0,
+    ))
+}
+
 /// GV-3 to GV-8. Whether the message may be encrypted to the device, or why
 /// not: the first that holds.
 pub open spec fn spec_give(
@@ -259,6 +277,9 @@ pub open spec fn spec_give(
         Err(GiveRefusal::NoRule)
     } else if to.blocked {
         Err(GiveRefusal::Blocked)
+    } else if to.user@ != me && spec_changed(checked, own, me, to.user@, owner) && owner.verified_as
+        != owner.master {
+        Err(GiveRefusal::OwnerChanged)
     } else if payload == Payload::RoomKey && send_to == SendTo::All {
         Ok(())
     } else if own is None {
@@ -273,13 +294,7 @@ pub open spec fn spec_give(
         Err(GiveRefusal::NotOwn)
     } else if owner.master is None {
         Err(GiveRefusal::NotSigned)
-    } else if owner.once_verified && !spec_verified(
-        checked,
-        own->0,
-        me,
-        to.user@,
-        owner.master->0,
-    ) {
+    } else if spec_changed(checked, own, me, to.user@, owner) {
         Err(GiveRefusal::OwnerChanged)
     } else if !spec_owns(checked, owner.master->0, to.user@, to.device@, to.signing, to.agreement) {
         Err(GiveRefusal::NotSigned)
@@ -296,25 +311,17 @@ pub open spec fn spec_give(
     }
 }
 
-/// Where the private key of the backup comes from.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum BackupSource {
-    /// The user's recovery key opened it.
-    Recovered,
-    /// Anywhere else, or from where is not known.
-    Other,
-}
-
 /// GV-9. Whether room keys may be uploaded, encrypted to `key`. `gives` is the
-/// public key that Kyubi's own library derives from the private one here.
+/// public key that Kyubi's own library derives from the private one here, and
+/// `opened` the one it derived from what the user's recovery key opened last.
 pub open spec fn spec_back_up(
     own: Option<Key>,
     key: Key,
     gives: Key,
-    source: BackupSource,
+    opened: Option<Key>,
     checked: Seq<Checked>,
 ) -> bool {
-    gives == key && (source == BackupSource::Recovered || (own is Some && spec_said(
+    gives == key && (opened == Some(key) || (own is Some && spec_said(
         checked,
         own->0,
         SaysModel::Backup { key },
@@ -342,6 +349,9 @@ pub enum Sender {
     /// It is from a device of the person it names, and the account verified
     /// them.
     Verified,
+    /// It is from a device that the identity of the person it names signed,
+    /// and they are not verified any more as they were.
+    Changed,
     /// It is from a device that the identity of the person it names signed.
     Signed,
     /// Nothing ties it to the person it names.
@@ -355,20 +365,19 @@ pub open spec fn spec_owns_some(checked: Seq<Checked>, master: Key, heard: Heard
         spec_owns(checked, master, heard.from@, device, heard.signing, heard.agreement)
 }
 
-/// GV-10 and GV-11. What may be said of who sent a message. `master` is the
-/// one key of the master key of the person it names, where that is somebody
-/// else.
+/// GV-10 and GV-11. What may be said of who sent a message. `owner` is the
+/// person it names, where that is somebody else.
 pub open spec fn spec_sender(
     me: Seq<char>,
     own: Option<Key>,
-    master: Option<Key>,
+    owner: Owner,
     heard: Heard,
     checked: Seq<Checked>,
 ) -> Sender {
     let theirs = if heard.from@ == me {
         own
     } else {
-        master
+        owner.master
     };
     if !heard.first_hand || theirs is None || !spec_owns_some(checked, theirs->0, heard) {
         Sender::Unknown
@@ -380,6 +389,8 @@ pub open spec fn spec_sender(
         theirs->0,
     )) {
         Sender::Verified
+    } else if owner.verified_as is Some {
+        Sender::Changed
     } else {
         Sender::Signed
     }
@@ -399,7 +410,7 @@ pub fn person_verified(
     own: &Option<OwnMaster>,
     person: &str,
     master: Option<Key>,
-    checked: &[Checked],
+    checked: &[Checked<'_>],
 ) -> (yes: bool)
     ensures
         yes <==> spec_key_for(*own, me@) is Some && master is Some && spec_verified(
@@ -432,8 +443,10 @@ pub fn person_verified(
 ///   devices of the account's own user exactly when the chain leads from it
 ///   to the device.
 /// - GV-6: whole room keys and secrets go to nobody else.
-/// - GV-7: somebody who was verified gets nothing under a master key the
-///   account has not verified.
+/// - GV-7: somebody who was verified gets nothing once they have another
+///   master key, until the account has verified that one too, whatever
+///   `send_to` says; and nothing but what `all-devices` lets everybody have
+///   while the verification of the old one doesn't hold.
 /// - GV-8: the others' devices need the chain from their owner's one master
 ///   key, and under `verified-devices` the owner has to be verified too.
 ///
@@ -444,9 +457,9 @@ pub fn give(
     own: &Option<OwnMaster>,
     payload: Payload,
     send_to: SendTo,
-    to: Recipient,
+    to: Recipient<'_>,
     owner: Owner,
-    checked: &[Checked],
+    checked: &[Checked<'_>],
 ) -> (answer: Result<(), GiveRefusal>)
     ensures
         answer == spec_give(me@, spec_key_for(*own, me@), payload, send_to, to, owner, checked@),
@@ -455,9 +468,11 @@ pub fn give(
         answer == Err::<(), GiveRefusal>(GiveRefusal::NoRule) <==> payload == Payload::Unknown,
         answer == Err::<(), GiveRefusal>(GiveRefusal::Blocked) <==> to.blocked && payload
             != Payload::Nothing && payload != Payload::Unknown,
-        // GV-5. Without an own master key, what is left is GV-3 and GV-4.
+        // GV-5. Without an own master key, what is left is GV-3, GV-4 and
+        // what GV-7 takes from it.
         spec_key_for(*own, me@) is None ==> (answer is Ok <==> payload == Payload::Nothing || (
-        payload == Payload::RoomKey && send_to == SendTo::All && !to.blocked)),
+        payload == Payload::RoomKey && send_to == SendTo::All && !to.blocked && (to.user@ == me@
+            || owner.verified_as is None || owner.verified_as == owner.master))),
         // GV-6.
         answer is Ok && (payload == Payload::WholeKey || payload == Payload::Secret) ==> to.user@
             == me@,
@@ -471,7 +486,8 @@ pub fn give(
 /// Decides whether room keys may be uploaded to the key backup.
 ///
 /// - GV-9: exactly when the private key here gives the public key they would
-///   be encrypted to, and either the user's recovery key opened it or the
+///   be encrypted to, and either the user's recovery key opened this very
+///   key or the
 ///   account's own master key signed that public key.
 ///
 /// The function has no precondition and never panics.
@@ -481,22 +497,20 @@ pub fn back_up(
     own: &Option<OwnMaster>,
     key: Key,
     gives: Key,
-    source: BackupSource,
-    checked: &[Checked],
+    opened: Option<Key>,
+    checked: &[Checked<'_>],
 ) -> (yes: bool)
     ensures
-        yes == spec_back_up(spec_key_for(*own, me@), key, gives, source, checked@),
+        yes == spec_back_up(spec_key_for(*own, me@), key, gives, opened, checked@),
         // GV-9.
         gives != key ==> !yes,
-        gives == key && source == BackupSource::Recovered ==> yes,
-        yes && source != BackupSource::Recovered ==> own is Some && own->0.user() == me@ && exists|
-            i: int,
-        |
+        gives == key && opened == Some(gives) ==> yes,
+        yes && opened != Some(gives) ==> own is Some && own->0.user() == me@ && exists|i: int|
             0 <= i < checked@.len() && (#[trigger] checked@[i]).by == own->0.spec_key()
                 && checked@[i].says@ == (SaysModel::Backup { key }),
 {
     // The frozen spec's stub.
-    let _ = (me, own, key, gives, source, checked);
+    let _ = (me, own, key, gives, opened, checked);
     false
 }
 
@@ -505,21 +519,22 @@ pub fn back_up(
 /// - GV-10: something is said exactly when the room key came from its device
 ///   itself, and the chain leads from the master key of the person the
 ///   message names to a device with these very keys. For the account's own
-///   user that is the own master key, whatever `master` says.
+///   user that is the own master key, whatever `owner` says.
 /// - GV-11: *verified* then exactly when that person is the account's own user
-///   or one it has verified.
+///   or one it has verified under the key they have now, *changed* exactly
+///   when it is neither and was verified once, and else *signed*.
 ///
 /// The function has no precondition and never panics.
 #[must_use]
 pub fn sender(
     me: &str,
     own: &Option<OwnMaster>,
-    master: Option<Key>,
-    heard: Heard,
-    checked: &[Checked],
+    owner: Owner,
+    heard: Heard<'_>,
+    checked: &[Checked<'_>],
 ) -> (said: Sender)
     ensures
-        said == spec_sender(me@, spec_key_for(*own, me@), master, heard, checked@),
+        said == spec_sender(me@, spec_key_for(*own, me@), owner, heard, checked@),
         // GV-10.
         said != Sender::Unknown ==> heard.first_hand && exists|i: int|
             0 <= i < checked@.len() && match (#[trigger] checked@[i]).says@ {
@@ -529,10 +544,12 @@ pub fn sender(
             },
         // GV-11.
         spec_key_for(*own, me@) is None ==> said != Sender::Verified,
-        heard.from@ == me@ ==> said != Sender::Signed,
+        heard.from@ == me@ ==> said == Sender::Verified || said == Sender::Unknown,
+        said == Sender::Signed ==> owner.verified_as is None,
+        said == Sender::Changed ==> owner.verified_as is Some,
 {
     // The frozen spec's stub.
-    let _ = (me, own, master, heard, checked);
+    let _ = (me, own, owner, heard, checked);
     Sender::Unknown
 }
 
@@ -588,29 +605,31 @@ proof fn lemma_gv6_secrets_stay_with_the_own_devices(
 }
 
 /// GV-7. Somebody the user verified is given nothing under a master key that
-/// the user has not verified too, but what `all-devices` lets everybody have.
+/// the user has not verified too, whatever `send_to` says and with or without
+/// an own master key.
 proof fn lemma_gv7_a_changed_person_gets_nothing(
     me: Seq<char>,
-    own: Key,
+    own: Option<Key>,
     payload: Payload,
     send_to: SendTo,
     to: Recipient,
-    master: Key,
+    before: Key,
+    after: Key,
     checked: Seq<Checked>,
 )
     requires
         to.user@ != me,
-        !spec_verified(checked, own, me, to.user@, master),
-        payload == Payload::RoomKey || payload == Payload::History,
-        !(payload == Payload::RoomKey && send_to == SendTo::All),
+        before != after,
+        own is Some ==> !spec_verified(checked, own->0, me, to.user@, after),
+        payload != Payload::Nothing,
     ensures
         spec_give(
             me,
-            Some(own),
+            own,
             payload,
             send_to,
             to,
-            Owner { master: Some(master), once_verified: true },
+            Owner { master: Some(after), verified_as: Some(before) },
             checked,
         ) is Err,
 {
@@ -639,7 +658,7 @@ proof fn lemma_gv8_what_a_yes_means(
             &&& own is Some
             &&& owner.master is Some
             &&& spec_owns(checked, owner.master->0, to.user@, to.device@, to.signing, to.agreement)
-            &&& owner.once_verified || send_to == SendTo::Verified ==> spec_verified(
+            &&& owner.verified_as is Some || send_to == SendTo::Verified ==> spec_verified(
                 checked,
                 own->0,
                 me,
@@ -658,7 +677,7 @@ proof fn lemma_gv10_no_name_without_a_signature(
     signs: spec_fn(Key, SaysModel) -> bool,
     me: Seq<char>,
     own: Option<Key>,
-    master: Option<Key>,
+    owner: Owner,
     heard: Heard,
     checked: Seq<Checked>,
 )
@@ -676,7 +695,7 @@ proof fn lemma_gv10_no_name_without_a_signature(
                 },
             )),
     ensures
-        spec_sender(me, own, master, heard, checked) == Sender::Unknown,
+        spec_sender(me, own, owner, heard, checked) == Sender::Unknown,
 {
     assert forall|by: Key, device: Seq<char>|
         !(#[trigger] spec_said(
@@ -715,9 +734,11 @@ proof fn lemma_gv_a_planted_device_gets_nothing(
     payload: Payload,
     send_to: SendTo,
     to: Recipient,
+    opened: Option<Key>,
     checked: Seq<Checked>,
 )
     requires
+        opened != Some(planted@[3]),
         forall|i: int| 0 <= i < 4 ==> #[trigger] planted@[i] != mine,
         to.signing == planted@[2],
         to.agreement == planted@[3],
@@ -742,10 +763,10 @@ proof fn lemma_gv_a_planted_device_gets_nothing(
             payload,
             send_to,
             to,
-            Owner { master: None, once_verified: false },
+            Owner { master: None, verified_as: None },
             checked,
         ) is Err,
-        !spec_back_up(Some(mine), planted@[3], planted@[3], BackupSource::Other, checked),
+        !spec_back_up(Some(mine), planted@[3], planted@[3], opened, checked),
 {
 }
 
@@ -814,18 +835,20 @@ proof fn lemma_gv_by_example(
     ensures
         ({
             let own = Some(k(0));
-            let nobody = Owner { master: None, once_verified: false };
-            let person = Owner { master: Some(k(3)), once_verified: true };
+            let nobody = Owner { master: None, verified_as: None };
+            let person = Owner { master: Some(k(3)), verified_as: Some(k(3)) };
+            let stranger = Owner { master: Some(k(3)), verified_as: None };
             &&& spec_give(me, own, Payload::Secret, send_to, mine, nobody, checked) is Ok
             &&& spec_give(me, own, Payload::RoomKey, send_to, theirs, person, checked) is Ok
             &&& spec_give(me, own, Payload::Secret, send_to, theirs, person, checked) == Err::<
                 (),
                 GiveRefusal,
             >(GiveRefusal::NotOwn)
-            &&& spec_sender(me, own, Some(k(3)), heard, checked) == Sender::Verified
-            &&& spec_sender(me, None, Some(k(3)), heard, checked) == Sender::Signed
-            &&& spec_sender(me, own, Some(k(3)), renamed, checked) == Sender::Unknown
-            &&& spec_sender(me, own, Some(k(3)), Heard { first_hand: false, ..heard }, checked)
+            &&& spec_sender(me, own, person, heard, checked) == Sender::Verified
+            &&& spec_sender(me, None, person, heard, checked) == Sender::Changed
+            &&& spec_sender(me, None, stranger, heard, checked) == Sender::Signed
+            &&& spec_sender(me, own, person, renamed, checked) == Sender::Unknown
+            &&& spec_sender(me, own, person, Heard { first_hand: false, ..heard }, checked)
                 == Sender::Unknown
         }),
 {

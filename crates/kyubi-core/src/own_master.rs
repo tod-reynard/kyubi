@@ -79,7 +79,7 @@ pub struct Comparison<'a> {
     pub shown: &'a [u8],
     /// Those of the comparison that was confirmed.
     pub confirmed: &'a [u8],
-    /// The master keys it covered.
+    /// The `keys` of the master key it covered, none where it covered none.
     pub covered: &'a [NamedKey],
 }
 
@@ -134,10 +134,12 @@ pub open spec fn named(key: Key) -> NamedKey {
     NamedKey { name: Some(key), key }
 }
 
-/// OI-3. Whether a private key that came this way is evidence.
-pub open spec fn spec_vouches(came: Came) -> bool {
+/// OI-3. Whether a private key that came this way is evidence, beside this
+/// record. What was found at the first look says nothing against a record.
+pub open spec fn spec_vouches(came: Came, kept: Option<Key>) -> bool {
     match came {
-        Came::Made | Came::Recovered | Came::Found => true,
+        Came::Made | Came::Recovered => true,
+        Came::Found => kept is None,
         Came::Sent => false,
     }
 }
@@ -148,15 +150,16 @@ pub open spec fn spec_counts(me: Seq<char>, compared: Comparison) -> bool {
     compared.with@ == me && spec_same_emoji(compared.shown@, compared.confirmed@)
 }
 
-/// OI-4. Whether a comparison covered a key, under its own name.
+/// OI-4. Whether a comparison covered this key and no other.
 pub open spec fn spec_covers(compared: Comparison, key: Key) -> bool {
-    compared.covered@.contains(NamedKey { name: Some(key), key })
+    spec_only_key(compared.covered@) == Some(key)
 }
 
 /// OI-2. Whether anything speaks for this very key.
 pub open spec fn spec_evidence(facts: OwnFacts, key: Key) -> bool {
     ||| facts.kept == Some(key)
-    ||| facts.held is Some && spec_vouches(facts.held->0.came) && facts.held->0.gives == key
+    ||| facts.held is Some && spec_vouches(facts.held->0.came, facts.kept) && facts.held->0.gives
+        == key
     ||| facts.compared is Some && spec_counts(facts.me@, facts.compared->0) && spec_covers(
         facts.compared->0,
         key,
@@ -175,9 +178,10 @@ pub open spec fn spec_own_master(facts: OwnFacts) -> Result<Key, OwnRefusal> {
         Err(OwnRefusal::OtherPerson)
     } else if facts.compared is Some && !spec_counts(facts.me@, facts.compared->0) {
         Err(OwnRefusal::OtherComparison)
-    } else if facts.compared is Some || facts.kept is Some || (facts.held is Some && spec_vouches(
+    } else if facts.kept is Some || (facts.held is Some && spec_vouches(
         facts.held->0.came,
-    )) {
+        facts.kept,
+    )) || (facts.compared is Some && spec_only_key(facts.compared->0.covered@) is Some) {
         Err(OwnRefusal::OtherKey)
     } else if facts.held is Some && facts.held->0.gives == spec_only_key(facts.keys@)->0 {
         Err(OwnRefusal::OnlySent)
@@ -201,16 +205,6 @@ impl OwnMaster {
     /// The key.
     pub closed spec fn spec_key(self) -> Key {
         self.key
-    }
-
-    /// The key, to be written on the record and compared.
-    #[must_use]
-    pub fn key(&self) -> (key: Key)
-        ensures
-            key == self.spec_key(),
-    {
-        // The frozen spec's stub.
-        Key { a: 0, b: 0, c: 0, d: 0 }
     }
 
     /// The key, for the account of this user alone.
@@ -244,15 +238,17 @@ pub open spec fn spec_key_for(own: Option<OwnMaster>, me: Seq<char>) -> Option<K
 ///   under its own name, has an own master key, and it is that one.
 /// - OI-2: it is the account's own exactly when something speaks for that
 ///   very key: Kyubi's record, a private key, or a comparison.
-/// - OI-3: a private key speaks for the public key it gives unless another
-///   device sent it.
-/// - OI-4: a comparison speaks for the keys it covered under their own name,
-///   if it was with the account's own user and the user said yes to its
-///   emoji.
+/// - OI-3: a private key speaks for the public key it gives if it was made
+///   here or the recovery key opened it, and if it was found at the first
+///   look, as long as there is no record. One that another device sent
+///   speaks for nothing.
+/// - OI-4: a comparison speaks for the one key it covered, under its own
+///   name, if it was with the account's own user and the user said yes to
+///   its emoji.
 /// - OI-5: each refusal has its reason, the first that holds.
 ///
 /// The function has no precondition and never panics.
-pub fn own_master(facts: OwnFacts) -> (own: Result<OwnMaster, OwnRefusal>)
+pub fn own_master(facts: OwnFacts<'_>) -> (own: Result<OwnMaster, OwnRefusal>)
     ensures
         own is Ok <==> spec_own_master(facts) is Ok,
         own is Err ==> own->Err_0 == spec_own_master(facts)->Err_0,
@@ -269,12 +265,12 @@ pub fn own_master(facts: OwnFacts) -> (own: Result<OwnMaster, OwnRefusal>)
                 ||| facts.kept == Some(key)
                 ||| facts.held == Some(Held { gives: key, came: Came::Made })
                 ||| facts.held == Some(Held { gives: key, came: Came::Recovered })
-                ||| facts.held == Some(Held { gives: key, came: Came::Found })
+                ||| facts.held == Some(Held { gives: key, came: Came::Found }) && facts.kept is None
                 ||| {
                     &&& facts.compared is Some
                     &&& facts.compared->0.with@ == facts.me@
                     &&& facts.compared->0.shown@ == facts.compared->0.confirmed@
-                    &&& facts.compared->0.covered@.contains(NamedKey { name: Some(key), key })
+                    &&& facts.compared->0.covered@ =~= seq![NamedKey { name: Some(key), key }]
                 }
             }
         },
@@ -282,8 +278,11 @@ pub fn own_master(facts: OwnFacts) -> (own: Result<OwnMaster, OwnRefusal>)
         own is Err && own->Err_0 == OwnRefusal::OtherUser <==> facts.of@ != facts.me@,
         own is Err && own->Err_0 == OwnRefusal::NotOneKey <==> facts.of@ == facts.me@ && !(
         facts.keys@.len() == 1 && facts.keys@[0].name == Some(facts.keys@[0].key)),
-        own is Err && own->Err_0 == OwnRefusal::NoEvidence ==> facts.kept is None
-            && facts.compared is None,
+        own is Err && own->Err_0 == OwnRefusal::NoEvidence ==> facts.kept is None && (
+        facts.compared is Some ==> !(facts.compared->0.covered@.len() == 1
+            && facts.compared->0.covered@[0].name == Some(facts.compared->0.covered@[0].key))),
+        own is Err && own->Err_0 == OwnRefusal::OnlySent ==> facts.kept is None && facts.held
+            == Some(Held { gives: facts.keys@[0].key, came: Came::Sent }),
 {
     // The frozen spec's stub.
     let _ = facts;
@@ -309,24 +308,31 @@ pub fn only_key(keys: &[NamedKey]) -> (key: Option<Key>)
     None
 }
 
-/// What is known of a private master key when Kyubi meets it.
+/// What is known of a private master key each time it is stored.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Arrival {
+    /// The public key that Kyubi's own library derives from it.
+    pub gives: Key,
+    /// Likewise from the private master key that the user's recovery key
+    /// opened just now, none if it opened none.
+    pub opened: Option<Key>,
+    /// What Kyubi noted of the private master key that was stored before.
+    pub known: Option<Held>,
     /// Kyubi looks at this account's keys for the first time, and has no
     /// record of any kind.
     pub first_look: bool,
-    /// The user gave the recovery key, and recovery has not ended.
-    pub recovering: bool,
     /// The public identity was stored in the same step.
     pub with_identity: bool,
 }
 
-/// OI-6. How it came.
+/// OI-6. How it came: the first that holds.
 pub open spec fn spec_came(arrival: Arrival) -> Came {
-    if arrival.first_look {
-        Came::Found
-    } else if arrival.recovering {
+    if arrival.opened == Some(arrival.gives) {
         Came::Recovered
+    } else if arrival.known is Some && arrival.known->0.gives == arrival.gives {
+        arrival.known->0.came
+    } else if arrival.first_look {
+        Came::Found
     } else if arrival.with_identity {
         Came::Made
     } else {
@@ -336,53 +342,57 @@ pub open spec fn spec_came(arrival: Arrival) -> Came {
 
 /// Decides how a private master key came to this device.
 ///
-/// - OI-6: *found* exactly at the first look; else *recovered* exactly while
-///   the user's recovery runs; else *made* exactly when the identity came
-///   with it; and else *sent*.
+/// - OI-6: *recovered* when the recovery key opened this very key; else as
+///   it was noted before, when it is the key that was there already; else,
+///   for a key that is new, *found* at the first look, *made* when the
+///   identity came with it, and *sent* otherwise.
 ///
 /// The function has no precondition and never panics.
 #[must_use]
 pub fn came(arrival: Arrival) -> (how: Came)
     ensures
         how == spec_came(arrival),
-        // OI-6.
-        how == Came::Sent <==> !arrival.first_look && !arrival.recovering && !arrival.with_identity,
-        how == Came::Found <==> arrival.first_look,
-        how == Came::Recovered <==> !arrival.first_look && arrival.recovering,
+        // OI-6. A key that is there already changes only by being opened.
+        arrival.known == Some(Held { gives: arrival.gives, came: Came::Sent }) ==> (how
+            != Came::Sent <==> arrival.opened == Some(arrival.gives)),
+        // A new one counts as sent unless something says otherwise.
+        arrival.known is None ==> (how == Came::Sent <==> arrival.opened != Some(arrival.gives)
+            && !arrival.first_look && !arrival.with_identity),
 {
     // The frozen spec's stub.
     let _ = arrival;
     Came::Sent
 }
 
-/// OI-7. What is to be written on the record.
-pub open spec fn spec_to_keep(own: Key, kept: Option<Key>) -> Option<Key> {
-    if kept == Some(own) {
-        None
+/// OI-7. What is to be written on the record of this user's account.
+pub open spec fn spec_to_keep(own: OwnMaster, me: Seq<char>, kept: Option<Key>) -> Option<Key> {
+    if own.user() == me && kept != Some(own.spec_key()) {
+        Some(own.spec_key())
     } else {
-        Some(own)
+        None
     }
 }
 
 /// Decides what is written on Kyubi's record of the own master key.
 ///
-/// - OI-7: the own master key, exactly when the record has another or none.
+/// - OI-7: the own master key, exactly when it is that of this account and
+///   the record has another or none.
 ///
 /// The function has no precondition and never panics.
-pub fn to_keep(own: &OwnMaster, kept: Option<Key>) -> (write: Option<Key>)
+pub fn to_keep(own: &OwnMaster, me: &str, kept: Option<Key>) -> (write: Option<Key>)
     ensures
-        write == spec_to_keep(own.spec_key(), kept),
+        write == spec_to_keep(*own, me@, kept),
         // OI-7. Once it is written, the record has the own master key, and
         // nothing is left to write.
-        (if write is Some {
+        own.user() == me@ ==> (if write is Some {
             write
         } else {
             kept
         }) == Some(own.spec_key()),
-        write is Some ==> write != kept,
+        write is Some ==> write != kept && own.user() == me@,
 {
     // The frozen spec's stub.
-    let _ = (own, kept);
+    let _ = (own, me, kept);
     None
 }
 
@@ -441,6 +451,41 @@ proof fn lemma_oi3_a_key_that_was_sent_is_no_evidence(facts: OwnFacts)
 {
 }
 
+/// OI-3 and OI-6, over two stores of the same key. A private key that another
+/// device sent stays without weight however often it is stored again: with the
+/// identity, in a recovery that opened nothing or another key, or after any
+/// other step. Only the recovery key changes that.
+proof fn lemma_oi6_a_key_that_was_sent_stays_sent(facts: OwnFacts, first: Arrival, again: Arrival)
+    requires
+        spec_came(first) == Came::Sent,
+        again.gives == first.gives,
+        again.known == Some(Held { gives: first.gives, came: spec_came(first) }),
+        again.opened != Some(again.gives),
+        facts.kept is None,
+        facts.compared is None,
+        facts.held == Some(Held { gives: again.gives, came: spec_came(again) }),
+    ensures
+        spec_own_master(facts) is Err,
+{
+}
+
+/// OI-3 and OI-6. A key that was made here or opened by the recovery key
+/// keeps its weight when it is stored again by itself, as matrix-sdk does
+/// once the homeserver has the identity.
+proof fn lemma_oi6_a_key_that_was_made_stays_made(facts: OwnFacts, key: Key, again: Arrival)
+    requires
+        again.gives == key,
+        again.known == Some(Held { gives: key, came: Came::Made }) || again.known == Some(
+            Held { gives: key, came: Came::Recovered },
+        ),
+        facts.of@ == facts.me@,
+        facts.keys@ == seq![named(key)],
+        facts.held == Some(Held { gives: key, came: spec_came(again) }),
+    ensures
+        spec_own_master(facts) == Ok::<Key, OwnRefusal>(key),
+{
+}
+
 /// OI-2. What speaks for one key never makes another the account's own: with
 /// the same evidence, two identities that both pass have a key that the
 /// evidence names each.
@@ -459,8 +504,17 @@ proof fn lemma_oi2_a_new_identity_needs_evidence_of_its_own(before: OwnFacts, af
 /// OI-2 and OI-5 by example. The flaws of matrix-sdk-crypto 0.20.0 that the
 /// homeserver's own identity got through by, and ordinary use beside each.
 /// `theirs` is the homeserver's key and `mine` the account's.
-proof fn lemma_oi_by_example<'a>(mine: Key, theirs: Key, facts: OwnFacts<'a>, sent: Comparison<'a>)
+proof fn lemma_oi_by_example<'a>(
+    mine: Key,
+    theirs: Key,
+    facts: OwnFacts<'a>,
+    sent: Comparison<'a>,
+    nothing: &'a [NamedKey],
+    both: &'a [NamedKey],
+)
     requires
+        nothing@.len() == 0,
+        both@ == seq![named(mine), named(theirs)],
         mine != theirs,
         facts.of@ == facts.me@,
         facts.keys@ == seq![NamedKey { name: Some(theirs), key: theirs }],
@@ -499,6 +553,24 @@ proof fn lemma_oi_by_example<'a>(mine: Key, theirs: Key, facts: OwnFacts<'a>, se
         sent.shown@ == sent.confirmed@ ==> spec_own_master(
             OwnFacts { kept: None, held: None, compared: Some(sent), ..facts },
         ) == Ok::<Key, OwnRefusal>(theirs),
+        // A comparison that covered no key, as with an own device that is new.
+        spec_own_master(
+            OwnFacts {
+                kept: None,
+                held: None,
+                compared: Some(Comparison { shown: sent.confirmed, covered: nothing, ..sent }),
+                ..facts
+            },
+        ) == Err::<Key, OwnRefusal>(OwnRefusal::NoEvidence),
+        // A second key among those covered.
+        spec_own_master(
+            OwnFacts {
+                kept: None,
+                held: None,
+                compared: Some(Comparison { shown: sent.confirmed, covered: both, ..sent }),
+                ..facts
+            },
+        ) is Err,
         // A reset made here replaces what is on record.
         spec_own_master(
             OwnFacts {

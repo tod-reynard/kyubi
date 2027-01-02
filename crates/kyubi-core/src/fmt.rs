@@ -7765,9 +7765,9 @@ debug_variants!(crate::trust_chain::GiveRefusal {
     NotSigned,
     NotVerified
 });
-debug_variants!(crate::trust_chain::BackupSource { Recovered, Other });
 debug_variants!(crate::trust_chain::Sender {
     Verified,
+    Changed,
     Signed,
     Unknown
 });
