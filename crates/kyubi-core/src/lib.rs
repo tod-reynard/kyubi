@@ -588,6 +588,8 @@ pub mod sync_restart;
 
 pub mod system_looks;
 
+pub mod task_line;
+
 pub mod tasks;
 
 pub mod tab_row;
