@@ -857,16 +857,23 @@ fn a_hidden_message_tells_its_reason_alone() {
 #[test]
 fn a_link_into_kyubi_keeps_its_address() {
     for draft in [
-        "try kyubi://settings/appearance.theme",
-        "try <kyubi://settings/appearance.theme>",
-        "try [this](kyubi://settings/appearance.theme)",
-        "**try** [this](kyubi://settings/appearance.theme)",
+        "try kyubi://settings/appearance.colours.theme",
+        "try <kyubi://settings/appearance.colours.theme>",
+        "try [this](kyubi://settings/appearance.colours.theme)",
+        "**try** [this](kyubi://settings/appearance.colours.theme)",
     ] {
         let message = sent(draft);
-        assert!(message.body.contains("kyubi://settings/appearance.theme"));
+        assert!(
+            message
+                .body
+                .contains("kyubi://settings/appearance.colours.theme")
+        );
         if let Some(html) = &message.html {
             assert!(!html.contains("<a"), "{html}");
-            assert!(html.contains("kyubi://settings/appearance.theme"), "{html}");
+            assert!(
+                html.contains("kyubi://settings/appearance.colours.theme"),
+                "{html}"
+            );
         }
     }
 }

@@ -384,7 +384,7 @@ pub(super) struct Reader {
     pub(super) client: Client,
     pub(super) keys: Keys,
     pub(super) parts: HistoryParts,
-    /// The `encryption.send_to` the client was built with.
+    /// The `security.encryption.send_to` the client was built with.
     pub(super) send_to: SendTo,
     /// What the account remembers of people's identities; none in a test that
     /// is not about it.

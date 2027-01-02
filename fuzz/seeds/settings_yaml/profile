@@ -3,7 +3,7 @@ extends: default
 privacy:
   screen_capture:
     exclude: true
-  receipts:
-    public: false
-timeline:
+  activity:
+    public_receipts: false
+messages.timeline:
   show_membership_events: false

@@ -13,14 +13,14 @@
 //!
 //! - nothing is shown against the push rules, with notifications off, for
 //!   an account in do-not-disturb, for an event another local
-//!   account sent unless `notifications.from_own_accounts` allows it, or
+//!   account sent unless `notifications.messages.from_own_accounts` allows it, or
 //!   for a thread reply the thread rules do not let through
 //!   ([`reply_notifies`]);
 //! - the answer's text is the message text only at the `full` level, and
-//!   for an encrypted room only where `notifications.show_encrypted_text`
+//!   for an encrypted room only where `notifications.details.show_encrypted_text`
 //!   allows it (NT-21), and the fixed text "New message" otherwise; the
 //!   sender is named only from the `sender` level up;
-//! - the room is named only where `notifications.show_room` allows it
+//! - the room is named only where `notifications.details.show_room` allows it
 //!   (NT-22);
 //! - one event shows one notification: a second account that receives the
 //!   event is merged into the one already shown, which is then cut to what
@@ -96,7 +96,7 @@ pub closed spec fn spec_shows_sender(level: ContentLevel) -> bool {
 
 /// NT-2, NT-21. `content_allowed`, the message text: a notification
 /// carries it only at the `full` level, and for an encrypted room only where
-/// `encrypted_text` allows it: `notifications.show_encrypted_text`, as every
+/// `encrypted_text` allows it: `notifications.details.show_encrypted_text`, as every
 /// account the notification names has it.
 pub closed spec fn spec_shows_body(
     level: ContentLevel,
@@ -113,7 +113,7 @@ pub closed spec fn spec_own_sender(sender: u64, own: Seq<u64>) -> bool {
 
 /// NT-9. Whether the thread rules let the event through: an event that is
 /// no thread reply always, and a thread reply exactly when `reply_notifies`
-/// (TH-8, TH-9) says so for its room's `threads.notify`, its thread's
+/// (TH-8, TH-9) says so for its room's `messages.threads.notify`, its thread's
 /// subscription and the push-rule result NT-1 reads.
 pub closed spec fn spec_thread_allows(ev: EventModel) -> bool {
     match ev.thread {
@@ -129,7 +129,7 @@ pub closed spec fn spec_thread_allows(ev: EventModel) -> bool {
 
 /// NT-1, NT-3, NT-9. Why the event's own account shows nothing for it, or
 /// `None` when it may: the first of the push rules, the thread rules, the
-/// context's `notifications.enabled`, the account's do-not-disturb, and a sender that is a local account's user.
+/// context's `notifications.messages.enabled`, the account's do-not-disturb, and a sender that is a local account's user.
 pub closed spec fn spec_silence(ev: EventModel, s: NotifySettings, own: Seq<u64>) -> Option<
     Silence,
 > {
@@ -168,7 +168,7 @@ pub closed spec fn spec_account_named(
 
 /// NT-7. An account as a notification names it, from the record of the
 /// notification it was shown in: its label appears exactly when
-/// `notifications.show_account` was true for its context.
+/// `notifications.details.show_account` was true for its context.
 pub closed spec fn spec_named_of(record: Shown) -> Named {
     Named { account: record.account, room: record.room, label: record.show_account }
 }
@@ -220,7 +220,7 @@ pub closed spec fn spec_merged_level(
 }
 
 /// NT-4, NT-7. Whether every account allows an image: `images`, and
-/// `notifications.images` of each of the first `n` records that names the
+/// `notifications.details.images` of each of the first `n` records that names the
 /// event.
 pub closed spec fn spec_merged_images(
     already: Seq<Shown>,
@@ -243,7 +243,7 @@ pub closed spec fn spec_merged_images(
 }
 
 /// NT-4, NT-21. Whether every account allows the text of an encrypted
-/// room: `encrypted_text`, and `notifications.show_encrypted_text` of each
+/// room: `encrypted_text`, and `notifications.details.show_encrypted_text` of each
 /// of the first `n` records that names the event.
 pub closed spec fn spec_merged_encrypted_text(
     already: Seq<Shown>,
@@ -266,7 +266,7 @@ pub closed spec fn spec_merged_encrypted_text(
 }
 
 /// NT-4, NT-22. Whether every account allows the room's name: `show_room`,
-/// and `notifications.show_room` of each of the first `n` records that
+/// and `notifications.details.show_room` of each of the first `n` records that
 /// names the event.
 pub closed spec fn spec_merged_show_room(
     already: Seq<Shown>,
@@ -477,7 +477,7 @@ pub closed spec fn spec_delivery_of(chosen: Option<Delivery>) -> Delivery {
     }
 }
 
-/// The resolved `notifications.content`, least revealing first.
+/// The resolved `notifications.details.content`, least revealing first.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum ContentLevel {
     /// `generic`: the fixed text and the account label.
@@ -485,7 +485,7 @@ pub enum ContentLevel {
     /// `sender`: the sender as well.
     Sender,
     /// `full`: the message text as well; that of an encrypted room only
-    /// where `notifications.show_encrypted_text` allows it.
+    /// where `notifications.details.show_encrypted_text` allows it.
     Full,
 }
 
@@ -520,7 +520,7 @@ impl SharedEvent {
 /// What a thread reply's notification depends on, beside the push rules.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct ThreadReply {
-    /// The resolved `threads.notify` of the room.
+    /// The resolved `messages.threads.notify` of the room.
     pub mode: ThreadNotify,
     /// What is known of the account's subscription to the thread.
     pub subscription: Subscription,
@@ -604,20 +604,20 @@ impl View for EventFacts<'_> {
 /// own switches.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct NotifySettings {
-    /// `notifications.enabled`.
+    /// `notifications.messages.enabled`.
     pub enabled: bool,
-    /// `notifications.content`.
+    /// `notifications.details.content`.
     pub content: ContentLevel,
-    /// `notifications.images`.
+    /// `notifications.details.images`.
     pub images: bool,
-    /// `notifications.show_account`.
+    /// `notifications.details.show_account`.
     pub show_account: bool,
-    /// `notifications.from_own_accounts`.
+    /// `notifications.messages.from_own_accounts`.
     pub from_own_accounts: bool,
-    /// `notifications.show_encrypted_text`: whether the `full` level shows
+    /// `notifications.details.show_encrypted_text`: whether the `full` level shows
     /// the decrypted text of an encrypted room.
     pub encrypted_text: bool,
-    /// `notifications.show_room`: whether a notification names its room.
+    /// `notifications.details.show_room`: whether a notification names its room.
     pub show_room: bool,
     /// Whether the account is in do-not-disturb.
     pub do_not_disturb: bool,
@@ -630,12 +630,12 @@ pub enum Silence {
     PushRules,
     /// The event is a thread reply the thread rules do not let through.
     Thread,
-    /// `notifications.enabled` is off for the context.
+    /// `notifications.messages.enabled` is off for the context.
     Disabled,
     /// The account is in do-not-disturb.
     DoNotDisturb,
     /// A local account's user sent the event, and
-    /// `notifications.from_own_accounts` is off for the context.
+    /// `notifications.messages.from_own_accounts` is off for the context.
     OwnAccount,
     /// A notification shown for the event names the account already.
     AlreadyNamed,
@@ -663,15 +663,15 @@ pub struct Shown {
     pub account: AcctRef,
     /// The event's room as that account's interned key.
     pub room: u64,
-    /// `notifications.content` for the account's context.
+    /// `notifications.details.content` for the account's context.
     pub content: ContentLevel,
-    /// `notifications.images` for the account's context.
+    /// `notifications.details.images` for the account's context.
     pub images: bool,
-    /// `notifications.show_account` for the account's context.
+    /// `notifications.details.show_account` for the account's context.
     pub show_account: bool,
-    /// `notifications.show_encrypted_text` for the account's context.
+    /// `notifications.details.show_encrypted_text` for the account's context.
     pub encrypted_text: bool,
-    /// `notifications.show_room` for the account's context.
+    /// `notifications.details.show_room` for the account's context.
     pub show_room: bool,
 }
 
@@ -898,22 +898,22 @@ fn silence(ev: &EventFacts<'_>, s: NotifySettings, own: &[u64]) -> (reason: Opti
 ///   from the `sender` level up. The level is the lowest of the levels of
 ///   every account the notification names.
 /// - NT-21: at `full`, the text of an encrypted room is shown exactly when
-///   `notifications.show_encrypted_text` is true for every account the
+///   `notifications.details.show_encrypted_text` is true for every account the
 ///   notification names. Outside an encrypted room that setting is not
 ///   read.
 /// - NT-22: the answer names the event's room exactly when
-///   `notifications.show_room` is true for every account the notification
+///   `notifications.details.show_room` is true for every account the notification
 ///   names and the room has a name, at every content level. The name is the
 ///   event's own `room_name`.
 /// - NT-3: an event a local account's user sent shows nothing unless
-///   `notifications.from_own_accounts` is true for the context.
+///   `notifications.messages.from_own_accounts` is true for the context.
 /// - NT-4: a new notification is shown only while none is shown for the
 ///   event, which is one event only with its room and its ID both equal. An account that receives an event already shown is merged into
 ///   that notification, once, and the notification then names every
 ///   account that would have shown one, in the order they came.
 /// - NT-7: an account's label appears exactly when
-///   `notifications.show_account` is true for its context; an image is
-///   carried only when `notifications.images` is true for every account
+///   `notifications.details.show_account` is true for its context; an image is
+///   carried only when `notifications.details.images` is true for every account
 ///   named and the sender is named.
 /// - NT-8: the notification opens the context of an account it names: the
 ///   event's own for a new one, the first named for a merged one.
@@ -1485,11 +1485,11 @@ pub proof fn lemma_nt1_an_event_that_is_no_exception(
 }
 
 /// NT-2. Content: a notification's fields are no more revealing than the
-/// resolved `notifications.content` of the event's context allows. At
+/// resolved `notifications.details.content` of the event's context allows. At
 /// `generic` it carries the fixed text "New message", no sender and no
 /// image. At `sender` it may name the sender, and its text is still the
 /// fixed one. Only `full` may carry the message text, and for an encrypted
-/// room only with the context's `notifications.show_encrypted_text` on
+/// room only with the context's `notifications.details.show_encrypted_text` on
 /// (NT-21). What is carried is the event's own sender name and text.
 pub proof fn lemma_nt2_content(ev: EventModel, s: NotifySettings, already: Seq<Shown>)
     ensures
@@ -1675,7 +1675,7 @@ pub proof fn lemma_nt2_merge_respects_every_account(
 }
 
 /// NT-3. Own accounts: an event whose sender is one of the local accounts'
-/// users produces no notification unless `notifications.from_own_accounts`
+/// users produces no notification unless `notifications.messages.from_own_accounts`
 /// is true for the context.
 pub proof fn lemma_nt3_own_accounts(
     ev: EventModel,
@@ -1931,9 +1931,9 @@ pub proof fn lemma_nt4_one_event_has_one_room_and_one_id(first: AcctRef, second:
 }
 
 /// NT-7. Account label and images: each account's label appears exactly
-/// when `notifications.show_account` is true for its context, the event's
+/// when `notifications.details.show_account` is true for its context, the event's
 /// own account's by its settings; and an image is carried only when
-/// `notifications.images` is true for the event's context.
+/// `notifications.details.images` is true for the event's context.
 pub proof fn lemma_nt7_label_and_images(ev: EventModel, s: NotifySettings, already: Seq<Shown>)
     ensures
         spec_notification(ev, s, already).accounts.last().label == s.show_account,

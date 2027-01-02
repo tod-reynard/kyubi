@@ -245,7 +245,7 @@ Notes, each checked in
   in the pinned SDK source, so an SDK bump that changes it is noticed.
   The other headers and TLS stay as matrix-sdk's default feature set
   produces them ([D23][dr]), but for the key exchange, which is
-  `network.key_exchange`'s ([D720][dr]).
+  `network.connections.key_exchange`'s ([D720][dr]).
 - The recipient strategy and decryption settings exist only as builder
   methods (L560, L567). `Client::decryption_settings()` is a getter. A
   change to either therefore restarts the account actor with a rebuilt
@@ -263,7 +263,7 @@ per physical core, a 500 KB page cache (`cache_size(500_000)`) and a 2
 MB journal limit (`journal_size_limit(2_000_000)`).
 
 kyubi uses `with_low_memory_config` for every account by default. The
-application-scope setting `accounts.store_profile` (`low-memory` | `default`) lets a
+application-scope setting `advanced.storage.store_profile` (`low-memory` | `default`) lets a
 single-account user choose the SDK default. A change takes effect when
 the account actor restarts. Under `with_low_memory_config`, a debug
 build measured on 2026-12-01 grew by about 8 MiB of private bytes and 82
@@ -417,13 +417,14 @@ its actor and leaves its entry, its session and its stores as they are.
 policy, the proxy and the settings of its own that it has then. Its
 panels stay open with what they show. A pause by hand is kept in the
 registry as `enabled = false` and stands until the user connects the
-account; `accounts.start_mode` says what an account that was not paused
-by hand does when its profile is connected, and an `on-demand` account
-pauses by itself after `accounts.idle_pause_minutes` without use. What
-waits to be sent holds the first press of a pause back, and any pause by
-itself. It is counted from the store, since the SDK's send queue starts
-to send when it is asked, and a message that was refused for good does
-not count. If the registry can't be written, the account pauses all the
+account; `accounts.connection.start_mode` says what an account that was
+not paused by hand does when its profile is connected, and an
+`on-demand` account pauses by itself after
+`accounts.connection.idle_pause_minutes` without use. What waits to be
+sent holds the first press of a pause back, and any pause by itself. It
+is counted from the store, since the SDK's send queue starts to send
+when it is asked, and a message that was refused for good does not
+count. If the registry can't be written, the account pauses all the
 same; the status line and the account's page say that the next start
 does not know of it, and pausing it again saves it.
 
@@ -641,7 +642,8 @@ account then waits its delay, counted from the schedule's start, before
 its connect gate is asked (`after_bridge`; no account holds a lease from
 the `kyubi-tor` supervisor yet, so a `tor` account waits for Tor) and
 anything of it is built. Its client takes the settings its own scope
-resolves (`encryption.backup_download`, `threads.subscriptions`). Then:
+resolves (`security.encryption.backup_download`,
+`messages.threads.subscriptions`). Then:
 
 1. Read the store key and the serialized session from the keyring, or
    the session from `session.enc`. If either is missing or the keyring
@@ -842,13 +844,13 @@ of its name, its colour, an optional short tag and its avatar. The name
 is drawn as the user ID. The registry's `label`, "Account N", stands in
 for it in accessible labels and the snapshot, and wherever the user ID
 is not known. The tag is a 1–3 character text, the account-scope setting
-`accounts.marker_tag` ([configuration.md](configuration.md#account)),
-not stored in `accounts.enc`. The avatar is fetched through that
-account's own client ([Avatars](ui-and-keyboard.md#avatars)). Colour is
-never the only signal: wherever a marker appears, its avatar, tag or
-name is there too, so the marker works in high-contrast themes and for
-colour-blind users. Where an account sends, in a composer, its user ID
-is written out beside the avatar (D92).
+`accounts.names.tag` ([configuration.md](configuration.md#account)), not
+stored in `accounts.enc`. The avatar is fetched through that account's
+own client ([Avatars](ui-and-keyboard.md#avatars)). Colour is never the
+only signal: wherever a marker appears, its avatar, tag or name is there
+too, so the marker works in high-contrast themes and for colour-blind
+users. Where an account sends, in a composer, its user ID is written out
+beside the avatar (D92).
 
 **The colour is the account's identity colour, or none** (D140). An
 element that marks an account takes the identity colour of its user ID
@@ -1013,7 +1015,7 @@ sends from the wrong account.
    **re-uploaded through B's client** with fresh encryption keys.
    Reusing A's `mxc://` URI, or A's file key, would tie B's message to
    A's upload.
-4. **Confirm-before-send.** The setting `composer.confirm_send`
+4. **Confirm-before-send.** The setting `writing.composer.confirm_send`
    (`never` | `first-in-session` | `always`) requires a confirmation
    that names the account. It is off by default and meant for accounts
    the user labels sensitive. Whether a given send needs the
@@ -1025,8 +1027,8 @@ sends from the wrong account.
    names the account's user ID and the room's address, or in a direct
    room the other people's user IDs (D92, D104). A draft stands alone:
    the avatar and the colour still name the account.
-6. **Read-only.** With `composer.read_only` on for a room, a space, an
-   account or a profile, the account only reads there
+6. **Read-only.** With `writing.composer.read_only` on for a room, a
+   space, an account or a profile, the account only reads there
    ([D350](architecture.md#decision-records)). Its actor refuses every
    command that others in the room would see, before the send-as check,
    and also while the setting cannot be read; read receipts go out
@@ -1035,14 +1037,14 @@ sends from the wrong account.
    still be taken back. Joining, leaving, reporting and verifying stay
    possible. What is refused is the core's `act_check`.
 7. **Paste check.** Kyubi remembers which account the last copy was made
-   as, and `composer.paste_check` (`other-account` | `other-profile` |
-   `never`) has a timeline or thread panel of another account ask before
-   that text is pasted there ([D351](architecture.md#decision-records)).
-   By default only accounts of different profiles ask. When to ask is
-   the core's `CopyNote`. Vim's registers belong to one account, so text
-   gets from one account to another through the clipboard alone, and a
-   put from it asks as a paste does
-   ([D562](architecture.md#decision-records)).
+   as, and `writing.composer.paste_check` (`other-account` |
+   `other-profile` | `never`) has a timeline or thread panel of another
+   account ask before that text is pasted there
+   ([D351](architecture.md#decision-records)). By default only accounts
+   of different profiles ask. When to ask is the core's `CopyNote`.
+   Vim's registers belong to one account, so text gets from one account
+   to another through the clipboard alone, and a put from it asks as a
+   paste does ([D562](architecture.md#decision-records)).
 
 *Built, 2026-12-22 (items 6 and 7, D350 and D351, both proposed).* The
 gate is `kyubi_matrix::account::read_only`, whose `match` names every
@@ -1071,25 +1073,28 @@ core returns.
   own do-not-disturb, both set at account scope.
 - **Totals.** The window's title and the badge on the taskbar's icon
   show how many unread messages notify, over every profile whose
-  accounts run or, with `notifications.badge_profiles` at `shown`, the
-  one the window shows ([D830](architecture.md#decision-records)). A
-  room that several accounts of a profile are in counts once. The
-  profile switcher shows the same total for each profile, muted rooms
-  and accounts left out; a room with a louder level of its own counts in
-  a muted account too (D504, D1240). Opening the account manager breaks
-  the total down by account (not built).
+  accounts run or, with `notifications.taskbar.badge_profiles` at
+  `shown`, the one the window shows
+  ([D830](architecture.md#decision-records)). A room that several
+  accounts of a profile are in counts once. The profile switcher shows
+  the same total for each profile, muted rooms and accounts left out; a
+  room with a louder level of its own counts in a muted account too
+  (D504, D1240). Opening the account manager breaks the total down by
+  account (not built).
 - **The icon** shows the total as a number or a dot, or nothing
-  (`notifications.badge`), and flashes when a notification is shown
-  while no window of kyubi is active (`notifications.flash`,
+  (`notifications.taskbar.badge`), and flashes when a notification is
+  shown while no window of kyubi is active
+  (`notifications.taskbar.flash`,
   [D831](architecture.md#decision-records)). How each desktop is told is
   [D832](architecture.md#decision-records).
 - **OS notifications** show the account's user ID by default
-  (`notifications.show_account`; one that several accounts share names
-  them by their labels, so that no single record ties their user IDs,
-  [D96](architecture.md#decision-records)). The body follows the privacy
-  defaults: "New message", without the sender or the text.
-  `notifications.content` at `full` shows the text, that of encrypted
-  messages included unless `notifications.show_encrypted_text` is off
+  (`notifications.details.show_account`; one that several accounts share
+  names them by their labels, so that no single record ties their user
+  IDs, [D96](architecture.md#decision-records)). The body follows the
+  privacy defaults: "New message", without the sender or the text.
+  `notifications.details.content` at `full` shows the text, that of
+  encrypted messages included unless
+  `notifications.details.show_encrypted_text` is off
   ([D503](architecture.md#decision-records),
   [privacy-and-security.md](privacy-and-security.md)). Activating a
   notification opens the panel in the notifying account's context.
@@ -1097,8 +1102,9 @@ core returns.
   (same event ID in a shared room), kyubi shows one notification with
   both markers. The deduplication is local and sends nothing.
 - **Own accounts.** Events sent by another local account's user ID do
-  not notify by default (`notifications.from_own_accounts: false`).
-  Mentions of one local account by another follow the same setting.
+  not notify by default
+  (`notifications.messages.from_own_accounts: false`). Mentions of one
+  local account by another follow the same setting.
 
 *Built (2026-12-05, [D62][dr]):* each account's actor reports the facts
 of every event its push rules flag, with the event and the sender
@@ -1108,15 +1114,15 @@ alike, and each window's notifier asks
 GPUI's system notifications. Mute, do-not-disturb and the totals are not
 built yet ([TODO.md](../TODO.md), desktop notifications).
 *Built (2026-12-05):* "do not disturb" as the session toggle of
-`notifications.enabled` (`notifications::DoNotDisturb`; with `minutes`,
-timed since 2026-12-07, ended by a process-wide timer when the core's
-`dnd_holds` says it no longer holds, NT-17), and the window title
-showing the core's `badge_total` over each account's unread highlights.
-*Built (2026-12-13):* the notification path asks `dnd_holds` rather than
-trusting the toggle alone. The window's notifier passes its answer as
-the core's `do_not_disturb`, and the loop that serves the actors'
-settings lookups ends a timed one whose minutes are over before it
-resolves anything, so an event that arrives after the end is not
+`notifications.messages.enabled` (`notifications::DoNotDisturb`; with
+`minutes`, timed since 2026-12-07, ended by a process-wide timer when
+the core's `dnd_holds` says it no longer holds, NT-17), and the window
+title showing the core's `badge_total` over each account's unread
+highlights. *Built (2026-12-13):* the notification path asks `dnd_holds`
+rather than trusting the toggle alone. The window's notifier passes its
+answer as the core's `do_not_disturb`, and the loop that serves the
+actors' settings lookups ends a timed one whose minutes are over before
+it resolves anything, so an event that arrives after the end is not
 silenced while the timer waits for its next tick. Each window's status
 line says when a timed one has ended. Mute has no setting yet
 ([Q148](open-questions.md#for-the-user)).
@@ -1156,8 +1162,8 @@ window reads it with the account's marker, so the badge total leaves the
 account out (NT-5); there a value that cannot be read counts as not
 muted and the status line says so. Its push rules on the homeserver are
 not touched. *Superseded 2026-12-23 ([D504][dr]):* `notifications.muted`
-is gone, and an account is muted by `notifications.level` at `mute`.
-*Built (2026-12-22, [D430, D431][dr]):* the inbox
+is gone, and an account is muted by `notifications.messages.level` at
+`mute`. *Built (2026-12-22, [D430, D431][dr]):* the inbox
 ([ui-and-keyboard.md](ui-and-keyboard.md#the-inbox)) keeps the same
 facts in the window, whether or not they notified. Each actor also
 reports, from its own sync and store and with no request, how far the
@@ -1172,12 +1178,12 @@ message dated years ahead would make all later ones count as read.
 #### Levels
 
 **Status: decided** ([D500, D501 and D502][dr]). How much a room
-notifies is `notifications.level`, resolved for the room as every
-setting is: its own value, its space's, the account's, the profile's,
-that of all profiles, then the default, "Mentions and keywords". A push
-rule that another client set for the room counts where the room has no
-value in kyubi, and a direct room without either has
-`notifications.direct_level`.
+notifies is `notifications.messages.level`, resolved for the room as
+every setting is: its own value, its space's, the account's, the
+profile's, that of all profiles, then the default, "Mentions and
+keywords". A push rule that another client set for the room counts where
+the room has no value in kyubi, and a direct room without either has
+`notifications.messages.direct_level`.
 
 - **What notifies.** For each message the actor asks the push rules as
   they would stand without rules for that room and with the default ones
@@ -1197,14 +1203,14 @@ value in kyubi, and a direct room without either has
 - **Messages to everyone** ([D506][dr]). Where a rule for `@room`
   decided about a message, the actor asks the push rules a second time
   without the two for `@room`, and the core says which answer counts by
-  `notifications.room_mentions`. matrix-sdk counts `@room` and personal
-  mentions in one number, so `account/everyone.rs` goes over the same
-  events of the event cache as the SDK did, from the newest back to
-  where its count starts, and finds those to everyone alone. Each room
-  and thread reports both numbers, and the core takes one off the other
-  in the window, so a change of the setting shows at once. Like the
-  SDK's number, this one is over the events that are loaded: right after
-  a start that may be the newest few.
+  `notifications.messages.room_mentions`. matrix-sdk counts `@room` and
+  personal mentions in one number, so `account/everyone.rs` goes over
+  the same events of the event cache as the SDK did, from the newest
+  back to where its count starts, and finds those to everyone alone.
+  Each room and thread reports both numbers, and the core takes one off
+  the other in the window, so a change of the setting shows at once.
+  Like the SDK's number, this one is over the events that are loaded:
+  right after a start that may be the newest few.
 - **Replies of older clients** ([D509][dr]). Before the push rules are
   asked about a message, the core says where in its `body` the reply's
   own text begins, and they are asked about a copy that begins there.
@@ -1229,7 +1235,7 @@ actions and keys are in
   minutes, until the next 08:00, or until it is taken off. It is kept
   sealed in the account's own store and ends by the wall clock. The push
   rules on the homeserver are not touched.
-- **Quiet hours** are the settings `notifications.quiet_hours`,
+- **Quiet hours** are the settings `notifications.quiet.hours`,
   `.quiet_from`, `.quiet_to`, `.quiet_days` and `.quiet_whole_days`,
   resolved for the event's (account, room).
 - **The decision.** `kyubi_core::quiet` asks the notification decision
@@ -1298,25 +1304,26 @@ settings when the actor builds the `Client`. Their SDK types are in
 |---|---|---|
 | `EncryptionSettings::auto_enable_cross_signing` | `true` | Every account gets an identity. Without one, MSC4268 sharing and identity-based key distribution cannot work. |
 | `EncryptionSettings::auto_enable_backups` | `true` | A new device can read old history. Pooled decryption writes no key into a store, so nothing pooled reaches a backup ([Backups and their download](#backups-and-their-download)). |
-| `EncryptionSettings::backup_download_strategy` | from `encryption.backup_download`: `once` (default) is `OneShot`; `once-and-per-message` is `OneShot` plus kyubi's own per-message download ([D391][dr]) | [D46][dr]: the whole backup is downloaded once after recovery, so a pooled decryption never fetches from the decrypting account's backup. The earlier design picked `AfterDecryptionFailure`. `Manual` is the SDK default. The mapping and its alternative are in [Backups and their download](#backups-and-their-download). |
-| Recipient strategy (`CollectStrategy`) | from `encryption.send_to`: `cross-signed-devices` (default) is `IdentityBasedStrategy` | MSC4153 ([below](#excluding-insecure-devices-msc4153)). |
-| `DecryptionSettings::sender_device_trust_requirement` | from `encryption.receive_from`: `any-device` (default since [D135][dr]) is `Untrusted` | MSC4153 and D135: the row shows the SDK's shield instead of hiding the message. |
+| `EncryptionSettings::backup_download_strategy` | from `security.encryption.backup_download`: `once` (default) is `OneShot`; `once-and-per-message` is `OneShot` plus kyubi's own per-message download ([D391][dr]) | [D46][dr]: the whole backup is downloaded once after recovery, so a pooled decryption never fetches from the decrypting account's backup. The earlier design picked `AfterDecryptionFailure`. `Manual` is the SDK default. The mapping and its alternative are in [Backups and their download](#backups-and-their-download). |
+| Recipient strategy (`CollectStrategy`) | from `security.encryption.send_to`: `cross-signed-devices` (default) is `IdentityBasedStrategy` | MSC4153 ([below](#excluding-insecure-devices-msc4153)). |
+| `DecryptionSettings::sender_device_trust_requirement` | from `security.encryption.receive_from`: `any-device` (default since [D135][dr]) is `Untrusted` | MSC4153 and D135: the row shows the SDK's shield instead of hiding the message. |
 | Share history on invite | on | MSC4268, [D12][dr], kept by [D46][dr]. |
 
 *Built, 2026-12-02 (M5).* `kyubi_matrix::account::build_client` passes
-these values. `encryption.send_to` is registered (2026-12-21, D135) and
-reaches the builder as `ClientSpec::send_to` the way
-`encryption.receive_from` does below. `encryption.receive_from` is
-registered (2026-12-12) and reaches the builder as
-`ClientSpec::receive_from`, resolved in each restored account's own
-context and in the window's profile for a new login; it is read when the
-account starts, so a change applies at its next start, which the
-settings editor says beside each of these settings (restarting the actor
-on a change is not built, TODO.md). `encryption.backup_download` reaches
-the builder as `ClientSpec::backup_download`, resolved for the window's
-profile when the account manager adds an account. Both of its values
-build with `OneShot`; the per-row fetch that `once-and-per-message` adds
-is the account's asker's, as `Options::backup_download` says
+these values. `security.encryption.send_to` is registered (2026-12-21,
+D135) and reaches the builder as `ClientSpec::send_to` the way
+`security.encryption.receive_from` does below.
+`security.encryption.receive_from` is registered (2026-12-12) and
+reaches the builder as `ClientSpec::receive_from`, resolved in each
+restored account's own context and in the window's profile for a new
+login; it is read when the account starts, so a change applies at its
+next start, which the settings editor says beside each of these settings
+(restarting the actor on a change is not built, TODO.md).
+`security.encryption.backup_download` reaches the builder as
+`ClientSpec::backup_download`, resolved for the window's profile when
+the account manager adds an account. Both of its values build with
+`OneShot`; the per-row fetch that `once-and-per-message` adds is the
+account's asker's, as `Options::backup_download` says
 ([Backups and their download](#backups-and-their-download)).
 
 ### Cross-signing bootstrap
@@ -1345,12 +1352,12 @@ identity:
   and skips this step.
 
 Until the device is verified, it cannot send encrypted: under
-`IdentityBasedStrategy` (`encryption.send_to`'s default) matrix-sdk
-0.20.0 refuses to encrypt from a device its own identity has not signed
-(`SendingFromUnverifiedDevice`; `CrossSigningNotSetup` without an
-identity). *Built (2026-12-06):* the row of such a send fails with the
-reason the send queue gives (`SendState::Failed(SendFailure)` in
-`kyubi-matrix`, from the SDK's `QueueWedgeError`), and its label says
+`IdentityBasedStrategy` (`security.encryption.send_to`'s default)
+matrix-sdk 0.20.0 refuses to encrypt from a device its own identity has
+not signed (`SendingFromUnverifiedDevice`; `CrossSigningNotSetup`
+without an identity). *Built (2026-12-06):* the row of such a send fails
+with the reason the send queue gives (`SendState::Failed(SendFailure)`
+in `kyubi-matrix`, from the SDK's `QueueWedgeError`), and its label says
 "not sent: this device is not verified". It happens on a second login of
 a user whose identity an earlier session bootstrapped and kept the
 private keys of, whether or not that session logged out: the T1a test
@@ -1909,15 +1916,16 @@ sent again, and the room's own state where that is encrypted
 ([D1097](architecture.md#decision-records)): its name and topic, the
 list of pinned messages, and all of it when it is sent again for
 somebody new. The draft stays where it is. With
-`encryption.send_to = cross-signed-devices`, the default, a *lapsed*
-member holds the room back as well: matrix-sdk refuses to encrypt for
-either (`has_identity_verification_violation`, `share_strategy.rs`)
-*[source]*, and a message that got that far would stand in the send
-queue as failed and hold back everything after it. Under the two other
-values a lapsed member holds nothing back. What is not encrypted, such
-as a reaction, a deletion, or a pin where the room's state is not
-encrypted, goes on, and so does everything in a room that is not
-encrypted. A room whose encryption is not known yet counts as encrypted.
+`security.encryption.send_to = cross-signed-devices`, the default, a
+*lapsed* member holds the room back as well: matrix-sdk refuses to
+encrypt for either (`has_identity_verification_violation`,
+`share_strategy.rs`) *[source]*, and a message that got that far would
+stand in the send queue as failed and hold back everything after it.
+Under the two other values a lapsed member holds nothing back. What is
+not encrypted, such as a reaction, a deletion, or a pin where the room's
+state is not encrypted, goes on, and so does everything in a room that
+is not encrypted. A room whose encryption is not known yet counts as
+encrypted.
 
 **What settles it.** An answer is about the key that was shown: if the
 person's key or standing is another one by the time the user answers,
@@ -1932,19 +1940,19 @@ nothing is done and the notice says what is true now.
 - *Verify again* (broken, lapsed): the ordinary verification, after a
   step before it. matrix-sdk sends each step of a verification into the
   direct room like any message, and refuses to encrypt it for exactly
-  these people under the default `encryption.send_to` *[source]*
-  ([Q1160](open-questions.md#for-the-user)). So kyubi first writes down,
-  in the account's encrypted store, that the person's verification is
-  *owed*, and then takes it back in the SDK. An owed verification counts
-  as "verified before", and as "new key" where the person was broken, so
-  the notice and the holding back stay as they were until the
-  verification is through or the user goes on without, over a restart
-  too. Whatever else asks whether the person's identity changed has to
-  ask `Identities::owes` beside the SDK: the person panel, an
-  invitation, the sharing of older messages (D1300). The same is done
-  before the account accepts a verification that such a person asks for.
-  Once the person is verified nothing is owed any more, and the standing
-  is "nothing to say".
+  these people under the default `security.encryption.send_to`
+  *[source]* ([Q1160](open-questions.md#for-the-user)). So kyubi first
+  writes down, in the account's encrypted store, that the person's
+  verification is *owed*, and then takes it back in the SDK. An owed
+  verification counts as "verified before", and as "new key" where the
+  person was broken, so the notice and the holding back stay as they
+  were until the verification is through or the user goes on without,
+  over a restart too. Whatever else asks whether the person's identity
+  changed has to ask `Identities::owes` beside the SDK: the person
+  panel, an invitation, the sharing of older messages (D1300). The same
+  is done before the account accepts a verification that such a person
+  asks for. Once the person is verified nothing is owed any more, and
+  the standing is "nothing to say".
 
 The SDK leaves the old key remembered where somebody is verified without
 anything being taken back first, as when the user verified them on
@@ -1987,11 +1995,12 @@ so a message that was queued before is then in the same place as under
 **Not covered.** A change that happened before this device first saw the
 person cannot be noticed. Inviting a broken person with history shared
 ([MSC4268](#route-1-msc4268-history-sharing-on-invite)) is not held back
-by this rule. With `encryption.send_to = verified-devices` the SDK sends
-nothing to anybody who is not verified, the steps of a verification
-included, so nobody can be verified in an encrypted room under it. That
-was so before this rule too. The rest is in [TODO.md](../TODO.md), "What
-the warning about changed identities leaves out".
+by this rule. With `security.encryption.send_to = verified-devices` the
+SDK sends nothing to anybody who is not verified, the steps of a
+verification included, so nobody can be verified in an encrypted room
+under it. That was so before this rule too. The rest is in
+[TODO.md](../TODO.md), "What the warning about changed identities leaves
+out".
 
 **Whose identities are read.** At a start everybody's whom the SDK
 follows, then each that it says is new or changed. It says nothing of an
@@ -2029,9 +2038,9 @@ and `a_verified_users_reset_holds_back_until_they_are_verified_again` in
 work in progress) is a virtual device that the homeserver keeps so that
 senders can share keys while no real device is online
 ([dehydrated_devices.rs module docs](https://github.com/matrix-org/matrix-rust-sdk/blob/matrix-sdk-0.20.0/crates/matrix-sdk/src/encryption/dehydrated_devices.rs#L15)
-*[source]*). The account-scope setting `encryption.dehydrated_device`
-turns it on where `dehydrated_devices().is_supported()` is true and
-recovery is set up.
+*[source]*). The account-scope setting
+`security.encryption.dehydrated_device` turns it on where
+`dehydrated_devices().is_supported()` is true and recovery is set up.
 
 - **Naming (decided, [D23][dr]).** kyubi gives a dehydrated device no
   name of its own: it passes `None` to `create`. The SDK cannot upload a
@@ -2077,28 +2086,28 @@ description in the settings editor:
 
 | Setting | Values | Default | SDK mapping |
 |---|---|---|---|
-| `encryption.send_to` | `verified-devices`, `cross-signed-devices`, `all-devices` | `cross-signed-devices` | `OnlyTrustedDevices`, `IdentityBasedStrategy`, `AllDevices` |
-| `encryption.receive_from` | `cross-signed`, `cross-signed-or-legacy`, `any-device` | `any-device` ([D135][dr]) | `CrossSigned`, `CrossSignedOrLegacy`, `Untrusted` |
+| `security.encryption.send_to` | `verified-devices`, `cross-signed-devices`, `all-devices` | `cross-signed-devices` | `OnlyTrustedDevices`, `IdentityBasedStrategy`, `AllDevices` |
+| `security.encryption.receive_from` | `cross-signed`, `cross-signed-or-legacy`, `any-device` | `any-device` ([D135][dr]) | `CrossSigned`, `CrossSignedOrLegacy`, `Untrusted` |
 
 Values are listed in their safety order, safest first. Both settings are
 `tighten-only` across scopes: a narrower scope may only move them toward
 the safe end ([configuration.md](configuration.md)). The default of
-`encryption.send_to` is the MSC4153 recommendation; that of
-`encryption.receive_from` is not since [D135][dr] (2026-12-21): the
-owner asked that a message from a device its owner has not signed be
+`security.encryption.send_to` is the MSC4153 recommendation; that of
+`security.encryption.receive_from` is not since [D135][dr] (2026-12-21):
+the owner asked that a message from a device its owner has not signed be
 shown, with the SDK's red shield at its right edge
 ([Shields](#shields)), rather than hidden. *Built (2026-12-21):* both
 settings are registered and passed to the builder.
-`encryption.receive_from` also decides which pooled results the account
-shows
+`security.encryption.receive_from` also decides which pooled results the
+account shows
 ([Strict trust for pooled results](#strict-trust-for-pooled-results-q10)),
 and the settings editor says so beside it. Mapping a value to its SDK
 type is boundary conversion in `kyubi-matrix`.
 
-Under every value of `encryption.send_to` a device the user blocked in
-its owner's [profile view](ui-and-keyboard.md#profile) gets no key
-([D444][dr], built 2026-12-23): not with a message, not when it asks for
-one, and not with a room's shared history. Upstream's
+Under every value of `security.encryption.send_to` a device the user
+blocked in its owner's [profile view](ui-and-keyboard.md#profile) gets
+no key ([D444][dr], built 2026-12-23): not with a message, not when it
+asks for one, and not with a room's shared history. Upstream's
 `IdentityBasedStrategy` does not look at the block, so kyubi builds with
 a patched copy of matrix-sdk-crypto
 ([dependencies.md](dependencies.md#matrix-sdk-crypto-a-patched-copy)).
@@ -2112,8 +2121,8 @@ proposed.** Each encrypted timeline item gets its shield from
 `TimelineEventShieldStateCode` *[source]*
 ([matrix-sdk-ui event_item/mod.rs L444, L930–980](https://github.com/matrix-org/matrix-rust-sdk/blob/matrix-sdk-ui-0.20.0/crates/matrix-sdk-ui/src/timeline/event_item/mod.rs#L444)).
 The `strict` flag comes from the account-scope setting
-`encryption.strict_shields` (default `false`). In strict mode, a key
-from an insecure source shows red instead of grey *[source]*
+`security.encryption.strict_shields` (default `false`). In strict mode,
+a key from an insecure source shows red instead of grey *[source]*
 (`to_shield_state_strict` and `to_shield_state_lax` in
 [matrix-sdk-common deserialized_responses.rs](https://github.com/matrix-org/matrix-rust-sdk/blob/matrix-sdk-0.20.0/crates/matrix-sdk-common/src/deserialized_responses.rs)).
 kyubi never hides or downgrades an SDK shield. Its own badges sit beside
@@ -2134,9 +2143,10 @@ account's keys has no source of its own and no SDK shield (matrix-sdk-ui
 gives an undecryptable item none); its shield is the decrypting
 account's view, `to_shield_state_lax` of the verification state that
 account's client reported, carried in `RowPool::Shown::shield`. View
-source names the shield and its code. `encryption.strict_shields` is not
-registered, so the strict reading is not built, and the automation
-snapshot's row does not carry the shield yet (TODO.md).
+source names the shield and its code.
+`security.encryption.strict_shields` is not registered, so the strict
+reading is not built, and the automation snapshot's row does not carry
+the shield yet (TODO.md).
 
 *Built (2026-12-21, [D135][dr]): why a row is undecryptable.* A row the
 account's own client cannot decrypt says why instead of "Unable to
@@ -2144,10 +2154,10 @@ decrypt this message", in the timeline, thread and event panels and the
 pinned-events list (`kyubi-ui` `row_actions::undecryptable_text`): from
 the timeline item's `UtdCause` (`rows::Utd`), or, where the key pool's
 own read of the row answered `SenderIdentityNotTrusted` and the cause
-still says the key is missing, as refused by `encryption.receive_from`.
-A refusal names the setting, so under `cross-signed-or-legacy` or
-`cross-signed` a message hidden for its sender's trust reads apart from
-one whose key has not come.
+still says the key is missing, as refused by
+`security.encryption.receive_from`. A refusal names the setting, so
+under `cross-signed-or-legacy` or `cross-signed` a message hidden for
+its sender's trust reads apart from one whose key has not come.
 
 ## Sharing room keys between own accounts
 
@@ -2415,10 +2425,10 @@ Where the build differs from or adds to the text below:
   reported while it stops is not carried to its next actor and no row of
   its own reaches the pool afterwards. The pool then keeps the rows
   `rows_kept_at_stop` names, which are every other requester's (KS-40).
-  `key_pool.enabled` is the core's `pool_enabled` of what the window
-  last read for the profile (KS-34): a failed read, and a profile the
-  window has not told the pool about yet, are off.
-  `encryption.receive_from` is fixed when the client is built
+  `security.key_pool.enabled` is the core's `pool_enabled` of what the
+  window last read for the profile (KS-34): a failed read, and a profile
+  the window has not told the pool about yet, are off.
+  `security.encryption.receive_from` is fixed when the client is built
   (`ClientSpec::receive_from`) and the pool keeps the value each client
   was built with, resolved in each account's own context (registered
   2026-12-12).
@@ -2440,16 +2450,16 @@ Where the build differs from or adds to the text below:
   on it asks nothing (`row_provenance`). Beside the room-key stream
   (`retry_targets`), a candidate that starts, and a candidate whose
   room-key stream lagged, is asked for the rows `retry_all` names for it
-  (KS-31). Every read of `key_pool.enabled` goes through `pool_switch`
-  with the profile's last read (KS-38); when the pool turns on, the
-  waiting rows `turned_on_targets` names, those of the profile's
-  accounts, are asked again of all their candidates. One ask of a row is
-  the core's `RowAsk` (KS-37): `begin` fixes the candidates it goes
-  through, in KS-19's order, narrowed to the account that received keys,
-  started or lagged when there is one, and before each `next`, given
-  what the row holds then, names the next or ends the ask. So a hidden
-  result goes on to the next candidate, and a shown one, or the
-  account's own decryption, ends the ask. What a candidate gave is
+  (KS-31). Every read of `security.key_pool.enabled` goes through
+  `pool_switch` with the profile's last read (KS-38); when the pool
+  turns on, the waiting rows `turned_on_targets` names, those of the
+  profile's accounts, are asked again of all their candidates. One ask
+  of a row is the core's `RowAsk` (KS-37): `begin` fixes the candidates
+  it goes through, in KS-19's order, narrowed to the account that
+  received keys, started or lagged when there is one, and before each
+  `next`, given what the row holds then, names the next or ends the ask.
+  So a hidden result goes on to the next candidate, and a shown one, or
+  the account's own decryption, ends the ask. What a candidate gave is
   recorded and the next step taken under one lock. A result, shown or
   hidden, is kept exactly while its decrypter is a candidate for the
   requester and R's own client is known to lack the row's key
@@ -2485,10 +2495,11 @@ another account's laxer view of the sender cannot override R's refusal;
 nor are malformed events or other decryption failures. Eligibility is
 the key-pool policy's answer (proposed). The **candidates** are exactly
 the other accounts of R's profile that are signed in and unlocked, never
-R itself, and none at all when R's profile resolves `key_pool.enabled`
-to `false`. They are tried in a fixed order: the registry's `order`,
-then the `acct-id`. Paused (`enabled: false`), locked and signed-out
-accounts have no running client, so they are not candidates
+R itself, and none at all when R's profile resolves
+`security.key_pool.enabled` to `false`. They are tried in a fixed order:
+the registry's `order`, then the `acct-id`. Paused (`enabled: false`),
+locked and signed-out accounts have no running client, so they are not
+candidates
 ([States](#states)).
 
 The pool coordinator in `kyubi-matrix` (proposed:
@@ -2602,11 +2613,11 @@ the own read is accepted at all is Q379.
   `VerificationState::to_shield_state_strict` or `_lax`
   (matrix-sdk-common `deserialized_responses.rs` L104, L139 *[source]*),
   the conversion the timeline uses, with `strict` from R's
-  `encryption.strict_shields`. The verification state is C's view of the
-  sender: whether C has verified the sender's identity, not whether R
-  has. The two views can differ, for example when C once verified the
-  sender and R never did. The details view says so, and names the
-  decrypting account and the session ID.
+  `security.encryption.strict_shields`. The verification state is C's
+  view of the sender: whether C has verified the sender's identity, not
+  whether R has. The two views can differ, for example when C once
+  verified the sender and R never did. The details view says so, and
+  names the decrypting account and the session ID.
 - **Held in memory only.** The plaintext lives in R's actor for the
   running session and is never written to R's stores, caches or logs.
   R's event cache keeps the encrypted event. Reopening the timeline
@@ -2626,8 +2637,8 @@ the own read is accepted at all is Q379.
 `Room::decrypt_event` applies the decrypting client's own
 `decryption_settings()`
 ([room/mod.rs L1962–1969](https://github.com/matrix-org/matrix-rust-sdk/blob/matrix-sdk-0.20.0/crates/matrix-sdk/src/room/mod.rs#L1962)
-*[source]*), so the SDK checks C's `encryption.receive_from`, never R's.
-The SDK's check (`check_sender_trust_requirement`,
+*[source]*), so the SDK checks C's `security.encryption.receive_from`,
+never R's. The SDK's check (`check_sender_trust_requirement`,
 [machine/mod.rs L2326–2398](https://github.com/matrix-org/matrix-rust-sdk/blob/matrix-sdk-0.20.0/crates/matrix-sdk-crypto/src/machine/mod.rs#L2326)
 *[source]*) accepts `Verified` under every requirement,
 `UnverifiedIdentity` under all three, and `UnsignedDevice` or `None(..)`
@@ -2662,17 +2673,17 @@ The coordinator subscribes to every running account's
 receives keys, the core picks the pending undecryptable rows of the
 other accounts in C's profile whose room and session match and for which
 C is a candidate, and the coordinator asks C for them. A candidate that
-becomes available (signed in, unlocked, resumed) or `key_pool.enabled`
-turning on retries every pending row of its profile. Whether open
-timelines update without a reload, and whether rows loaded by
-back-pagination are asked, is
+becomes available (signed in, unlocked, resumed) or
+`security.key_pool.enabled` turning on retries every pending row of its
+profile. Whether open timelines update without a reload, and whether
+rows loaded by back-pagination are asked, is
 [Q34](open-questions.md#settled-by-a-test-or-prototype).
 
 #### When the pool is off, or an account is not available
 
-- `key_pool.enabled` resolved to `false` for the profile: no account is
-  asked, and rows already shown from the pool revert to undecryptable at
-  once, because their plaintext is dropped from memory.
+- `security.key_pool.enabled` resolved to `false` for the profile: no
+  account is asked, and rows already shown from the pool revert to
+  undecryptable at once, because their plaintext is dropped from memory.
 - A decrypting account that is paused, locked, signed out or removed
   leaves the candidate set. Rows it decrypted revert, and the next
   candidate, if any, is asked.
@@ -2725,7 +2736,7 @@ room-key events, its own backup, MSC4268 bundles. Pooled decryption
 writes nothing to any store, so nothing pooled reaches a backup, and
 [Q9](open-questions.md#settled-by-a-test-or-prototype) no longer arises.
 
-`encryption.backup_download` picks `EncryptionSettings`'
+`security.encryption.backup_download` picks `EncryptionSettings`'
 `backup_download_strategy` when the account's client is built:
 
 - **`once` (default) maps to `BackupDownloadStrategy::OneShot`.** The
@@ -3009,7 +3020,7 @@ the account's encrypted data and are never logged. They end when the
 person has every room, leaves the space, or after a year.
 
 The invitation asks what to do then, with the setting
-`encryption.share_after_join` as its default:
+`security.encryption.share_after_join` as its default:
 
 | Choice | What happens when they join a ticked room |
 |---|---|
@@ -3109,8 +3120,8 @@ the time it sends the key. Recipients should record it
 ### Revocation
 
 There is nothing to revoke: no account holds another's keys. Turning
-`key_pool.enabled` off, or removing an account, drops the pooled
-plaintext at once
+`security.key_pool.enabled` off, or removing an account, drops the
+pooled plaintext at once
 ([above](#when-the-pool-is-off-or-an-account-is-not-available)).
 [Q61](open-questions.md#waiting-on-upstream), which asked for a way to
 forget copied sessions, no longer arises.
@@ -3141,8 +3152,8 @@ keys directly and needs no interactive SAS and no DM room.
 2. kyubi compares that identity's `master_key()` with the master key
    that B's own client holds for itself. Only if they are equal does it
    continue. The comparison is a `kyubi-core` decision over the two
-   keys' bytes and the pair's `accounts.cross_verify` entry, and it
-   returns the permission to sign ([D15][dr]).
+   keys' bytes and the pair's `security.encryption.cross_verify` entry,
+   and it returns the permission to sign ([D15][dr]).
 3. `UserIdentity::verify()` signs B's master key with A's user-signing
    key and uploads the signature. It needs A's user-signing private key,
    and it does not notify B
@@ -3175,9 +3186,10 @@ Whether each request may leave, and by which route, is `kyubi-core`'s
 egress decision under that account's network policy. The default-off
 setting below matches the review's off-by-default rule.
 
-Settings: `accounts.cross_verify` is a list of `acct-id` pairs, at
-application scope, default empty. Pairs that include a Tor account need
-a second confirmation, which names the linkage on both homeservers.
+Settings: `security.encryption.cross_verify` is a list of `acct-id`
+pairs, at application scope, default empty. Pairs that include a Tor
+account need a second confirmation, which names the linkage on both
+homeservers.
 
 The two decisions of step 2 are specified since 2026-12-07
 ([verification.md §25](verification.md#25-verification-actions), KV-9 to
@@ -3206,13 +3218,13 @@ mitigations in this document:
 | Application start | One profile's accounts start, and no other's ([D134][dr], D241). |
 | Activating or disconnecting a profile | At the user's own time. Its accounts start or stop at once, except those with `privacy.timing.within_profile`, each after its own independent random delay of 0 to `privacy.timing.startup_delay_max_secs` seconds (default 30). An account on Kyubi's own Tor also waits at its gate, with or without the setting, by an independent random delay with the same bound ([TODO.md](../TODO.md), "The first wait of a profile's accounts on Kyubi's own Tor"). |
 | Two profiles that must not be seen together | `privacy.timing.apart` ([D596][dr]): they never run at the same time, and a random wait, by default of 5 to 30 minutes, lies between the end of one and the start of the other. It doesn't hide that one goes when the other comes, nor what both do over weeks. |
-| Using one account of a profile only now and then | `accounts.start_mode` ([D595][dr]): the account connects when the user turns to it, or only when they connect it. |
+| Using one account of a profile only now and then | `accounts.connection.start_mode` ([D595][dr]): the account connects when the user turns to it, or only when they connect it. |
 | Quitting with several active profiles | One profile at a time, in a random order with random gaps, within a bounded total. |
 | Receipts, typing | Sent only from the focused panel's account. Reading a shared room in one context never marks it read in another. |
 | Explicit multi-account actions ("leave with all my accounts", mutual cross-verification) | Run one account at a time, separated by independent random delays. Never in the same instant. |
 | Older rows that several accounts' panels ask for in one gesture (a drag, a zoom, a workspace loaded) | One queue of turns for the workspace, for the pages that follow as well: the first account at once, each other one a random gap of one to five seconds after the latest turn or request of another. A key press goes at once, and the others keep their distance from it ([D332][dr], proposed, built 2026-12-23; [Q378](open-questions.md#for-the-user)). |
 | Rooms of several accounts that open or close together (a saved layout, the previous one, a reset) | What is stored shows at once. First screens, members, votes of polls and room subscriptions are one request for each account in the same queue, the focused panel's account first; a room opened by a press asks at once ([D333][dr], proposed, built 2026-12-23). Thread, member, message and space panels of a layout, avatars and previews still ask when they open or show (`TODO.md`). |
-| Key pool | Sends nothing of its own ([D46][dr]). With `encryption.backup_download` at `once`, a pooled decryption never fetches from the decrypting account's backup ([Backups and their download](#backups-and-their-download)). The decrypting account's residual key request was accepted ([Q121](open-questions.md#for-the-user), 2026-12-02). The requesting accounts' own reads, which can queue their own key requests ([D114][dr], proposed; [Q379](open-questions.md#for-the-user), open), run one account at a time with gaps of one to five seconds when one change opens several ([Q378](open-questions.md#for-the-user)). |
+| Key pool | Sends nothing of its own ([D46][dr]). With `security.encryption.backup_download` at `once`, a pooled decryption never fetches from the decrypting account's backup ([Backups and their download](#backups-and-their-download)). The decrypting account's residual key request was accepted ([Q121](open-questions.md#for-the-user), 2026-12-02). The requesting accounts' own reads, which can queue their own key requests ([D114][dr], proposed; [Q379](open-questions.md#for-the-user), open), run one account at a time with gaps of one to five seconds when one change opens several ([Q378](open-questions.md#for-the-user)). |
 | Dehydrated-device rotation | A weekly timer per account, with a random per-account offset. |
 | Server-facts refresh | A timer per account, with a random per-account phase from `phase_in` (built 2026-12-07). The period is a day, a suggestion ([Q235](open-questions.md#for-the-user); [features-and-mscs.md](features-and-mscs.md#when-the-gate-is-re-evaluated)). |
 | Sign out everywhere, remove account | One account per action. Never fanned out. |
@@ -3248,22 +3260,22 @@ in
 
 | Setting | Max scope | Merge kind | Default |
 |---|---|---|---|
-| `accounts.marker_tag` | account | replace | empty: the marker shows the user ID |
-| `accounts.start_mode` | account (safety order `paused` ⊑ `on-demand` ⊑ `auto`) | replace | `auto` |
-| `accounts.idle_pause_minutes` | account | replace | `0` (never) |
-| `accounts.store_profile` | application | replace | `low-memory` |
-| `accounts.cross_verify` | application | replace | `[]` |
-| `composer.confirm_send` | room | replace | `never` |
-| `composer.read_only` | room (safety order `true` ⊑ `false`) | replace | `false` |
-| `composer.paste_check` | room (safety order `other-account` ⊑ `other-profile` ⊑ `never`) | replace | `other-profile` |
-| `notifications.show_account` | account | replace | `true` |
-| `notifications.from_own_accounts` | room | replace | `false` |
-| `encryption.send_to` | account | tighten-only | `cross-signed-devices` |
-| `encryption.receive_from` | account | tighten-only | `cross-signed-or-legacy` |
-| `encryption.strict_shields` | account | tighten-only | `false` |
-| `encryption.dehydrated_device` | account | replace | `false` |
-| `encryption.backup_download` | account (fixed when the client is built; safety order `once` ⊑ `once-and-per-message`) | replace | `once` |
-| `key_pool.enabled` | profile (safety order `false` ⊑ `true`) | replace | `true` |
+| `accounts.names.tag` | account | replace | empty: the marker shows the user ID |
+| `accounts.connection.start_mode` | account (safety order `paused` ⊑ `on-demand` ⊑ `auto`) | replace | `auto` |
+| `accounts.connection.idle_pause_minutes` | account | replace | `0` (never) |
+| `advanced.storage.store_profile` | application | replace | `low-memory` |
+| `security.encryption.cross_verify` | application | replace | `[]` |
+| `writing.composer.confirm_send` | room | replace | `never` |
+| `writing.composer.read_only` | room (safety order `true` ⊑ `false`) | replace | `false` |
+| `writing.composer.paste_check` | room (safety order `other-account` ⊑ `other-profile` ⊑ `never`) | replace | `other-profile` |
+| `notifications.details.show_account` | account | replace | `true` |
+| `notifications.messages.from_own_accounts` | room | replace | `false` |
+| `security.encryption.send_to` | account | tighten-only | `cross-signed-devices` |
+| `security.encryption.receive_from` | account | tighten-only | `cross-signed-or-legacy` |
+| `security.encryption.strict_shields` | account | tighten-only | `false` |
+| `security.encryption.dehydrated_device` | account | replace | `false` |
+| `security.encryption.backup_download` | account (fixed when the client is built; safety order `once` ⊑ `once-and-per-message`) | replace | `once` |
+| `security.key_pool.enabled` | profile (safety order `false` ⊑ `true`) | replace | `true` |
 
 The `key_share.*` settings of D12's copy (`key_share.allowed`,
 `key_share.share_with`, `key_share.link_acknowledged`) are withdrawn by

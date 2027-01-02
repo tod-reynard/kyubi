@@ -208,7 +208,7 @@ struct Known {
     /// threads, whose settings may differ.
     read_only: bool,
     threads_read_only: bool,
-    /// What the account read of `broadcast.keep_out` there (D237).
+    /// What the account read of `writing.several_rooms.keep_out` there (D237).
     keep_out: PrivacyRead,
     /// Whether it is a space the room is in that keeps it out.
     out_by_space: bool,
@@ -321,7 +321,7 @@ pub(super) struct Flow {
     pub(super) was_reply: bool,
     stage: Stage,
     rooms: Rooms,
-    /// What each account last read of `broadcast.keep_out`, by room. It is
+    /// What each account last read of `writing.several_rooms.keep_out`, by room. It is
     /// kept while the account is asked again.
     told: HashMap<usize, HashMap<u64, PrivacyRead>>,
     /// The accounts that were asked for that and have not answered (D237).
@@ -531,7 +531,7 @@ impl Flow {
         self.rooms.insert(account, rooms);
     }
 
-    /// `account` told what it read of `broadcast.keep_out`.
+    /// `account` told what it read of `writing.several_rooms.keep_out`.
     fn hear_reads(&mut self, account: usize, read: HashMap<u64, PrivacyRead>) {
         self.silent.remove(&account);
         self.told.insert(account, read);
@@ -2027,7 +2027,7 @@ impl Workspace {
     }
 
     /// What starts ticked: the composer's room or thread, or the panels
-    /// `broadcast.preselect` names. The first is where the list opens.
+    /// `writing.several_rooms.preselect` names. The first is where the list opens.
     fn broadcast_start(&self, flow: &Flow, cx: &gpui::App) -> Vec<Listed> {
         let preselect = self
             .broadcast_settings(cx)

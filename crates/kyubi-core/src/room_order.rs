@@ -319,7 +319,7 @@ pub closed spec fn spec_latest_names(says: LatestSays) -> LatestNames {
 }
 
 /// An order of the navigator's rooms, the values of the setting
-/// `navigator.sort` (D175).
+/// `interface.navigator.sort` (D175).
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum RoomOrder {
     /// The order of the account's room list, by latest activity.
@@ -538,7 +538,7 @@ pub fn write_scope(set_in_account: bool, set_in_profile: bool) -> (scope: WriteS
 }
 
 /// Decides whom the line under a room's name names, while the rows show each
-/// room's latest message (`navigator.rows = preview`, D175, D452). `says` is
+/// room's latest message (`interface.navigator.rows = preview`, D175, D452). `says` is
 /// what the message is.
 ///
 /// RO-9: a message has its sender's name before it, an emote and a happening

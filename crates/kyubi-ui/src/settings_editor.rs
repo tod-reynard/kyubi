@@ -49,9 +49,11 @@ use gpui_base::input::InputState;
 use kyubi_core::app_link::{LinkGuard, LinkInput, guarded};
 use kyubi_core::members::selection_after;
 use kyubi_core::navigator::Step;
+use kyubi_core::settings_outline::{ListedSection, Outline, all_toggled, fold_toggled, outline};
 use kyubi_core::settings_search::{SettingEntry, nearest_scope, settings_listed};
 use kyubi_feature_api::registry::Modules;
 use kyubi_matrix::account::room_settings::RoomChange;
+use kyubi_settings::areas;
 use kyubi_settings::edit::EditOp;
 use kyubi_settings::rooms::{RoomReport, RoomSetting};
 use kyubi_settings::schema::{FileFormat, Slot, SlotPermit, plain_text};
@@ -98,6 +100,12 @@ gpui::actions!(
         NextSection,
         /// Select the first setting of the previous section.
         PrevSection,
+        /// Fold the area of the marked section in the list of sections, or
+        /// unfold it.
+        FoldArea,
+        /// Fold every area in the list of sections, or unfold them all where
+        /// none is open.
+        FoldAreas,
         /// Edit in the next, narrower scope file of the editor's context.
         NextTarget,
         /// Edit in the previous, broader scope file of the editor's context.
@@ -138,7 +146,7 @@ gpui::actions!(
 #[derive(Clone, PartialEq, Debug, Deserialize, JsonSchema, Action)]
 #[action(namespace = settings_editor)]
 pub struct Select {
-    /// The setting's key, such as `composer.send_key`.
+    /// The setting's key, such as `writing.composer.send_key`.
     pub key: String,
 }
 
@@ -147,8 +155,17 @@ pub struct Select {
 #[action(namespace = settings_editor)]
 pub struct SelectSection {
     /// The section's name: its settings' common prefix, such as
-    /// `composer`, or `labs`.
+    /// `writing.composer`, or `labs`.
     pub section: String,
+}
+
+/// Fold an area in the list of sections, or unfold it.
+#[derive(Clone, PartialEq, Debug, Deserialize, JsonSchema, Action)]
+#[action(namespace = settings_editor)]
+pub struct ToggleArea {
+    /// The area's name: the first word of its settings' keys, such as
+    /// `privacy`.
+    pub area: String,
 }
 
 /// Give a setting a value, in the edited scope or the nearest one that may
@@ -156,7 +173,7 @@ pub struct SelectSection {
 #[derive(Clone, PartialEq, Debug, Deserialize, JsonSchema, Action)]
 #[action(namespace = settings_editor)]
 pub struct Set {
-    /// The setting's key, such as `composer.send_key`.
+    /// The setting's key, such as `writing.composer.send_key`.
     pub key: String,
     /// The value as it would be typed: `true`, `ctrl-enter`, `12` or a list
     /// with commas between its words.
@@ -749,7 +766,7 @@ pub struct ModuleNotes {
     /// here". Empty for a window's editor, which has no single context.
     pub inactive: Vec<&'static str>,
     /// The browsers found on this computer, by their names in the settings
-    /// and for a reader: the values `links.open_with` offers.
+    /// and for a reader: the values `general.links.open_with` offers.
     pub browsers: Vec<(String, String)>,
     /// What the system made of a setting, by its key (`link_types`).
     pub said: Vec<(&'static str, &'static str)>,
@@ -824,6 +841,47 @@ pub struct Section {
     pub first: usize,
     /// How many rows it has.
     pub count: usize,
+    /// Its area's place in [`areas::AREAS`]; past the end for one the list
+    /// does not have.
+    pub area: usize,
+    /// Whether its area has no sections, as Labs: the section is then drawn
+    /// as the area.
+    pub alone: bool,
+}
+
+impl Section {
+    /// Its area, if it has a heading of its own.
+    pub fn area(&self) -> Option<&'static areas::Area> {
+        areas::AREAS.get(self.area).filter(|_| !self.alone)
+    }
+}
+
+/// The areas that are folded in the lists of sections of a window's editors,
+/// by their places in [`areas::AREAS`] (D1192).
+pub type Folds = Rc<RefCell<Vec<usize>>>;
+
+/// What the list of sections shows, and which entry it marks where `here` is
+/// the section in view. The core decides it (OU-1 to OU-4).
+fn outline_of(
+    sections: &[Section],
+    folds: &Folds,
+    searching: bool,
+    here: Option<usize>,
+) -> Outline {
+    outline(&listed(sections), &folds.borrow(), searching, here)
+}
+
+/// Whether the query hides settings.
+fn searches(query: &str) -> bool {
+    !query.trim().is_empty()
+}
+
+fn listed(sections: &[Section]) -> Vec<ListedSection> {
+    let listed = |s: &Section| ListedSection {
+        area: s.area,
+        alone: s.alone,
+    };
+    sections.iter().map(listed).collect()
 }
 
 impl EditorView {
@@ -843,12 +901,17 @@ impl EditorView {
         for (i, row) in self.rows.iter().enumerate() {
             match sections.last_mut() {
                 Some(last) if last.name == row.section => last.count += 1,
-                _ => sections.push(Section {
-                    name: row.section,
-                    title: row.section_title,
-                    first: i,
-                    count: 1,
-                }),
+                _ => {
+                    let spot = areas::spot(row.section);
+                    sections.push(Section {
+                        name: row.section,
+                        title: row.section_title,
+                        first: i,
+                        count: 1,
+                        area: spot.map_or(usize::MAX, |s| s.area_at),
+                        alone: spot.is_none_or(|s| s.area.sections.is_empty()),
+                    });
+                }
             }
         }
         sections
@@ -929,17 +992,21 @@ pub fn shown(value: &Value) -> String {
     value.to_string()
 }
 
-/// Every registered setting in the editor's order: Labs, which has the
-/// groups of `Experimental` modules and the core's own, after all others,
-/// then groups by their `order`, then each group's settings by theirs. The
-/// panel, its selection and its snapshot all take this order.
+/// Every registered setting in the editor's order: the areas and their
+/// sections as `kyubi_settings::areas::AREAS` has them (D1190), with the
+/// settings of `Experimental` modules under Labs, then each section's
+/// settings by their own order. The panel, its selection and its snapshot
+/// all take this order.
 pub fn ordered(settings: &Settings, notes: &ModuleNotes) -> Vec<&'static SettingMeta> {
     let mut groups: Vec<_> = settings.registry().groups().collect();
-    // Ties, such as the one-setting groups of module flags, go by prefix and
-    // title, so the order modules link in changes nothing.
-    // Labs is one section, so nothing may stand between its groups (B1426).
-    let labs = |g: &SettingGroup| notes.is_experimental(g) || g.prefix == LABS_SECTION;
-    groups.sort_by_key(|g| (labs(g), g.order, g.prefix, g.title));
+    // Ties, such as the one-setting groups of module flags, go by title, so
+    // the order modules link in changes nothing. A prefix that the list does
+    // not have is a mistake a registry test finds; it goes last.
+    groups.sort_by_key(|g| {
+        let spot = areas::spot(listed_under(g, notes.is_experimental(g)));
+        let place = spot.map_or((usize::MAX, 0), |s| (s.area_at, s.section_at));
+        (place, g.order, g.prefix, g.title)
+    });
     groups
         .into_iter()
         .flat_map(|group| {
@@ -967,16 +1034,25 @@ pub fn called(settings: &Settings, key: &str) -> Option<(&'static str, &'static 
     Some((section_of(Some(group), false).1, meta.title))
 }
 
+/// The name of the section a group's settings are listed under.
+fn listed_under(group: &SettingGroup, experimental: bool) -> &'static str {
+    if experimental {
+        areas::LABS
+    } else {
+        group.prefix
+    }
+}
+
 /// The section a group's settings are listed under: its name and heading.
 fn section_of(
     group: Option<&'static SettingGroup>,
     experimental: bool,
 ) -> (&'static str, &'static str) {
-    match group {
-        _ if experimental => (LABS_SECTION, LABS),
-        Some(group) => (group.prefix, group.title),
-        None => ("", ""),
-    }
+    let Some(group) = group else {
+        return ("", "");
+    };
+    let name = listed_under(group, experimental);
+    (name, areas::spot(name).map_or(group.title, |s| s.title))
 }
 
 /// The editor's rows for `subject`, editing in its `target`th scope file,
@@ -1342,7 +1418,7 @@ fn row(
     }
 }
 
-/// The values of `links.open_with`, the `browsers` found among them.
+/// The values of `general.links.open_with`, the `browsers` found among them.
 fn open_with(browsers: &[(String, String)]) -> Shape {
     use kyubi_settings::groups::OpenLinksWith;
 
@@ -1429,6 +1505,8 @@ pub struct EditorState {
     measure: Cell<bool>,
     /// The scroll of the list of sections.
     sections: ScrollHandle,
+    /// What is folded in it, the same for every editor of the window.
+    folds: Folds,
     /// Whether the user scrolled the list since it last went to the
     /// selected row: the list of sections then marks the one in view
     /// (D661).
@@ -1479,6 +1557,7 @@ impl EditorState {
         input: Entity<InputState>,
         search: Entity<InputState>,
         typing: [Subscription; 2],
+        folds: Folds,
     ) -> Self {
         let list = ListState::new(0, ListAlignment::Top, px(OVERDRAW));
         let scrolled = Rc::new(Cell::new(false));
@@ -1500,6 +1579,7 @@ impl EditorState {
             made,
             measure: Cell::default(),
             sections: ScrollHandle::new(),
+            folds,
             scrolled,
             marked: Cell::default(),
             saving: None,
@@ -1542,6 +1622,17 @@ impl EditorState {
             }
             Err(why) => self.fail(saved.key, why),
         }
+    }
+
+    /// The names of the areas that are folded in the list of sections, in
+    /// its order.
+    pub fn folded(&self) -> Vec<&'static str> {
+        let folds = self.folds.borrow();
+        let areas = areas::AREAS.iter().enumerate();
+        areas
+            .filter(|(at, _)| folds.contains(at))
+            .map(|(_, area)| area.name)
+            .collect()
     }
 
     /// The section the list of sections last marked.
@@ -1635,6 +1726,51 @@ impl EditorState {
         });
     }
 
+    /// The section the list of sections marks: the one in view after a scroll
+    /// (D661), and else that of the row at `place`.
+    fn section_marked(&self, sections: &[Section], place: Option<usize>) -> Option<usize> {
+        let marked = self.marked.get().filter(|_| self.scrolled.get());
+        marked
+            .and_then(|name| sections.iter().position(|s| s.name == name))
+            .or_else(|| place.and_then(|p| sections.iter().rposition(|s| s.first <= p)))
+    }
+
+    /// Folds the area `section` is in, or unfolds it. Without one the editor
+    /// says `why`.
+    fn fold_area(
+        &mut self,
+        section: Option<&Section>,
+        why: &str,
+        query: &str,
+        cx: &App,
+    ) -> Outcome {
+        let Some(section) = section else {
+            self.fail(None, why);
+            return self.keys_stay(cx);
+        };
+        let searching = searches(query);
+        let now = fold_toggled(&self.folds.borrow(), section.area, searching);
+        self.fold(now, searching, cx)
+    }
+
+    /// Takes `folds` for what is folded in the list of sections, and says why
+    /// nothing changed where a search shows every section it finds.
+    fn fold(&mut self, folds: Vec<usize>, searching: bool, cx: &App) -> Outcome {
+        *self.folds.borrow_mut() = folds;
+        if searching {
+            self.fail(None, "Nothing folds while you search");
+        }
+        self.keys_stay(cx)
+    }
+
+    /// Nothing was written, and the keys stay where they are.
+    fn keys_stay(&self, cx: &App) -> Outcome {
+        Outcome {
+            in_field: self.field_handle(cx).is_some(),
+            ..Outcome::default()
+        }
+    }
+
     /// Selects `key`'s row and closes what was open on another, so that the
     /// text typed for one setting is never applied to another.
     fn select(&mut self, key: Option<&'static str>) {
@@ -1661,13 +1797,6 @@ const FROM_A_LINK: &str = "A link opened this setting. Press again to change it"
 /// Said about a second change to a room's settings while the first is out.
 pub const STILL_SAVING: &str = "The last change is still being saved";
 
-/// The heading of the `Experimental` modules' settings (D651).
-pub const LABS: &str = "Labs";
-
-/// The name of the section under it, and the prefix of the core's own group
-/// of experiments.
-const LABS_SECTION: &str = "labs";
-
 /// The note on a setting read when an account's client is built.
 pub const NEXT_START: &str = "Takes effect at the account's next start";
 
@@ -1682,17 +1811,17 @@ pub const OFF_AT_NEXT_LAUNCH: &str = "Turning it off takes effect when Kyubi is 
 /// them when kyubi starts, so accounts already connected stay as they are
 /// until then.
 const AT_LAUNCH: &[&str] = &[
-    "network.direct.ipv4_only",
-    "network.key_exchange",
-    "encryption.send_to",
-    "encryption.receive_from",
-    "encryption.backup_download",
+    "network.connections.ipv4_only",
+    "network.connections.key_exchange",
+    "security.encryption.send_to",
+    "security.encryption.receive_from",
+    "security.encryption.backup_download",
 ];
 
 /// The settings marked with [`OFF_AT_NEXT_LAUNCH`]: turning Tor's
 /// requirement on disconnects every account it refuses
 /// (`workspace/require_tor.rs`).
-const OFF_AT_LAUNCH: &[&str] = &["network.require_tor"];
+const OFF_AT_LAUNCH: &[&str] = &["network.tor.required"];
 
 /// One settings editor action, as the workspace hands it over.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1708,6 +1837,12 @@ pub enum EditorAction {
     Section(Step),
     /// Select the first row of this section.
     SelectSection(String),
+    /// Fold the marked section's area in the list of sections, or unfold it.
+    FoldArea,
+    /// Fold every area there, or unfold them all.
+    FoldAreas,
+    /// Fold the area of this name there, or unfold it.
+    ToggleArea(String),
     /// Change the selected row with its widget.
     Edit,
     /// Write the value field's text or the selected choice.
@@ -1739,13 +1874,17 @@ impl EditorAction {
             Self::Show(_) => None,
             Self::Step(_)
             | Self::Section(_)
+            | Self::FoldArea
+            | Self::FoldAreas
             | Self::Cancel
             | Self::FocusSearch
             | Self::LeaveSearch
             | Self::ClearSearch => Some(LinkInput::Choose),
             // A press names what it is on: a setting, a section, or a
             // setting's control and value.
-            Self::Select(_) | Self::SelectSection(_) | Self::Set { .. } => Some(LinkInput::Click),
+            Self::Select(_) | Self::SelectSection(_) | Self::ToggleArea(_) | Self::Set { .. } => {
+                Some(LinkInput::Click)
+            }
             Self::Edit | Self::Apply | Self::Reset => Some(LinkInput::Key),
         }
     }
@@ -1824,7 +1963,7 @@ pub fn act(
         // The second click of a double click on a row says nothing.
         if !matches!(
             action,
-            EditorAction::Select(_) | EditorAction::SelectSection(_)
+            EditorAction::Select(_) | EditorAction::SelectSection(_) | EditorAction::ToggleArea(_)
         ) {
             state.say_held_back();
         }
@@ -1883,15 +2022,27 @@ pub fn act(
         },
         EditorAction::Section(step) => {
             let sections = view.sections();
-            // From the section that is marked, so from the one in view after
-            // a scroll (D661).
-            let marked = state.marked.get().filter(|_| state.scrolled.get());
-            let now = marked
-                .and_then(|name| sections.iter().position(|s| s.name == name))
-                .or_else(|| place.and_then(|p| sections.iter().rposition(|s| s.first <= p)));
+            let now = state.section_marked(&sections, place);
             let to = move_in(now, sections.len(), step).and_then(|i| sections.get(i));
             state.select(key_at(to.map(|s| s.first)));
             state.reveal.set(Reveal::Section);
+        }
+        EditorAction::FoldArea => {
+            let sections = view.sections();
+            let here = state.section_marked(&sections, place);
+            let area = here.and_then(|s| sections.get(s)).filter(|s| !s.alone);
+            return state.fold_area(area, "Nothing folds here", &query, cx);
+        }
+        EditorAction::ToggleArea(name) => {
+            let sections = view.sections();
+            let named = |s: &&Section| s.area().is_some_and(|area| area.name == name);
+            let area = sections.iter().find(named);
+            return state.fold_area(area, "No area listed has this name", &query, cx);
+        }
+        EditorAction::FoldAreas => {
+            let searching = searches(&query);
+            let now = all_toggled(&listed(&view.sections()), &state.folds.borrow(), searching);
+            return state.fold(now, searching, cx);
         }
         EditorAction::SelectSection(name) => {
             match view.sections().iter().find(|s| s.name == name) {
@@ -2248,7 +2399,7 @@ mod tests {
         let subject = account();
         // The profile's file is the edited scope.
         let view = shown_in(&settings, &subject, 1, "");
-        let tor = row(&view, "network.require_tor");
+        let tor = row(&view, "network.tor.required");
         assert_eq!(tor.value, "true");
         assert_eq!(tor.origin, "unread:application");
         assert_eq!(
@@ -2264,7 +2415,7 @@ mod tests {
             layer_label("unread:[dm] in account", Reader::Tree, &[]),
             "[dm] for this account (could not be read)"
         );
-        assert_eq!(row(&view, "composer.send_key").origin, "default");
+        assert_eq!(row(&view, "writing.composer.send_key").origin, "default");
     }
 
     /// A value in the file's block for this system is the file's own: the row
@@ -2273,16 +2424,16 @@ mod tests {
     #[test]
     fn rows_show_the_block_for_this_system() {
         use kyubi_core::keys::System;
-        let text = "{ \"composer.send_key\": \"enter\", \
-            \"[os=linux]\": { \"composer.send_key\": \"ctrl-enter\" }, \
-            \"[os=macos]\": { \"timeline.show_membership_events\": false } }";
+        let text = "{ \"writing.composer.send_key\": \"enter\", \
+            \"[os=linux]\": { \"writing.composer.send_key\": \"ctrl-enter\" }, \
+            \"[os=macos]\": { \"messages.timeline.show_membership_events\": false } }";
         let dir = config("systems", &[("profiles/default/settings.jsonc", text)]);
         let mut settings = load(&dir);
         let subject = window();
         let shown = |settings: &Settings| {
             let view = shown_in(settings, &subject, 1, "");
-            let send = row(&view, "composer.send_key");
-            let events = row(&view, "timeline.show_membership_events");
+            let send = row(&view, "writing.composer.send_key");
+            let events = row(&view, "messages.timeline.show_membership_events");
             [send, events].map(|r| (r.value.clone(), r.origin.clone(), r.reset_in))
         };
         settings.set_system(System::Linux);
@@ -2307,21 +2458,21 @@ mod tests {
             &[
                 (
                     "settings.jsonc",
-                    "{ \"composer.send_key\": \"ctrl-enter\", \"timeline.show_membership_events\": false }",
+                    "{ \"writing.composer.send_key\": \"ctrl-enter\", \"messages.timeline.show_membership_events\": false }",
                 ),
                 (
                     "policy.jsonc",
-                    "{ \"timeline.show_membership_events\": true }",
+                    "{ \"messages.timeline.show_membership_events\": true }",
                 ),
                 (
                     &format!("accounts/{ACCT}/settings.jsonc"),
-                    "{ \"accounts.marker_tag\": \"W\" }",
+                    "{ \"accounts.names.tag\": \"W\" }",
                 ),
             ],
         );
         let mut settings = load(&dir);
         settings
-            .set_command_line("composer.send_key", serde_json::json!("enter"))
+            .set_command_line("writing.composer.send_key", serde_json::json!("enter"))
             .expect("a command-line value");
         let subject = account();
         // The application file is the edited scope.
@@ -2330,7 +2481,7 @@ mod tests {
         assert_eq!(view.targets, ["application", "profile:default", "account"]);
         assert_eq!(view.format, FileFormat::Jsonc);
         assert_eq!(view.notice, None);
-        let send = row(&view, "composer.send_key");
+        let send = row(&view, "writing.composer.send_key");
         assert_eq!(send.value, "\"enter\"");
         assert_eq!(send.origin, "command-line");
         assert_eq!(send.here.as_deref(), Some("\"ctrl-enter\""));
@@ -2338,11 +2489,11 @@ mod tests {
         assert_eq!(send.overridden_by, ["command-line"]);
         assert_eq!(said(send), ["Overridden by the command line"]);
         assert_eq!(send.locked(), None);
-        let shown = row(&view, "timeline.show_membership_events");
+        let shown = row(&view, "messages.timeline.show_membership_events");
         assert_eq!(shown.managed_by.as_deref(), Some("policy"));
         assert_eq!(shown.value, "true");
         assert!(shown.locked().is_some(), "policy alone locks a row");
-        let tag = row(&view, "accounts.marker_tag");
+        let tag = row(&view, "accounts.names.tag");
         assert_eq!(tag.value, "\"W\"");
         assert_eq!(tag.origin, "account");
         assert_eq!(tag.here, None);
@@ -2351,7 +2502,7 @@ mod tests {
         assert_eq!(said(tag), ["Set for this account"]);
         // The account file is the edited scope: the tag is its own value.
         let view = shown_in(&settings, &subject, 2, "");
-        let tag = row(&view, "accounts.marker_tag");
+        let tag = row(&view, "accounts.names.tag");
         assert_eq!(tag.here.as_deref(), Some("\"W\""));
         assert_eq!(tag.applies_to, None);
         assert_eq!(tag.also_set_in, Vec::<String>::new());
@@ -2369,17 +2520,17 @@ mod tests {
         // Sorts before the others.
         const FIRST: &str = "acct-00000000-0000-4000-8000-000000000000";
         let file = |acct: &str| format!("accounts/{acct}/settings.jsonc");
-        let quiet = "{ \"privacy.typing.send\": false }";
+        let quiet = "{ \"privacy.activity.typing_notices\": false }";
         let dir = config(
             "differ",
             &[
                 (
                     "profiles/default/settings.jsonc",
-                    "{ \"composer.send_key\": \"enter\" }",
+                    "{ \"writing.composer.send_key\": \"enter\" }",
                 ),
                 (
                     &file(ACCT),
-                    "{ \"composer.send_key\": \"ctrl-enter\", \"privacy.typing.send\": false }",
+                    "{ \"writing.composer.send_key\": \"ctrl-enter\", \"privacy.activity.typing_notices\": false }",
                 ),
                 (&file(SECOND), quiet),
                 (&file(OTHER), quiet),
@@ -2404,7 +2555,7 @@ mod tests {
             ("acct:3", "@b:example.org", "Account 3"),
         ]);
         let shared = shown_in(&settings, &subject, 1, "");
-        let send = row(&shared, "composer.send_key");
+        let send = row(&shared, "writing.composer.send_key");
         assert_eq!(send.overridden_by, ["acct:1"]);
         assert_eq!(send.also_set_in, Vec::<String>::new(), "it is said once");
         assert_eq!(
@@ -2415,7 +2566,7 @@ mod tests {
             send.notes(Reader::Tree, &names),
             ["Overridden by Account 1"]
         );
-        let typing = row(&shared, "privacy.typing.send");
+        let typing = row(&shared, "privacy.activity.typing_notices");
         assert_eq!(typing.also_set_in, ["acct:1", "acct:3", "elsewhere"]);
         assert_eq!(
             typing.notes(Reader::Tree, &names),
@@ -2429,7 +2580,7 @@ mod tests {
             accounts,
         };
         let view = shown_in(&settings, &own, 2, "");
-        let typing = row(&view, "privacy.typing.send");
+        let typing = row(&view, "privacy.activity.typing_notices");
         assert_eq!(typing.here.as_deref(), Some("false"));
         assert_eq!(typing.overridden_by, Vec::<String>::new());
         assert_eq!(typing.also_set_in, ["acct:3", "elsewhere"]);
@@ -2477,12 +2628,12 @@ mod tests {
     fn a_shared_setting_is_changed_from_any_tab() {
         let dir = config(
             "shared",
-            &[("settings.jsonc", "{ \"log.filter\": \"debug\" }")],
+            &[("settings.jsonc", "{ \"advanced.logs.filter\": \"debug\" }")],
         );
         let settings = load(&dir);
         for target in 0..3 {
             let view = shown_in(&settings, &account(), target, "");
-            let filter = row(&view, "log.filter");
+            let filter = row(&view, "advanced.logs.filter");
             assert_eq!((filter.set_in, filter.reset_in), (Some(0), Some(0)));
             assert_eq!(filter.here.as_deref(), Some("\"debug\""));
             assert_eq!(filter.refusal, None);
@@ -2497,7 +2648,7 @@ mod tests {
         assert!(refused.is_empty(), "{refused:?}");
         // An unset one has nothing to reset.
         let view = shown_in(&settings, &account(), 1, "");
-        assert_eq!(row(&view, "composer.send_key").reset_in, None);
+        assert_eq!(row(&view, "writing.composer.send_key").reset_in, None);
         let _removed = std::fs::remove_dir_all(&dir);
     }
 
@@ -2510,16 +2661,25 @@ mod tests {
             "search",
             &[(
                 "settings.jsonc",
-                "{ \"composer.send_key\": \"ctrl-enter\" }",
+                "{ \"writing.composer.send_key\": \"ctrl-enter\" }",
             )],
         );
         let settings = load(&dir);
         let listed = |target, query| keys(&shown_in(&settings, &window(), target, query));
         let all = listed(1, "");
         let receipts = listed(1, "  RECEIPTS\u{a0}send ");
-        assert_eq!(receipts, ["composer.read_only", "privacy.receipts.send"]);
-        assert_eq!(listed(1, "@id:log.filter"), ["log.filter"]);
-        assert_eq!(listed(0, "@modified"), ["composer.send_key"]);
+        assert_eq!(
+            receipts,
+            [
+                "writing.composer.read_only",
+                "privacy.activity.read_receipts"
+            ]
+        );
+        assert_eq!(
+            listed(1, "@id:advanced.logs.filter"),
+            ["advanced.logs.filter"]
+        );
+        assert_eq!(listed(0, "@modified"), ["writing.composer.send_key"]);
         assert_eq!(listed(1, "@modified"), Vec::<&str>::new());
         let private = listed(1, "@tag:privacy");
         assert!(private.len() > 1 && private.len() < all.len());
@@ -2529,8 +2689,8 @@ mod tests {
             .collect();
         assert!(places.is_sorted());
         // The account may not hold it, so its scope filter leaves it out.
-        assert!(!listed(1, "@scope:account").contains(&"log.filter"));
-        assert!(listed(1, "@scope:application").contains(&"log.filter"));
+        assert!(!listed(1, "@scope:account").contains(&"advanced.logs.filter"));
+        assert!(listed(1, "@scope:application").contains(&"advanced.logs.filter"));
         assert_eq!(listed(1, "no-such-word"), Vec::<&str>::new());
         let _removed = std::fs::remove_dir_all(&dir);
     }
@@ -2545,10 +2705,13 @@ mod tests {
             let view = shown_in(&settings, &window(), 1, query);
             view.place(selected).map(|i| view.rows[i].key)
         };
-        let key = Some("privacy.typing.send");
+        let key = Some("privacy.activity.typing_notices");
         assert_eq!(place("", key), key);
         assert_eq!(place("@tag:privacy", key), key);
-        assert_eq!(place("@id:log.filter", key), Some("log.filter"));
+        assert_eq!(
+            place("@id:advanced.logs.filter", key),
+            Some("advanced.logs.filter")
+        );
         assert_eq!(place("no-such-word", key), None);
         let first = shown_in(&settings, &window(), 1, "").order[0];
         assert_eq!(place("", None), Some(first));
@@ -2574,6 +2737,8 @@ mod tests {
         names.sort_unstable();
         names.dedup();
         assert_eq!(names.len(), sections.len(), "no section comes twice");
+        // What the core's outline is given in order (D1192).
+        assert!(sections.is_sorted_by_key(|s| s.area));
         let _removed = std::fs::remove_dir_all(&dir);
     }
 
@@ -2583,7 +2748,7 @@ mod tests {
     fn a_yaml_target_shows_the_style_notice() {
         let dir = config(
             "yaml",
-            &[("settings.yaml", "composer:\n  send_key: enter\n")],
+            &[("settings.yaml", "writing.composer:\n  send_key: enter\n")],
         );
         let settings = load(&dir);
         let view = shown_in(&settings, &window(), 0, "");
@@ -2615,14 +2780,14 @@ mod tests {
         assert_eq!(
             at_launch,
             [
-                "encryption.backup_download",
-                "encryption.receive_from",
-                "encryption.send_to",
-                "network.direct.ipv4_only",
-                "network.key_exchange",
+                "network.connections.ipv4_only",
+                "network.connections.key_exchange",
+                "security.encryption.backup_download",
+                "security.encryption.receive_from",
+                "security.encryption.send_to",
             ]
         );
-        assert_eq!(keys(|r| r.off_at_launch), ["network.require_tor"]);
+        assert_eq!(keys(|r| r.off_at_launch), ["network.tor.required"]);
         let _removed = std::fs::remove_dir_all(&dir);
     }
 
@@ -2672,7 +2837,7 @@ mod tests {
             .expect("an experimental row");
         assert!(noted.rows[first..].iter().all(|r| r.experimental));
         assert!(first > 0, "the core's settings come first");
-        assert_eq!(noted.sections().last().map(|s| s.title), Some(LABS));
+        assert_eq!(noted.sections().last().map(|s| s.title), Some("Labs"));
         // The same order is the one selection moves through.
         let keys: Vec<&str> = ordered(&settings, &notes).iter().map(|m| m.key).collect();
         let shown: Vec<&str> = noted.rows.iter().map(|r| r.key).collect();

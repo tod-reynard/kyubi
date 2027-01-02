@@ -30,7 +30,7 @@ use crate::accounts::{self, composer, paste};
 use crate::paste_check::PASTE_CHECK;
 use crate::snapshot::ModelSnap;
 
-const READ_ONLY: &str = "composer.read_only";
+const READ_ONLY: &str = "writing.composer.read_only";
 
 /// A window with three accounts that each joined room 1: the first two of
 /// one profile and the third of another.

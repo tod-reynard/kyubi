@@ -266,7 +266,7 @@ fn private_receipts() -> RoomSettingsLookups {
                     READ_ONLY => Some(json!(false)),
                     CONFIRM_SEND => Some(json!("never")),
                     MARKDOWN => Some(json!(true)),
-                    "privacy.receipts.send" => Some(json!("private")),
+                    "privacy.activity.read_receipts" => Some(json!("private")),
                     _ => None,
                 });
                 let _answered = lookup.reply.send(answer.collect());

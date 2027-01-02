@@ -281,9 +281,9 @@ impl WayIn {
     expect(dead_code, reason = "no pass reads the settings on macOS yet (D712)")
 )]
 struct Wants {
-    /// `links.system.matrix`.
+    /// `general.outside_links.matrix`.
     matrix: bool,
-    /// `links.system.kyubi`.
+    /// `general.outside_links.kyubi`.
     kyubi: bool,
     /// Who asks.
     who: Registrar,

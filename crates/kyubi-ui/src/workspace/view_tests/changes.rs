@@ -342,7 +342,7 @@ pub(super) fn set(
 ) {
     let values: Vec<(String, Option<serde_json::Value>)> = values
         .into_iter()
-        .map(|(key, value)| (format!("timeline.{key}"), Some(value)))
+        .map(|(key, value)| (format!("messages.timeline.{key}"), Some(value)))
         .collect();
     workspace.update_in(cx, |ws, _, cx| {
         let handle = Arc::clone(&ws.accounts.first().expect("the account").handle);

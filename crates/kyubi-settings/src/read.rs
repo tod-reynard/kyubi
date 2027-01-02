@@ -17,7 +17,6 @@ use std::ops::Range;
 use serde_json::{Map, Value};
 
 use crate::convert;
-use crate::registry::STAYS;
 use crate::schema::{PermitFn, Refusal, Slot, SlotPermit};
 use crate::tree::{Entry, LineCol, Node, NodeValue, line_col};
 use crate::{Registry, Scope, SettingMeta};
@@ -691,7 +690,7 @@ impl Reader<'_, '_> {
             for i in 1..=segments.len() {
                 let candidate = segments.get(..i).map_or_default(|s| s.join("."));
                 if let Some(meta) = self.registry.named(&candidate) {
-                    if meta.key != candidate && !STAYS.contains(&candidate.as_str()) {
+                    if meta.key != candidate {
                         self.renamed(e, &candidate, meta.key);
                     }
                     hit = Some((meta, i));

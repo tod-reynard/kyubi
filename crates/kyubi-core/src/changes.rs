@@ -29,7 +29,7 @@ use vstd::prelude::*;
 
 verus! {
 
-/// How a change of the room is drawn (`timeline.event_visibility`).
+/// How a change of the room is drawn (`messages.timeline.event_visibility`).
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Look {
     /// `shown`: a line of its own.
@@ -45,15 +45,15 @@ pub enum Look {
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[expect(clippy::option_option, reason = "the map unread, and the map without an entry")]
 pub struct LookRead {
-    /// `timeline.show_membership_events`; `None` where nothing was read.
+    /// `messages.timeline.show_membership_events`; `None` where nothing was read.
     pub membership: Option<bool>,
-    /// `timeline.event_visibility`: `None` where the map was not read,
+    /// `messages.timeline.event_visibility`: `None` where the map was not read,
     /// `Some(None)` where it was and has no entry for the change's event type,
     /// and else that entry.
     pub look: Option<Option<Look>>,
 }
 
-/// Which deleted messages leave a line (`timeline.show_deleted_messages`).
+/// Which deleted messages leave a line (`messages.timeline.show_deleted_messages`).
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum DeletedShown {
     /// `all`: every one.
@@ -944,7 +944,7 @@ pub fn look(member: bool, room: LookRead, account: LookRead) -> (look: Look)
 }
 
 /// Decides how a deleted message is drawn (D1033), from what reading
-/// `timeline.show_deleted_messages` gave for the room and for the account.
+/// `messages.timeline.show_deleted_messages` gave for the room and for the account.
 ///
 /// - CG-15: the room's read decides where there is one, the account's
 ///   otherwise, and else `own` holds. A message whose thread's line stands

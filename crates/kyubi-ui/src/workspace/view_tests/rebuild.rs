@@ -316,7 +316,7 @@ fn a_rebuilt_timeline_keeps_its_scroll_position(cx: &mut TestAppContext) {
     assert!(!list(cx).is_following_tail(), "and it stays there");
 }
 
-/// Hint labels are drawn from `keyboard.hint_alphabet` as the focused
+/// Hint labels are drawn from `controls.keyboard.hint_alphabet` as the focused
 /// panel's profile sets it: a timeline of an account in profile `work`,
 /// whose alphabet is `qw`, gets labels of those letters only.
 #[gpui::test]
@@ -332,7 +332,7 @@ fn hint_labels_use_the_focused_panel_s_profile(cx: &mut TestAppContext) {
     std::fs::write(dir.join("settings.jsonc"), "{}").expect("the user file");
     std::fs::write(
         dir.join("profiles").join("work").join("settings.toml"),
-        "[keyboard]\nhint_alphabet = \"qw\"\n",
+        "[controls.keyboard]\nhint_alphabet = \"qw\"\n",
     )
     .expect("the profile file");
     let settings = Settings::load(Options {

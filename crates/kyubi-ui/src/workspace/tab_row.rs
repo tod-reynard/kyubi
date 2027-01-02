@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! The tabs of a group where there are more than fit (D962): one row that
-//! scrolls, tabs that get narrower first, or more rows, as `tabs.overflow`
+//! scrolls, tabs that get narrower first, or more rows, as `interface.tabs.overflow`
 //! says. Whichever it is, the tab whose panel is shown is brought into
 //! view, and while others are out of it a button at the end says how many,
 //! with what is unread in them, and opens the menu of all tabs

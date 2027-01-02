@@ -151,7 +151,7 @@ fn a_pinned_preview_is_kept_open(cx: &mut TestAppContext) {
     assert_eq!(row(&workspace, cx), [(1, true), (2, true)]);
 }
 
-/// A pinned tab is as narrow as its icon, and with `tabs.pinned_names` it
+/// A pinned tab is as narrow as its icon, and with `interface.tabs.pinned_names` it
 /// has its name and the sign of a pinned tab.
 #[gpui::test]
 fn a_pinned_tab_shows_its_icon_only(cx: &mut TestAppContext) {
@@ -164,7 +164,7 @@ fn a_pinned_tab_shows_its_icon_only(cx: &mut TestAppContext) {
     assert!(has(cx, format!("tab-{first}-room")));
     assert!(!has(cx, format!("tab-{first}-pin")));
     cx.update(|window, cx| {
-        set(cx, r#"{ "tabs": { "pinned_names": true } }"#);
+        set(cx, r#"{ "interface.tabs": { "pinned_names": true } }"#);
         window.refresh();
     });
     cx.run_until_parked();

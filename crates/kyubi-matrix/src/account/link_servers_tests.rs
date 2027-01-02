@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Tests that no link names a server of the user's other accounts, whatever
-//! it is for, and that `links.own_server` is read and kept (D1320, B1680). The
+//! it is for, and that `privacy.links.own_server` is read and kept (D1320, B1680). The
 //! account that is asked is the mock client's, on `localhost`; the user has
 //! another on `second.test`, in another profile. What a copied link names
 //! without either is tested in `tests/permalink.rs`.
@@ -34,7 +34,7 @@ fn state(kind: &str, key: &str, content: &serde_json::Value) -> Raw<AnySyncState
 }
 
 /// A room of the mock client with `members` besides itself and the main
-/// address `alias`, and the keys of an account with `links.own_server` at
+/// address `alias`, and the keys of an account with `privacy.links.own_server` at
 /// `own`. The homeserver does not say who is in the room.
 async fn room(
     members: &[&str],
@@ -64,7 +64,8 @@ async fn room(
         while let Some(request) = asked.recv().await {
             if let Some(lookup) = request.into_lookup() {
                 let keys = lookup.keys.iter();
-                let value = |key: &String| (key == "links.own_server").then(|| own.map(Into::into));
+                let value =
+                    |key: &String| (key == "privacy.links.own_server").then(|| own.map(Into::into));
                 let answer = keys.map(|key| value(key).flatten()).collect();
                 let _answered = lookup.reply.send(answer);
             }
@@ -125,7 +126,7 @@ async fn with_the_users_own_servers_alone_it_depends_on_who_is_named_anyway() {
     }
 }
 
-/// `links.own_server` is the setting that is read, and each value does what it
+/// `privacy.links.own_server` is the setting that is read, and each value does what it
 /// says. A space's entry has a server whatever it says.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_setting_says_whether_the_own_server_may_be_named() {

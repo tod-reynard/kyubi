@@ -249,7 +249,7 @@ pub(super) fn behind(draft: &str, text: &str) -> String {
 
 /// The text of `rows` as it goes to several rooms: where none has any
 /// formatting as it is, and any other as the Markdown that gives it again, whatever a
-/// room's own `composer.markdown` says of what is typed there (D235). Whom
+/// room's own `writing.composer.markdown` says of what is typed there (D235). Whom
 /// it mentions is only a name (D410). `None` where it would show what the
 /// message hides.
 fn text_for_several(rows: &[TimelineRow]) -> Option<DraftText> {
