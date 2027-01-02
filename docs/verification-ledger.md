@@ -89400,3 +89400,80 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Left unverified**: what section 234 lists under *Not proved*.
 
 - **Notes**: none.
+
+### 2027-01-02, VPN exits, verified
+
+- **Component and properties**:
+  [234. VPN exits](verification.md#234-vpn-exits), VX-1 to VX-10, all
+  proved, against the spec frozen in `84b0a5fa`. No specification
+  function, `requires` or `ensures` of it was changed.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - The specification: `claude-opus-5-6`, `high`, as the verus-specifier
+    (the entry "VPN exits, not verified").
+  - The bodies and proofs: `claude-opus-5-6`, as the verus-prover
+    (Claude Code harness, cloud container). No escalation to the
+    specifier and no switch of model.
+
+- **Size**: `vpn_exits.rs` has 1,196 lines, 945 without blank and
+  comment lines, where the frozen one had 513. New beside the eight
+  bodies (`Country::new` among them): 14 private exec functions, two
+  private specification functions (`best_cost` and `costing_before`), a
+  `View` and five private lemmas.
+
+- **Effort**: one session. In the crate, on the module alone, a run
+  takes 5 minutes, nearly all of it for the rest of the crate; in a
+  harness with a stub of `egress`, 3 seconds.
+  1. 52 verified, 5 errors. `apart`: its loop did not know that the
+     country it looks for is the one it was asked about (a missing
+     invariant). `cost`: `u8::from` of a `bool` has no specification.
+     `lemma_vx3_in_values`, `lemma_vx5_in_values` and
+     `lemma_vx6_in_values` still had no body, and needed the entries
+     named that their quantifiers are about.
+  2. 57 verified, 0 errors.
+
+  Then hints were taken out one by one in the harness, of which five
+  were not needed, and `belongs` was written by octets. Clippy refused
+  one nested `if`, which is a function of its own now
+  (`Other::is_now_in`). The harness passes with the seeds 7, 42 and 1234
+  as well, and its dearest function takes 0.8 million units. The gate
+  over all of `kyubi-core` (`just verus kyubi-core`, `--no-cheating`):
+  14,796 verified, 0 errors, in 15 minutes 23 seconds with the build of
+  its libraries. The API scan has no finding.
+
+- **Exec bugs a failed proof exposed**: none. The body of `cost` that
+  failed computed the right answer.
+
+- **Second statements**: as the specifier's entry lists them; all
+  proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan is in the
+  specifier's entry.
+
+- **Second check**: missing. An item of [TODO.md](../TODO.md), "The
+  property test of VPN exits".
+
+- **Human help**: none.
+
+- **Unsupported features met**: `u8::from` of a `bool`, which vstd does
+  not specify; a `match` on the two booleans stands in its place.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: as the specifier's entry says. The proof found
+  nothing wrong in the spec. The spec as changed after its audit has not
+  been audited again, and the owner has not read its top-level
+  statements.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 234 lists under *Not proved*.
+
+- **Notes**: `draw` goes over the list twice, once for the least cost
+  and how many entries have it and once for the entry that the seed
+  names, and allocates nothing.

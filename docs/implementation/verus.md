@@ -1984,6 +1984,16 @@ the ledger entry is "Quick reactions, verified".
   look at the rlimit units before and after a removal are cheap; put a
   hint back whose removal multiplies the cost.
 
+### Findings of 2027-01-02, VPN exits
+
+Found by the verus-prover's run on VX-1 to VX-10, at the pinned release;
+the ledger entry is "VPN exits, verified".
+
+- **`u8::from` of a `bool` has no specification**, unlike `u32::from` of
+  a `u8`: `u8::from(had) * 2 + u8::from(near)` was refused as a possible
+  overflow. A `match` on the pair of booleans verifies and passes clippy
+  (`vpn_exits::Question::cost`).
+
 ## Limits and attributes
 
 From [Proof maintenance](../verification.md#proof-maintenance)

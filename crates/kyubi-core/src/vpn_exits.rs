@@ -16,9 +16,7 @@
 //! An exit is drawn among entries of the shell's list and answered as an index
 //! into it. The shell gives every other account of every profile, paused ones
 //! included, and never the account itself as another.
-use crate::egress::EgressPermit;
-#[cfg(verus_only)]
-use crate::egress::{Destination, NetworkPolicy, PermitFacts, Route, Transport};
+use crate::egress::{Destination, EgressPermit, NetworkPolicy, PermitFacts, Route, Transport};
 use vstd::prelude::*;
 
 verus! {
@@ -326,9 +324,414 @@ impl Country {
             },
             first == 0x31 ==> country is None,
     {
-        // The stub of the frozen spec.
-        let _ = (first, second);
+        match (capital(first), capital(second)) {
+            (Some(first), Some(second)) => Some(Country { first, second }),
+            _ => None,
+        }
+    }
+}
+
+/// The port of every proxy of a provider.
+const PORT: u16 = 1080;
+
+/// The address written `a.b.c.d`.
+fn ip(a: u8, b: u8, c: u8, d: u8) -> (addr: u32)
+    ensures
+        addr == spec_ip(a as int, b as int, c as int, d as int),
+{
+    u32::from(a) * 0x100_0000 + u32::from(b) * 0x1_0000 + u32::from(c) * 0x100 + u32::from(d)
+}
+
+/// An ASCII letter as a capital, and nothing for any other byte.
+fn capital(letter: u8) -> (capital: Option<u8>)
+    ensures
+        capital == spec_capital(letter),
+{
+    match letter {
+        b'A'..=b'Z' => Some(letter),
+        b'a'..=b'z' => Some(letter - 32),
+        _ => None,
+    }
+}
+
+impl Endpoint {
+    /// Whether both are one endpoint, by address and port.
+    fn is(self, other: Endpoint) -> (same: bool)
+        ensures
+            same == (self == other),
+    {
+        self.addr == other.addr && self.port == other.port
+    }
+}
+
+impl Country {
+    /// Whether both are one country.
+    fn is(self, other: Country) -> (same: bool)
+        ensures
+            same == (self == other),
+    {
+        self.first == other.first && self.second == other.second
+    }
+
+    /// Whether the country stands in `list`.
+    fn stands_in(self, list: &[Country]) -> (stands: bool)
+        ensures
+            stands == list@.contains(self),
+    {
+        let mut at = 0;
+        while at < list.len()
+            invariant
+                at <= list@.len(),
+                forall|k: int| 0 <= k < at ==> list@[k] != self,
+            decreases list@.len() - at,
+        {
+            if self.is(list[at]) {
+                return true;
+            }
+            at += 1;
+        }
+        false
+    }
+}
+
+impl Other {
+    /// Whether the account has its exit in `country` now.
+    fn is_now_in(self, country: Country) -> (is_in: bool)
+        ensures
+            is_in == (self.now && self.country == Some(country)),
+    {
+        match self.country {
+            Some(known) => self.now && known.is(country),
+            None => false,
+        }
+    }
+}
+
+/// Whether another account has `at` now, or with `now` off, had it before.
+fn listed(others: &[Other], at: Endpoint, now: bool) -> (listed: bool)
+    ensures
+        listed == if now {
+            spec_taken(others@, at)
+        } else {
+            spec_had(others@, at)
+        },
+{
+    let mut k = 0;
+    while k < others.len()
+        invariant
+            k <= others@.len(),
+            forall|j: int|
+                0 <= j < k ==> !((#[trigger] others@[j]).now == now && others@[j].at == at),
+        decreases others@.len() - k,
+    {
+        if others[k].now == now && others[k].at.is(at) {
+            return true;
+        }
+        k += 1;
+    }
+    false
+}
+
+/// VX-5. Whether `country` is known, and no other account has its exit there
+/// now.
+fn apart(others: &[Other], country: Option<Country>) -> (apart: bool)
+    ensures
+        apart == spec_apart(others@, country),
+{
+    let Some(known) = country else {
+        return false;
+    };
+    let mut k = 0;
+    while k < others.len()
+        invariant
+            k <= others@.len(),
+            country == Some(known),
+            forall|j: int|
+                0 <= j < k && (#[trigger] others@[j]).now ==> others@[j].country != country,
+        decreases others@.len() - k,
+    {
+        if others[k].is_now_in(known) {
+            return false;
+        }
+        k += 1;
+    }
+    true
+}
+
+/// VX-3. Whether the rules allow an exit in `country`.
+fn allows(rules: &Rules, country: Option<Country>) -> (allows: bool)
+    ensures
+        allows == spec_allows(*rules, country),
+{
+    match (rules, country) {
+        (Rules::Unread, _) => false,
+        (Rules::Read { only, never, .. }, Some(known)) => {
+            (only.is_empty() || known.stands_in(only.as_slice())) && !known.stands_in(
+                never.as_slice(),
+            )
+        },
+        (Rules::Read { only, never, .. }, None) => only.is_empty() && never.is_empty(),
+    }
+}
+
+/// VX-8. Whether a permit is one for a third party by a proxy.
+fn by_proxy(facts: PermitFacts) -> (by_proxy: bool)
+    ensures
+        by_proxy == spec_by_proxy(facts),
+{
+    matches!(
+        (facts.policy, facts.dest, facts.route, facts.transport),
+        (NetworkPolicy::Proxy, Destination::ThirdParty, Route::UserProxy, Transport::Tcp)
+    )
+}
+
+/// The least cost of the entries that fit, and how many cost that.
+struct Least {
+    cost: u8,
+    count: u64,
+}
+
+/// What [`draw`] is asked, without the seed: [`Ask`] as the code holds it.
+struct Question<'a> {
+    list: ExitList,
+    entries: &'a [Exit],
+    own: Option<Endpoint>,
+    others: &'a [Other],
+    rules: &'a Rules,
+}
+
+impl View for Question<'_> {
+    type V = Ask;
+
+    closed spec fn view(&self) -> Ask {
+        Ask {
+            list: self.list,
+            entries: self.entries@,
+            own: self.own,
+            others: self.others@,
+            rules: *self.rules,
+        }
+    }
+}
+
+impl Question<'_> {
+    /// VX-3. Whether the entry `i` may be drawn at all.
+    fn fits(&self, i: usize) -> (fits: bool)
+        requires
+            i < self@.entries.len(),
+        ensures
+            fits == self@.fits(i as int),
+    {
+        let exit = self.entries[i];
+        let has_it = match self.own {
+            Some(own) => own.is(exit.at),
+            None => false,
+        };
+        exit.up && belongs(self.list, exit.at) && allows(self.rules, exit.country) && !has_it
+            && !listed(self.others, exit.at, true)
+    }
+
+    /// VX-5. What speaks against the entry `i`.
+    fn cost(&self, i: usize) -> (cost: u8)
+        requires
+            i < self@.entries.len(),
+        ensures
+            cost == self@.cost(i as int),
+    {
+        let exit = self.entries[i];
+        let had = listed(self.others, exit.at, false);
+        let different = matches!(self.rules, Rules::Read { different: true, .. });
+        let near = different && !apart(self.others, exit.country);
+        match (had, near) {
+            (false, false) => 0,
+            (false, true) => 1,
+            (true, false) => 2,
+            (true, true) => 3,
+        }
+    }
+
+    /// VX-5. The least cost of the entries that fit and how many of them cost
+    /// that, or nothing where none fits.
+    fn least(&self) -> (least: Option<Least>)
+        ensures
+            match least {
+                Some(Least { cost, count }) => {
+                    &&& count > 0
+                    &&& count == self@.best_before(self@.entries.len() as int)
+                    &&& self@.best_cost(cost as int)
+                },
+                None => forall|i: int| !#[trigger] self@.fits(i),
+            },
+    {
+        let mut least: Option<Least> = None;
+        let mut i = 0;
+        while i < self.entries.len()
+            invariant
+                i <= self@.entries.len(),
+                match least {
+                    Some(Least { cost, count }) => {
+                        &&& 0 < count <= i
+                        &&& count == self@.costing_before(cost as int, i as int)
+                        &&& forall|j: int|
+                            j < i && #[trigger] self@.fits(j) ==> cost <= self@.cost(j)
+                    },
+                    None => forall|j: int| j < i ==> !#[trigger] self@.fits(j),
+                },
+            decreases self@.entries.len() - i,
+        {
+            if self.fits(i) {
+                let cost = self.cost(i);
+                least =
+                match least {
+                    Some(least) if least.cost < cost => Some(least),
+                    Some(least) if least.cost == cost => Some(
+                        Least { cost, count: least.count + 1 },
+                    ),
+                    _ => {
+                        proof {
+                            self@.lemma_none_costs_less(cost as int, i as int);
+                        }
+                        Some(Least { cost, count: 1 })
+                    },
+                };
+            }
+            i += 1;
+        }
+        proof {
+            if let Some(Least { cost, .. }) = least {
+                self@.lemma_best_by_cost(cost as int, i as int);
+            }
+        }
+        least
+    }
+
+    /// VX-6. Of the entries that fit and cost `cost`, the one that `skip`
+    /// others stand before.
+    fn nth(&self, cost: u8, skip: u64) -> (nth: Option<usize>)
+        requires
+            self@.best_cost(cost as int),
+            skip < self@.best_before(self@.entries.len() as int),
+        ensures
+            nth matches Some(i) && self@.best(i as int) && self@.best_before(i as int) == skip,
+    {
+        let mut left = skip;
+        let mut i = 0;
+        while i < self.entries.len()
+            invariant
+                i <= self@.entries.len(),
+                self@.best_cost(cost as int),
+                left + self@.best_before(i as int) == skip,
+                skip < self@.best_before(self@.entries.len() as int),
+            decreases self@.entries.len() - i,
+        {
+            if self.fits(i) && self.cost(i) == cost {
+                if left == 0 {
+                    return Some(i);
+                }
+                left -= 1;
+            }
+            i += 1;
+        }
+        // Never reached: more than `skip` of the best were counted.
         None
+    }
+}
+
+impl Ask {
+    /// Whether `cost` is that of the best.
+    spec fn best_cost(self, cost: int) -> bool {
+        forall|i: int| #[trigger] self.best(i) <==> self.fits(i) && self.cost(i) == cost
+    }
+
+    /// How many of the entries before the entry `n` fit and cost `cost`.
+    spec fn costing_before(self, cost: int, n: int) -> int
+        decreases n,
+    {
+        if n <= 0 {
+            0
+        } else {
+            self.costing_before(cost, n - 1) + (if self.fits(n - 1) && self.cost(n - 1) == cost {
+                1int
+            } else {
+                0
+            })
+        }
+    }
+
+    /// None of the entries before the entry `n` costs `cost` where all that fit
+    /// cost more.
+    proof fn lemma_none_costs_less(self, cost: int, n: int)
+        requires
+            forall|j: int| j < n && #[trigger] self.fits(j) ==> cost < self.cost(j),
+        ensures
+            self.costing_before(cost, n) == 0,
+        decreases n,
+    {
+        if n > 0 {
+            self.lemma_none_costs_less(cost, n - 1);
+        }
+    }
+
+    /// One of the entries before the entry `n` costs `cost` where their number
+    /// is not 0.
+    proof fn lemma_one_costs(self, cost: int, n: int) -> (i: int)
+        requires
+            self.costing_before(cost, n) > 0,
+        ensures
+            self.fits(i),
+            self.cost(i) == cost,
+        decreases n,
+    {
+        if self.fits(n - 1) && self.cost(n - 1) == cost {
+            n - 1
+        } else {
+            self.lemma_one_costs(cost, n - 1)
+        }
+    }
+
+    /// The best are those that fit and cost `cost`, where one does and none
+    /// costs less; so the two counts are one.
+    proof fn lemma_best_by_cost(self, cost: int, n: int)
+        requires
+            n == self.entries.len(),
+            self.costing_before(cost, n) > 0,
+            forall|j: int| j < n && #[trigger] self.fits(j) ==> cost <= self.cost(j),
+        ensures
+            self.best_cost(cost),
+            self.best_before(n) == self.costing_before(cost, n),
+    {
+        self.lemma_one_costs(cost, n);
+        self.lemma_counts_are_one(cost, n);
+    }
+
+    /// Where the best are those that fit and cost `cost`, both are counted
+    /// alike.
+    proof fn lemma_counts_are_one(self, cost: int, n: int)
+        requires
+            self.best_cost(cost),
+        ensures
+            self.best_before(n) == self.costing_before(cost, n),
+        decreases n,
+    {
+        if n > 0 {
+            self.lemma_counts_are_one(cost, n - 1);
+        }
+    }
+
+    /// The count of the best never falls, and grows by one at each of them.
+    proof fn lemma_best_grows(self, i: int, n: int)
+        requires
+            0 <= i <= n,
+        ensures
+            0 <= self.best_before(i) <= self.best_before(n),
+            i < n && self.best(i) ==> self.best_before(i) < self.best_before(n),
+        decreases n,
+    {
+        if i < n {
+            self.lemma_best_grows(i, n - 1);
+        } else if n > 0 {
+            self.lemma_best_grows(n - 1, n - 1);
+        }
     }
 }
 
@@ -338,9 +741,17 @@ pub fn belongs(list: ExitList, at: Endpoint) -> (belongs: bool)
     ensures
         belongs == spec_belongs(list, at),
 {
-    // The stub of the frozen spec.
-    let _ = (list, at);
-    false
+    // The first two octets of the address.
+    let (a, b) = (at.addr / 0x100_0000, at.addr / 0x1_0000 % 0x100);
+    match list {
+        ExitList::Mullvad => at.port == PORT && a == 10 && b == 124,
+        ExitList::Ivpn => at.port == PORT && a == 10 && b == 1 && at.addr != ip(10, 1, 0, 1),
+        ExitList::Own => at.port != 0
+            && matches!(
+            (a, b),
+            (10 | 127, _) | (172, 16..=31) | (192, 168) | (100, 64..=127)
+        ),
+    }
 }
 
 /// VX-2. The proxy of the server the computer is connected to, which answers
@@ -355,9 +766,11 @@ pub fn gateway(list: ExitList) -> (gateway: Option<Endpoint>)
         gateway is None <==> list is Own,
         gateway matches Some(at) ==> !spec_belongs(list, at),
 {
-    // The stub of the frozen spec.
-    let _ = list;
-    None
+    match list {
+        ExitList::Mullvad => Some(Endpoint { addr: ip(10, 64, 0, 1), port: PORT }),
+        ExitList::Ivpn => Some(Endpoint { addr: ip(10, 1, 0, 1), port: PORT }),
+        ExitList::Own => None,
+    }
 }
 
 /// VX-3 to VX-6. The index of the exit that an account gets, or nothing exactly
@@ -401,9 +814,11 @@ pub fn draw(
             0 <= k < others@.len() && (#[trigger] others@[k]).now ==> others@[k].at
                 != entries@[i as int].at,
 {
-    // The stub of the frozen spec.
-    let _ = (list, entries, own, others, rules, seed);
-    None
+    let question = Question { list, entries, own, others, rules };
+    match question.least() {
+        Some(least) => question.nth(least.cost, seed % least.count),
+        None => None,
+    }
 }
 
 /// VX-4. Whether no other account has `at`. The shell asks again, with what the
@@ -415,9 +830,7 @@ pub fn still_free(at: Endpoint, others: &[Other]) -> (free: bool)
             0 <= k < others@.len() && (#[trigger] others@[k]).now ==> others@[k].at.addr != at.addr
                 || others@[k].at.port != at.port,
 {
-    // The stub of the frozen spec.
-    let _ = (at, others);
-    false
+    !listed(others, at, true)
 }
 
 /// VX-7. Whether an account gets another exit without a press for it.
@@ -430,9 +843,7 @@ pub fn changes_itself(setting: ExitChange, from_list: bool, moment: Moment) -> (
         !from_list ==> !changes,
         moment is Otherwise ==> !changes,
 {
-    // The stub of the frozen spec.
-    let _ = (setting, from_list, moment);
-    false
+    from_list && matches!((setting, moment), (ExitChange::WhenConnecting, Moment::Activated))
 }
 
 /// VX-8. The proxy by which `list` is fetched now, or nothing where it is not
@@ -468,9 +879,11 @@ pub fn fetch_route(
         ),
         route is Some && list is Ivpn ==> route == Some(Endpoint { addr: 167_837_697, port: 1080 }),
 {
-    // The stub of the frozen spec.
-    let _ = (setting, pressed, list, permit);
-    None
+    if pressed && matches!(setting, FetchLists::WhenAsked) && by_proxy(permit.facts()) {
+        gateway(list)
+    } else {
+        None
+    }
 }
 
 /// VX-10. What becomes of a list that was fetched or loaded from a file, by the
@@ -487,9 +900,13 @@ pub fn take_list(bytes: u64, entries: u64, usable: u64) -> (intake: Intake)
         entries == 20_001 ==> intake is TooLarge,
         bytes == 0 && entries == 0 && usable == 0 ==> intake is NothingUsable,
 {
-    // The stub of the frozen spec.
-    let _ = (bytes, entries, usable);
-    Intake::TooLarge
+    if bytes > LIST_BYTES || entries > LIST_ENTRIES {
+        Intake::TooLarge
+    } else if usable == 0 {
+        Intake::NothingUsable
+    } else {
+        Intake::Taken
+    }
 }
 
 /// VX-1 in octets: what each list may hold, for every address `a.b.c.d`.
@@ -585,6 +1002,8 @@ proof fn lemma_vx3_in_values(none: Vec<Country>, sweden: Vec<Country>, swiss: Ve
             &&& (Ask { others: seq![spec_example_other(1, None, false)], ..ask }).fits(0)
         }),
 {
+    assert(sweden@[0] == spec_se()->Some_0);
+    assert(seq![spec_example_other(1, None, true)][0].now);
 }
 
 /// VX-4 between two accounts: what one got, no other gets while the one has
@@ -659,6 +1078,30 @@ proof fn lemma_vx5_in_values(none: Vec<Country>)
             &&& !off.best(0) && off.best(1) && off.best(2) && off.best(3)
         }),
 {
+    let apart = Rules::Read { only: none, never: none, different: true };
+    let alike = Rules::Read { only: none, never: none, different: false };
+    let (had, sweden, nowhere, swiss) = (
+        spec_example(1, spec_ch()),
+        spec_example(2, spec_se()),
+        spec_example(3, None),
+        spec_example(4, spec_ch()),
+    );
+    let others = seq![
+        spec_example_other(9, spec_se(), true),
+        spec_example_other(1, spec_ch(), false),
+    ];
+    let ask = Ask {
+        list: ExitList::Mullvad,
+        entries: seq![had, sweden, nowhere, swiss],
+        own: None,
+        others,
+        rules: apart,
+    };
+    let fewer = Ask { entries: seq![had, sweden, nowhere], ..ask };
+    let off = Ask { rules: alike, ..ask };
+    assert(ask.fits(3));
+    assert(fewer.fits(1));
+    assert(off.fits(1));
 }
 
 /// VX-6. Each of the best can be drawn: the answer is its own for as many of
@@ -679,6 +1122,31 @@ pub proof fn lemma_vx6_each_can_be_drawn(ask: Ask, i: int, round: int)
         forall|seed: u64, other: Option<int>|
             ask.answer(seed, Some(i)) && #[trigger] ask.answer(seed, other) ==> other == Some(i),
 {
+    let count = ask.best_before(ask.entries.len() as int);
+    let place = ask.best_before(i);
+    ask.lemma_best_grows(i, ask.entries.len() as int);
+    let seed = (round * count + place) as u64;
+    assert(round * count <= round * count + place < (round + 1) * count) by (nonlinear_arith)
+        requires
+            0 <= place < count,
+    ;
+    assert((round * count + place) % count == place) by {
+        vstd::arithmetic::div_mod::lemma_mod_multiples_vanish(round, place, count);
+        vstd::arithmetic::div_mod::lemma_small_mod(place as nat, count as nat);
+    }
+    assert(ask.answer(seed, Some(i)));
+    assert forall|seed: u64, other: Option<int>|
+        ask.answer(seed, Some(i)) && #[trigger] ask.answer(seed, other) implies other == Some(
+        i,
+    ) by {
+        if let Some(j) = other {
+            if i < j {
+                ask.lemma_best_grows(i, j);
+            } else if j < i {
+                ask.lemma_best_grows(j, i);
+            }
+        }
+    }
 }
 
 /// VX-6 in values: of three entries alike, of which another account has the
@@ -708,6 +1176,21 @@ proof fn lemma_vx6_in_values(none: Vec<Country>)
             &&& !ask.answer(0, None)
         }),
 {
+    let ask = Ask {
+        list: ExitList::Mullvad,
+        entries: seq![
+            spec_example(1, None),
+            spec_example(2, None),
+            spec_example(3, None),
+            spec_example(2, spec_se()),
+        ],
+        own: None,
+        others: seq![spec_example_other(2, None, true)],
+        rules: Rules::Read { only: none, never: none, different: false },
+    };
+    assert(ask.others[0].now);
+    assert(ask.fits(0));
+    reveal_with_fuel(Ask::best_before, 5);
 }
 
 } // verus!
