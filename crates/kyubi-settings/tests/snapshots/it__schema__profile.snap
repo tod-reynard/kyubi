@@ -3697,22 +3697,22 @@ expression: s
       }
     },
     "writing.composer.send_key": {
-      "description": "The key that sends the message you are writing.",
+      "description": "The key that sends what you are writing in a room or a thread.\nShift+Enter always starts a new line.",
       "type": "string",
       "enum": [
         "enter",
         "ctrl-enter"
       ],
       "enumDescriptions": [
-        "Enter sends; Shift+Enter starts a new line.",
-        "Ctrl+Enter sends; Enter starts a new line."
+        "Enter sends, and so does Ctrl+Enter, or Cmd+Enter on macOS.",
+        "Ctrl+Enter sends, or Cmd+Enter on macOS. Enter starts a new line."
       ],
       "markdownEnumDescriptions": [
-        "Enter sends; Shift+Enter starts a new line.",
-        "Ctrl+Enter sends; Enter starts a new line."
+        "Enter sends, and so does Ctrl+Enter, or Cmd+Enter on macOS.",
+        "Ctrl+Enter sends, or Cmd+Enter on macOS. Enter starts a new line."
       ],
-      "title": "Send key",
-      "markdownDescription": "The key that sends the message you are writing.",
+      "title": "Key that sends a message",
+      "markdownDescription": "The key that sends what you are writing in a room or a thread.\nShift+Enter always starts a new line.",
       "default": "enter",
       "x-kyubi-max-scope": "room",
       "x-kyubi-merge": "replace",
@@ -11498,22 +11498,22 @@ expression: s
           }
         },
         "composer.send_key": {
-          "description": "The key that sends the message you are writing.",
+          "description": "The key that sends what you are writing in a room or a thread.\nShift+Enter always starts a new line.",
           "type": "string",
           "enum": [
             "enter",
             "ctrl-enter"
           ],
           "enumDescriptions": [
-            "Enter sends; Shift+Enter starts a new line.",
-            "Ctrl+Enter sends; Enter starts a new line."
+            "Enter sends, and so does Ctrl+Enter, or Cmd+Enter on macOS.",
+            "Ctrl+Enter sends, or Cmd+Enter on macOS. Enter starts a new line."
           ],
           "markdownEnumDescriptions": [
-            "Enter sends; Shift+Enter starts a new line.",
-            "Ctrl+Enter sends; Enter starts a new line."
+            "Enter sends, and so does Ctrl+Enter, or Cmd+Enter on macOS.",
+            "Ctrl+Enter sends, or Cmd+Enter on macOS. Enter starts a new line."
           ],
-          "title": "Send key",
-          "markdownDescription": "The key that sends the message you are writing.",
+          "title": "Key that sends a message",
+          "markdownDescription": "The key that sends what you are writing in a room or a thread.\nShift+Enter always starts a new line.",
           "default": "enter",
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "replace",
@@ -11819,22 +11819,22 @@ expression: s
               }
             },
             "send_key": {
-              "description": "The key that sends the message you are writing.",
+              "description": "The key that sends what you are writing in a room or a thread.\nShift+Enter always starts a new line.",
               "type": "string",
               "enum": [
                 "enter",
                 "ctrl-enter"
               ],
               "enumDescriptions": [
-                "Enter sends; Shift+Enter starts a new line.",
-                "Ctrl+Enter sends; Enter starts a new line."
+                "Enter sends, and so does Ctrl+Enter, or Cmd+Enter on macOS.",
+                "Ctrl+Enter sends, or Cmd+Enter on macOS. Enter starts a new line."
               ],
               "markdownEnumDescriptions": [
-                "Enter sends; Shift+Enter starts a new line.",
-                "Ctrl+Enter sends; Enter starts a new line."
+                "Enter sends, and so does Ctrl+Enter, or Cmd+Enter on macOS.",
+                "Ctrl+Enter sends, or Cmd+Enter on macOS. Enter starts a new line."
               ],
-              "title": "Send key",
-              "markdownDescription": "The key that sends the message you are writing.",
+              "title": "Key that sends a message",
+              "markdownDescription": "The key that sends what you are writing in a room or a thread.\nShift+Enter always starts a new line.",
               "default": "enter",
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
@@ -13189,22 +13189,22 @@ expression: s
           }
         },
         "writing.composer.send_key": {
-          "description": "The key that sends the message you are writing.",
+          "description": "The key that sends what you are writing in a room or a thread.\nShift+Enter always starts a new line.",
           "type": "string",
           "enum": [
             "enter",
             "ctrl-enter"
           ],
           "enumDescriptions": [
-            "Enter sends; Shift+Enter starts a new line.",
-            "Ctrl+Enter sends; Enter starts a new line."
+            "Enter sends, and so does Ctrl+Enter, or Cmd+Enter on macOS.",
+            "Ctrl+Enter sends, or Cmd+Enter on macOS. Enter starts a new line."
           ],
           "markdownEnumDescriptions": [
-            "Enter sends; Shift+Enter starts a new line.",
-            "Ctrl+Enter sends; Enter starts a new line."
+            "Enter sends, and so does Ctrl+Enter, or Cmd+Enter on macOS.",
+            "Ctrl+Enter sends, or Cmd+Enter on macOS. Enter starts a new line."
           ],
-          "title": "Send key",
-          "markdownDescription": "The key that sends the message you are writing.",
+          "title": "Key that sends a message",
+          "markdownDescription": "The key that sends what you are writing in a room or a thread.\nShift+Enter always starts a new line.",
           "default": "enter",
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "replace",
@@ -15547,22 +15547,22 @@ expression: s
               }
             },
             "composer.send_key": {
-              "description": "The key that sends the message you are writing.",
+              "description": "The key that sends what you are writing in a room or a thread.\nShift+Enter always starts a new line.",
               "type": "string",
               "enum": [
                 "enter",
                 "ctrl-enter"
               ],
               "enumDescriptions": [
-                "Enter sends; Shift+Enter starts a new line.",
-                "Ctrl+Enter sends; Enter starts a new line."
+                "Enter sends, and so does Ctrl+Enter, or Cmd+Enter on macOS.",
+                "Ctrl+Enter sends, or Cmd+Enter on macOS. Enter starts a new line."
               ],
               "markdownEnumDescriptions": [
-                "Enter sends; Shift+Enter starts a new line.",
-                "Ctrl+Enter sends; Enter starts a new line."
+                "Enter sends, and so does Ctrl+Enter, or Cmd+Enter on macOS.",
+                "Ctrl+Enter sends, or Cmd+Enter on macOS. Enter starts a new line."
               ],
-              "title": "Send key",
-              "markdownDescription": "The key that sends the message you are writing.",
+              "title": "Key that sends a message",
+              "markdownDescription": "The key that sends what you are writing in a room or a thread.\nShift+Enter always starts a new line.",
               "default": "enter",
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
@@ -15799,22 +15799,22 @@ expression: s
                   }
                 },
                 "send_key": {
-                  "description": "The key that sends the message you are writing.",
+                  "description": "The key that sends what you are writing in a room or a thread.\nShift+Enter always starts a new line.",
                   "type": "string",
                   "enum": [
                     "enter",
                     "ctrl-enter"
                   ],
                   "enumDescriptions": [
-                    "Enter sends; Shift+Enter starts a new line.",
-                    "Ctrl+Enter sends; Enter starts a new line."
+                    "Enter sends, and so does Ctrl+Enter, or Cmd+Enter on macOS.",
+                    "Ctrl+Enter sends, or Cmd+Enter on macOS. Enter starts a new line."
                   ],
                   "markdownEnumDescriptions": [
-                    "Enter sends; Shift+Enter starts a new line.",
-                    "Ctrl+Enter sends; Enter starts a new line."
+                    "Enter sends, and so does Ctrl+Enter, or Cmd+Enter on macOS.",
+                    "Ctrl+Enter sends, or Cmd+Enter on macOS. Enter starts a new line."
                   ],
-                  "title": "Send key",
-                  "markdownDescription": "The key that sends the message you are writing.",
+                  "title": "Key that sends a message",
+                  "markdownDescription": "The key that sends what you are writing in a room or a thread.\nShift+Enter always starts a new line.",
                   "default": "enter",
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "replace",
