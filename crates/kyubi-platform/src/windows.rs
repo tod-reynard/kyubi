@@ -247,24 +247,88 @@ pub(crate) fn high_contrast() -> Option<bool> {
 /// colour, the animation effects and the text size. A transparency setting
 /// that cannot be read counts as off.
 pub(crate) fn window_looks() -> crate::WindowLooks {
-    use windows::UI::ViewManagement::{UIColorType, UISettings};
+    use windows::UI::ViewManagement::{UIColorType as C, UISettings};
+
+    /// The accent colour's three lighter and three darker shades, as a theme
+    /// file calls them.
+    const SHADES: [(&str, C); 6] = [
+        ("accent-light-1", C::AccentLight1),
+        ("accent-light-2", C::AccentLight2),
+        ("accent-light-3", C::AccentLight3),
+        ("accent-dark-1", C::AccentDark1),
+        ("accent-dark-2", C::AccentDark2),
+        ("accent-dark-3", C::AccentDark3),
+    ];
 
     let build = build_number().unwrap_or(0);
     let settings = UISettings::new();
     let settings = settings.as_ref().ok();
     let transparency = settings.and_then(|s| s.AdvancedEffectsEnabled().ok());
-    let accent = settings.and_then(|s| s.GetColorValue(UIColorType::Accent).ok());
+    let colour = |of: C| {
+        let colour = settings.and_then(|s| s.GetColorValue(of).ok())?;
+        Some([colour.R, colour.G, colour.B])
+    };
+    let contrast_theme = high_contrast() == Some(true);
+    let colours: Vec<crate::SystemColour> = if contrast_theme {
+        contrast_colours().to_vec()
+    } else {
+        let shades = SHADES.iter().filter_map(|(role, of)| {
+            Some(crate::SystemColour {
+                role,
+                colour: colour(*of)?,
+                percent: 100,
+            })
+        });
+        shades.collect()
+    };
     let animations = settings.and_then(|s| s.AnimationsEnabled().ok());
     let text = settings.and_then(|s| s.TextScaleFactor().ok());
     crate::WindowLooks {
         transparency: Some(transparency.unwrap_or(false)),
-        wallpaper: build >= 22621,
+        mica: build >= 22621,
         blur: build >= 17763,
-        accent: accent.map(|c| [c.R, c.G, c.B]),
+        accent: colour(C::Accent),
+        colours: [colours.clone(), colours],
+        contrast_theme,
         less_motion: animations.map(|on| !on),
         without_colour: None,
         text_size: text,
     }
+}
+
+/// The eight colours of the contrast theme in use, each for what Windows
+/// says to draw in it
+/// (<https://learn.microsoft.com/en-us/windows/apps/design/accessibility/high-contrast-themes>),
+/// and for the outlines, which it has in the colour of text.
+#[expect(unsafe_code, reason = "Win32 system colours (D35, D1222)")]
+fn contrast_colours() -> [crate::SystemColour; 11] {
+    use windows::Win32::Graphics::Gdi::{
+        COLOR_BTNFACE, COLOR_BTNTEXT, COLOR_GRAYTEXT, COLOR_HIGHLIGHT, COLOR_HIGHLIGHTTEXT,
+        COLOR_HOTLIGHT, COLOR_WINDOW, COLOR_WINDOWTEXT, GetSysColor,
+    };
+
+    [
+        ("window", COLOR_WINDOW),
+        ("surface", COLOR_WINDOW),
+        ("text", COLOR_WINDOWTEXT),
+        ("border", COLOR_WINDOWTEXT),
+        ("divider", COLOR_WINDOWTEXT),
+        ("text-disabled", COLOR_GRAYTEXT),
+        ("link", COLOR_HOTLIGHT),
+        ("highlight", COLOR_HIGHLIGHT),
+        ("on-highlight", COLOR_HIGHLIGHTTEXT),
+        ("button", COLOR_BTNFACE),
+        ("on-button", COLOR_BTNTEXT),
+    ]
+    .map(|(role, of)| {
+        // SAFETY: the call takes an index and gives a number.
+        let [red, green, blue, _] = unsafe { GetSysColor(of) }.to_le_bytes();
+        crate::SystemColour {
+            role,
+            colour: [red, green, blue],
+            percent: 100,
+        }
+    })
 }
 
 /// Whether this build of Windows has `DWMWA_SYSTEMBACKDROP_TYPE`.
@@ -284,9 +348,9 @@ const TALL: i32 = 20_000;
 pub(crate) fn draw_behind(window: isize, what: crate::Backdrop, dark: bool) -> io::Result<()> {
     use windows::Win32::Foundation::HWND;
     use windows::Win32::Graphics::Dwm::{
-        DWMSBT_MAINWINDOW, DWMSBT_NONE, DWMSBT_TRANSIENTWINDOW, DWMWA_SYSTEMBACKDROP_TYPE,
-        DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWINDOWATTRIBUTE, DwmExtendFrameIntoClientArea,
-        DwmSetWindowAttribute,
+        DWMSBT_MAINWINDOW, DWMSBT_NONE, DWMSBT_TABBEDWINDOW, DWMSBT_TRANSIENTWINDOW,
+        DWMWA_SYSTEMBACKDROP_TYPE, DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWINDOWATTRIBUTE,
+        DwmExtendFrameIntoClientArea, DwmSetWindowAttribute,
     };
     use windows::Win32::UI::Controls::MARGINS;
 
@@ -296,7 +360,8 @@ pub(crate) fn draw_behind(window: isize, what: crate::Backdrop, dark: bool) -> i
     let window = HWND(std::ptr::without_provenance_mut(window.cast_unsigned()));
     let (kind, height) = match what {
         crate::Backdrop::Nothing => (DWMSBT_NONE, 0),
-        crate::Backdrop::Wallpaper => (DWMSBT_MAINWINDOW, TALL),
+        crate::Backdrop::Mica => (DWMSBT_MAINWINDOW, TALL),
+        crate::Backdrop::MicaAlt => (DWMSBT_TABBEDWINDOW, TALL),
         crate::Backdrop::Blur => (DWMSBT_TRANSIENTWINDOW, TALL),
     };
     let margins = MARGINS {

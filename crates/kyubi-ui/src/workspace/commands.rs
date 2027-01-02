@@ -600,6 +600,7 @@ impl Workspace {
             &["person::SelectNextDevice", "person::SelectPreviousDevice"],
         );
         needs(person.blocks, &["person::BlockDevice"]);
+        needs(person.blocks_all, &["person::BlockPerson"]);
         needs(person.asks_all, &["person::BlockForAll"]);
         needs(person.asks_others, &["person::BlockForOthers"]);
         needs(self.mutual_selected(), &["person::OpenRoom"]);
@@ -686,6 +687,7 @@ impl Workspace {
         let (told, about_one) = self.identity_told();
         needs(told, &["timeline::AcceptIdentity"]);
         needs(about_one, &["timeline::VerifyIdentity"]);
+        needs(self.identity_blocks(), &["timeline::BlockIdentity"]);
         needs(self.source_to_copy().is_some(), &["timeline::CopySource"]);
         let (redacted, others) = self.redaction_offered();
         needs(redacted, &["source::ToggleRealText"]);

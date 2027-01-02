@@ -59,6 +59,8 @@ mod theme;
 mod theme_font;
 #[path = "../theme_picture.rs"]
 mod theme_picture;
+#[path = "../theme_system.rs"]
+mod theme_system;
 #[path = "../unread.rs"]
 mod unread;
 #[path = "../unread_any_value.rs"]

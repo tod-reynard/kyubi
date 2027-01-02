@@ -596,7 +596,7 @@ impl Workspace {
         cx: &mut Context<'_, Self>,
     ) {
         if !space {
-            return self.show_room(account, room, window, cx);
+            return self.show_room_later(account, room, window, cx);
         }
         if self.nav.account != account {
             self.browse_account(account, cx);

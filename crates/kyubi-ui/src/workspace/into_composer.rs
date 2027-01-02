@@ -28,6 +28,7 @@ use kyubi_core::composer::{TypedInto, TypedOutside, Writes, typed_into};
 use kyubi_core::layout::{PanelId, Region};
 use kyubi_settings::groups::KeymapPreset;
 
+use super::paste_check::held;
 use super::{PanelKind, Step, Workspace};
 
 impl Workspace {
@@ -136,13 +137,45 @@ impl Workspace {
     /// `composer::Paste`: pastes into the composer of the room or thread in
     /// view. The field's own paste does it, with the question a paste as
     /// another account asks (D351). It is asked for by name, so it does so in
-    /// every preset.
-    pub(super) fn paste_into_composer(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+    /// every preset. `plain` leaves the formatting out.
+    pub(super) fn paste_into_composer(
+        &mut self,
+        plain: bool,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
         if self.goes_into(true, false).0 == TypedInto::Nowhere {
             return self.refuse("Refused: no message field is in view", cx);
         }
         if self.focus_for_text(true, false, window, cx).is_some() {
-            window.dispatch_action(Box::new(input::Paste), cx);
+            self.field_paste(plain, window, cx);
+        }
+    }
+
+    /// `composer::PastePlain`: the same with the clipboard's plain text, or
+    /// into the field that has the keys (D1331).
+    pub(super) fn paste_plain(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if held(cx).is_none_or(|text| text.is_empty()) {
+            self.refuse("Refused: the clipboard holds no text", cx);
+        } else if window.context_stack().iter().any(|c| c.contains("Input")) {
+            self.field_paste(true, window, cx);
+        } else {
+            self.paste_into_composer(true, window, cx);
+        }
+    }
+
+    /// Has the field with the keys paste, `plain` or as its panel does.
+    pub(super) fn field_paste(
+        &mut self,
+        plain: bool,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        window.dispatch_action(Box::new(input::Paste), cx);
+        if plain {
+            self.plain_paste = true;
+            // Runs once the field has handled the action.
+            cx.defer_in(window, |this, _, _| this.plain_paste = false);
         }
     }
 
