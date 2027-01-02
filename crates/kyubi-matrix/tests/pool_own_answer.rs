@@ -438,7 +438,7 @@ fn a_key_reads_its_own_accounts_rows_again() {
     }
 }
 
-/// D114: a permit "only while `key_pool.enabled` is on for the account's
+/// D114: a permit "only while `security.key_pool.enabled` is on for the account's
 /// profile, another account of that profile is registered, and the account's
 /// room-key stream is live". Registered, "signed in or not".
 #[test]

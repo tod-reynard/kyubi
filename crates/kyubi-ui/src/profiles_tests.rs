@@ -49,7 +49,7 @@ impl Name {
     }
 }
 
-/// `application.start_profile`.
+/// `general.start.profile`.
 #[derive(Clone, Copy, Debug)]
 enum Setting {
     Last,

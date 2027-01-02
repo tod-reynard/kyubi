@@ -680,7 +680,7 @@ pub proof fn lemma_sr23_other_settings_stay(
     lemma_steps_around(before, q, after, key, meta, facts);
 }
 
-/// SR-23, in values: `network.require_tor`, a `tighten-only` boolean whose
+/// SR-23, in values: `network.tor.required`, a `tighten-only` boolean whose
 /// safe value is `true` and whose default is `false`. The application's file
 /// says `false`. A profile file that could not be read gives `true`, where
 /// leaving it out gave `false`; the profile saying `false`, read above a

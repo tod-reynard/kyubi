@@ -58,7 +58,7 @@ pub(super) struct Asked {
     replies: Vec<(RowKey, bool)>,
     /// Whether each notifies the person it answers (D695).
     pub(super) notify: Vec<bool>,
-    /// Whether `composer.confirm_send` asks.
+    /// Whether `writing.composer.confirm_send` asks.
     pub(super) asks: bool,
     /// The row another account's keys decrypted.
     pooled: Option<RowKey>,
@@ -596,7 +596,7 @@ fn a_closing_window_stores_its_drafts(cx: &mut TestAppContext) {
     assert_eq!(answers, 1, "a write that was begun is waited for");
 }
 
-/// A reply that waits for `composer.confirm_send` keeps its target, stored
+/// A reply that waits for `writing.composer.confirm_send` keeps its target, stored
 /// and in the room's other panels, and no other panel sends it meanwhile.
 #[gpui::test]
 fn a_reply_that_waits_for_the_user_stays_a_reply(cx: &mut TestAppContext) {

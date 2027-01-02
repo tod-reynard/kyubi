@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! A poll send that `composer.confirm_send` asks about: the module carries
+//! A poll send that `writing.composer.confirm_send` asks about: the module carries
 //! the actor's answer to the view host, which holds the send behind its
 //! confirmation, and the confirmation sends it again carrying the user's
 //! confirmation for the panel's account (accounts-and-crypto.md, Never
@@ -38,7 +38,7 @@ use kyubi_matrix::storage::AcctId;
 /// carried a confirmation, and for which account.
 type Seen = Arc<Mutex<Vec<(&'static str, Option<AcctId>)>>>;
 
-/// An actor whose `composer.confirm_send` asks before every send: it
+/// An actor whose `writing.composer.confirm_send` asks before every send: it
 /// answers an unconfirmed send `ConfirmSend` and queues a confirmed one,
 /// as the core's `send_check` does for `always` (SA-6).
 struct Asking {
@@ -360,7 +360,7 @@ fn actions_without_a_row_act_on_the_selection(cx: &mut TestAppContext) {
     );
 }
 
-/// An actor whose `composer.confirm_send` asks before every send, and that
+/// An actor whose `writing.composer.confirm_send` asks before every send, and that
 /// refuses the confirmed one as the core's `may_end` does an end by a user
 /// who may not end the poll.
 struct AskingThenRefusing {

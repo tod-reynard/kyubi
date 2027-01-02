@@ -103,7 +103,7 @@ struct Scene {
 }
 
 impl Scene {
-    /// Registers A and B in one profile, reads `key_pool.enabled` as
+    /// Registers A and B in one profile, reads `security.key_pool.enabled` as
     /// `enabled`, gives B a seat (registered only when `b_registered`;
     /// with a seat when `b_running`), takes A's seat with A's own client,
     /// and opens A's event-focused panel on the old event.
@@ -279,7 +279,7 @@ async fn a_row_first_seen_in_an_event_focused_panel_is_taken_and_asked_for() {
     scene.stop();
 }
 
-/// (e) With `key_pool.enabled` off, A's own client is not read: the row is
+/// (e) With `security.key_pool.enabled` off, A's own client is not read: the row is
 /// taken up from what A's client already holds, keeps no known answer,
 /// and nobody is asked. Turning the pool on reads the row shown before
 /// and asks for it.

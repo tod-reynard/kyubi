@@ -59,7 +59,7 @@ impl Keeping {
         let [change] = changes else {
             panic!("one change");
         };
-        assert_eq!(change.key, "navigator.sort");
+        assert_eq!(change.key, "interface.navigator.sort");
         let mut asked = self.asked.lock().expect("not poisoned");
         asked.push((room, change.value.clone(), done));
     }
@@ -178,7 +178,7 @@ fn report_of(
         })
         .collect();
     let event = AccountEvent::SpaceSettings {
-        key: "navigator.sort".to_owned(),
+        key: "interface.navigator.sort".to_owned(),
         values,
     };
     ws.update(cx, |ws, cx| ws.account_event(index, event, cx));
@@ -377,7 +377,7 @@ fn a_started_account_is_asked_for_its_spaces_orders(cx: &mut TestAppContext) {
     };
     ws.update(cx, |ws, cx| ws.account_started(start, cx));
     let watched = handle.watched.lock().expect("not poisoned");
-    assert_eq!(*watched, ["navigator.sort"]);
+    assert_eq!(*watched, ["interface.navigator.sort"]);
 }
 
 /// Two accounts name their spaces by the same keys: an answer and a report

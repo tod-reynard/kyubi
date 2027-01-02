@@ -56,7 +56,7 @@ pub struct Browser {
     pub shown: bool,
 }
 
-/// The resolved `links.open_with`.
+/// The resolved `general.links.open_with`.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Rule {
     /// Ask each time.
@@ -71,7 +71,7 @@ pub enum Rule {
 
 /// What a link leaves behind when a browser other than Tor Browser opens it;
 /// and what the user agreed that it may leave behind, the resolved
-/// `links.leave_unasked`: `never`, `proxy` or `tor` (D902).
+/// `general.links.leave_unasked`: `never`, `proxy` or `tor` (D902).
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Leaves {
     /// Nothing: the account connects directly, as the browser does.
@@ -90,9 +90,9 @@ pub struct Click {
     pub policy: PanelPolicy,
     /// The browser the system opens links with, if the shell knows which.
     pub system: Option<u64>,
-    /// The resolved `links.open_with` in the panel's room.
+    /// The resolved `general.links.open_with` in the panel's room.
     pub rule: Rule,
-    /// The resolved `links.leave_unasked` in the panel's room: what a link may
+    /// The resolved `general.links.leave_unasked` in the panel's room: what a link may
     /// leave behind without a question. `Nothing` where it cannot be read.
     pub agreed: Leaves,
     /// The browser last used in this profile.
@@ -291,7 +291,7 @@ pub closed spec fn spec_marked(browsers: Seq<Browser>, click: Click) -> Option<T
     }
 }
 
-/// LB-4. What `links.open_with` names, if it is there.
+/// LB-4. What `general.links.open_with` names, if it is there.
 pub closed spec fn spec_named(browsers: Seq<Browser>, click: Click) -> Option<Target> {
     let key = match click.rule {
         Rule::Ask => None,
@@ -426,7 +426,7 @@ pub open spec fn shows(browsers: Seq<Browser>, key: Option<u64>) -> bool {
 }
 
 /// The policy under which a browser connects as the account does: `direct`,
-/// with `network.require_tor` off.
+/// with `network.tor.required` off.
 pub open spec fn like_a_browser(policy: PanelPolicy) -> bool {
     policy == (PanelPolicy::Known { policy: NetworkPolicy::Direct, require_tor: false })
 }
@@ -494,7 +494,7 @@ closed spec fn choose_shown(browsers: Seq<Browser>, key: u64) -> Option<int> {
 /// for a panel whose network policy is `policy`.
 ///
 /// LB-2: Tor under `tor` and `tor-external`, under every policy while
-/// `network.require_tor` is on, and where the policy is not known; else the
+/// `network.tor.required` is on, and where the policy is not known; else the
 /// proxy under `proxy`; else nothing. LB-12: no precondition and no panic.
 pub fn leaves_behind(policy: PanelPolicy) -> (r: Leaves)
     ensures
@@ -531,13 +531,13 @@ pub fn leaves_behind(policy: PanelPolicy) -> (r: Leaves)
 ///   scheme are refused, and a `magnet` link is only copied, under every
 ///   policy.
 /// - LB-3: for `mailto` and `ftp` it always asks.
-/// - LB-4: a web link opens at once exactly when `links.open_with` names a
+/// - LB-4: a web link opens at once exactly when `general.links.open_with` names a
 ///   browser that is there, the address raises no doubt, the user did not ask
 ///   for the panel, and LB-5 allows it. Else it asks.
 /// - LB-5: where a browser leaves Tor or the proxy behind, only Tor Browser
-///   opens unasked, unless `links.leave_unasked` covers what is left behind:
+///   opens unasked, unless `general.links.leave_unasked` covers what is left behind:
 ///   `tor` covers everything, `proxy` the proxy (D902). A policy that is not
-///   known counts as Tor. What `links.open_with` names, and where it was set,
+///   known counts as Tor. What `general.links.open_with` names, and where it was set,
 ///   changes nothing here.
 /// - LB-6: the browser marked in the panel.
 ///
@@ -659,7 +659,7 @@ fn decide_web(browsers: &[Browser], click: Click) -> (r: Decision)
     }
 }
 
-/// LB-4. What `links.open_with` names, if it is there.
+/// LB-4. What `general.links.open_with` names, if it is there.
 fn named(browsers: &[Browser], click: Click) -> (r: Option<Target>)
     ensures
         r == spec_named(browsers@, click),
@@ -963,7 +963,7 @@ pub fn may_open(
 pub fn may_set_for_profile(policy: PanelPolicy) -> (r: bool)
     ensures
         r <==> spec_leaves(policy) is Nothing,
-        // LB-9. Under `direct` alone, and not while `network.require_tor` is
+        // LB-9. Under `direct` alone, and not while `network.tor.required` is
         // on.
         r <==> like_a_browser(policy),
 {
@@ -971,7 +971,7 @@ pub fn may_set_for_profile(policy: PanelPolicy) -> (r: bool)
 }
 
 /// Decides what the user agreed to once they pressed "Don't ask again" in a
-/// panel that warned of `warned`: the `links.leave_unasked` to store. `agreed`
+/// panel that warned of `warned`: the `general.links.leave_unasked` to store. `agreed`
 /// is what it resolves to for the account or room that is set, and `tor`
 /// whether the browser they chose is Tor Browser.
 ///
@@ -1645,7 +1645,7 @@ pub open spec fn plain_click(policy: PanelPolicy) -> Click {
 
 /// LB-4 and LB-5, on the cases of D900 and D902, for a web link and the
 /// browsers of [`example`]: under `direct`, `proxy`, `tor`, `direct` with
-/// `network.require_tor` on, and a policy that is not known.
+/// `network.tor.required` on, and a policy that is not known.
 pub proof fn lemma_lb4_lb5_by_example(link: LinkModel)
     requires
         spec_kind(link) is Web,

@@ -109,8 +109,8 @@ impl AccountHandle for Keeper {
             } => {
                 for change in changes {
                     match change.key.as_str() {
-                        "notifications.level" => told.levels.push((room, change.value)),
-                        "notifications.room_mentions" => {
+                        "notifications.messages.level" => told.levels.push((room, change.value)),
+                        "notifications.messages.room_mentions" => {
                             told.everyone.push((room, change.value));
                         }
                         other => panic!("told to change {other}"),
@@ -622,7 +622,7 @@ fn a_room_says_whether_it_notifies(cx: &mut TestAppContext) {
     );
     assert_eq!(
         setting_selected(&workspace, cx),
-        Some("notifications.quiet_hours")
+        Some("notifications.quiet.hours")
     );
     run(cx, crate::actions::OpenNavigator);
     tell(&workspace, room_muted(Mute::Always), cx);
@@ -771,7 +771,7 @@ fn accounts_are_quiet_apart(cx: &mut TestAppContext) {
         Some(settings_editor::Tab::Account(1))
     );
     let selected = setting_selected(&workspace, cx);
-    assert_eq!(selected, Some("notifications.enabled"));
+    assert_eq!(selected, Some("notifications.messages.enabled"));
 
     let length = None;
     let account = Some(1);
@@ -908,8 +908,11 @@ fn reports(
         draft: None,
         space,
         settings: [
-            ("notifications.level", setting),
-            ("notifications.room_mentions", everyone_setting(None, None)),
+            ("notifications.messages.level", setting),
+            (
+                "notifications.messages.room_mentions",
+                everyone_setting(None, None),
+            ),
         ]
         .into(),
     };
@@ -976,7 +979,7 @@ fn everyone_is(
     let counts = setting.inspection.value.clone();
     report
         .settings
-        .insert("notifications.room_mentions", setting);
+        .insert("notifications.messages.room_mentions", setting);
     put_report(workspace, GENERAL, report, cx);
     let ordinary = counts == json!("message");
     workspace.update(cx, |ws, cx| {
@@ -1088,7 +1091,7 @@ fn the_dialog_says_what_a_room_follows(cx: &mut TestAppContext) {
     );
     assert_eq!(
         setting_selected(&workspace, cx),
-        Some("notifications.level")
+        Some("notifications.messages.level")
     );
     assert_eq!(levels_told(&told), []);
 }
