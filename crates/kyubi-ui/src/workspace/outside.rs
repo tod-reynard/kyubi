@@ -82,7 +82,7 @@ impl Workspace {
                 match outcome {
                     Ok(Ok(LinkTarget::Room { room, event })) if there => {
                         this.status = None;
-                        this.open_room(account, room, OpenKind::Target, window, cx);
+                        this.open_room_later(account, room, OpenKind::Target, window, cx);
                         this.go_to_linked(account, room, event, window, cx);
                     }
                     // The user went elsewhere while the answer was under way.

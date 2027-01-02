@@ -17,6 +17,8 @@ mod font;
 mod icon;
 mod parts;
 mod picture;
+mod platform;
+mod recipe;
 mod save;
 mod schema;
 
@@ -32,6 +34,8 @@ pub(crate) use icon::ICONS_DIR;
 pub use icon::{ThemeIcon, ThemeIcons, read_icon};
 pub use parts::{Given, Part};
 pub use picture::{IMAGES_DIR, MAX_PICTURE_BYTES, NO_PICTURE, PICTURE, read_picture};
+pub use platform::{Overlay, Platform};
+pub use recipe::{Recipe, RecipeError, Role};
 pub use save::{
     Change, NewTheme, SaveError, changed, free_theme_id, names_in_themes, save_theme, set_aside,
 };
@@ -162,10 +166,47 @@ const IDENTITY: &str = "identity";
 /// the value of `appearance.custom.<scheme>`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Scheme {
-    /// The tokens it sets.
+    /// The tokens it sets to a colour.
     pub colours: BTreeMap<Token, Colour>,
+    /// Those whose colour depends on the system's (D1221), none of which is
+    /// among `colours`.
+    pub recipes: BTreeMap<Token, Recipe>,
     /// The anchors of the identity palette (D116), one to [`MAX_IDENTITY`].
     pub identity: Option<Vec<Colour>>,
+}
+
+impl Scheme {
+    /// Whether it says what colour a token has.
+    #[must_use]
+    pub fn sets(&self, token: Token) -> bool {
+        self.colours.contains_key(&token) || self.recipes.contains_key(&token)
+    }
+
+    /// Whether it says nothing.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.colours.is_empty() && self.recipes.is_empty() && self.identity.is_none()
+    }
+
+    /// Leaves a token out.
+    fn take_out(&mut self, token: Token) {
+        self.colours.remove(&token);
+        self.recipes.remove(&token);
+    }
+
+    /// Has a token made so.
+    fn put(&mut self, token: Token, recipe: Recipe) {
+        match recipe {
+            Recipe::Colour(colour) => {
+                self.recipes.remove(&token);
+                self.colours.insert(token, colour);
+            }
+            recipe => {
+                self.colours.remove(&token);
+                self.recipes.insert(token, recipe);
+            }
+        }
+    }
 }
 
 impl Serialize for Scheme {
@@ -174,11 +215,15 @@ impl Serialize for Scheme {
             .colours
             .iter()
             .map(|(token, colour)| (token.name(), Value::String(colour.to_string())));
+        let recipes = self
+            .recipes
+            .iter()
+            .map(|(token, recipe)| (token.name(), Value::String(recipe.to_string())));
         let identity = self.identity.iter().map(|list| {
             let list = list.iter().map(|c| Value::String(c.to_string())).collect();
             (IDENTITY, Value::Array(list))
         });
-        serializer.collect_map(colours.chain(identity))
+        serializer.collect_map(colours.chain(recipes).chain(identity))
     }
 }
 
@@ -186,11 +231,13 @@ impl<'de> Deserialize<'de> for Scheme {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let mut scheme = Self::default();
         for (key, value) in BTreeMap::<String, Value>::deserialize(deserializer)? {
+            let text = |value: &'_ Value| {
+                let text = value.as_str().map(str::to_owned);
+                text.ok_or_else(|| de::Error::custom(format!("{key} wants {WANTED}")))
+            };
             let one = |value: &Value| -> Result<Colour, D::Error> {
-                let text = value
-                    .as_str()
-                    .ok_or_else(|| de::Error::custom(format!("{key} wants {WANTED}")))?;
-                text.parse()
+                text(value)?
+                    .parse()
                     .map_err(|e| de::Error::custom(format!("{key}: {e}")))
             };
             if key == IDENTITY {
@@ -200,7 +247,11 @@ impl<'de> Deserialize<'de> for Scheme {
                     .ok_or_else(|| de::Error::custom(IDENTITY_WANTED))?;
                 scheme.identity = Some(list.iter().map(one).collect::<Result<_, _>>()?);
             } else if let Some(token) = Token::from_name(&key) {
-                scheme.colours.insert(token, one(&value)?);
+                let recipe = text(&value)?.parse();
+                scheme.put(
+                    token,
+                    recipe.map_err(|e| de::Error::custom(format!("{key}: {e}")))?,
+                );
             } else {
                 return Err(de::Error::custom(format!("no colour is called {key}")));
             }
@@ -248,6 +299,9 @@ pub struct Theme {
     pub growth: Growth,
     /// The settings it gives, by their keys (D886).
     pub settings: BTreeMap<&'static str, Value>,
+    /// What it has of its own for some systems, which goes before the rest
+    /// there (D1221).
+    pub platforms: BTreeMap<Platform, Overlay>,
 }
 
 /// What reading a theme file gave.
@@ -304,7 +358,7 @@ pub fn read_theme(text: &str, format: FileFormat) -> ReadTheme {
 
 struct Reader<'a> {
     text: &'a str,
-    palette: BTreeMap<String, Colour>,
+    palette: BTreeMap<String, Recipe>,
     diagnostics: Vec<Diagnostic>,
 }
 
@@ -390,6 +444,7 @@ impl Reader<'_> {
             }
             match entry.key.as_str() {
                 "$schema" | "palette" => {}
+                platform::TABLE => theme.platforms = self.platforms(value),
                 "name" => theme.name = self.words(entry, MAX_NAME),
                 "description" => theme.description = self.words(entry, MAX_DESCRIPTION),
                 "author" => theme.author = self.words(entry, MAX_NAME),
@@ -441,12 +496,12 @@ impl Reader<'_> {
     fn read_palette(&mut self, node: &Node) {
         for entry in self.table(node, "palette") {
             let read = match &entry.value.value {
-                NodeValue::String(text) => text.parse::<Colour>().map_err(|e| e.to_string()),
+                NodeValue::String(text) => text.parse::<Recipe>().map_err(|e| e.to_string()),
                 _ => Err(format!("it wants {WANTED}")),
             };
             match read {
-                Ok(colour) => {
-                    self.palette.insert(entry.key.clone(), colour);
+                Ok(recipe) => {
+                    self.palette.insert(entry.key.clone(), recipe);
                 }
                 Err(why) => {
                     let message = format!("{}: {why}", quoted(&entry.key));
@@ -456,18 +511,13 @@ impl Reader<'_> {
         }
     }
 
-    /// A colour: written out, or the name of one of the palette's.
-    fn colour(&mut self, node: &Node, key: &str) -> Option<Colour> {
+    /// A colour: written out, the name of one of the palette's, or how it is
+    /// made from others.
+    fn recipe(&mut self, node: &Node, key: &str) -> Option<Recipe> {
         let why = match &node.value {
             NodeValue::String(text) => {
-                if let Some(colour) = self.palette.get(text) {
-                    return Some(*colour);
-                }
-                match text.parse::<Colour>() {
-                    Ok(colour) => return Some(colour),
-                    Err(ColourError::NotAColour) => {
-                        format!("{} is neither a colour nor in the palette", quoted(text))
-                    }
+                match Recipe::read(text, &|name| self.palette.get(name).cloned()) {
+                    Ok(recipe) => return Some(recipe),
                     Err(e) => e.to_string(),
                 }
             }
@@ -477,14 +527,24 @@ impl Reader<'_> {
         None
     }
 
+    /// A colour that is the same on every system.
+    fn colour(&mut self, node: &Node, key: &str) -> Option<Colour> {
+        if let Recipe::Colour(colour) = self.recipe(node, key)? {
+            return Some(colour);
+        }
+        let message = format!("{key} can't be a colour of the system's");
+        self.error(node.span.clone(), "colour", &message);
+        None
+    }
+
     fn scheme(&mut self, node: &Node, name: &str) -> Scheme {
         let mut scheme = Scheme::default();
         for entry in self.table(node, name) {
             if entry.key == IDENTITY {
                 scheme.identity = self.identity(&entry.value);
             } else if let Some(token) = Token::from_name(&entry.key) {
-                if let Some(colour) = self.colour(&entry.value, token.name()) {
-                    scheme.colours.insert(token, colour);
+                if let Some(recipe) = self.recipe(&entry.value, token.name()) {
+                    scheme.put(token, recipe);
                 }
             } else {
                 self.unknown(entry, name);

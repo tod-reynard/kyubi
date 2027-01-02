@@ -6,12 +6,14 @@
 //! fetched, how long a frame lasts, and how many play at once (D750, D751).
 //!
 //! Component 145 of [verification.md](../../../docs/verification.md),
-//! properties AM-1 to AM-11. The functions speak of a [`Motion`] in two
+//! properties AM-1 to AM-12. The functions speak of a [`Motion`] in two
 //! senses. [`motion`] says what a picture is to do, and [`file_step`] is told
 //! that. [`press`], [`shows_badge`] and [`shows_pause`] are told what it does
 //! on the screen, which is less while its file has not come, or where the
 //! limits leave it no room.
-use crate::egress::{PREVIEW_AUTO_BYTES, PREVIEW_CLICK_BYTES};
+use crate::media_limits::MediaLimits;
+#[cfg(verus_only)]
+use crate::media_limits::{lemma_bl4_the_defaults_in_values, spec_default_limits};
 use vstd::prelude::*;
 
 verus! {
@@ -159,14 +161,14 @@ pub closed spec fn spec_over(size: Option<u64>, limit: u64) -> bool {
 
 /// AM-10. What is done about the file of a picture that is not at hand: the
 /// first that applies. Nothing unless the picture is to play, is worth trying
-/// and was pressed or looked at for a moment. No file over 64 MiB comes. An
-/// upload that lies in the account's own store is read there. What
-/// `media_loads` holds back, and what is over 8 MiB, waits for a press.
-/// Everything else is fetched.
-pub closed spec fn spec_file_step(facts: FileFacts) -> FileStep {
+/// and was pressed or looked at for a moment. No file over the largest size
+/// comes. An upload that lies in the account's own store is read there. What
+/// `media_loads` holds back, and what is over the size that loads by itself,
+/// waits for a press. Everything else is fetched.
+pub closed spec fn spec_file_step(facts: FileFacts, limits: MediaLimits) -> FileStep {
     if !(facts.motion is Plays) || !facts.tried || !(facts.pressed || facts.rested) {
         FileStep::Nothing
-    } else if spec_over(facts.size, PREVIEW_CLICK_BYTES) {
+    } else if spec_over(facts.size, limits.spec_largest_bytes()) {
         FileStep::TooLarge
     } else if facts.local {
         FileStep::Fetch
@@ -176,7 +178,7 @@ pub closed spec fn spec_file_step(facts: FileFacts) -> FileStep {
         } else {
             FileStep::WaitsForPress
         }
-    } else if spec_over(facts.size, PREVIEW_AUTO_BYTES) && !facts.pressed {
+    } else if spec_over(facts.size, limits.spec_auto_bytes()) && !facts.pressed {
         FileStep::WaitsForPress
     } else {
         FileStep::Fetch
@@ -454,26 +456,26 @@ pub fn shows_badge(facts: MoveFacts, now: Motion, ended: bool) -> (badge: bool)
 /// `always`: that takes a press.
 /// The one file that comes without its leave is an upload of the account's
 /// own, which is read from its store and asks for nothing.
-pub fn file_step(facts: FileFacts) -> (step: FileStep)
+pub fn file_step(facts: FileFacts, limits: &MediaLimits) -> (step: FileStep)
     ensures
-        step == spec_file_step(facts),
+        step == spec_file_step(facts, *limits),
         // Held back, and not pressed: not fetched, whatever else is so.
         !facts.loads && !facts.pressed && !facts.local ==> !(step is Fetch),
-        // Each answer exactly when, in plain numbers.
+        // Each answer exactly when.
         step is Fetch <==> {
             &&& facts.motion is Plays
             &&& facts.tried
             &&& facts.pressed || facts.rested
-            &&& facts.size is None || facts.size->0 <= 67_108_864
+            &&& facts.size is None || facts.size->0 <= limits.spec_largest_bytes()
             &&& facts.local || (facts.loads && (facts.pressed || facts.size is None || facts.size->0
-                <= 8_388_608))
+                <= limits.spec_auto_bytes()))
         },
         step is TooLarge <==> {
             &&& facts.motion is Plays
             &&& facts.tried
             &&& facts.pressed || facts.rested
             &&& facts.size is Some
-            &&& facts.size->0 > 67_108_864
+            &&& facts.size->0 > limits.spec_largest_bytes()
         },
         step is WaitsForPress <==> {
             &&& facts.motion is Plays
@@ -481,8 +483,8 @@ pub fn file_step(facts: FileFacts) -> (step: FileStep)
             &&& facts.rested
             &&& !facts.pressed
             &&& !facts.local
-            &&& facts.size is None || facts.size->0 <= 67_108_864
-            &&& !facts.loads || (facts.size is Some && facts.size->0 > 8_388_608)
+            &&& facts.size is None || facts.size->0 <= limits.spec_largest_bytes()
+            &&& !facts.loads || (facts.size is Some && facts.size->0 > limits.spec_auto_bytes())
         },
         step is Nothing <==> {
             ||| !(facts.motion is Plays)
@@ -492,14 +494,14 @@ pub fn file_step(facts: FileFacts) -> (step: FileStep)
                 &&& facts.pressed
                 &&& !facts.loads
                 &&& !facts.local
-                &&& facts.size is None || facts.size->0 <= 67_108_864
+                &&& facts.size is None || facts.size->0 <= limits.spec_largest_bytes()
             }
         },
 {
     let plays = matches!(facts.motion, Motion::Plays);
     if !plays || !facts.tried || !(facts.pressed || facts.rested) {
         FileStep::Nothing
-    } else if over(facts.size, PREVIEW_CLICK_BYTES) {
+    } else if over(facts.size, limits.largest_bytes()) {
         FileStep::TooLarge
     } else if facts.local {
         FileStep::Fetch
@@ -509,7 +511,7 @@ pub fn file_step(facts: FileFacts) -> (step: FileStep)
         } else {
             FileStep::Nothing
         }
-    } else if facts.loads && !over(facts.size, PREVIEW_AUTO_BYTES) {
+    } else if facts.loads && !over(facts.size, limits.auto_bytes()) {
         FileStep::Fetch
     } else {
         FileStep::WaitsForPress
@@ -963,18 +965,20 @@ pub proof fn lemma_am8_an_unread_room_moves_nothing(
 
 /// AM-10. What the pointer or the selection alone may bring: a file that
 /// `media_loads` lets load without a click and that is not known to be over
-/// 8 MiB, once one of them rested on a picture that is to play and is worth
-/// trying; or an upload of the account's own.
-pub proof fn lemma_am10_a_pointer_alone_brings_little(facts: FileFacts)
+/// the limit for it, once one of them rested on a picture that is to play and
+/// is worth trying; or an upload of the account's own.
+pub proof fn lemma_am10_a_pointer_alone_brings_little(facts: FileFacts, limits: MediaLimits)
     requires
         !facts.pressed,
     ensures
-        spec_file_step(facts) is Fetch ==> facts.motion is Plays && facts.tried && facts.rested,
-        spec_file_step(facts) is Fetch && !facts.local ==> facts.loads && (facts.size is None
-            || facts.size->0 <= 8_388_608),
-        !facts.loads && !facts.local ==> spec_file_step(facts) == spec_file_step(
+        spec_file_step(facts, limits) is Fetch ==> facts.motion is Plays && facts.tried
+            && facts.rested,
+        spec_file_step(facts, limits) is Fetch && !facts.local ==> facts.loads && (
+        facts.size is None || facts.size->0 <= limits.spec_auto_bytes()),
+        !facts.loads && !facts.local ==> spec_file_step(facts, limits) == spec_file_step(
             FileFacts { size: None, ..facts },
-        ) || spec_file_step(facts) is TooLarge,
+            limits,
+        ) || spec_file_step(facts, limits) is TooLarge,
 {
 }
 
@@ -982,19 +986,32 @@ pub proof fn lemma_am10_a_pointer_alone_brings_little(facts: FileFacts)
 /// hears as a click, and nothing is where it says no to the click too. What
 /// is too large stays so, whatever is pressed and wherever it lies. A press
 /// waits for no press, and for no moment of rest.
-pub proof fn lemma_am10_a_press_answers(facts: FileFacts, loads: bool, local: bool)
+pub proof fn lemma_am10_a_press_answers(
+    facts: FileFacts,
+    loads: bool,
+    local: bool,
+    limits: MediaLimits,
+)
     ensures
         ({
             let after = FileFacts { pressed: true, loads, ..facts };
-            &&& spec_file_step(facts) is WaitsForPress && loads ==> spec_file_step(after) is Fetch
-            &&& spec_file_step(facts) is WaitsForPress && !loads ==> spec_file_step(
+            &&& spec_file_step(facts, limits) is WaitsForPress && loads ==> spec_file_step(
                 after,
+                limits,
+            ) is Fetch
+            &&& spec_file_step(facts, limits) is WaitsForPress && !loads ==> spec_file_step(
+                after,
+                limits,
             ) is Nothing
-            &&& spec_file_step(facts) is TooLarge ==> spec_file_step(
+            &&& spec_file_step(facts, limits) is TooLarge ==> spec_file_step(
                 FileFacts { local, ..after },
+                limits,
             ) is TooLarge
-            &&& !(spec_file_step(after) is WaitsForPress)
-            &&& spec_file_step(after) == spec_file_step(FileFacts { rested: true, ..after })
+            &&& !(spec_file_step(after, limits) is WaitsForPress)
+            &&& spec_file_step(after, limits) == spec_file_step(
+                FileFacts { rested: true, ..after },
+                limits,
+            )
         }),
 {
 }
@@ -1003,25 +1020,26 @@ pub proof fn lemma_am10_a_press_answers(facts: FileFacts, loads: bool, local: bo
 /// and at one that nobody knows. So the shell may ask again once a file came,
 /// with the size it proved to have, and play only what would have been
 /// fetched at that size too.
-pub proof fn lemma_am10_a_smaller_file_comes_too(facts: FileFacts, less: u64)
+pub proof fn lemma_am10_a_smaller_file_comes_too(facts: FileFacts, less: u64, limits: MediaLimits)
     requires
         facts.size is Some,
         less <= facts.size->0,
-        spec_file_step(facts) is Fetch,
+        spec_file_step(facts, limits) is Fetch,
     ensures
-        spec_file_step(FileFacts { size: Some(less), ..facts }) is Fetch,
-        spec_file_step(FileFacts { size: None, ..facts }) is Fetch,
+        spec_file_step(FileFacts { size: Some(less), ..facts }, limits) is Fetch,
+        spec_file_step(FileFacts { size: None, ..facts }, limits) is Fetch,
 {
 }
 
-/// AM-10. D751 in values, for a picture the pointer rests on: its file is
-/// fetched up to 8 MiB and where nobody knows its size, waits for a press
-/// above that and where `privacy.media.autoload` holds it back, and never
+/// AM-10. D751 in values, with the default limits, for a picture the pointer
+/// rests on: its file is fetched up to 8 MiB and where nobody knows its size,
+/// waits for a press above that and where `privacy.media.autoload` holds it back, and never
 /// comes over 64 MiB. Before the moment has passed nothing is asked for,
 /// unless play was pressed. An upload is read from the store up to 64 MiB.
 pub proof fn lemma_am10_fetches_in_values()
     ensures
         ({
+            let limits = spec_default_limits();
             let rests = FileFacts {
                 motion: Motion::Plays,
                 tried: true,
@@ -1033,30 +1051,78 @@ pub proof fn lemma_am10_fetches_in_values()
             };
             let pressed = FileFacts { pressed: true, rested: false, ..rests };
             let of = |facts: FileFacts, size: u64|
-                spec_file_step(FileFacts { size: Some(size), ..facts });
-            &&& spec_file_step(rests) == FileStep::Fetch
-            &&& spec_file_step(FileFacts { size: None, ..rests }) == FileStep::Fetch
+                spec_file_step(FileFacts { size: Some(size), ..facts }, limits);
+            &&& spec_file_step(rests, limits) == FileStep::Fetch
+            &&& spec_file_step(FileFacts { size: None, ..rests }, limits) == FileStep::Fetch
             &&& of(rests, 8_388_609) == FileStep::WaitsForPress
             &&& of(rests, 67_108_864) == FileStep::WaitsForPress
             &&& of(rests, 67_108_865) == FileStep::TooLarge
             &&& of(pressed, 8_388_609) == FileStep::Fetch
             &&& of(pressed, 67_108_864) == FileStep::Fetch
             &&& of(pressed, 67_108_865) == FileStep::TooLarge
-            &&& spec_file_step(FileFacts { size: None, ..pressed }) == FileStep::Fetch
-            &&& spec_file_step(FileFacts { loads: false, ..rests }) == FileStep::WaitsForPress
-            &&& spec_file_step(FileFacts { loads: false, size: None, ..rests })
+            &&& spec_file_step(FileFacts { size: None, ..pressed }, limits) == FileStep::Fetch
+            &&& spec_file_step(FileFacts { loads: false, ..rests }, limits)
+                == FileStep::WaitsForPress
+            &&& spec_file_step(FileFacts { loads: false, size: None, ..rests }, limits)
                 == FileStep::WaitsForPress
             &&& of(FileFacts { loads: false, ..rests }, 67_108_865) == FileStep::TooLarge
-            &&& spec_file_step(FileFacts { loads: false, ..pressed }) == FileStep::Nothing
-            &&& spec_file_step(FileFacts { rested: false, ..rests }) == FileStep::Nothing
-            &&& spec_file_step(FileFacts { tried: false, ..pressed }) == FileStep::Nothing
-            &&& spec_file_step(FileFacts { motion: Motion::Still, ..rests }) == FileStep::Nothing
-            &&& spec_file_step(FileFacts { motion: Motion::Holds, ..pressed }) == FileStep::Nothing
+            &&& spec_file_step(FileFacts { loads: false, ..pressed }, limits) == FileStep::Nothing
+            &&& spec_file_step(FileFacts { rested: false, ..rests }, limits) == FileStep::Nothing
+            &&& spec_file_step(FileFacts { tried: false, ..pressed }, limits) == FileStep::Nothing
+            &&& spec_file_step(FileFacts { motion: Motion::Still, ..rests }, limits)
+                == FileStep::Nothing
+            &&& spec_file_step(FileFacts { motion: Motion::Holds, ..pressed }, limits)
+                == FileStep::Nothing
             &&& of(FileFacts { local: true, loads: false, ..rests }, 67_108_864) == FileStep::Fetch
             &&& of(FileFacts { local: true, loads: false, ..rests }, 67_108_865)
                 == FileStep::TooLarge
-            &&& spec_file_step(FileFacts { local: true, rested: false, ..rests })
+            &&& spec_file_step(FileFacts { local: true, rested: false, ..rests }, limits)
                 == FileStep::Nothing
+        }),
+{
+    lemma_bl4_the_defaults_in_values();
+}
+
+/// AM-12. Under higher limits everything is fetched that was fetched before, and
+/// nothing is too large that was not.
+pub proof fn lemma_am12_a_higher_limit_refuses_nothing_more(
+    facts: FileFacts,
+    lower: MediaLimits,
+    higher: MediaLimits,
+)
+    requires
+        lower.spec_nowhere_over(higher),
+    ensures
+        spec_file_step(facts, lower) is Fetch ==> spec_file_step(facts, higher) is Fetch,
+        spec_file_step(facts, higher) is TooLarge ==> spec_file_step(facts, lower) is TooLarge,
+{
+}
+
+/// AM-12, in values: a user who has 20 MiB load by themselves and 100 MiB on a
+/// press.
+pub proof fn lemma_am12_limits_of_ones_own_in_values(limits: MediaLimits)
+    requires
+        limits.spec_auto_bytes() == 20_971_520,
+        limits.spec_largest_bytes() == 104_857_600,
+    ensures
+        ({
+            let step = |size: u64, pressed: bool|
+                spec_file_step(
+                    FileFacts {
+                        motion: Motion::Plays,
+                        tried: true,
+                        pressed,
+                        rested: true,
+                        size: Some(size),
+                        loads: true,
+                        local: false,
+                    },
+                    limits,
+                );
+            &&& step(20_971_520, false) == FileStep::Fetch
+            &&& step(20_971_521, false) == FileStep::WaitsForPress
+            &&& step(104_857_600, true) == FileStep::Fetch
+            &&& step(104_857_601, true) == FileStep::TooLarge
         }),
 {
 }
