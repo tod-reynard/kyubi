@@ -130,7 +130,8 @@ one more of the capability tokens below. Text files (component 124) are
 the wheel scrolls (component 219) is `wheel`'s, and where a zoom is
 saved (component 220) is `appearance`'s.
 
-Changed identities (component 155) are `identity_change`'s.
+Changed identities (component 155) are `identity_change`'s. The block of
+a person (component 218) is `person_block`'s.
 
 How the rails are arranged (component 162) is `rail_order`'s.
 
@@ -353,6 +354,7 @@ From
 - **`PO-`** is the prefix of the poll form (component 181, in `poll`'s
   `form` module).
 - **`KB-`** is the prefix of key badges (component 154).
+- **`PB-`** is the prefix of the block of a person (component 218).
 - **`LU-`** is the prefix of the badge of the log's button (component
   151).
 - **`ST-`** is the prefix of encrypted room state (component 185).
@@ -2206,13 +2208,15 @@ room visible to two or more active accounts under `All accounts` asks
 instead of picking one silently. Component 155 (changed identities) is
 on it too: CK-4 and CK-5, when nothing encrypted goes out into a room,
 CK-6, what takes a verification back, and CK-10, until when one that is
-owed keeps the room held. Component 175 (several rooms at once) is on it
-too: MR-4, MR-5, MR-8 to MR-11 and MR-13 to MR-15, which rooms and
-settings a request may be made for, whom a join rule lets in, and that a
-room's power levels go once and last. Component 184 (a message on one
-line) is on it too: OL-2, what is covered on the line over a reply,
-OL-3, what is left out of it, and OL-7, when the plain body may stand
-there instead.
+owed keeps the room held. Component 218 (the block of a person) is on it
+too: PB-1 to PB-3, who can be blocked and unblocked, and PB-4 and PB-5,
+what a block settles and when nobody is blocked. Component 175 (several
+rooms at once) is on it too: MR-4, MR-5, MR-8 to MR-11 and MR-13 to
+MR-15, which rooms and settings a request may be made for, whom a join
+rule lets in, and that a room's power levels go once and last. Component
+184 (a message on one line) is on it too: OL-2, what is covered on the
+line over a reply, OL-3, what is left out of it, and OL-7, when the
+plain body may stand there instead.
 
 ### Checking a spec by mutating it
 

@@ -91011,3 +91011,132 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Upgrade breakage**: none yet.
 - **Left unverified**: what section 225 lists under "Not proved".
 - **Notes**: none.
+
+### 2027-01-01, Person block, not verified
+
+- **Component and properties**:
+  [218. Person block](verification.md#218-person-block), a new
+  component, PB-1 to PB-6, in a new module, `kyubi-core::person_block`
+  (`person_button`, `offers_block`, `settled_by_block`), for
+  [D1301](architecture.md#decision-records). The frozen specification,
+  with stub bodies, revised on 2027-01-02 after the audit; not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds D1301 (Claude
+  Code harness, cloud container), at a reasoning-effort setting of 8,
+  both times.
+
+- **Size**: `person_block.rs`, 316 lines: 4 specification functions, 5
+  lemmas, one of them with two calls of a lemma of component 155 and the
+  others with empty bodies, and 3 exec functions, all stubs. No new
+  type.
+
+- **Effort**: one session. Three runs of Verus in the container
+  (`cargo verus focus`, the module alone, 3.3 min each) for the first
+  freeze, each with 4 verified and 3 errors, which are the three stubs,
+  as expected; one for the second, 4.0 min, with 5 verified and the same
+  3. The lemmas need no hint. In a scratch file with the types and the
+  functions of components 111 and 155 copied, plain bodies verify
+  against the same text. Two need the verified functions they build
+  on: `person_button` calls `block_button` and takes one `assert`
+  that states the profile's part as an `exists`, and
+  `settled_by_block` calls `settle`, whose specification function is
+  closed. `offers_block` may ask `person_button`.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: PB-1 and PB-2: the clauses of `person_button`,
+  the last of which names PV-30's; `lemma_pb1_a_block_has_a_way_back`;
+  `lemma_pb2_people_in_values`. PB-3: the clause of `offers_block`,
+  `lemma_pb3_offered_where_the_button_blocks`,
+  `lemma_pb3_changes_in_values`. PB-4: the clauses of `settled_by_block`
+  on `settle`'s answers, on `Remember` and on `Withdraw`;
+  `lemma_pb4_the_room_is_free_again`. PB-5: the last two clauses of
+  `settled_by_block`. PB-6: the signatures.
+
+- **Mutants**: tried by the specifier on the scratch file; Verus refused
+  each. Those of PB-3 to PB-5 were tried again on the second freeze,
+  with (16) to (19) new, and what refused them is given for that one.
+  The independent pass (D84) is still owed. Misreadings, applied to the
+  specification function and the body together: (1) PB-1, the user of
+  another account of the profile has no button even where they are
+  blocked: the clauses, `lemma_pb1_a_block_has_a_way_back`, the people
+  in values; (2) PB-1, the own user's block can be lifted: the same; (3)
+  PB-2, an account that left the profile counts: the same; (4) PB-2,
+  only the own user cannot be blocked: the same; (5) PB-3, offered for a
+  lapsed verification too: the clause, the last clause of
+  `settled_by_block`, `lemma_pb3_changes_in_values`; (6) PB-3, offered
+  for a broken identity only: the clause and the two lemmas of PB-3;
+  (16) PB-3, offered by the change alone, for the user's own accounts
+  too: the same; (17) PB-3, an account that left the profile counts: the
+  same; (18) PB-3, the user's own accounts are left out for a broken
+  identity only: the same; (7) PB-4, a lapsed verification is taken back
+  by a block too: the clauses on `Withdraw` and on `Nothing`; (8) PB-4,
+  the block dismisses, whatever the change: the clauses on `GoOn`'s
+  answer, on `Withdraw` and on `Nothing`; (9) PB-5, what the store holds
+  now is settled, whatever was shown: the clauses on `settle`'s answers
+  and on `Withdraw`; (10) PB-4, a broken person's verification becomes
+  owed: the clauses and `lemma_pb4_the_room_is_free_again`. Slips, the
+  body alone: (11) PB-1, a person who is blocked is asked about as if
+  they were not; (12) PB-2, the own user is taken for another person;
+  (13) PB-3, offered where there is nothing to say; (19) PB-3, the
+  button is asked about a person who is blocked; (14) PB-4, the answers
+  for the two changes switched; (15) PB-5, the key is not compared for a
+  broken identity.
+
+- **Second check**: missing. The row "Person block" of verification.md's
+  *Property tests in the shell* says what it compares; an open item of
+  [TODO.md](../TODO.md).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D1301, D444 and D870
+  to D873, against PV-30 and CK-1 to CK-10, and against the callers as
+  they are before the change: `answer_for` and `carry_out` in
+  `account/identities.rs`, `may_block` in `workspace/device_blocks.rs`
+  and the answers of `workspace/identity_notice.rs`. No stub that always
+  gives the same answer meets its contract.
+
+  The first freeze was audited before any proof (D89) by the
+  verus-auditor (`fable` at `high`, as its agent definition gives them).
+  Its findings, as the session that builds D1301 passed them on with its
+  decisions, and what came of each:
+  1. A warning can be about another account of the profile, and
+     `offers_block` did not see that: the window was to put two answers
+     together. Changed: it takes the profile's accounts and decides for
+     one person (PB-3). D1301 now says that such a person is left out.
+  2. Reading 3 said that a second block changes nothing. It blocks a
+     device again that was let in by itself. Corrected, and D1301 says
+     so.
+  3. The order left open whether the identity is read again once the
+     block is stored. It always is, and only the second answer is
+     carried out. Section 218 and D1301 say so; no clause changed.
+  4. Section 218 said that the room is held back until the block is
+     there. That is true of a broken identity and not of a reset.
+     Corrected in both.
+  5. How a block is stored, and what half a write leaves, was not said.
+     Added to *What the shell supplies*.
+  6. Nor was what happens where the list of blocked people cannot be
+     read. Added there: no button, and no device is saved.
+  7. Somebody every device of whom is blocked cannot be verified in an
+     encrypted room. Added to *Not proved*, and to D1301.
+
+  The second freeze has not been audited. On the high-stakes list, since
+  it decides who gets no key and what takes a verification back; the
+  owner has not read its top-level statements.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the three bodies, the prover's; what section 218
+  lists under *Not proved*.
+
+- **Notes**: none.
