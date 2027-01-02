@@ -424,6 +424,30 @@ pub fn draw_behind(window: isize, what: Backdrop, dark: bool) -> io::Result<()> 
     windows::draw_behind(window, what, dark)
 }
 
+/// How Windows is to draw the window of a menu.
+#[cfg(windows)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MenuDress {
+    /// The colour of the line around it: red, green and blue.
+    pub edge: [u8; 3],
+    /// Whether what is behind it is seen through it, blurred.
+    pub through: bool,
+    /// Whether it is dark.
+    pub dark: bool,
+}
+
+/// Makes the window whose `HWND` is `window` that of a menu (D1225): a press
+/// on it leaves the keys where they are, and Windows rounds its corners as it
+/// does its own menus'.
+///
+/// # Errors
+///
+/// When Windows refuses, as for a window that is gone.
+#[cfg(windows)]
+pub fn dress_menu(window: isize, dress: MenuDress) -> io::Result<()> {
+    windows::dress_menu(window, dress)
+}
+
 /// What the operating system says of a window's looks. Where a desktop is
 /// asked over its own protocols, which is no call of this crate's, nothing.
 #[must_use]
