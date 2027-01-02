@@ -709,8 +709,17 @@ pub fn room_face(direct_with: u64, others: u64, own: Option<u64>, theirs: Option
         own is None && face.person ==> face.picture == theirs,
         own is None && !face.person ==> face.picture is None,
 {
-    let _ = (direct_with, others, own, theirs);
-    RoomFace { person: false, picture: None }
+    let with_one_person = direct_with == 1 && others <= 1;
+    RoomFace {
+        person: with_one_person && (own.is_none() || own == theirs),
+        picture: if own.is_some() {
+            own
+        } else if with_one_person {
+            theirs
+        } else {
+            None
+        },
+    }
 }
 
 /// Decides the level `m.space.child` requires of an editor of a space, from

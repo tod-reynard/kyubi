@@ -89366,3 +89366,69 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Notes**: the caller is being written in the same change by the
   session that wrote D1380.
+
+### 2027-01-02, Room list (a direct chat drawn as a person), verified
+
+- **Component and properties**:
+  [14. Room list](verification.md#14-room-list), RL-25 and RL-26, for
+  [D1380](architecture.md#decision-records), against the spec frozen in
+  `a250b139` (entry "Room list (a direct chat drawn as a person), not
+  verified"). Proved: `room_face`, with all seven of its clauses, and so
+  RL-25, RL-26 and its part of RL-8. Not proved: nothing. No clause,
+  specification function or lemma changed.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6` at 8, as
+  the verus-specifier (the earlier entry). The body, `claude-opus-5-6`
+  at a reasoning-effort setting of 8, as the verus-prover, a subagent in
+  Claude Code in a cloud container. No escalation, no switch of model.
+
+- **Size**: 11 lines of body in place of the stub's two, and no line of
+  proof: no lemma, assertion or hint was added. Counted by hand from the
+  diff.
+
+- **Effort**: one session. The first body written went through; no run
+  failed. Verus ran in the container: the module alone
+  (`cargo verus focus`, `--verify-only-module room_list`) in 3 min 58 s,
+  and the gate (`just verus kyubi-core`, `--no-cheating`) in 14 min 50
+  s, 14,744 verified and 0 errors. The API scan found nothing in 1,511
+  files.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as in the earlier entry.
+
+- **Mutants**: the sixteen planned in the earlier entry, run by the
+  prover because the task asked for it, which D84 leaves to an
+  independent pass. So this is not that pass, and the pass is still to
+  come. They ran on an extract outside the repository: `RoomFace`, the
+  two specification functions, `room_face` and the two lemmas, cut from
+  the file by a script and given to `verus` with `--no-cheating`, 23 s
+  for all. Unchanged it gives 4 verified and 0 errors. Verus rejected
+  all sixteen. Each misreading, (1) to (13), failed a literal clause of
+  `room_face` and a case of `lemma_rl25_faces_in_values`; (1) to (6),
+  (9), (11) and (12) failed `lemma_rl26_whose_picture_is_shown` too, and
+  (7), (8), (10) and (13) did not. Each slip, (14) to (16), failed the
+  first clause of `room_face` and a literal one.
+
+- **Second check**: missing; the item of `TODO.md` stands.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none. `==` on two `Option<u64>` needs no
+  hint and no assumption.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: as in the earlier entry. The prover noticed no gap.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what the shell gives `room_face` and draws,
+  listed under the section's *Not proved*.
+
+- **Notes**: none.
