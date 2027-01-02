@@ -147,6 +147,15 @@ disallowed-methods = [
   { path = "kyubi_platform::FoundBrowser::open", reason = "the browser hop leaves Tor; only the link opener, which asks the core for the account's network policy", allow-invalid = true },  # most crates do not depend on kyubi-platform
   { path = "gpui::App::open_with_system", reason = "the browser hop leaves Tor; only the link opener, which asks the core for the account's network policy" },
 
+  # A line of a fixed thickness stays where a theme takes the lines away (D1133).
+  { path = "gpui::Styled::border_1", reason = "stays in a theme without outlines; .border(OUTLINE), or FOCUS or MARK of kyubi_ui::theme (D1133)", allow-invalid = true },
+  { path = "gpui::Styled::border_t_1", reason = "stays in a theme without outlines; .border_t(OUTLINE), or FOCUS or MARK of kyubi_ui::theme (D1133)", allow-invalid = true },
+  { path = "gpui::Styled::border_b_1", reason = "stays in a theme without outlines; .border_b(OUTLINE), or FOCUS or MARK of kyubi_ui::theme (D1133)", allow-invalid = true },
+  { path = "gpui::Styled::border_l_1", reason = "stays in a theme without outlines; .border_l(OUTLINE), or FOCUS or MARK of kyubi_ui::theme (D1133)", allow-invalid = true },
+  { path = "gpui::Styled::border_r_1", reason = "stays in a theme without outlines; .border_r(OUTLINE), or FOCUS or MARK of kyubi_ui::theme (D1133)", allow-invalid = true },
+  { path = "gpui::Styled::border_x_1", reason = "stays in a theme without outlines; .border_x(OUTLINE), or FOCUS or MARK of kyubi_ui::theme (D1133)", allow-invalid = true },
+  { path = "gpui::Styled::border_y_1", reason = "stays in a theme without outlines; .border_y(OUTLINE), or FOCUS or MARK of kyubi_ui::theme (D1133)", allow-invalid = true },
+
   # Privacy: the OS time zone identifies the user.
   { path = "jiff::tz::TimeZone::system", reason = "identifying; only kyubi-ui's display formatter" },
   { path = "jiff::tz::TimeZone::try_system", reason = "identifying; only kyubi-ui's display formatter" },

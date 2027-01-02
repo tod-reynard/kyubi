@@ -22,6 +22,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use kyubi_core::changes::{Leaf, difference};
+use matrix_sdk::ruma::events::{AnySyncStateEvent, StateEventType};
 use matrix_sdk::ruma::{OwnedUserId, UserId};
 use matrix_sdk_ui::timeline::{
     EventSendState, EventTimelineItem, MemberProfileChange, MembershipChange, MsgLikeKind,
@@ -29,6 +30,7 @@ use matrix_sdk_ui::timeline::{
 };
 use serde_json::Value;
 
+use super::encrypted_state::ENCRYPTED;
 use super::room_admin::LevelName;
 use super::rows::{Keys, Person};
 
@@ -202,6 +204,9 @@ pub enum What {
     Mail(Option<Arc<str>>),
     /// The event was deleted, and what it said with it.
     Deleted,
+    /// It came encrypted, and this account can't read it: mostly for want of
+    /// the key (D1098).
+    Locked,
     /// A message was deleted: the row is where it stood (D1033).
     Message {
         /// Who deleted it.
@@ -275,6 +280,11 @@ impl Change {
             TimelineItemContent::ProfileChange(change) => {
                 Some(Self::member(profile(keys, event, change)))
             }
+            TimelineItemContent::OtherState(state)
+                if state.content().event_type() == StateEventType::RoomEncrypted =>
+            {
+                Some(Self::closed(state.state_key(), event))
+            }
             TimelineItemContent::OtherState(state) => Some(Self {
                 event_type: Arc::from(state.content().event_type().to_string()),
                 known: !matches!(state.content(), Any::_Custom { .. }),
@@ -302,6 +312,37 @@ impl Change {
             }
             _ => None,
         }
+    }
+
+    /// What a change of the room did that is still encrypted: its packed state
+    /// key names the type.
+    fn closed(packed: &str, event: &EventTimelineItem) -> Self {
+        let there = |contents: &Contents| !contents.deleted && is_ciphertext(&contents.after);
+        let (event_type, _) = packed.split_once(':').unwrap_or((ENCRYPTED, ""));
+        Self {
+            event_type: Arc::from(event_type),
+            // No module's renderer can read it.
+            known: true,
+            what: if Contents::of(event).as_ref().is_some_and(there) {
+                What::Locked
+            } else {
+                What::Deleted
+            },
+        }
+    }
+
+    /// What the state event `event` did, which came encrypted, by its `json`.
+    pub(super) fn inside(keys: &Keys, event: &Value, json: &str) -> Option<Self> {
+        let event_type = event.get("type")?.as_str()?;
+        let readable = serde_json::from_str::<AnySyncStateEvent>(json).is_ok();
+        Some(Self {
+            event_type: Arc::from(event_type),
+            known: !readable
+                || !matches!(StateEventType::from(event_type), StateEventType::_Custom(_)),
+            what: Contents::read(json)
+                .filter(|_| readable)
+                .map_or(What::Other, |contents| read(keys, event_type, &contents)),
+        })
     }
 
     /// Puts the people that `known` names in place of those that only their
@@ -457,7 +498,9 @@ impl Contents {
             .get_mut("unsigned")
             .and_then(|unsigned| unsigned.get_mut("prev_content"))
             .map(Value::take)
-            .filter(Value::is_object);
+            // Of an encrypted change it is encrypted too, and says nothing
+            // until it is opened.
+            .filter(|before| before.is_object() && !is_ciphertext(before));
         let deleted = event.pointer("/unsigned/redacted_because").is_some();
         Some(Self {
             after,
@@ -490,6 +533,11 @@ impl Contents {
             before.difference(&after).count(),
         ))
     }
+}
+
+/// Whether `content` is that of an encrypted event.
+pub(super) fn is_ciphertext(content: &Value) -> bool {
+    content.get("algorithm").is_some() && content.get("ciphertext").is_some()
 }
 
 /// The text at `key`; an empty one says nothing.
