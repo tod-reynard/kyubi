@@ -23,6 +23,8 @@ record itself says about cost or privacy is not repeated here.
 | How large a text file may be | 256 KB by itself, 4 MB when opened | `messages.media_limits.text_preview_kb` and `text_mb` (D1202) |
 | An encrypted file that several accounts of a profile get | downloaded by each | the same, or once for all of them with `privacy.media.share_downloads` ([D1205](../architecture.md#decision-records)) |
 | A WebM video, or another file that Kyubi has no parser for | never sent | sent once the user has confirmed that Kyubi can't say what is hidden in it, or never with `privacy.attachments.unstrippable = refuse` ([D80](../architecture.md#decision-records)) |
+| The size of pictures in the timeline | 320 by 320 design pixels | `appearance.picture_size`, 80 to 640 ([D1207](../architecture.md#decision-records)) |
+| How long Tor stays after its last account | one minute | `network.tor.keep_running_minutes`, up to a day (D1207) |
 | Packed SVG pictures (`.svgz`) | refused | drawn, unpacked in the confined process. No option: nothing is given up ([D1203](../architecture.md#decision-records)) |
 
 ## Options already
@@ -54,8 +56,6 @@ another value, or when its code is touched anyway.
 
 | Compromise | Value | Record | What another value would give |
 |---|---|---|---|
-| The size of pictures in the timeline | 320 by 320 design pixels | [D190](../architecture.md#decision-records) | larger ones on a large screen, smaller ones to see more messages. Above 320, pictures need a larger preview than 640 pixels to stay sharp |
-| How long Tor stays after its last account | one minute | [D312](../architecture.md#decision-records) | a quicker start the next time, for the memory of the helper |
 | Lines of a text file under its message | 10 | [D570](../architecture.md#decision-records) | more or less of the file without opening it |
 | Messages a search lists | 200 | [D361](../architecture.md#decision-records) | more, and a slower list |
 | How long a room looks for the first unread message | ten pages, 200 events | [D520](../architecture.md#decision-records) | further back in a busy room, with more requests |

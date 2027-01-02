@@ -981,6 +981,13 @@ pub struct Appearance {
     #[setting(max_scope = "profile", keywords = ["width", "wide", "narrow", "column", "margin", "panel", "manage", "info"])]
     pub page_width: OrAuto<320, 4000>,
 
+    /// # Size of pictures in messages
+    /// How wide and how high a picture in a message gets at most, from 80 to
+    /// 640. Above 320, pictures can look soft on a display with a high
+    /// resolution. A click shows a picture whole.
+    #[setting(max_scope = "profile", keywords = ["image", "picture", "photo", "preview", "size", "large", "small", "width", "height"])]
+    pub picture_size: Within<80, 640, 320>,
+
     /// # More identity colours
     /// Whether the theme's few identity colours grow to as many as it
     /// allows, so that fewer people, rooms and spaces share one. Off, the
@@ -1025,6 +1032,7 @@ impl Default for Appearance {
             zoom: Zoom::default(),
             focus_mark: FocusMark::default(),
             page_width: OrAuto::Auto,
+            picture_size: Within::default(),
             expand_palette: true,
             emoji: EmojiStyle::default(),
             icon_stroke: IconStroke::default(),
@@ -3541,6 +3549,14 @@ pub struct Tor {
     /// far.
     #[setting(max_scope = "application", restricted, tags = ["network"], keywords = ["bridge", "censorship", "blocked"])]
     pub bridges: Vec<String>,
+
+    /// # Keep Tor running (minutes)
+    /// How long Tor stays connected after the last account that uses it has
+    /// stopped. An account that starts meanwhile connects at once. Until
+    /// then Tor takes memory, and your network can see that it runs. Kyubi
+    /// reads this when it starts.
+    #[setting(max_scope = "application", tags = ["network"], keywords = ["stop", "helper", "linger", "wait", "idle", "minutes", "connect"])]
+    pub keep_running_minutes: Within<0, 1440, 1>,
 }
 
 impl Default for Tor {
@@ -3548,6 +3564,7 @@ impl Default for Tor {
         Self {
             detect_environment: true,
             bridges: Vec::new(),
+            keep_running_minutes: Within::default(),
         }
     }
 }

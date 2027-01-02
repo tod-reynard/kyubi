@@ -26,9 +26,6 @@ pub use kyubi_net::tor::TorStatus;
 use kyubi_net::tor::{HelperCommand, Supervisor, TorConfig, TorDirs, TorLease};
 use tokio::sync::watch;
 
-/// How long the helper stays after its last account is gone.
-pub const LINGER: Duration = Duration::from_secs(60);
-
 /// What the helper is started with.
 #[derive(Clone, Debug)]
 pub struct TorSetup {
@@ -41,8 +38,8 @@ pub struct TorSetup {
     /// The resolved `privacy.timing.startup_delay_max_secs`, the bound of
     /// each account's delay before its gate opens (TM-10).
     pub gate_delay_max_secs: u32,
-    /// How long the helper stays after its last account is gone:
-    /// [`LINGER`], or less in a test.
+    /// How long the helper stays after its last account is gone: the
+    /// resolved `network.tor.keep_running_minutes`, or less in a test.
     pub linger: Duration,
 }
 

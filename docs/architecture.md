@@ -22938,6 +22938,24 @@ and how much a graphics card saves there.
 Reason: the limit is a technical one as long as no process can be given
 the decoder and nothing else of the driver.
 
+### D1207. The size of pictures in messages, and how long Tor stays, are settings (accepted)
+
+Two values from the list of D1200 that only somebody's taste or computer
+can decide.
+
+- **`appearance.picture_size`**, a setting of the profile, from 80 to
+  640 design pixels, 320 by default, which is what D190 has. Stickers
+  (D510) and drawings (D932) keep their own sizes. The pixels behind a
+  preview stay at 640 a side, so above 320 a picture is soft on a
+  display scaled to 200 %. A larger preview would take four times the
+  memory and ask the homeserver for another thumbnail, which would tell
+  it the setting.
+- **`network.tor.keep_running_minutes`**, a setting of the application,
+  from 0 to 1440, 1 by default, which is what D312 has. It changes when
+  the helper stops and no route: an account under Tor waits for it as
+  before (D6). While it stays, the network can see that Tor runs, and
+  the setting says so.
+
 ### D1260. A page fills its panel, and how wide it may get is a setting (accepted)
 
 2027-01-01, the owner's request. "Manage room", room info and other

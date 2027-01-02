@@ -709,6 +709,9 @@ pub struct Workspace {
     unread_counts: kyubi_settings::groups::UnreadCounts,
     /// How wide pages in panels get (`appearance.page_width`, D1260).
     page_width: crate::theme::PageWidth,
+    /// The longest a picture in a message is drawn on either side, in design
+    /// pixels (`appearance.picture_size`, D1207).
+    picture_size: f32,
     /// Whether a count with a mention among it says so by more than its
     /// colour (D1220).
     without_colour: bool,
@@ -1196,6 +1199,7 @@ impl Workspace {
             focus_mark: kyubi_settings::groups::FocusMark::default(),
             unread_counts: kyubi_settings::groups::UnreadCounts::default(),
             page_width: crate::theme::PageWidth::default(),
+            picture_size: previews::MOST,
             without_colour: false,
             behind: crate::theme::behind::BehindWindow::default(),
             brought_fonts: Vec::new(),
@@ -1578,6 +1582,9 @@ impl Workspace {
         self.focus_mark = setting.focus_mark;
         self.unread_counts = setting.unread_counts;
         self.page_width = crate::theme::PageWidth(setting.page_width.get());
+        let pictures = f32::from(u16::try_from(setting.picture_size.get()).unwrap_or(u16::MAX));
+        let resized = (self.picture_size - pictures).abs() > f32::EPSILON;
+        self.picture_size = pictures;
         crate::emoji::set_style(setting.emoji);
         crate::assets::set_icon_stroke(setting.icon_stroke);
         self.zoom = setting.zoom;
@@ -1616,7 +1623,7 @@ impl Workspace {
         self.tell_theme_faults(faults);
         self.which_key
             .update(cx, |keys, cx| keys.draw_in(self.tokens.clone(), cx));
-        if self.drawn_size != size || reshaped {
+        if self.drawn_size != size || reshaped || resized {
             self.drawn_size = size;
             // The lists keep each row's height, and every height changed.
             self.lists.remeasure();
