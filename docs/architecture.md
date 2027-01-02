@@ -20213,7 +20213,7 @@ light text on a dark ground, was harder to read than the mentions'.
 - **Counts of something else**, the running tasks and the log's
   warnings, stay as quiet as they were, in the theme's `unread_badge`.
 
-### D1147. A Claude cloud thread builds and tests on its own machine (accepted)
+### D1147. A Claude cloud thread builds and tests on its own machine (accepted; its pushes start no check on CI since D1176)
 
 2027-01-01, the owner's choice. D93 has agents compile on CI because the
 developer's own machine could not carry several builds at once. A cloud
@@ -20254,6 +20254,32 @@ day as a rule, not only in the days D220 was made for.
   Started from 2027-01-04 on, it lands its own feature alone and files
   no request, so others can't take it along. Merging `origin/master`
   into the branch ends that.
+
+### D1176. A cloud thread's push starts no check on CI (accepted; how it is told proposed)
+
+2027-01-01. With D1147 the owner left CI to landings and to what a cloud
+thread's Linux machine can't do, but each push still started `check.yml`
+and `check-verus.yml`, as for a branch from the developer's machine.
+That day about 25 threads pushed after every step. At 23:50 UTC nine of
+their jobs ran and 27 of their runs waited, and five jobs of the landing
+in front had waited since 23:09 for one of the 20 runners. They started
+within a minute of the others being cancelled.
+
+- **The two workflows skip their jobs** when the last commit of the push
+  has the author `noreply@anthropic.com`, the git identity of Claude's
+  cloud machines. GitHub decides a job's `if` before it asks for a
+  runner, so a skipped run costs none.
+- **A branch from the developer's machine** is checked as before, since
+  nothing compiles there (D93).
+- **The thread runs `just check`** itself before it lands. The landing
+  checks everything in any case.
+- **A branch follows its own copy** of the workflows, so one that began
+  before this has to merge `origin/master`. A thread that commits under
+  another identity is checked on CI.
+
+Rejected: leaving out branches by name, since threads name them after
+their task and the developer's own may begin with `claude/` too; and
+`[skip ci]` in each message, which every thread would have to remember.
 
 ### D980. Kyubi ships a table of which country and network an address belongs to (accepted; the choices listed as proposed are proposed)
 
