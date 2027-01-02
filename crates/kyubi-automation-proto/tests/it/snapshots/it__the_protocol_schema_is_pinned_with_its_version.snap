@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 92,
+  "protocol_version": 93,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -2781,7 +2781,7 @@ expression: schema
                 "default": false
               },
               "circuit": {
-                "description": "The selected account's Tor circuits, where it goes through Tor\n(protocol 92).",
+                "description": "The selected account's Tor circuits, where it goes through Tor\n(protocol 93).",
                 "anyOf": [
                   {
                     "$ref": "#/$defs/CircuitSnapshot"
@@ -6362,7 +6362,7 @@ expression: schema
         ]
       },
       "CircuitSnapshot": {
-        "description": "What an account's page shows of its Tor circuits (protocol 92): no\naddress, no country and no network.",
+        "description": "What an account's page shows of its Tor circuits (protocol 93): no\naddress, no country and no network.",
         "type": "object",
         "properties": {
           "says": {
@@ -6689,7 +6689,7 @@ expression: schema
             ]
           },
           "kind": {
-            "description": "`people`, `rooms`, `settings`, `broadcast`, `save` or `images`.",
+            "description": "`people`, `rooms`, `messages`, `settings`, `broadcast`, `save`,\n`images` or `fetch`.",
             "type": "string"
           },
           "state": {

@@ -2483,7 +2483,8 @@ bottom dock, and the button in the [status bar](#the-status-bar) or
   save of several of a room's settings, and a message to several rooms.
   So is marking twenty rooms read or more (D1082). After five seconds:
   an act on one person or room, marking fewer rooms read, a file that is
-  fetched to be saved, and a room's images that load.
+  fetched to be saved, a room's images that load, and the
+  [fetching of old messages](#fetching-old-messages).
 - **The head** says how many tasks go on, and has "Pause all" (or "Go on
   with all") and "Clear finished".
 - **A task** is one line: what it does, how it stands, a bar with how
@@ -2518,6 +2519,37 @@ bottom dock, and the button in the [status bar](#the-status-bar) or
   panel, sends the one under way to the background.
 - **A screen reader** hears once that a listed task ended, and nothing
   of its progress. An image or a file that came says nothing.
+
+#### Fetching old messages
+
+An account that fetches old messages for the search
+([D683, D685, D893](architecture.md#decision-records)) has one task for
+all of them, whose steps are the rooms. Built 2026-12-26 in
+`workspace/tasks/fetching.rs`.
+
+- **A room's line** says "Fetched back to 2025-03-14". One that is
+  finished says "Done", "The homeserver gives no more" or "The
+  homeserver refuses it". Rooms that need something fetched later are
+  added at the end. Of one room alone the task's own line has its name
+  and says how far back it is.
+- **What holds it up** is on the task's line: "Waits for the
+  connection", or "The space for old messages is used up".
+- **A pause** holds at once, and over a restart, also where Kyubi quits
+  before the request on its way has its answer. Going on waits up to
+  thirty seconds, drawn at random, before the first request, since "Go
+  on with all" may reach several accounts.
+- **A cancel** takes the task off the list, keeps what was fetched, and
+  sets `search.history` of the account to `arriving`. The status line
+  says so, or that the setting could not be written, as where a policy
+  or the command line holds it. The cancel holds then too, over
+  restarts, until that setting is changed.
+- **A room that is finished and has more to fetch again**, as after a
+  sync that left messages out, comes in the next task, which begins when
+  this one is over.
+- **It is gone from the list** once every room is finished or the
+  account has stopped. Nothing is said of either.
+- **From another view** `Workspace::fetching_task` names the listed task
+  of an account, and `tasks::Open` with `tasks::Select` leads to it.
 
 In `BackgroundTasks && !Input`:
 
@@ -4052,19 +4084,24 @@ a `Status` under its row (`kyubi.panel.timeline.<p>.row.<k>.badge`,
 since D138 a key icon, since D703 at the row's right edge), and the
 reply target a `Status` above the composer
 (`kyubi.panel.timeline.<p>.reply`); `escape` in the composer cancels a
-pending reply before it leaves. *Built (2026-12-26):* at the end of that
-line stand a bell (`.reply.bell`, a toggle button), which says whether
-the reply notifies the person it answers, and a cross that ends the
-reply and leaves the text (`.reply.cancel`, `composer::CancelReply`). A
-click or `alt-i` turns the bell (`composer::ToggleReplyBell`), as do the
-composer's menu and the palette; struck through and faint it is off. It
-belongs to that reply and starts as `composer.notify_on_reply` says for
-the room. There is none on an answer to one's own message, in a thread,
-or while the message is still looked for
-([D695](architecture.md#decision-records)). The snapshot's `reply_bell`
-is `notifies`, `silent` or nothing (protocol 85). *Built (2026-12-05):*
-a message, reply or reaction the account's actor answers with "confirm
-first" (`composer.confirm_send`,
+pending reply before it leaves. *Built (2027-01-01):* it has two lines,
+whom the reply goes to and the message on one line, with its formatting,
+as a quote shows it. A click on them (`.reply.message`, a link) or
+`alt-o` goes to the message (`composer::GoToReplied`), as do the
+composer's menu and the palette
+([D1251](architecture.md#decision-records)). *Built (2026-12-26):* at
+the end of that line stand a bell (`.reply.bell`, a toggle button),
+which says whether the reply notifies the person it answers, and a cross
+that ends the reply and leaves the text (`.reply.cancel`,
+`composer::CancelReply`). A click or `alt-i` turns the bell
+(`composer::ToggleReplyBell`), as do the composer's menu and the
+palette; struck through and faint it is off. It belongs to that reply
+and starts as `composer.notify_on_reply` says for the room. There is
+none on an answer to one's own message, in a thread, or while the
+message is still looked for ([D695](architecture.md#decision-records)).
+The snapshot's `reply_bell` is `notifies`, `silent` or nothing (protocol
+85). *Built (2026-12-05):* a message, reply or reaction the account's
+actor answers with "confirm first" (`composer.confirm_send`,
 [accounts-and-crypto.md](accounts-and-crypto.md#never-sending-from-the-wrong-account))
 waits in the panel, which adds `send_confirming` to its context and
 takes focus from the composer; the `AlertDialog`
@@ -4322,6 +4359,7 @@ answered by a test on 2026-12-14;
 | `secondary-shift-enter` | `Composer` | send the draft to several rooms (`broadcast::Open`; broadcast module): opens the [picker](#sending-to-several-rooms) |
 | `secondary-u` | `Composer` | attach a file through the platform's file dialog (`composer::Attach`), then review it before it is sent |
 | `secondary-l` | `Composer` | open the dialog that drafts a poll, or close it and keep the draft (`composer::TogglePoll`, D1050); in a room, where polls are offered |
+| `alt-o` (`ctrl-alt-o` on macOS) | `Composer` | go to the message that the reply answers (`composer::GoToReplied`, [D1251](architecture.md#decision-records)) |
 | `alt-i` (`ctrl-alt-i` on macOS) | `Composer` | have the reply notify the person it answers, or not (`composer::ToggleReplyBell`, [D695](architecture.md#decision-records)) |
 | `secondary-shift-a` | `Composer` | send as (`composer::SwitchAccount`): replace this panel, in place, with the same room seen through the next local account that has joined it, or focus that account's panel if one is open ([accounts-and-crypto.md](accounts-and-crypto.md#choosing-send-as)); the layout edit is `replace_context` |
 | `ctrl-w` | `Input` | delete the word before the caret (`input::DeleteToPreviousWordStart`), as in vim's insert mode; in every text input, not only the composer |
