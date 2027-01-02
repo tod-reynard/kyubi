@@ -48748,7 +48748,17 @@ pub fn part_givers<'a>(themes: &[ThemeEntry], says: &[Option<&'a str>], from: Op
   theme in front extends it or takes from it, its values count from
   there by [D885](architecture.md#decision-records) and TV-4, and the
   move lets the themes after it win. So the made scheme has to find its
-  place without moving a row.
+  place without moving a row. The caller may leave out the rows after
+  Kyubi's own, and does: that theme has every value, if only as the
+  setting's default, which its file doesn't name, so none after it
+  counts ([D1210](architecture.md#decision-records)).
+- A text that can't be an ID, which the reader of the file has refused
+  and told, comes as `None`, as every refused value of a file counts as
+  missing.
+- What the theme editor takes and hasn't saved comes as `from` too, so
+  that values hidden by the chosen theme show as they will once the
+  editor has saved and dropped those. In a ring of takes the order may
+  differ from the saved one; both tell the circle.
 - It tells the user of each fault of a chain: that of `from` and of
   `chosen`, and for each of their takes that of its chain. As in section
   156 the theme at fault is the last one of the chain, and where the
@@ -48871,6 +48881,13 @@ pub fn part_givers<'a>(themes: &[ThemeEntry], says: &[Option<&'a str>], from: Op
     none.
 11. A circle is told for both where the setting's theme and the chosen
     one lead into the same ring, as each is counted by itself.
+12. A theme that came up as what another extends was not asked, even
+    where its own `[from]` was the one followed. Say `t` extends `p`,
+    `p` takes from `q`, and `q` from `p`. From `t` the take back into
+    `p` is followed once, and then told as a circle at `p`; from `p` it
+    is told at `q`. So what `p` and `q` extend may stand in another
+    order for `t` than for `p`. That happens in rings alone, which are
+    told to the user as a mistake.
 
 **Not proved.**
 

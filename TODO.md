@@ -4146,9 +4146,9 @@ What M6 built is under Done. What is left of the rules in
       independent mutation pass
       ([D84](docs/architecture.md#decision-records)). The component is
       specified, audited, amended and verified since 2027-01-01, and
-      `kyubi-ui`'s theme library calls it since 2027-01-02. Left: the
-      audit of what was amended (D89); the test that the row "Parts a
-      theme takes from others" of
+      `kyubi-ui`'s theme library calls it since 2027-01-02. What was
+      amended is audited too (2027-01-02, D89). Left: the test that the
+      row "Parts a theme takes from others" of
       [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)
       describes, in `kyubi-ui`, by neither Verus role and by somebody
       who has not read the specification functions (D77); and the

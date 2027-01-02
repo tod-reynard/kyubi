@@ -131,6 +131,17 @@ pub struct Colours {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Fault(pub String);
 
+/// The faults in their order, each said once.
+pub fn each_once(faults: impl IntoIterator<Item = Fault>) -> Vec<Fault> {
+    let mut once = Vec::new();
+    for fault in faults {
+        if !once.contains(&fault) {
+            once.push(fault);
+        }
+    }
+    once
+}
+
 /// What the settings say about the themes.
 pub struct Wish<'a> {
     /// The chosen theme.
@@ -367,15 +378,9 @@ impl Library {
         let users = from.zip(givers.from.as_ref());
         let users = users.map_or_else(Vec::new, |(id, givers)| self.faults(taken, id, givers));
         let chosens = self.faults(taken, wish.theme, &givers.chosen);
-        let mut faults: Vec<Fault> = Vec::new();
-        for fault in users.into_iter().chain(chosens) {
-            if !faults.contains(&fault) {
-                faults.push(fault);
-            }
-        }
         Order {
             themes: self.up_to_kyubis(&givers.places),
-            faults,
+            faults: each_once(users.into_iter().chain(chosens)),
         }
     }
 
@@ -456,7 +461,7 @@ impl Library {
             );
             faults.extend(order.faults);
         }
-        (settings, faults)
+        (settings, each_once(faults))
     }
 
     /// Every font that a theme brings: the theme's name, and the font's.

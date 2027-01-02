@@ -288,6 +288,19 @@ fn a_fault_is_told_and_leaves_a_whole_look() {
     );
 }
 
+/// A mistake on the way to several parts is told once, also where another
+/// one is told in between.
+#[test]
+fn each_mistake_is_told_once() {
+    let lost = "name = \"Lost\"\nextends = \"nowhere\"\n[from]\nshape = \"gone\"\n";
+    let config = Config::with("once", &[("lost", lost)]);
+    let library = Library::read(&config.0, None);
+    let (_, faults) = library.settings(&Wish::only("lost"));
+    let said: Vec<&str> = faults.iter().map(|f| f.0.as_str()).collect();
+    assert_eq!(said.len(), 2, "{said:?}");
+    assert!(said.iter().any(|words| words.contains("gone")), "{said:?}");
+}
+
 /// A theme of the user's own that calls itself `kyubi` changes the
 /// interface and never the security marks, whatever it sets (D885).
 #[test]

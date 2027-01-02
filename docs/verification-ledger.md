@@ -73085,7 +73085,14 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Trusted assumptions added**: none.
 
 - **Spec review**: as in the entry before. The proof found nothing to
-  change. What the audit had changed was not audited again.
+  change. What the audit had changed was audited by a `verus-auditor` on
+  2027-01-02 (`claude-fable-5-2`), read only: `spec_is_stop`,
+  `spec_is_take` and the new lemmas say what D1210 says. One finding
+  stands as reading 12 of section 199: a theme that came up as what
+  another extends was not asked, so in a ring of takes the order depends
+  on where the ring is entered. Of the caller it named four differences
+  from the notes: three are now in the notes, and the fourth, a mistake
+  told twice, is repaired (B1575).
 
 - **Upgrade breakage**: none yet.
 
