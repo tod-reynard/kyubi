@@ -18,7 +18,6 @@ use gpui::{
 use kyubi_core::layout::PanelId;
 use kyubi_core::replied::{ReplyBell, reply_bell};
 use kyubi_matrix::account::room_settings::LookupFor;
-use kyubi_matrix::account::rows::RoomKey;
 
 use super::Workspace;
 use super::badges::Badged as _;
@@ -63,18 +62,19 @@ fn bell_words(bell: ReplyBell, whose: &Whose, reader: Reader) -> String {
 }
 
 impl Workspace {
-    /// How the bell of a new reply in `room` of `account` stands.
-    pub(super) fn new_reply_notifies(&self, account: usize, room: RoomKey) -> bool {
+    /// How the bell of a new reply at `at` stands.
+    pub(super) fn new_reply_notifies(&self, at: MessagesAt) -> bool {
+        let target = LookupFor::of(at.thread.as_ref());
         let read = self
             .features
-            .room_value(account, room, LookupFor::Room, NOTIFY_ON_REPLY);
+            .room_value(at.account, at.room, target, NOTIFY_ON_REPLY);
         // One that is not read yet is the default, which the bell shows.
         read.and_then(serde_json::Value::as_bool).unwrap_or(true)
     }
 
     /// The bell of the reply that the draft of `at` is.
     pub(super) fn bell_at(&self, at: MessagesAt) -> ReplyBell {
-        if at.thread.is_some() || self.is_editing(at.panel.raw()) {
+        if self.is_editing(at.panel.raw()) {
             return ReplyBell::Hidden;
         }
         let ui = self.timeline_ui.get(&at.panel.raw());
@@ -103,6 +103,7 @@ impl Workspace {
         let ui = self.timeline_ui.get(&at.panel.raw());
         let asks = ui.and_then(|ui| ui.send_confirm.as_ref());
         asks.is_some_and(PendingSend::replies)
+            || self.threads.asks_about_answer(at.panel.raw())
             || self.sending_at(at)
             || self.asks_elsewhere(at).is_some()
     }
@@ -120,7 +121,7 @@ impl Workspace {
     /// `composer::ToggleReplyBell`: whether the reply written in `panel`
     /// notifies the person it answers.
     pub(super) fn toggle_reply_bell(&mut self, panel: PanelId, cx: &mut Context<'_, Self>) {
-        let at = self.messages_at(panel).filter(|at| at.thread.is_none());
+        let at = self.messages_at(panel);
         let Some(at) = at.filter(|at| self.replies_at(*at)) else {
             return self.refuse(NO_REPLY, cx);
         };
@@ -184,7 +185,7 @@ impl Workspace {
         let button = |name: &str, which, label: String, words, action: Box<dyn Action>, colour| {
             let named = action.boxed_clone();
             let tip = self.badge_tip_in(words, places.to_vec(), move |_| vec![named.boxed_clone()]);
-            let id = format!("kyubi.panel.timeline.{p}.reply.{name}");
+            let id = format!("kyubi.panel.{}.{p}.reply.{name}", at.view());
             let then: Vec<Box<dyn Action>> = vec![Box::new(accounts::FocusComposer), action];
             div()
                 .id(SharedString::from(id.clone()))

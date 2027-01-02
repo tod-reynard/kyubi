@@ -244,6 +244,17 @@ pub(super) const RESTS: &str = "Refused: connect the account first, which is pau
 /// Why one cannot be asked about at all.
 const NONE_LEFT: &str = "Refused: the account is in none of the rooms that are left";
 
+/// What a file is fetched for.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum FetchedTo {
+    /// To be saved.
+    Save,
+    /// To be forwarded.
+    Forward,
+    /// To have a new copy made, instead of being forwarded as it is.
+    Copy,
+}
+
 /// What a task does, with what asking about the rest of it takes.
 pub(super) enum What {
     /// It acts on people.
@@ -292,12 +303,11 @@ pub(super) enum What {
     Several(u64),
     /// It sends a message, or a file, to several rooms.
     Broadcast { file: bool },
-    /// It fetches a file, of so many bytes as its message says, to be saved
-    /// or to be forwarded.
+    /// It fetches a file, of so many bytes as its message says.
     Save {
         name: String,
         bytes: Option<u64>,
-        forward: bool,
+        to: FetchedTo,
     },
     /// It uploads a file.
     Upload(UploadNow),
@@ -1602,8 +1612,11 @@ impl Workspace {
         }
         match task.what {
             What::Broadcast { .. } => self.end_broadcast(id, cx),
-            What::Save { forward: true, .. } => self.give_up_forward(id, cx),
-            What::Save { .. } => self.give_up_save(id, cx),
+            What::Save { to, .. } => match to {
+                FetchedTo::Save => self.give_up_save(id, cx),
+                FetchedTo::Forward => self.give_up_forward(id, cx),
+                FetchedTo::Copy => self.give_up_copy(id),
+            },
             What::Watched(_) => self.end_watched(id),
             What::Upload(_) => self.end_upload(id),
             What::People { .. }
@@ -2106,9 +2119,13 @@ impl Workspace {
                 if *file { "file" } else { "message" },
                 counted(steps, "room", "rooms")
             ),
-            What::Save { name, forward, .. } => {
-                let to = if *forward { "forward" } else { "save" };
-                format!("Fetch {name} to {to} it")
+            What::Save { name, to, .. } => {
+                let to = match to {
+                    FetchedTo::Save => "save it",
+                    FetchedTo::Forward => "forward it",
+                    FetchedTo::Copy => "forward a new copy",
+                };
+                format!("Fetch {name} to {to}")
             }
             What::Upload(now) => format!(
                 "Upload {} to {}",

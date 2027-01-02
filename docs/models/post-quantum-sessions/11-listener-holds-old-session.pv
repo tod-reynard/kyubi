@@ -1,0 +1,19 @@
+(* SPDX-FileCopyrightText: 2027 The Kyubi contributors *)
+(* SPDX-License-Identifier: GPL-3.0-or-later *)
+
+(* curve: public *)
+(* expect: true true *)
+(* Somebody who stole a store, and can break the curve, listens to
+   the next upgrade without changing it: the session heals. *)
+
+set attacker = passive.
+query attacker(fromOfferer).
+query attacker(fromAnswerer).
+
+process
+  (
+    new xa: scalar;
+    new xb: scalar;
+    out(net, (xa, xb, exp(g, xa), exp(g, xb)));
+    (!Offerer(A, xa, B, exp(g, xb), true, noshared, false)
+     | !Answerer(B, xb, A, exp(g, xa), true, noshared, false)))

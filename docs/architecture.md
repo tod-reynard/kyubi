@@ -14252,7 +14252,7 @@ room's threads one by one is what the list is for.
 - The rule is the core's (`kyubi_core::room_sidebar::thread_width`,
   RB-7); the widths are the shell's.
 
-### D614. A thread's messages take reactions as the room's do (accepted; the choices listed as proposed are proposed)
+### D614. A thread's messages take reactions as the room's do (accepted; its two proposed points superseded by D1436)
 
 The owner asked on 2026-12-23 for a thread view that is polished and can
 be used with the mouse. Its messages showed no reactions and took none.
@@ -14267,10 +14267,10 @@ This supersedes the part of D303's last point that says so.
 - **The buttons beside a message** come when it is pointed at or
   selected, as in the room. A thread's are the thumb and, on an image,
   *Save* (proposed): what is written in the panel answers the thread,
-  and the menu has the rest.
+  and the menu has the rest. Superseded by D1436.
 - **`r` stays "write in the thread"** there, where the room's timeline
   has the emoji picker on it in the `kyubi` preset (proposed): the
-  thread's key came first, and `+` picks in both.
+  thread's key came first, and `+` picks in both. Superseded by D1436.
 - **The reaction goes through the thread's own timeline**, so it is
   looked up among the thread's messages and never among the room's, and
   where the account is only read there, it is refused as a thread's
@@ -15688,6 +15688,22 @@ opened no room and sent nothing. They run beside its commands now
 
 Reason: an account with many keys could not be used for minutes, and
 nothing said why.
+
+### D1369. Nothing is "not in Tasks yet", and the account tells of some (accepted)
+
+2027-01-02. `Command::pace` is in the code
+(`crates/kyubi-matrix/src/account/pace.rs`). Of the six answers of D1364
+*not yet* is gone, since all that it stood for is listed, and another
+takes its place: the account **tells** of it. That is what may take long
+and runs in a way of its own, which Tasks lists by what the account
+says: an upload (D1365), the setting up of recovery and the use of its
+key (D1366, D1368) and the check of older photos. The other five stand.
+
+A command that holds others, such as those of moderation, says it for
+each of them.
+
+Reason: an answer that means "nobody has done this" would be given to
+new work too.
 
 ### D690. A replied-to message that is not loaded is looked for (accepted as a feature; the choices listed as proposed are proposed)
 
@@ -25799,6 +25815,118 @@ list does. Rows had no tooltip before.
 Reason: the owner's request. Often the rest of one message is all that
 somebody wants of a room, and opening it may mark it as read.
 
+### D1406. A change of the room names whom, which room and what it concerns (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2027-01-02 that the lines of changes (D1030) say what
+they are about, such as the space a room was added to, with identity
+colours and with everything they name open to a click. It adds to D1030
+and D1031 and supersedes nothing in them.
+
+- **A line says what the event says.** Which room came into the space
+  and which space the room came into, and whether it was added, removed,
+  recommended, made the main one or put elsewhere in the order; who can
+  join, with the rooms whose members may; which addresses, servers and
+  pinned messages came and went; the new room of an upgrade and the
+  former one; whom a ban list names, and why; whose roles changed, the
+  first two by name. Where the line has no place for all, it counts and
+  the difference has the rest.
+- **Names are this account's.** A room or a space is called what the
+  panel's own account calls it: one it is in, is invited to, or has been
+  put out of, or one whose preview was opened since Kyubi started. Of
+  any other the line says "an unknown room" or "an unknown space", and
+  the tooltip has its ID. No other account of the user is asked, and the
+  line never says that another one knows the room (D46, D134).
+- **Drawing asks no server.** No name, picture or colour is fetched
+  because a line is on the screen: a homeserver would learn what is
+  read. Nor does the pointer fetch anything of a room or a space. On a
+  person or a message it shows what it shows on one that a message
+  names, under the same settings (D706, D714).
+- **It does not claim more than it knows.** Where the homeserver did not
+  send what was there before, a link that stands now is said to be put
+  there, and nothing is said of what it was.
+
+Reason: the owner's request. "Put the room in a space" leaves out the
+one thing the reader wants to know.
+
+### D1407. Names in a change take their colours when the line is at hand (accepted; the choices listed as proposed are proposed)
+
+2027-01-02. The names of people, rooms and spaces in a change are one
+more element with identity colours (D116), and its setting has three
+choices. `appearance.identity_colours.change_names` is `at-hand`, the
+default: while the pointer is on the line or the selection rests on it;
+`always`; or `never`. The words around the names stay muted in any case.
+
+- **Nothing moves** when the colours come or go.
+- **The difference of a change that is open** follows the setting too.
+- **It can be set for a profile**, as for the other elements.
+
+Reason: the owner wants the colours and does not want changes to draw
+the eye away from messages. The keys' selection counts as the pointer
+does (D200).
+
+### D1408. What a change names opens its own view, and a room elsewhere can be joined from there (accepted; the choices listed as proposed are proposed)
+
+2027-01-02. The people, messages, rooms and spaces that a change names
+are links of its row, and every way that a message's link has works on
+them: a click, `o` for the first, `g k` for the card that lists them,
+the hints, and the row's menu. What is opened depends on what is named
+and on how the account stands to it:
+
+- **A person** opens the view of them that a sender's name opens (D440,
+  D714).
+- **A pinned message** is gone to, as a link to a message is.
+- **A room or a space the account is in** opens its information beside
+  the panel, and there stands a button to go to it.
+- **One it is invited to or asks to join** opens its own page, where the
+  invitation is answered or the request taken back.
+- **Any other** opens its preview (D730): what the homeserver says of
+  it, whether anyone can read it, and the button that the room allows,
+  to join or to ask to join. Only this press asks a server about the
+  room, and only that button joins it. The preview opens only for who is
+  still where they pressed: whoever wrote, or went on to another
+  message, before the homeserver answered keeps their place (D730).
+
+A server, an address, a pattern and a room on a ban list are named and
+open nothing (**proposed**): a ban list names rooms to keep away from
+them. A press anywhere else on the line opens its difference, as before.
+
+Which of them is opened is the core's to say (`kyubi_core::event_lines`,
+[verification.md §236](verification.md#236-what-a-change-names)).
+
+Reason: the owner's request. Nobody should have to copy an ID to see
+which space a room was put into.
+
+### D1409. In a room with encrypted state, a change that is or should be encrypted has its shield (accepted; the choices listed as proposed are proposed)
+
+2027-01-02. It supersedes one sentence of D1098, "A line draws no
+shield; the source panel does", and nothing else of that record. The
+owner asked whether the icons of encryption make sense on the lines of
+changes in such a room (D1090). They do: what a message's shield warns
+of can be true of a change as well, and until now only its source said
+so.
+
+- **It is the shield a message has**, by the same rules and the same
+  setting, in the same place at the right, and with the same words in
+  its tooltip and in the row's notes.
+- **A change sent in the clear has the red one** where the room's state
+  is encrypted and its kind should have been (D1091, D1092): the
+  homeserver can read it. That is judged by how the room stands now, so
+  changes from before its state was encrypted have it too
+  (**proposed**): they are just as readable.
+- **Everything else has none**: every change in a room whose state is
+  not encrypted, and the kinds that always stay readable, such as
+  members, roles and a space's rooms. A mark that nobody can act on says
+  nothing.
+- **Open timelines follow.** Once the account learns that the room's
+  state is encrypted, the lines that are there already get their
+  shields.
+- **A folded line has the worst of its changes' shields**
+  (**proposed**): the red one if any has it. Opened, each line has its
+  own.
+
+Reason: the owner's request, and one rule for all that a room's keys
+protect.
+
 ### D1414. Kyubi keeps its own record of the account's master key and judges trust a second time (accepted)
 
 Proposed on 2027-01-02, after the owner asked how far Kyubi's encryption
@@ -25856,6 +25984,37 @@ Proposed and accepted on 2027-01-02 with D1414.
 Reason: a wrong refusal of the own identity stops every encrypted
 message under the default `send_to`, so there has to be a way on that
 doesn't need a new version of Kyubi.
+
+### D1420. Kyubi builds post-quantum sessions between its own devices, in steps, before Matrix has them (accepted; the choices listed as proposed are proposed)
+
+Messages between people rest on Curve25519, and Matrix has neither a
+specification nor a date for anything else. The owner chose on
+2027-01-02 to build the
+[plan](plans/post-quantum-sessions.md#steps-each-with-a-place-to-stop)
+in steps, any of which can be the last, over fixing the key backup alone
+and over waiting.
+
+- **What it is:** an ML-KEM secret that two devices exchange inside
+  their Olm session and mix with it for a new one. It never replaces
+  what is there, publishes nothing, and is off by default as
+  `labs.post_quantum` (D651).
+- **The order:** the formal model and the specification of the core's
+  rules; the key backup; the account's own devices; then a look at what
+  Matrix has before anybody else is involved. If there is a draft MSC
+  with test vectors before the third, that is built instead.
+- **The exchange** is
+  [version 1](plans/post-quantum-sessions-protocol.md), and a change to
+  it is tried in the [model](models/post-quantum-sessions/README.md)
+  first.
+- **Proposed:** ML-KEM-1024 from aws-lc-rs (D720 has it in the build);
+  that own devices mix in a secret derived from their self-signing key's
+  seed and insist on it; that starting over after lost state asks; that
+  rooms with the switch on are left out of the key backup.
+- **On by default** is another decision, and needs a review from outside
+  (Q1611).
+
+Until a room meets what the core will call protected, D720's rule
+stands: nothing suggests that messages have post-quantum protection.
 
 ### D1432. An old message without a key is not tried, and the log says once how many there are (accepted; the choices listed as proposed are proposed)
 
@@ -25953,6 +26112,84 @@ Whether a message is old is one comparison with a literal, which stays
 in the shell as the rest of D772's list does. A sender can give a
 message any time they like: an early one hides a warning about that
 message alone.
+
+### D1436. A message in a thread takes every action it has in its room (accepted)
+
+On 2027-01-02 the owner found that many things don't work in threads:
+the buttons on a message offered a reaction alone, and `enter` started
+no reply. Most actions on a message worked in a room alone: each asked
+for the focused *timeline* and found none. This supersedes the two
+proposed points of D614.
+
+- **The same buttons, menu, keys and palette entries.** A message in a
+  thread has the buttons *Reply*, *React*, *Source* and *Save*, and its
+  menu, its keys in each preset and the palette offer what they offer in
+  the room: reply, quote, mention, copy a link or the source, select its
+  text, pin, report, share older messages, see who has read it, and the
+  rest.
+- **Two things are left out**, because a thread has no use for them:
+  *Reply in thread*, as a thread has no thread of its own, and folding
+  room changes, as a thread holds only messages. `g r` selects the
+  thread's root in both, by an action of each.
+- **`r` picks a reaction** in a thread too. It wrote in the thread
+  before; `i` and `a` do that now, as they go to the composer in a room.
+  With Vim keys `shift-r` replies and no longer marks the thread read.
+  `g shift-u` does, as in a room. The `kyubi` preset keeps `shift-r` for
+  it besides.
+- **Questions stand in the panel they are about.** One that an action
+  asks first (a message that another account's keys decrypted, a link, a
+  report) waits in the thread's panel and takes its keys there.
+- **An action finds its message through the panel it was given in**, a
+  room's or a thread's (`messages_at`). None looks for the focused
+  timeline, which is how they came to be missing.
+- **Two tests compare the two places**, one the buttons and the menu,
+  one the palette and the keys of every preset. An action that is left
+  out of a thread has to be named there with its reason.
+
+Reason: a thread is a conversation like the room it hangs in. Somebody
+who learnt what a message can do shouldn't have to learn it again.
+
+### D1437. A reply inside a thread names the message it answers (accepted)
+
+What was written in a thread's panel answered the thread and no message
+of it. Matrix has both
+([the specification](https://spec.matrix.org/v1.19/client-server-api/#replies-within-threads),
+read 2027-01-02).
+
+- **A reply sent from a thread's panel** has the thread's relation with
+  `m.in_reply_to` for the chosen message and `is_falling_back` false, so
+  other clients show the quote. What is written without choosing one
+  still names the latest message as a fallback, for clients without
+  threads.
+- **The composer shows it** as in a room: the quoted line, the bell that
+  decides whether the person is notified, and the cross that ends the
+  reply. Files and stickers answer the chosen message too.
+- **The thread is always the panel's**, whatever the message answered
+  says: a deleted one no longer names its thread (B1842). One that has
+  left the thread's timeline is refused.
+- **Two things are asked about by themselves**: the thread's root and
+  the message answered, where another account's keys decrypted them
+  (D46, KS-24). A yes to one is no yes to the other.
+- **A room that an account only reads** is asked about for the thread
+  (`LookupFor::Thread`), not for the room.
+
+Reason: in a thread with several people, an answer is often to one of
+them, and the bell would otherwise have nobody to ring for.
+
+### D1438. Several messages of a thread are selected as a room's are (accepted)
+
+D1011 left a thread's panel out. It has the boxes, the keys, the bar and
+the menu of several messages now, by the same rules
+(`kyubi_core::ticks`) and with the same acts.
+
+- **The bar takes the place of the thread's title**, or of the strip
+  under the tabs where that holds the title, so no message moves when it
+  comes (D1011).
+- **Each panel has its own ticks.** A message that is ticked in a room
+  isn't ticked in a thread that shows it too.
+- **Event panels and the pinned list** still have no boxes.
+
+Reason: as D1436.
 
 ### D1444. Another app's level for a room is shown as such, and the default can leave it behind (accepted; the choices listed as proposed are proposed)
 

@@ -682,15 +682,15 @@ impl Workspace {
     }
 
     /// `link::OpenUri`: reads `uri` with the core's parsers. An app link
-    /// opens as one in a message does. A `matrix:` URI goes to the focused
-    /// timeline's account, unconfirmed, as a link in a message is sent.
+    /// opens as one in a message does. A `matrix:` URI goes to the account of
+    /// the focused room or thread, unconfirmed, as a link in a message is sent.
     pub(super) fn open_uri(&mut self, uri: &str, window: &mut Window, cx: &mut Context<'_, Self>) {
         if let Some(link) = app_link::parse(uri) {
             self.open_app_link(&link, window, cx);
             return;
         }
         let focused = self.layout.focused_panel();
-        let PanelKind::Timeline(account, _) = self.panel_kind(focused) else {
+        let Some(account) = self.messages_at(focused).map(|at| at.account) else {
             self.status = Some("Refused: go to a room first".into());
             cx.notify();
             return;
@@ -719,8 +719,8 @@ impl Workspace {
         );
     }
 
-    /// `timeline::CopyPermalink`: asks the focused timeline's account for
-    /// the selected row's permalink and puts it on the clipboard.
+    /// `timeline::CopyPermalink`: asks the account of the focused room or
+    /// thread for the selected row's permalink and puts it on the clipboard.
     pub(super) fn copy_permalink(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         if self.act_on_ticked(MessageAct::Links, window, cx) {
             return;
@@ -731,13 +731,13 @@ impl Workspace {
             return;
         }
         let focused = self.layout.focused_panel();
-        let PanelKind::Timeline(account, room) = self.panel_kind(focused) else {
+        let Some(at) = self.messages_at(focused) else {
             self.status = Some("Refused: go to a room first".into());
             cx.notify();
             return;
         };
-        let panel = focused.raw();
-        let Some(row) = self.timeline_ui.get(&panel).and_then(|ui| ui.selected) else {
+        let (panel, account, room) = (focused.raw(), at.account, at.room);
+        let Some(row) = self.chosen_message(at) else {
             self.status = Some("Refused: select a message first".into());
             cx.notify();
             return;
@@ -784,10 +784,8 @@ impl Workspace {
         if links.through == Through::OwnOnly {
             // The homeserver may have been asked meanwhile, and the panel may
             // show something else by now.
-            let there = self
-                .panel_numbered(panel)
-                .map(|panel| self.panel_kind(panel));
-            if matches!(there, Some(PanelKind::Timeline(a, r)) if (a, r) == (account, room)) {
+            let there = self.messages_in(panel);
+            if there.is_some_and(|at| (at.account, at.room) == (account, room)) {
                 self.ask_link(panel, LinkAsk::names_own(links.link), cx);
             } else {
                 self.status = Some(NAMES_OWN.into());

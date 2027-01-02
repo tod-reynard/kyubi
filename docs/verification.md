@@ -216,6 +216,9 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [231. The same file again](#231-the-same-file-again)
   - [233. Spell checking](#233-spell-checking)
   - [234. VPN exits](#234-vpn-exits)
+  - [236. What a change names](#236-what-a-change-names)
+  - [240. The post-quantum upgrade of a session](#240-the-post-quantum-upgrade-of-a-session)
+  - [241. What is said of post-quantum protection](#241-what-is-said-of-post-quantum-protection)
   - [244. Upgrading a room](#244-upgrading-a-room)
 - [Order of work](#order-of-work)
   - [168. The playing process](#168-the-playing-process)
@@ -423,6 +426,9 @@ attempt, successful or not, is recorded in
 | 232 | SVG files the user sends | `kyubi-core::attachment` (`svg`) | SG-1 to SG-8 | Of an SVG that is sent as one, exactly the elements, attributes and style properties on fixed lists stay, those that kyubi draws; no style sheet and no `class` stays, and an `id` only where something kept refers to it; an address stays only when it points into the file, and an embedded JPEG, PNG, GIF or WebP is cleaned as a file of its own; the picture sent in its place has twice the SVG's own side, at least 512 pixels, at most the setting and at most 8192; and a file somebody sent as a file claims to be a drawing exactly when its type is `image/svg+xml` or its name ends in `.svg`, and then claims to be a text too ([D1375, D1376](architecture.md#decision-records)); specified, audited and revised 2027-01-01, proved 2027-01-02; SG-4 extended that day, and its body not proved against that yet |
 | 233 | Spell checking | `kyubi-core::spelling` | SP-1 to SP-9 | Of a draft exactly the runs of letters are checked that are written as a word is, and none that lies in a mention, a link, code or markup, touches a digit or a sign of names, or is still being typed; a word is marked only if a dictionary reads its alphabet, none has it and the user did not add it; which marked word a caret means, and the next one; which dictionaries a setting means, each once; and suggestions come in turn from each, none twice and none left out while there is room ([D1384 to D1386](architecture.md#decision-records)); verified 2027-01-02 |
 | 234 | VPN exits | `kyubi-core::vpn_exits` | VX-1 to VX-10 | A list of exits holds only addresses inside its provider's VPN, and the user's own only private and loopback ones; an exit is drawn only from entries that are up and in an allowed country, never the one the account has nor one that another account has, and none exactly when nothing fits; one that no other account had comes first, then, where that is preferred, one in a country without another account's exit, and each of those alike can be drawn; an exit changes without a press exactly when its profile is activated and the setting says so; a list is fetched only after a press, by the proxy inside that VPN and under a permit for a third party by a proxy; and one that is too large or has no usable entry changes nothing ([D1390, D1391](architecture.md#decision-records)); specified, audited, amended and proved 2027-01-02 |
+| 236 | What a change names | `kyubi-core::event_lines` | EL-1 to EL-10 | The names in a change of the room have their colours always, never, or while the pointer or the selection is on the line; a link between a space and a room is told as added only where none is known to have stood, so one that is sent again with another `suggested` or `order` is told as recommended or moved; a server is asked about a room that is named exactly where the account is neither in it nor invited nor asking to join, and its information opens exactly where it is in it ([D1406 to D1408](architecture.md#decision-records)); specified, audited and proved 2027-01-02 |
+| 240 | The post-quantum upgrade of a session | `kyubi-core::pq_session` | PQ-1 to PQ-9 | Once two devices use an upgraded session, no message and no order of messages sends a key through another, only the user can allow it, and a key needs a permit that names the session and is checked again when it is used; a session is installed only for an answer with a right tag to the offer that waits; no offer gets two keys; the one that answered keeps the session until it is used or a newer one replaces it; of two offers at once one counts; starting over after a lost session asks first; a device with the secret of own devices insists on it ([D1420](architecture.md#decision-records)); verified 2027-01-02 |
+| 241 | What is said of post-quantum protection | `kyubi-core::pq_claim` | PQ-10 to PQ-13 | A message is called protected exactly where this device sent it, every device that got its key got it through an upgraded session, none is dehydrated, and no backup that Kyubi knows or has to expect holds it; else the first reason is named ([D1420](architecture.md#decision-records)); verified 2027-01-02 |
 | 244 | Upgrading a room | `kyubi-core::room_upgrade` | UP-1 to UP-12 | A room is never upgraded without the user's yes to a question that says what it means in this room as it is now, and a yes to another question is none; offered is only a version that is known and newer than the room's, finished numbers first and from the newest down, and never chosen by itself is an unfinished one; only the creators of a room, or where its version has none with unlimited power the others who may upgrade it, can be made creators of the new one; the others are to be invited exactly where they can't all get in by themselves; and the new room is in a space before the old one is taken out, so that at no point neither is ([D1266](architecture.md#decision-records)); specified and proved 2027-01-02, audit under way |
 
 Components 8 to 39 are decisions that
@@ -864,6 +870,7 @@ existing one:
 | Whether a paste asks for the clipboard's HTML, whether it puts in Markdown or the plain text, and how many line ends stand around it | [223. What a paste puts in](#223-what-a-paste-puts-in) | [D1331](architecture.md#decision-records) |
 | Whether a copy has HTML beside its text, whether that holds blocks, which links keep their address, and in which order the containers around its parts are opened and closed | [224. The shape of a formatted copy](#224-the-shape-of-a-formatted-copy) | [D1330](architecture.md#decision-records) |
 | What a second start may hand to the Kyubi that runs, a link or the wish to choose a profile, and in which bytes; that a launch with the wish activates nothing; and what a Kyubi that runs does about it | [225. The wish to choose a profile](#225-the-wish-to-choose-a-profile) | [D1340](architecture.md#decision-records) |
+| When the names in a change of the room have their colours, what is said of a changed link between a space and a room, and what a press on a name opens | [236. What a change names](#236-what-a-change-names) | [D1406 to D1408](architecture.md#decision-records) |
 
 #### Decisions without a section yet
 
@@ -61912,6 +61919,368 @@ shell is to do:
 
 **Effort.** The ledger entries give it.
 
+### 236. What a change names
+
+**Purpose.** A line of a change of the room names people, messages,
+rooms and spaces, in their colours and each open to a press
+([D1406 to D1408](architecture.md#decision-records)). Three decisions
+over plain data come with that, so under D15 the core makes them:
+`kyubi-core::event_lines`. How such a line is drawn, folded and compared
+stays component [177](#177-changes-of-the-room)'s. A wrong answer claims
+something that did not happen, as today an `m.space.child` that is sent
+again with another `suggested` or `order` reads "put a room in the
+space", or it asks a homeserver about a room unasked.
+
+**Status.** Specified, audited and proved on 2027-01-02 with no
+assumption (ledger entries "What a change names, not verified" and "What
+a change names, verified"). The audit (D89) found no wrong clause; three
+comments, D1407 and D1408 changed after it. The independent mutants have
+not run (D84), and the property test is not written.
+
+*Sketch (signatures as frozen; each has the clauses below too):*
+
+```rust
+pub enum Colours { Always, AtHand, Never }              // appearance.identity_colours.change_names
+pub fn coloured(setting: Colours, pointed: bool, chosen: bool) -> (coloured: bool);
+
+pub struct SpaceLink { pub linked: bool, pub suggested: bool, pub main: bool, pub order: u64 }
+pub enum LinkDeed { Added, Removed, Suggested, NotSuggested, MadeMain, NotMain, Moved, Changed, StillNone }
+pub fn link_deed(before: Option<SpaceLink>, after: SpaceLink) -> (deed: LinkDeed);
+
+pub enum Named { Person, Message, Room, Space }
+pub enum Standing { Joined, Invited, Knocked, Outside }
+pub enum Opens { Person, Message, Info, Page, Preview }
+pub fn opens(named: Named, standing: Standing) -> (opens: Opens);
+```
+
+**The callers** come in the same change: `kyubi-matrix`'s
+`account/changes.rs`, which reads the contents of an event, for
+`link_deed`, and `kyubi-ui`'s lines of changes for the other two and for
+the words of a deed.
+
+**What the specification assumes**, and does not check (the
+specification's `m.space.child`, `m.space.parent` and `prev_content`,
+v1.19, read 2027-01-02):
+
+- `linked` is that `via` is a list that names a server. `suggested` is
+  `false` for an `m.space.parent` and `main` for an `m.space.child`, and
+  both are `false` where the content has no boolean there.
+- `order` has one number for no text, which no text has. A text that the
+  specification calls invalid counts as none, and so does any for an
+  `m.space.parent`.
+- A homeserver sends `prev_content` only where there was an event before
+  and the account may see it. So `before` is `None` for the first event
+  of a link too.
+- `Standing` is the panel's account's own, when the press comes. Banned,
+  put out, left and never there are all `Outside`.
+
+**Properties.**
+
+- EL-1. Colours. Under `always` the names of a line have their colours,
+  under `never` they have none, and under `at_hand` they have them
+  exactly while the pointer is on the line or the shown selection rests
+  on it, one as good as the other. Second statements: the three clauses
+  of `coloured` by what is on the line, and
+  `lemma_el1_keys_count_as_the_pointer`.
+- EL-2. No link now. It was removed, or, where it is known that there
+  was none before, there still is none. Second statements: the clauses
+  of `link_deed` on `StillNone` and `Removed`; `lemma_el4_back_again`;
+  `lemma_el4_in_values`.
+- EL-3. A link is told as added exactly where one stands now and none is
+  known to have stood before. So one that is sent again is not told as
+  added, unless the homeserver left out what it was. Second statements:
+  the clause on `Added`, and the two lemmas.
+- EL-4. A link that stood and stands. The first of these that differs is
+  told, and which way: whether the space recommends the room, whether it
+  is the room's main one, its place in the order. Where none differs, it
+  changed. Second statements: the clauses on those six answers, each of
+  which says what is so now and was not, and that what goes before it
+  stayed; `lemma_el4_back_again`, that a change which puts back what was
+  says the opposite; and `lemma_el4_in_values`, seventeen changes.
+- EL-5. Where it is not known what was there, the answer is `Added` or
+  `Removed`, by what stands now alone. Second statements: the last
+  clause of `link_deed`, and the last three of `lemma_el4_in_values`.
+- EL-6. A person opens the view of them and a message is gone to,
+  whatever `standing` says, and nothing else opens either. Second
+  statements: the first two clauses of `opens` after the one on the
+  rule, and `lemma_el7_a_space_opens_as_a_room`.
+- EL-7. A room and a space open alike, and the page opens exactly for
+  one that the account is invited to or asks to join. Second statements:
+  the clause on `Page`, and `lemma_el7_a_space_opens_as_a_room`.
+- EL-8. A server is asked about a room, which is `Preview`, exactly for
+  a room or a space that the account is not in, is not invited to and
+  does not ask to join. Second statements: the clause on `Preview`, and
+  `lemma_el8_in_values`.
+- EL-9. The information opens exactly for a room or a space that the
+  account is in. Second statements: the clause on `Info`, and
+  `lemma_el8_in_values`.
+- EL-10. Totality. No function has a precondition, and none panics.
+  Second statement: none beside the scan for `requires`
+  ([API-safety check](#api-safety-check)); Verus checks it of the
+  bodies.
+
+**Readings** (where D1406 to D1408 are silent; all **proposed**):
+
+1. **Of several differences one is told**, in the order recommended,
+   main, place. The difference has the rest (D1406).
+2. **The ways back have words of their own**: recommended no more, the
+   main one no more. D1406 names only the ways there.
+3. **A link that came is told as added** and no more, also where the
+   space recommends it at once.
+4. **No link now and nothing known before is told as removed.** D1406
+   says only what a link that stands is then. It claims that there was
+   one, which a first event without servers never had; that is rare, and
+   "still none" would claim as much.
+5. **Another `order` is another place.** The text is all that one event
+   tells; the room may stand where it stood among the others.
+6. **What stays told apart.** Other servers, and an event that says
+   nothing new, are both `Changed`; there was no link before or after,
+   whatever else the two contents say, is `StillNone`.
+7. **A person who is the account itself** is a person like any other
+   (D1230).
+
+**Not proved.**
+
+- That the shell reads the contents as assumed above, and tells how the
+  account stands at the time of the press.
+- That the shell reads the setting that `coloured` is asked with. It is
+  the one switch of these names among the identity colours (D116,
+  D1407).
+- That nothing else asks a server: neither drawing a line nor pointing
+  at it (D1406), nor what opens on the other answers; and that only the
+  preview's button joins. What the preview asks is component
+  [143](#143-previews-of-rooms-not-joined)'s.
+- That a server, an address, a pattern and a room on a ban list open
+  nothing (D1408). Those are no `Named`.
+
+**Effort.** The ledger entry gives it.
+
+### 240. The post-quantum upgrade of a session
+
+**Purpose.** Two Kyubi devices mix an ML-KEM secret into their Olm
+session ([D1420](architecture.md#decision-records);
+[the exchange](plans/post-quantum-sessions-protocol.md)). When to offer,
+what to answer, when the new session is used, what a lost one leads to
+and through which session a key may go are decisions over a few plain
+facts, so the core makes them (D15): `kyubi-core::pq_session`. A mistake
+in them fails silently, since a key that goes the old way arrives all
+the same.
+
+**Status.** Specified on 2027-01-02 and proved the same day (ledger
+entry "Post-quantum sessions, verified"). Nothing calls it yet: the
+shell is step 2 of the
+[plan](plans/post-quantum-sessions.md#steps-each-with-a-place-to-stop).
+
+*Sketch (as specified):*
+
+```rust
+pub fn step(pair: Pair, input: Input, policy: Policy) -> (out: (Pair, Act));
+pub fn route(account: AcctId, device: (u128, u128), pair: Pair, required: bool)
+    -> (permit: Option<KeyPermit>);
+pub fn comes_first(a: (u128, u128), b: (u128, u128)) -> (first: bool);
+impl KeyPermit {
+    pub fn spend(self, account: AcctId, device: (u128, u128), now: Pair)
+        -> (through: Option<Through>);
+}
+```
+
+**What the shell supplies**, assumed and not proved:
+
+- One `Pair` for each other device, stored with the account's keys, and
+  one step at a time for it. The pair, the sessions and what the `Act`
+  needs are one write, and only then is anything sent. What the pair
+  doesn't name any more is deleted in the same write: an ML-KEM secret,
+  a session made for an answer, the answer itself. A session that was in
+  use is kept for reading instead, as the exchange says, and as long as
+  `plain` holds.
+- `now`, the clock, lies within this century. `spend` and the encryption
+  are one turn with the pair that `spend` was given.
+- `tag` is the comparison of section 3 of the exchange, and right only
+  if the keys were computed from what this device sent and the answer
+  holds. It is false where the ciphertext can't be used at all.
+- `via` is `Upgraded` only for the session in use. An earlier upgraded
+  one is `Other`.
+- Whatever is decrypted is given first as what it shows: `Read` in the
+  session in use, `Finish` in that of `Pair::answer`, `Elsewhere` in any
+  other. Then it is given as what it says.
+- `Unreadable` for an encrypted message in the other device's name that
+  no session reads, and not for one that repeats a message already read.
+- `Lost` only for a request that names the ratchet key of the last
+  message that this device sent in the session in use, and only if
+  nothing was read in that session since.
+- `rested` is the hour of the exchange, and the times of `Due` are its
+  times for trying again, for giving up and for repeating.
+- `shared` of an offer or an answer is what the other device says.
+  `policy.shared` says that this device has the secret and that the
+  other belongs to the same account. `policy.on` says that the exchange
+  is on for the other device, by the settings and by the user's yes
+  where it is somebody else's.
+- Everything that goes over Olm asks `route`: room keys, forwarded keys,
+  secrets and the keys of history bundles. Messages of the exchange and
+  the SDK's own `m.dummy` don't.
+- A question is shown once, however often its `Act` comes. One about
+  starting over is shown while `lost` is `Asked`.
+
+**Properties.**
+
+- PQ-1. No silent fallback. A pair that uses an upgraded session goes on
+  doing so until the user says that keys may go as before
+  (`GoOnWithout`). Second statements: the first two clauses of `step` on
+  `session`, and `lemma_pq1_no_silent_fallback`, over every sequence of
+  inputs, each with any policy.
+- PQ-2. A session is installed exactly for an answer with a right tag,
+  to the offer that waits, through a session that counts. Second
+  statements: the two clauses of `step` on `Install`, and
+  `lemma_pq_exchange_in_values`.
+- PQ-3. An offer is answered anew only if its number is higher than
+  every one answered before, and the last one gets the same answer
+  again. So no offer gets two keys. Second statements: the clauses on
+  `Answer` and `AnswerAgain` and on the two numbers,
+  `lemma_pq3_one_key_for_an_offer` over every sequence of inputs, and
+  the values.
+- PQ-4. Where both offer at once, the offer of the smaller key counts.
+  Second statements: the clause of `step` on a waiting offer, that of
+  `comes_first` on the two keys as numbers, and
+  `lemma_pq4_one_offer_counts`, that exactly one of the two is answered.
+- PQ-5. A device that answered keeps the session until it reads
+  something in it, and uses it from then on and not before. A newer
+  answer, a session of its own or the user alone take it away, and, if
+  its offer came from outside the session in use while the two started
+  over, something read in the one in use. Second statements: the clauses
+  on `Confirm` and on `answer`, `lemma_pq5_an_answer_is_kept`, and the
+  values.
+- PQ-6. An offer goes only to a device that said hello or offered, while
+  the exchange is on and the user didn't say to do without. Four without
+  success are the last until it says hello, is read in the session in
+  use, or the user asks. Second statements: the three clauses on `Offer`
+  and `tries`, `spec_sound`, and the values.
+- PQ-7. A session in use counts as lost only after the other device said
+  so, or after three unreadable messages in a row and one more. The two
+  start over only after the user's yes or the setting's. Until then
+  nothing that came through another session has an effect, and something
+  read in the one in use ends the matter. A device that reads or can't
+  read something where it should not sends what shows the other the
+  session that works. Second statements: the clauses of `step` under
+  this number, and `lemma_pq7_a_loss_in_values`.
+- PQ-8. A device that has the secret of own devices neither answers nor
+  installs a session without it, unless the user waived it, and the pair
+  says of its session whether the secret is in it. Second statements:
+  the three clauses on `policy.shared`, those on `Install` and `Answer`,
+  and `lemma_pq8_insisting_in_values`.
+- PQ-9. A key goes through the upgraded session exactly where the pair
+  uses one that isn't lost. It goes as before exactly where the pair
+  uses none and the room asks for no more. Everywhere else there is no
+  permit, and the key waits. The permit names account, device and
+  session, is spent once, and is worth nothing once the pair has changed
+  its session. Second statements: the four cases of `route`, the clauses
+  of `spend`, and the values.
+- No function has a precondition, and none panics.
+
+**Readings chosen.**
+
+1. **Starting over doesn't lower the guard.** After the yes the keys
+   still wait until the new exchange has ended. Only `GoOnWithout` sends
+   them the old way. That lasts until the user asks for another try. If
+   one of two pinned devices does that, the other stays pinned until its
+   user does the same.
+2. **The answerer stays as it was until the finish**, so its own keys go
+   through the old session until then.
+3. **A hello starts something only for a pair without an upgraded
+   session**, or for one that starts over.
+4. **A wrong tag is one of the four tries** and has no count of its own.
+5. **An offer refused for want of the shared secret stays refused.**
+   Once the user waives the secret, the next offer is answered.
+6. **A homeserver can bring the question of starting over about**, by
+   damaging four messages in a row over three hours. It learns nothing
+   from it, and its other choice is to deliver nothing at all.
+7. **The same question can come again** after something was read in the
+   session in use, since only then can a request be new.
+8. **A session confirmed without the secret of own devices**, because
+   the secret came to this device after its answer, is used. The pair
+   says that it lacks the secret, and the next repeat insists on it.
+9. **A device without Kyubi** whose message can't be read may get a
+   "can't read" that it ignores, three times at most. A device that lost
+   everything is as unknown to this one, so it can't be left out.
+   matrix-sdk sends an `m.dummy` at that moment too.
+10. **A room key that comes from a pinned device through another session
+    is kept.** The other may not have read the finish yet. No received
+    message is called protected, so nothing false is said of it.
+11. **A clock that ran ahead and was put back**, together with a lost
+    store, makes the other device ignore this one's offers until the
+    clock has caught up. Its own offers still work.
+
+**Not proved**: everything under *What the shell supplies*; the
+exchange's own secrecy, for which there is a
+[formal model](models/post-quantum-sessions/README.md); that two devices
+that follow these rules end on one session, which the model of two
+devices beside it shows within small bounds; that the SDK sends through
+the session it is told to. The encoding of the transcript and the
+putting together of pieces have no specification yet. They come with
+step 2.
+
+### 241. What is said of post-quantum protection
+
+**Purpose.** D720 forbids the interface to suggest that messages have
+post-quantum protection. [D1420](architecture.md#decision-records) lifts
+that for a message for which it is true, and what makes it true is a
+decision over plain facts (D15): `kyubi-core::pq_claim`.
+
+**Status.** Specified on 2027-01-02 and proved the same day (ledger
+entry "Post-quantum sessions, verified"). Nothing calls it yet.
+
+*Sketch (as specified):*
+
+```rust
+pub fn claim(recipients: &[Recipient], own_backup: bool, complete: bool) -> (says: Claim);
+```
+
+**What the shell supplies**, assumed and not proved:
+
+- `recipients` is every device that this device gave the message's room
+  key to, and every one that it knows got it from others.
+- `upgraded` is about the session each time the key went out. A device
+  that is upgraded later stays as it was for that key.
+- `backs_up` is about this key: `No` only if the device had said no
+  (message 5 of the exchange) before the key went to it, and has not
+  said otherwise since.
+- `own_backup` is true where the key was ever uploaded, and where this
+  device would upload it as things stand.
+- `complete` is true only for a key that this device made.
+
+**Properties.**
+
+- PQ-10. A message is called protected exactly where this device made
+  its key, each of the devices got it through an upgraded session, is no
+  dehydrated one and had said that it backs nothing up, and the key is
+  in no backup of this device. Second statements: the clause of `claim`
+  on `Protected`, and `lemma_pq10_chats_in_values`.
+- PQ-11. Otherwise the first of these reasons is named: a dehydrated
+  device, one that got the key outside an upgraded session, the own
+  backup, somebody else's, that not everybody is known. Second
+  statements: the clauses on `Dehydrated`, `OwnBackup` and `Unknown`,
+  and the values.
+- PQ-12. Another device with the key never makes a message protected,
+  and neither does a backup or a recipient that turns out less safe.
+  Second statement: `lemma_pq12_a_copy_never_helps`.
+- PQ-13. Totality. The function has no precondition and never panics.
+
+**Readings chosen.**
+
+1. **What is not known counts against.** A device that had not said what
+   it does with keys counts as backing them up.
+2. **A received message is never called protected**, since its sender
+   alone knows who else got the key. The interface may say that it came
+   protected.
+3. **A message that no other device got is protected**, as long as it is
+   in no backup.
+4. **The word is about recordings.** It says nothing of who wrote the
+   message, of a thief of a device, or of somebody who could break the
+   curve while two devices upgraded.
+
+**Not proved**: everything under *What the shell supplies*. A device can
+also lie about its backup, its user can export its keys, and it can give
+a key to another device in a way this one never hears of.
+
 ### 244. Upgrading a room
 
 **Purpose.** A room gets a newer version by a new room that the
@@ -62450,6 +62819,8 @@ island lands.
 | What the picture of a Tor circuit says | `kyubi-ui` | Built 2027-01-01 in `tests/core/tor_circuit.rs` by the verus-prover, who had read the specification functions, so not yet the independent check of [D77](architecture.md#decision-records): that it be written or gone through by neither Verus role and by somebody who has not read them is an open item of [TODO.md](../TODO.md) ("The property test of the picture of a Tor circuit"). From D1350, D1351 and the prose of section 227: `stops` over every list of up to nine hops (29,524), built through a `match` with no wildcard, against a reader that takes the list apart from its two ends; `said` over every policy, every state, `unsettled`, and no answer or one about the same, an earlier and a later run with 0, 1 and the largest number of circuits, of age 0, 10,000, 10,001 and the largest, and `asks_now` over everything `said` can say, `watched`, `out`, and no question or one 0, 2,999, 3,000, 9,999, 10,000 and the largest number of milliseconds ago, against a table of D1350's sentences. Passes on the proved bodies; all three tests fail on the frozen stubs |
 | Device trust | `kyubi-matrix` | Built 2027-01-01, `tests/device_trust_props.rs`, by the author of D1300, who had read the specification: it failed on the stubs and passes on the proved bodies. From D1300's list and the prose of section 217, not from the specification functions ([D77](architecture.md#decision-records)), and exhaustive, with each list built through a `match` with no wildcard: `device_trust` over all 1,152 inputs (3 own identities, 3 owners', 2^5 flags, 4 trust states) against D1300's six conditions, each written as a test of its own, and the first that holds taken; `vouched_for` over the six answers; `this_device` over its 9 inputs against a table written by hand; and for this device with facts that agree, *verified* in one exactly when in the other |
 | An account's line (TQ-1 to TQ-10) | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of an account's line"), by neither Verus role and by an agent that has not read `task_line`'s specification functions ([D77](architecture.md#decision-records)), from D1361 and the prose of section 229: random runs of stands, begins, leaves and pauses over lines of width 0 to 4, on a clock that moves on, against a reference that keeps a list of names for each rank and searches the time when a name may begin by asking for every millisecond; that no run has more under way than the width, that each `Wait` is the shortest that helps, and that after everybody left nothing holds a newcomer up but the pause and the half second; two commands of ten steps beside a fetch, whose order is written out; and both ends of the half second, of each limit of the pause and of the clock |
+| What a change names (EL-1 to EL-10) | `kyubi-ui` | Not built: owed by neither Verus role and by somebody who has not read `event_lines`'s specification functions ([D77](architecture.md#decision-records)), from D1406 to D1408 and the prose of the section: `coloured` and `opens` over every input, and `link_deed` over every pair of links with the order's number from 0 to 2 and over an unknown one before, each list built through a `match` with no wildcard, against tables written by hand |
+| Post-quantum sessions (PQ-1 to PQ-13) | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("Post-quantum sessions, components 240 and 241"). By neither Verus role, from the [exchange](plans/post-quantum-sessions-protocol.md) and the prose of sections 240 and 241: two devices and a homeserver that drops, repeats, delays and reorders their messages, over random runs, against the sentences of the exchange, and `claim` over every list of up to three recipients |
 
 Each trusted library specification of a verified island is exercised the
 same way, by a property test in the island's crate that calls the real

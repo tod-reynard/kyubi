@@ -427,7 +427,7 @@ impl Workspace {
         let sent = self.buttons.sent.get(&p);
         let asks = matches!(
             error,
-            Some(SendError::ConfirmSend | SendError::NeedsConfirmation)
+            Some(SendError::ConfirmSend | SendError::RootNeedsConfirmation)
         );
         if !sent.is_some_and(|form| form.is_of(pressed)) || asks {
             return;

@@ -259,7 +259,8 @@ impl<'a> Shown<'a> {
     fn react(&mut self, key: &str) {
         let (panel, key) = (self.panel, key.to_owned());
         self.workspace.update_in(self.cx, |ws, window, cx| {
-            ws.react_to_ticked(panel, key, window, cx);
+            let at = ws.messages_in(panel).expect("a room or a thread");
+            ws.react_to_ticked(at, key, window, cx);
         });
         self.settle();
     }

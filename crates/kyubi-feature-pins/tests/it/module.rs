@@ -168,8 +168,8 @@ fn the_module_claims_its_actions_and_a_hidden_state_type() {
     assert_eq!(
         claims.bindings,
         [
-            ("pins", ("Timeline && !Input", "space p p")),
-            ("pins", ("Timeline && !Input", "space p u")),
+            ("pins", ("(Timeline || ThreadPanel) && !Input", "space p p")),
+            ("pins", ("(Timeline || ThreadPanel) && !Input", "space p u")),
         ]
     );
     let [spec] = Pins.event_types() else {

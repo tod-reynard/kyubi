@@ -13,9 +13,9 @@
 use std::fmt::Write as _;
 
 use kyubi_automation_proto::{
-    AttachmentReviewSnapshot, CommandSnapshot, CompletionSnapshot, EmojiPickerSnapshot,
-    IdentitySnapshot, LinkAskSnapshot, LongMessageSnapshot, NodeSnapshot, PanelModel,
-    PanelSnapshot, RoomsSnapshot, RowSnapshot, Snapshot, UnsentSnapshot, VimSnapshot,
+    AttachmentReviewSnapshot, CommandSnapshot, CompletionSnapshot, ConfirmSnapshot,
+    EmojiPickerSnapshot, IdentitySnapshot, LinkAskSnapshot, LongMessageSnapshot, NodeSnapshot,
+    PanelModel, PanelSnapshot, RoomsSnapshot, RowSnapshot, Snapshot, UnsentSnapshot, VimSnapshot,
 };
 use kyubi_core::ctl::{FocusRef, NodeSeen, PanelSeen};
 use serde_json::{Value, json};
@@ -325,6 +325,15 @@ fn leaving_node(question: &kyubi_automation_proto::LeavingSnapshot) -> Node {
         .attr("reason", format!("{} chars", question.reason_chars))
 }
 
+/// The question before a panel acts on a row that another account's keys
+/// decrypted.
+fn confirm_node(confirm: &ConfirmSnapshot) -> Node {
+    Node::new("alertdialog", confirm.text.clone())
+        .attr("action", confirm.action.clone())
+        .attr("row", confirm.row.clone())
+        .attr_opt("by", confirm.by.clone())
+}
+
 /// An open report dialog: what it reports and the reason's length only.
 fn report_node(report: &kyubi_automation_proto::ReportSnapshot) -> Node {
     Node::new("dialog", "report")
@@ -505,12 +514,7 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                 panel = panel.child(article);
             }
             if let Some(confirm) = confirm {
-                panel = panel.child(
-                    Node::new("alertdialog", confirm.text.clone())
-                        .attr("action", confirm.action.clone())
-                        .attr("row", confirm.row.clone())
-                        .attr_opt("by", confirm.by.clone()),
-                );
+                panel = panel.child(confirm_node(confirm));
             }
             if let Some(deletion) = deletion {
                 panel = panel.child(
@@ -797,6 +801,10 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             rows,
             draft_chars,
             selected,
+            reply_to,
+            reply_bell,
+            report,
+            confirm,
             subscription,
             subscription_offered,
             mark,
@@ -828,6 +836,8 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                 .flag("read-only", *read_only)
                 .attr_opt("put-out", put_out.as_ref().map(|out| out.how.clone()))
                 .attr_opt("selected", selected.clone())
+                .attr_opt("reply-to", reply_to.clone())
+                .attr_opt("reply-bell", reply_bell.clone())
                 .attr("mark", mark.clone())
                 .attr("count", count.to_string())
                 .attr("mentions", mentions.to_string());
@@ -842,6 +852,12 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                     .attr("state", row.state.clone());
                 article.text.clone_from(&row.text);
                 panel = panel.child(rich_attrs(article, row));
+            }
+            if let Some(confirm) = confirm {
+                panel = panel.child(confirm_node(confirm));
+            }
+            if let Some(report) = report {
+                panel = panel.child(report_node(report));
             }
             if let Some(link) = link {
                 panel = panel.child(link_node(link));

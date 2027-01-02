@@ -124,12 +124,12 @@ pub enum DraftCommand {
         /// Answered then.
         done: oneshot::Sender<bool>,
     },
-    /// Find a message a stored draft answers: in the room's open timeline,
-    /// or, where that has not loaded it, among the messages the account
+    /// Find a message a stored draft answers: in the open timeline of its
+    /// place, or, where that has not loaded it, among the messages the account
     /// looks for because a reply answers them (D692).
     FindReply {
-        /// The room.
-        room: RoomKey,
+        /// The place of the draft.
+        place: DraftPlace,
         /// The message.
         reply: StoredReply,
         /// Answered with it.
@@ -140,7 +140,7 @@ pub enum DraftCommand {
 /// Where a message a stored draft answers was found.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FoundReply {
-    /// It is a row of the room's open timeline.
+    /// It is a row of the open timeline of the draft's place.
     Row(RowKey),
     /// The timeline has not loaded it: what the account knows of it so far.
     /// `AccountEvent::Quotes` says when that changes.

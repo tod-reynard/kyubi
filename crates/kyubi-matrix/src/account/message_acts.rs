@@ -40,6 +40,7 @@ use super::actor::SendError;
 use super::moderation::{Failure, Sent, Tries, once, room_of};
 use super::reactions::{Reacted, plain};
 use super::read_only::ReadOnly;
+use super::room_settings::LookupFor;
 use super::rows::{Keys, RoomKey, RowKey};
 use super::send_as::{SendAs, Target};
 use super::steer::Stop;
@@ -112,6 +113,9 @@ pub(super) struct Step {
     /// The send-as check's permit, for a reaction (SA-7). The request goes
     /// to the room it names.
     pub(super) permit: Option<SendPermit>,
+    /// Whether the message stands in the room's timeline or in a thread's,
+    /// whose settings may be others.
+    pub(super) target: LookupFor,
 }
 
 /// An act that has begun.
@@ -163,7 +167,7 @@ impl Run {
             let sent = match &self.act {
                 MessagesAct::React { key, adds, .. } => {
                     let act = wrong_account::Act::Reaction;
-                    self.read_only.check_room(act, room).await?;
+                    self.read_only.check_in(act, room, step.target).await?;
                     match self.judge(&step.event, key, *adds).await? {
                         React::Leave => return Ok(()),
                         React::Add => react(&sdk_room, &step.event, key, &mut tries).await?,

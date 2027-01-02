@@ -492,7 +492,7 @@ impl Workspace {
             .into_iter()
             .filter(|lead| match lead {
                 Lead::Reply | Lead::SelectMessage => {
-                    self.active_list(panel).is_none() && self.selected_row().is_some()
+                    self.active_list(panel).is_none() && self.focused_message().is_some()
                 }
                 Lead::Select => {
                     self.members_have_boxes(panel) && self.members_selected(panel).is_some()
