@@ -90219,6 +90219,181 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Human help**: none.
 
+### 2027-01-01, SVG files the user sends, not verified
+
+- **Component and properties**:
+  [232. SVG files the user sends](verification.md#232-svg-files-the-user-sends),
+  a new component, SG-1 to SG-8, in a new module,
+  `kyubi-core::attachment::svg`, for D1375 and D1376
+  ([decision records](architecture.md#decision-records)). Specified and
+  frozen with stub bodies; not proved. With it, and proved at once,
+  since each needed a case more and no new argument: AT-1, AT-9 and the
+  new AT-68 of component 17, WR-6 of component 96, TF-3 of component
+  124, and a lemma on DS-7 of component 161, whose functions and
+  properties are as they were. Revised after the audit and frozen again,
+  with AT-32 extended and proved; what follows is of the revised one
+  unless it says otherwise.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification and its revision, and the
+  proofs of what was added to components 17, 96 and 124,
+  `claude-opus-5-6`, as the verus-specifier, a subagent of the session
+  that builds D1375 (Claude Code harness, cloud container), at a
+  reasoning-effort setting of 8. No switch of model; no subagent was
+  started.
+
+- **Size**: `attachment/svg.rs` 2,492 lines, 2,174 without blank and
+  comment lines: six lists and a number, the specification functions, 12
+  public lemmas with their helpers, and five exec functions, all stubs.
+  Most of the lemmas' lines are names in literal terms.
+
+- **Effort**: one session; Verus ran on the cloud container. The whole
+  crate with `--no-cheating`: 14,800 verified and 5 errors, which are
+  the five stubs, in 14 minutes; and the same way after the revision,
+  which went through at the first run, 14,802 and 5. Failed runs on the
+  way, all in the lemmas of `svg`: a sequence literal in a trigger,
+  which Verus refuses ("triggers cannot contain array literals"),
+  written as a string's view instead; three lemmas in values over the
+  resource limit, since each name unfolded the lists of 66 and 141 and
+  each value the reading of addresses, split and given a hidden
+  `spec_listed`, `spec_inside` and `spec_picture`; the reading by places
+  of a folded value, which needed each character named in both
+  directions; and two values whose reason was given at the wrong place.
+  No `rlimit` is raised. For the lemmas alone the module was checked
+  outside the crate with the few functions it uses, which takes one
+  minute instead of four.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: SG-1: the clause of `svg_element_kept` on the
+  places of the list, and `lemma_sg1_elements_in_values`. SG-2: the five
+  clauses of `svg_attribute` by name, `lemma_sg2_attributes_in_values`
+  and `lemma_sg2_what_counts`. SG-3: the two clauses of `svg_attribute`
+  on `href`, with `holds_picture`, and `lemma_sg3_references_in_values`.
+  SG-4: `names_nothing_outside` in the contracts of `svg_attribute` and
+  `svg_property_kept`, `lemma_sg4_by_places` and
+  `lemma_sg4_values_in_values`. SG-5: the clause of `svg_property_kept`,
+  `lemma_sg5_properties_in_values` and
+  `lemma_sg5_an_attribute_and_its_property`. SG-6: the clauses of
+  `svg_picture_side` after the first, `lemma_sg6_sides_in_values` and
+  `lemma_sg6_larger_gives_no_smaller`. SG-7: the second and third clause
+  of `claims_drawing`, `lemma_sg7_claims_in_values` and
+  `lemma_sg7_a_drawing_is_a_text`. SG-8: the signatures. AT-9: both
+  lemmas of AT-9, with the SVG in literal terms. AT-32: the clauses of
+  `image_encoding` on `drawing`, and `lemma_at32_a_drawing_is_webp`.
+  AT-68: `lemma_at68_an_svg_is_saved_as_a_text` and the clause of
+  `saved_name` on `ends_in_svg`. WR-6: the clause with `image_tail`,
+  `lemma_wr6_every_extension` and `lemma_wr6_an_svg_in_values`. TF-3:
+  `lemma_tf4_claims_in_values` and `lemma_a_drawing_is_a_text`.
+
+- **Mutants**: planned for the independent mutation pass (D84) and for
+  the prover; none run. Misreadings, applied to the specification
+  function and the body together: (1) SG-1, an element's name is
+  compared in any ASCII case, as in HTML: the clause by places, and
+  `Svg` and `clippath` in values; (2) SG-1, a list of what goes
+  (`script`, `foreignObject`, `metadata`) instead of one of what stays:
+  the same, and `namedview`; (3) SG-2, an `id` always stays, or a
+  `class` that a sheet names does: the clauses on the two, and both
+  values; (4) SG-2, a presentation attribute counts only in a style: the
+  clause on the lists, and `fill`; (5) SG-2, only the attributes that
+  may hold an address (`fill`, `mask`, `filter`) are read for one: the
+  clause on the lists; (6) SG-2, any attribute goes on when nothing in
+  its value leads out: `onload` and `data-name`; (7) SG-3, an address
+  with a `#` anywhere points into the file: the clause on `Keep`, and
+  `other.svg#a`; (8) SG-3, every `data:image/` is a picture, an SVG
+  among them: the clause on `Picture`, and the value; (9) SG-3, a
+  picture is one in any element: the same, and `use` and `a`; (10) SG-3,
+  the type may end anywhere: `data:image/pngx`; (11) SG-4, `url(` in
+  small letters alone: `names_nothing_outside`, and `uRL(`; (12) SG-4,
+  only the first `url(` counts: the same, and `url(#a) url(b)`; (13)
+  SG-4, a comment is passed over and a backslash is a character like
+  others: the same, and `u\72l(x)`; (14) SG-4, white space may stand
+  after the quote, or two quotes before the `#`: the same, and the two
+  values; (15) SG-4, only `url(` begins an address: the same, and
+  `image-set`; (16) SG-5, a style may say only what an attribute may:
+  the clause, and `font`, `marker` and `background`; (17) SG-5, every
+  property stays whose value leads nowhere:
+  `-inkscape-font-specification` and `--name`; (18) SG-6, 512 goes
+  before the setting: the bound by `most`, and 300; (19) SG-6, twice the
+  side only where the SVG is smaller than 512: the clause above 256, and
+  800; (20) SG-6, the setting alone is the upper bound: 8,192, and the
+  value at 16,384; (21) SG-7, the type is asked only where the name says
+  nothing, as in TF-4: the clause by places, and `photo.png`; (22) SG-7,
+  `svgz` is one as well: the same, and the value; (23) AT-68, an SVG is
+  a type of its own for a saved name and keeps `.svg`: the clause on
+  `ends_in_svg`; (24) AT-9, an SVG that was not drawn goes as it is
+  instead of cleaned: both lemmas. Slips, the body alone: (25) SG-1, the
+  walk ends before the last name; (26) SG-2, the second list looked
+  through only where the first has the name; (27) SG-3, `feImage`
+  forgotten; (28) SG-3, only the semicolon ends a type; (29) SG-4, the
+  form feed is no white space; (30) SG-4, the last place of a value is
+  not looked at; (31) SG-5, `spec_inside` asked of the name; (32) SG-6,
+  `own * 2` wraps; (33) SG-6, a setting of 0 gives 0; (34) SG-7, the
+  first full stop instead of the last. Added with the revision,
+  misreadings: (35) SG-2, `requiredExtensions` is kept with what it
+  says: the clause on `Empty`, and the value; (36) SG-2, what usvg takes
+  from a style alone is kept as an attribute too: the clause on the two
+  lists, and `isolation`; (37) AT-32, a drawing without a transparent
+  pixel is a JPEG: the first clause, and both lemmas on drawings. A
+  slip: (38) AT-32, `drawing` is not looked at.
+
+- **Second check**: missing. The test owed is described in the
+  component's row in verification.md's *Property tests in the shell*,
+  for neither Verus role (D77), and is an item of `TODO.md` ("The
+  property test of what an SVG keeps").
+
+- **Human help**: none.
+
+- **Unsupported features met**: a sequence literal cannot stand in a
+  trigger; a string's view can.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D1375, D1376 and the
+  names in usvg 0.49.0's source, which a script outside the tree, not
+  committed, compared with the lists. The callers are not written yet.
+  Stricter than the design's words in one place, which section 232 lists
+  first among its readings: `src(`, `image(` and `image-set(` count as
+  addresses. On the high-stakes list: the owner has not read the
+  top-level statements. Audited by the verus-auditor at the first freeze
+  (D89); its model is not recorded here, since the specifier got the
+  findings and not the audit itself. The findings and the answers: (1)
+  the caller writes no style sheet and no class, so the core kept a
+  `style` element and classes that nobody writes: `style` is off the
+  list, `class` always goes, and `referred` counts for `id` alone. (2)
+  42 attributes on the list are read by neither usvg nor resvg, and
+  three are read from a style alone: each was looked for again in both
+  sources, with the same result, and all 45 no longer stay as
+  attributes; the three stay as properties. Six more that usvg only
+  writes stay, as a reading. (3) the picture of a drawing on white has
+  no transparent pixel and would have been a JPEG, against D1375:
+  `image_encoding` has a second argument, and
+  `lemma_wr6_an_svg_in_values` no longer speaks of an SVG sent as a
+  JPEG. (4) `requiredExtensions` holds another program's address and
+  counts only by being there: the new outcome `Empty`. (5) a reference
+  to an `id` that no kept element has keeps a name: the rule stays, and
+  is a declared reading. (6) a setting of 0, and one over 8,192: the
+  contract stays, and its comment and section 232 say that `scaled_size`
+  follows and refuses the first, and that 8,192 bounds a drawing
+  whatever the second says.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the five bodies, the verus-prover's; what section
+  232 lists under *Not proved*.
+
+- **Notes**: for the prover. A walk over a list, `is_listed(list, name)`
+  with the invariant that no earlier entry is the name, was tried
+  outside the tree and goes through for the long lists without a hint.
+  The reading of a value is easier from `spec_inside`, over the folded
+  value, than by places; `lemma_sg4_by_places` gives the other clause.
+  `lemma_word_at` and `lemma_points_by_places` are there for it, and
+  `text_file` has the folding.
+
 ### 2027-01-01, The profile network map (NM-8 and NM-9 for D1273, frozen spec)
 
 - **Component and properties**:
@@ -94248,6 +94423,69 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Left unverified**: what section 236 lists under "Not proved".
 
 - **Notes**: none.
+
+### 2027-01-02, No brace in a value of an SVG, not verified
+
+- **Component and properties**:
+  [232. SVG files the user sends](verification.md#232-svg-files-the-user-sends),
+  SG-4 extended, and with it what SG-2 and SG-5 ask of a value, in
+  `kyubi-core::attachment::svg`, proved before in the entry SVG files
+  the user sends, verified. Frozen with the body as it was proved
+  before, which fails the new contract. SG-1, SG-3, SG-6, SG-7 and SG-8
+  are as they were.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, the same subagent as before (Claude Code harness,
+  cloud container), at a reasoning-effort setting of 8. No switch of
+  model; no subagent was started.
+- **Size**: two conjuncts in `spec_inside`, two in
+  `names_nothing_outside`, six values of SG-4, two of SG-5 and one of
+  SG-3, and what the lemmas need for them: 85 lines added and 24 taken
+  out. No exec line.
+- **Effort**: one run of the module, four minutes: 79 verified and one
+  error, `stays_inside`, as it has to be. All lemmas on the
+  specification are proved.
+- **Exec bugs a failed proof exposed**: none. The fault was one of the
+  specification, which the proof could not see: `stays_inside` let
+  `rgb(1} .zqseed{stroke:url(#a)` through as SG-4 said it should.
+- **Second statements**: `names_nothing_outside`, by every place of a
+  value; `lemma_sg4_by_places`; `lemma_sg4_values_in_values`, with the
+  value the test found and each brace alone; and
+  `lemma_sg5_properties_in_values`, the same value as a `fill`. That
+  `href` is as it was: `lemma_sg3_references_in_values`, with `#a{b}`.
+- **Mutants**: planned, none run, numbered on from the first entry.
+  Misreadings, applied to `spec_inside` and the body together: (39)
+  SG-4, `{` is let through: `names_nothing_outside`, and `{` and
+  `rgb(1{#a)`; (40) SG-4, `}` is let through: the same, and `}` and
+  `url(#a) }`; (41) SG-4, a brace inside quotes does not count: the
+  same, and `'a} .zqseed{'`. A slip: (42) in `stays_inside` the braces
+  are looked for only where nothing is awaited.
+- **Second check**: this is what found the gap: `kyubi-media`'s
+  `tests/svg_seeds.rs`, `an_open_parenthesis_takes_no_selector_along`,
+  by neither Verus role (D77). It fails until the body is changed.
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: neither the specifier, the auditor nor the prover saw
+  that a value as `simplecss` gives it need not end where its rule does;
+  SG-4 was read as a rule on addresses alone. Checked now against the
+  source of `simplecss` 0.2.2 (`consume_term`, `consume_string`,
+  `consume_rule_set`), and by running it on 18 sheets in a program
+  outside the tree, not committed. Between closed rules every way runs
+  over a `}`. Three ways stay open that show no brace in the value and
+  that the core cannot see; section 232 says them under *Not proved*,
+  and they are an item of `TODO.md`, for the shell. Not audited again.
+  The owner has not read the top-level statements.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: the body of `stays_inside` against the new
+  contract, the verus-prover's.
+- **Notes**: for the prover. Two lines do it, tried on a copy outside
+  the tree: 80 verified, 0 errors. In the body of `stays_inside`, the
+  two braces beside the backslash in the `if` that gives `false`; in
+  `read_to`, the first conjunct says of every place read that it is no
+  backslash and no brace. No hint is needed.
 
 ### 2026-12-23, Recently run commands, the mutation pass (D84), not verified
 

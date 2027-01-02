@@ -43,11 +43,13 @@ pub use bounds::{
     MarkdownView, line_highlighted, markdown_view,
 };
 pub use claim::{TextClaim, text_claim};
-// How a declared type is read (TF-3), for `crate::decoding::drawing`.
+// How a declared type is read (TF-3), for `crate::decoding::drawing`, and ASCII
+// capitals as small letters, for `crate::attachment::svg`.
 pub(crate) use claim::{characters, folded, type_places};
 #[cfg(verus_only)]
 pub(crate) use claim::{
-    lemma_type_parts, spec_before_parameters, spec_folded, spec_small, spec_without_first_spaces,
+    lemma_a_drawing_is_a_text, lemma_svg_name, lemma_type_parts, spec_before_parameters,
+    spec_folded, spec_last_dot, spec_small, spec_text_claim, spec_without_first_spaces,
     spec_without_last_spaces,
 };
 pub use rows::{CARD_CHARS, CARD_LINES, RowModel, TextRow, text_card, text_rows};
