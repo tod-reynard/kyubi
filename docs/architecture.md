@@ -269,6 +269,7 @@ MXID, a room ID or a homeserver name.
   accounts/<acct-id>/            matrix-sdk event-cache and media stores; other
                                  disposable caches
   logs/                          opt-in log files, redacted and encrypted (D74)
+  reports/                       reports of freezes and panics, encrypted (D1160)
   edit/<random>/                 the text of sealed settings that is open in an
                                  editor, without names (D622); gone when it ends
   edit/<random>.lock, edit/lock  held by the program that has it open; empty
@@ -23415,6 +23416,76 @@ with the next start.
 Reason: on 2026-12-26 the owner saw "Image could not be loaded. Try
 again" for a picture that nothing was wrong with (B1300). Only the log
 could have said why.
+
+### D1160. A window that freezes, and a panic, leave a report on this computer (accepted; the choices listed as proposed are proposed)
+
+The owner asked for it after a freeze that left nothing to look at
+(2026-12-25), and agreed to what is saved and where.
+
+- **What counts as a freeze.** The recorder's own thread asks the
+  window's thread a question about once a second. If no answer comes for
+  five seconds, the window is frozen. Time in which the recorder itself
+  did not run, as while the computer sleeps, is not counted.
+  `kyubi_core::freeze` decides it
+  ([verification.md, 194](verification.md#194-when-the-window-is-frozen)).
+- **What a report holds.** When it was and for how long; the functions
+  the window's thread was in, with source file names and lines; the
+  time, level, name and module of the last 100 log records; and the
+  version and the system. It holds no value of a log record, no message,
+  name, room, address or account, and no path. So nothing in it needs
+  the redactor.
+- **The report grows while the freeze lasts.** It begins after five
+  seconds with the functions, and gets them again after 10, 20, 40
+  seconds and so on: eight times in all, the last after 640 seconds. So
+  there is one even if the user ends kyubi, and a report without an end
+  says that this is what happened.
+- **A panic** gets a report as well: where it was, the functions of its
+  thread, and its message only where that is a fixed text in the source.
+  A message made from values may quote anything. Each place in the code
+  is reported once in a run, and at most five panics are, so that they
+  do not push out the reports of freezes.
+- **Where.** `<cache>/reports/`, one file for each, named by the time.
+  The files have the log files' form and key (D635): encrypted, readable
+  with this installation's keys alone. The newest ten are kept (LE-8).
+  Nothing is ever sent (D16).
+- **The window says so.** After a freeze, and at the next start after
+  one that did not end or a panic, the status bar says that there is a
+  report. The list of reports opens from the log view, by key and from
+  the palette: it shows each, copies its text and deletes it.
+  `kyubi reports` prints the same.
+- **`advanced.logs.reports`** turns it off. It is on unless it is turned
+  off: a freeze cannot be repeated on demand, so what was not recorded
+  is lost, and what is recorded says nothing of the user.
+
+How the stack is read (proposed):
+
+- **Windows.** The recorder stops the window's thread, copies its stack
+  and lets it go on, and walks the copy. While a thread is stopped it
+  may hold the heap's lock or the loader's, so nothing is allocated or
+  looked up until it runs again. The copy may hold texts and keys; it
+  never leaves the function that made it and is wiped there.
+- **Linux and macOS.** The window's thread walks its own stack in a
+  handler of `SIGURG`, which writes to statics alone. A thread that is
+  inside the system and takes no signal is reported as such.
+- The functions' names come from the build's symbols, which are beside
+  the program that `just app-install` installs. A package without them
+  still gives file and offset.
+
+Not in it: what is no panic and ends the process at once, such as an
+access violation or a full stack
+([Q1350](open-questions.md#settled-by-a-test-or-prototype)), and a
+freeze or panic before the keys are open, since there is no key to
+encrypt the report with.
+
+Considered and not taken: GPUI's own hang monitor, which reports a long
+task only once it is over and so never the one that does not end; a
+minidump, which holds the memory of the thread's stack (D632); and a
+second process that watches, which would have to be let in to read
+kyubi's memory (D632, D990).
+
+Reason: a room with 150,000 members froze the window for so long that
+the owner ended kyubi. The cause was found by reading code, since
+nothing said where it had been.
 
 ### D1180. On macOS the running Kyubi is also met in the user's temporary directory (proposed)
 

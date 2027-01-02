@@ -29,3 +29,6 @@ mod received;
 mod secret_mem;
 #[path = "../spawn.rs"]
 mod spawn;
+#[cfg(feature = "stack")]
+#[path = "../stack.rs"]
+mod stack;
