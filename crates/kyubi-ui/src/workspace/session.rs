@@ -1172,6 +1172,7 @@ impl Workspace {
         window.dismissed = Dismissals::of(&self.privacy.dismissed);
         window.link_browser.clone_from(&self.links.last);
         window.homes = Homes::of(&self.privacy.homes.0);
+        window.own_words.clone_from(&self.spelling.own);
         let file = WindowsFile {
             version: session_file::VERSION,
             windows: vec![window],
@@ -1355,6 +1356,8 @@ impl Workspace {
                 self.privacy.dismissed = self.session.windows.borrow().dismissed(own);
                 self.links.last = self.session.windows.borrow().link_browser(own);
                 self.privacy.homes.0 = self.session.windows.borrow().homes(own);
+                let words = self.session.windows.borrow().own_words(own);
+                self.spelling.own_words_read(words);
                 // An account can have left while no window of the profile was
                 // open (D480).
                 let here = self.nav_accounts().into_iter();

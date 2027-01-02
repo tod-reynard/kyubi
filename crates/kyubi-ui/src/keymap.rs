@@ -36,6 +36,7 @@ use crate::accounts::{self, navigator};
 use crate::actions::{self, RegionArg, Side, Towards, panel};
 use crate::settings_editor;
 use crate::workspace::account_settings_actions as account_settings;
+use crate::workspace::dictionary_actions as dictionary;
 use crate::workspace::event_panel_actions as event;
 use crate::workspace::message_text_actions as message_text;
 use crate::workspace::reactions_actions as reactions;
@@ -827,6 +828,23 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         all("tab", accounts::composer::Complete, "Composer > Input"),
         all("secondary-e", accounts::composer::PickEmoji, "Composer"),
         all("secondary-l", accounts::composer::TogglePoll, "Composer"),
+        // Spelling (D1386): the chord of VS Code's quick fixes, office
+        // programs' f7, and in Vim's Normal mode Vim's own.
+        all(
+            "secondary-.",
+            accounts::composer::SuggestSpelling,
+            "Composer",
+        ),
+        all("f7", accounts::composer::NextMisspelling, "Composer"),
+        all(
+            "shift-f7",
+            accounts::composer::PreviousMisspelling,
+            "Composer",
+        ),
+        vim("z =", accounts::composer::SuggestSpelling, WRITING),
+        vim("z g", accounts::composer::AddToDictionary, WRITING),
+        vim("] s", accounts::composer::NextMisspelling, WRITING),
+        vim("[ s", accounts::composer::PreviousMisspelling, WRITING),
         all(bell, accounts::composer::ToggleReplyBell, "Composer"),
         all(answered, accounts::composer::GoToReplied, "Composer"),
         // The composer's completion menu (D410).
@@ -1116,6 +1134,9 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         // Copies as in tmux; `standard` has no bare `y`.
         all("enter", message_text::Copy, "MessageText > Input"),
         all("escape", message_text::Close, "MessageText > Input"),
+        // The user's own words; `enter` starts the next line there.
+        all("secondary-enter", dictionary::Save, "Dictionary > Input"),
+        all("escape", dictionary::Close, "Dictionary > Input"),
     ]);
     rows.push(bare("y", accounts::CopyText, THREAD_ROW));
     {

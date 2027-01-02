@@ -16,16 +16,10 @@ use kyubi_settings::{Registry, areas};
 
 /// The settings that nothing reads yet, each with what builds it. One that
 /// gets its reader leaves this list.
-const UNREAD: &[(&str, &str)] = &[
-    (
-        "privacy.clipboard.mark_messages",
-        "not in the settings editor; TODO.md, read when message text is copied",
-    ),
-    (
-        "writing.spelling.languages",
-        "TODO.md, spell checking in the composer",
-    ),
-];
+const UNREAD: &[(&str, &str)] = &[(
+    "privacy.clipboard.mark_messages",
+    "not in the settings editor; TODO.md, read when message text is copied",
+)];
 
 /// What the program's source names.
 #[derive(Default)]

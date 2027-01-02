@@ -90136,6 +90136,184 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   picture of that length. `text_file`'s `small` became visible in the
   crate for it, and is otherwise as it was.
 
+### 2027-01-02, Spell checking, not verified
+
+- **Component and properties**:
+  [233. Spell checking](verification.md#233-spell-checking), SP-1 to
+  SP-9, the new module `kyubi-core::spelling`: `words`, `marked`,
+  `meant`, `next`, `dictionary`, `chosen` and `offered`. Specified from
+  [D1382 to D1386](architecture.md#decision-records) and frozen. Not
+  proved: the seven bodies are stubs.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, by the
+  session that builds the feature, which writes none of the proofs.
+
+- **Size**: about 620 lines: 24 specification functions, four lemmas
+  with empty bodies, three types and seven exec functions with stubs.
+
+- **Effort**: one session, in a cloud container. Focused on the module:
+  well formed, 6 verified and 11 errors, which are the seven stubs and
+  the four lemmas.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: named under each property in verification.md.
+
+- **Mutants**: planned, none run.
+  1. SP-1: `i <= closed[c].to`, so that the character behind a link is
+     closed too. `lemma_sp1_in_values`.
+  2. SP-2: an apostrophe counts behind a letter alone, so `dogs'` keeps
+     its last one. The third text of `lemma_sp3_in_values` for the other
+     side.
+  3. SP-3: any capital ends the check, so `O'Neil` is none. The second
+     text.
+  4. SP-4: a word that the caret stands in is hidden too. The third line
+     of the same lemma.
+  5. SP-5: a word is right only if every dictionary has it. The clause
+     for two.
+  6. SP-6, SP-7: the last that is touched; the next one from the caret's
+     own place. Their clauses.
+  7. SP-8: the language before the very tag. The first branch of
+     `spec_dictionary`.
+  8. SP-9: all of the first list, then the second.
+     `lemma_sp9_in_values`.
+
+- **Second check**: a property test from the design, which is open in
+  [TODO.md](../TODO.md).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: audited by the `verus-auditor` (`claude-opus-5-6`) on
+  2027-01-02, before the freeze. No clause contradicts another. Seven
+  findings:
+  1. A hyphen counted as a gap, so `#rust-users` and `covid-19` were
+     checked in parts. It is a kind of its own now, and SP-3 looks as
+     far as the next gap.
+  2. `didn'` was marked between its apostrophe and its `t`. SP-4 covers
+     it.
+  3. `meant` gave a word for a click that is on none. It takes `near`.
+  4. `chosen` left its order open. It is that of `have`.
+  5. D1384 said that no capital stands behind a word's first letter, and
+     the spec checks `O'Neil`. D1384 says so too now.
+  6. Words beside a mention, and markup inside a word, were readings
+     that nobody had written down. They are listed.
+  7. What `system` holds was not said. It is an assumption now.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what the shell says of each character, and what
+  the dictionaries answer.
+
+- **Notes**: none.
+
+### 2027-01-02, Spell checking, verified
+
+- **Component and properties**:
+  [233. Spell checking](verification.md#233-spell-checking), SP-1 to
+  SP-9, in `kyubi-core::spelling`, against the spec frozen in
+  `b11ed14a`, of the entry "Spell checking, not verified". All proved:
+  the seven contracts and the four lemmas in values. No specification
+  function, contract or lemma's statement was changed.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as in the
+  entry before. The bodies and the proofs, `claude-opus-5-6`, as the
+  verus-prover, a subagent of the session that builds the feature
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8. No escalation to the specifier, no switch of model.
+
+- **Size**: 419 exec lines and 1,264 proof lines (239 spec, 1,025
+  proof), ratio 3.0, by a script over the formatted source that counts
+  non-blank, non-comment lines as the entries of 2026-11-29 do. Beside
+  the seven bodies there are 15 private exec functions, 7 private
+  specification functions and 19 private lemmas. The module has 1,949
+  lines, 1,356 more than frozen.
+
+- **Effort**: one session. The module depends on `vstd` alone, so it was
+  proved as a file of its own, 5 to 11 s a run, and then run in the
+  crate. Failed runs, all outside the crate:
+  1. Two that did not get as far as proving: `verus` was not on the
+     path, and `!has(..)` is read as Verus's own `!has` operator, so the
+     helper is `holds` now.
+  2. 50 verified, 13 errors. Nine checks ran out of rlimit for one
+     cause: the last clause of `spec_plain` is triggered by
+     `spec_kind(i)` and speaks of `spec_kind(i - 1)`, so it calls for
+     itself without end. Everything but two small lemmas hides
+     `spec_plain` now and goes by `spec_shape`, which has a trigger of
+     its own. The others were missing invariants: where the inner loop
+     of `effective` may stand for a span that is reversed, and which way
+     `next` goes, and the end of a turn of `offered`.
+  3. 62 verified, 6 errors: that lemma once more, `spec_inner` where it
+     was hidden, a bound on a place, and the end of that turn again.
+  4. Four runs with one error each: the clause of `words` on closed
+     stretches, whose trigger `kinds@[i]` does not stand in its body, so
+     that it is proved from the ends of the two stretches, which have no
+     such `i`; and the split of the lemma on `spec_plain`.
+
+  A scripted trim took out 73 of the hints, and the module's rlimit
+  units went down from 19.9 to 13.8 million. Clippy's seven findings
+  then moved a part of `chosen` into `asked`. The costliest function is
+  `lemma_plain_is_cased` with 6.6 million of 30. It verifies with eight
+  seeds of the solver (`--smt-option smt.random_seed=<n>`), each 73
+  verified and 0 errors.
+
+  In the crate, focused on the module: 73 verified, 0 errors, in 4
+  minutes 34 s. The gate, in the container and not on CI, as the
+  launching session asked:
+  `cargo verus verify -p kyubi-core --fwd-verus-args-to roots -- --no-cheating`,
+  14,813 verified, 0 errors, in 14 minutes 28 s.
+  `scripts/verus-api-check.py`: 0 findings. verusfmt 0.7.4: passed.
+  Clippy with the workspace's lints, on the module in a scratch crate:
+  no warning.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as verification.md names them under each
+  property, all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan of the
+  entry before stands as it is.
+
+- **Second check**: missing: the property test from the design, for
+  somebody who has not read the specification functions.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: none beyond the entry before. The prover found no
+  clause that is wrong. One reading is not among those listed: a hyphen
+  does not tie, so the letters of a command's options are words, and
+  `--force` and `-rf` outside code have `force` and `rf` checked.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 233 lists under *Not proved*, and
+  the shell's calls.
+
+- **Notes**: `words` goes through the text a fixed number of times, and
+  once more through each closed stretch, as far as it lies in the text.
+  So its time grows with the text and with the lengths of the closed
+  stretches together, which is more than the text only where many of
+  them overlap. That is no clause of the contract. Tried in a release
+  build with six repeated patterns, 64,000 characters took at most 0.5
+  ms and 640,000 at most 4 ms.
+
 ### 2027-01-01, The profile network map (NM-8 and NM-9 for D1273, frozen spec)
 
 - **Component and properties**:
@@ -94748,82 +94926,3 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `Clock::heard`, the last picture that waits, and `silent` only until
   sound comes or the file jumps; and that the process gives sound half a
   second ahead.
-
-### 2027-01-02, Spell checking, not verified
-
-- **Component and properties**:
-  [233. Spell checking](verification.md#233-spell-checking), SP-1 to
-  SP-9, the new module `kyubi-core::spelling`: `words`, `marked`,
-  `meant`, `next`, `dictionary`, `chosen` and `offered`. Specified from
-  [D1382 to D1386](architecture.md#decision-records) and frozen. Not
-  proved: the seven bodies are stubs.
-
-- **Kind**: core (`kyubi-core`).
-
-- **Versions**: Verus `0.2026.11.22.1ce6a59`,
-  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
-
-- **Model and effort**: the specification, `claude-opus-5-6`, by the
-  session that builds the feature, which writes none of the proofs.
-
-- **Size**: about 620 lines: 24 specification functions, four lemmas
-  with empty bodies, three types and seven exec functions with stubs.
-
-- **Effort**: one session, in a cloud container. Focused on the module:
-  well formed, 6 verified and 11 errors, which are the seven stubs and
-  the four lemmas.
-
-- **Exec bugs a failed proof exposed**: none. No body is written.
-
-- **Second statements**: named under each property in verification.md.
-
-- **Mutants**: planned, none run.
-  1. SP-1: `i <= closed[c].to`, so that the character behind a link is
-     closed too. `lemma_sp1_in_values`.
-  2. SP-2: an apostrophe counts behind a letter alone, so `dogs'` keeps
-     its last one. The third text of `lemma_sp3_in_values` for the other
-     side.
-  3. SP-3: any capital ends the check, so `O'Neil` is none. The second
-     text.
-  4. SP-4: a word that the caret stands in is hidden too. The third line
-     of the same lemma.
-  5. SP-5: a word is right only if every dictionary has it. The clause
-     for two.
-  6. SP-6, SP-7: the last that is touched; the next one from the caret's
-     own place. Their clauses.
-  7. SP-8: the language before the very tag. The first branch of
-     `spec_dictionary`.
-  8. SP-9: all of the first list, then the second.
-     `lemma_sp9_in_values`.
-
-- **Second check**: a property test from the design, which is open in
-  [TODO.md](../TODO.md).
-
-- **Human help**: none.
-
-- **Unsupported features met**: none.
-
-- **Trusted assumptions added**: none.
-
-- **Spec review**: audited by the `verus-auditor` (`claude-opus-5-6`) on
-  2027-01-02, before the freeze. No clause contradicts another. Seven
-  findings:
-  1. A hyphen counted as a gap, so `#rust-users` and `covid-19` were
-     checked in parts. It is a kind of its own now, and SP-3 looks as
-     far as the next gap.
-  2. `didn'` was marked between its apostrophe and its `t`. SP-4 covers
-     it.
-  3. `meant` gave a word for a click that is on none. It takes `near`.
-  4. `chosen` left its order open. It is that of `have`.
-  5. D1384 said that no capital stands behind a word's first letter, and
-     the spec checks `O'Neil`. D1384 says so too now.
-  6. Words beside a mention, and markup inside a word, were readings
-     that nobody had written down. They are listed.
-  7. What `system` holds was not said. It is an assumption now.
-
-- **Upgrade breakage**: none yet.
-
-- **Left unverified**: what the shell says of each character, and what
-  the dictionaries answer.
-
-- **Notes**: none.
