@@ -12656,7 +12656,7 @@ impl fmt::Debug for crate::sweep::DeleteStep {
     }
 }
 
-// Cleaning up (CU-1 to CU-10): the shell's own numbers, times and flags. A
+// Cleaning up (CU-1 to CU-13): the shell's own numbers, times and flags. A
 // reading prints how much it holds, and not who came.
 impl fmt::Debug for crate::cleanup::Came {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -12693,8 +12693,30 @@ impl fmt::Debug for crate::cleanup::Change {
             .field("user", &self.user)
             .field("at_ms", &self.at_ms)
             .field("in_now", &self.in_now)
+            .field("before", &self.before)
+            .field("replaces", &self.replaces)
+            .field("own", &self.own)
+            .field("power", &self.power)
+            .field("named", &self.named)
+            .finish()
+    }
+}
+
+debug_variants!(crate::cleanup::Before {
+    Absent,
+    Unreadable,
+    In,
+    NotIn
+});
+
+impl fmt::Debug for crate::cleanup::Seen {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Seen")
+            .field("user", &self.user)
+            .field("at_ms", &self.at_ms)
+            .field("in_now", &self.in_now)
             .field("was_in", &self.was_in)
-            .field("spared", &self.spared)
+            .field("kept_out", &self.kept_out)
             .finish()
     }
 }

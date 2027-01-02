@@ -89929,3 +89929,220 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Notes**: a second element of `decreases` may not be a `bool`: Verus
   calls it an internal error.
+
+### 2027-01-02, Newcomers by what the events say, partly verified
+
+- **Component and properties**:
+  [209. Cleaning up after a wave of spam](verification.md#209-cleaning-up-after-a-wave-of-spam),
+  in `kyubi-core::cleanup`: the frozen specification, revised after its
+  audit (D89). It follows the two entries of 2027-01-01,
+  ["not verified"](#2027-01-01-cleaning-up-after-a-wave-of-spam-not-verified)
+  and
+  ["verified"](#2027-01-01-cleaning-up-after-a-wave-of-spam-verified).
+  Unchanged and still proved: CU-1 to CU-3, with `follow`. Changed: CU-4
+  and CU-6 to CU-8. New: CU-11 (what was before an event), CU-12 (whom
+  the command names) and CU-13 (whether the choice is offered). Not
+  proved: the contracts of `read`, `over`, `newcomers` and
+  `offers_to_delete`, which are stubs, and five new lemmas.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the revision, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that plans D1261 and D1262
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8. No proof yet.
+
+- **Size**: about 470 lines more in `cleanup.rs`, comments included, and
+  some 240 replaced, nearly all of it types, specification and lemmas.
+
+- **Effort**: one session. The proof of the first version is kept: its
+  walks and lemmas speak of `Seen` now, what the core makes of an event,
+  and its body of `newcomers` is the private `newcomers_by` with the
+  contract it had. Verus ran on the cloud machine on the module
+  `cleanup`: 50 verified, 9 errors, which are the four stubs and the
+  five lemmas without a proof. `begin` and
+  `lemma_cu13_the_choice_in_values` verify. In a trial outside the tree,
+  with bodies and proofs that were not kept, all of it verified but the
+  body of `newcomers`, which was not written; that its clauses follow
+  from the walks was proved there. The trial showed two clauses that the
+  solver could not use, on the order and on the newest event, and they
+  have a named predicate each now.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as the component's section lists them.
+
+- **Mutants**: (1) to (26) of the first entry stand, with (14) now on
+  `kept_out`. Planned beside them, misreadings of the specification
+  function and the body together, and what is to refuse each beside the
+  literal clauses: (27) CU-11, an event that says nothing is a first
+  joining on every homeserver, which is what the first version left to
+  the shell; (28) CU-11, such an event is never known; (29) CU-11,
+  `replaces_state` has no say; (30) CU-11, what cannot be read counts as
+  out; (31) CU-11, only the promise counts and no event; (32) CU-11,
+  only the events count and no promise: (27) to (32)
+  `lemma_cu11_a_wave_in_values`; (33) CU-7, everybody's own level is
+  spared: the same and `lemma_cu7_who_is_spared_in_values`; (34) CU-7,
+  any level above 0 is spared; (35) CU-7, the account is taken; (36)
+  CU-7, a creator is taken: (34) to (36)
+  `lemma_cu7_who_is_spared_in_values`; (37) CU-12, the names have no
+  say: `lemma_cu12_names_only_narrow`; (38) CU-4, without a span
+  everybody came in; (39) CU-8, a reading without a span never ends, as
+  a `Sweep` without one: (38) and (39)
+  `lemma_cu8_without_a_span_in_values`; (40) CU-13, every room has to
+  allow it; (41) CU-13, a request that is turned down has the choice;
+  (42) CU-13, every act has it; (43) CU-13, only a ban has it: (40) to
+  (43) `lemma_cu13_the_choice_in_values`. All of (27) to (43) were
+  applied to the specification functions of the trial, and Verus refused
+  each, (37) in the proof of the literal clauses and the others in the
+  lemma named. Slips, the body alone: (44) `newcomers` judges an event
+  by what the events before it say of the homeserver, and not by all;
+  (45) `newcomers` takes the evidence only from events in the span; (46)
+  `read` loses the level or the promise when it puts the reading back;
+  (47) `offers_to_delete` looks at the first room alone.
+
+- **Second check**: missing; the `TODO.md` item "The property test of
+  cleaning up after a wave of spam".
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: audited before this revision by the verus-auditor
+  (D89). The specifier had the findings as the changes to make, decided
+  by the session that plans D1261 and D1262, and neither the auditor's
+  words nor its model. The answers: (1) the shell decided what was
+  before an event, and a homeserver that says nothing would have had a
+  member of years banned for a change of name: changed, `Change` has
+  what the event says, and CU-11 decides; (2) a bare number could be any
+  span, and none: changed, `begin` takes a `Range`, and one without a
+  span takes nobody (CU-4, CU-8); (3) the shell decided who is spared:
+  changed, CU-7 decides by the power levels; (4) a command with names
+  and `--joined` had no rule here: new, CU-12; (5) whether the question
+  offers to delete messages was decided in the shell: new, CU-13; (6)
+  reading 4 said that who outranks the account and had left was not
+  reached, and the specification has it the other way, after MO-6: the
+  text was wrong and is corrected; (7) listing who is banned already
+  stands against D466: kept, and reading 7 says why. The revised text
+  was not audited again. The owner has not read the top-level
+  statements.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what this entry names as not proved, until the
+  proof; and what section 209 lists under *Not proved*.
+
+- **Notes**: for the prover. `newcomers` can make a `Seen` of each event
+  after one pass for the evidence, and hand them to `newcomers_by`. What
+  is left is that `spec_seen` holds at each place what the event is
+  judged as, by induction, and then that `spec_came` is `spec_entry`
+  there, `spec_may_have_come` is `spec_unsure`, and `spec_is_for` is
+  `spec_for`. Prove the three parts of the last apart: together they ran
+  out of resources in the trial. The lemmas in values went through by
+  `compute`, as before.
+
+### 2027-01-02, Newcomers by what the events say, verified
+
+- **Component and properties**:
+  [209. Cleaning up after a wave of spam](verification.md#209-cleaning-up-after-a-wave-of-spam),
+  in `kyubi-core::cleanup`, frozen in the entry
+  [before this one](#2027-01-02-newcomers-by-what-the-events-say-partly-verified).
+  Attempted and proved: what that entry left open, which is CU-4 to
+  CU-13 for `read`, `over`, `newcomers` and `offers_to_delete`, and the
+  lemmas `lemma_cu11_a_wave_in_values`,
+  `lemma_cu11_knowing_more_takes_the_unclear`,
+  `lemma_cu12_names_only_narrow`, `lemma_cu7_who_is_spared_in_values`
+  and `lemma_cu8_without_a_span_in_values`. Not proved: none. With
+  `follow` and its CU-1 to CU-3, which are as they were, CU-1 to CU-13
+  are proved. No clause, no specification function and no statement of a
+  lemma changed.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as in the
+  entry before. The proof, `claude-opus-5-6`, as the verus-prover,
+  another subagent of the session that plans D1261 and D1262 (Claude
+  Code harness, cloud container), at a reasoning-effort setting of 8. No
+  switch of model, and no spec went back to the specifier.
+
+- **Size**: `cleanup.rs` 2,721 lines, 479 more than as frozen; only the
+  two placeholder results of stubs went. New are five private exec
+  functions (`was_before`, `is_spared`, `tells`, `seen`,
+  `allowed_somewhere`), seven private lemmas and one private
+  specification function. Not counted by exec and proof.
+
+- **Effort**: one session. Verus ran on the cloud machine (D1147), on
+  the module by itself, about 3 minutes a run, nearly all of it for
+  compiling the crate. Everything was written before the first run.
+
+  The runs that failed, all for want of a hint:
+
+  - 73 verified, 2 errors: `newcomers` did not know that as many events
+    are judged as were read (a call of `lemma_seen`), and
+    `lemma_cu12_names_only_narrow` had a quantifier whose trigger asked
+    for an event of both readings at once; it has one trigger for each
+    now.
+  - 74 verified, 1 error: `newcomers` again. Its literal clauses had
+    been proved of `spec_taken` and `spec_left_open` before the body,
+    and were not carried over to the lists that it returns. They are
+    asserted of the lists themselves now, after the body.
+
+  In the third run `newcomers` verified too. That run had every other
+  candidate hint taken out, and the five functions that missed one
+  failed (70 verified, 5 errors, one of them in `read`); three more runs
+  with 3, 1 and 3 errors found what they need, and the run with it was
+  the first without an error: 74 verified, 0 errors. Ten hints and one
+  lemma are gone.
+
+  Final: the gate,
+  `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating --num-threads 2`:
+  14,815 verified, 0 errors, in 14 minutes 23 s beside a long test run.
+  `scripts/verus-api-check.py`: 0 findings. Clippy on the crate, all
+  targets and features: no warning.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as the component's section lists them, all
+  proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan of the
+  entry before stands as it is, (1) to (47), for the independent
+  mutation pass.
+
+- **Second check**: missing; the `TODO.md` item "The property test of
+  cleaning up after a wave of spam".
+
+- **Human help**: none.
+
+- **Unsupported features met**: none new. `read` takes the reading out
+  of its place by `core::mem::swap` with a fresh one, as before.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: none beyond the entry before. The prover found no gap
+  in the clauses. The revised text was not audited again, and the owner
+  has not read the top-level statements.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 209 lists under *Not proved*, and
+  the shell's calls of `Arrivals` and `offers_to_delete`, which are not
+  written yet.
+
+- **Notes**: `newcomers` goes through the events once for the evidence
+  of CU-11 and once to judge them, and hands what it makes of them to
+  `newcomers_by`, whose two walks look people up in ordered maps: time
+  in n log n, not in the square. `lemma_listed` says who is in which
+  list by the events themselves for any reading, and both relational
+  lemmas (CU-11 and CU-12) are two calls of it and a comparison of the
+  clauses. Each lemma in values is one `assert(..) by (compute)` over
+  the whole statement; the copies for each line that the older ones have
+  are not needed.

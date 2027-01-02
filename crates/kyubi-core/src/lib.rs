@@ -228,7 +228,8 @@
 //! are deleted, when enough was read, and whether one message is deleted, asked
 //! about or left ([`sweep`]).
 //!
-//! For cleaning up after a wave of spam: whose messages are deleted once people
+//! For cleaning up after a wave of spam: whether the question about a removal or
+//! a ban offers to delete messages, whose messages are deleted once people
 //! were removed or banned, who came into a room in the last minutes, and when
 //! enough of its member events was read ([`cleanup`]).
 //!

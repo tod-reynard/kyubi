@@ -7832,24 +7832,22 @@ document in brackets at the end of an entry is the one that raised it.
   focused window's profile. [ui-and-keyboard.md,
   plans/settings-scopes.md]
 
-- **Q1450. Which homeservers say nothing of what a member event
-  replaced?** (Raised 2027-01-01 with component 209,
-  [D1262](architecture.md#decision-records).) A first joining has
-  neither `prev_content` nor `replaces_state` in its `unsigned`, and the
-  specification has the membership before it counted as `leave`. But a
-  homeserver leaves `prev_content` out as well where the account may not
-  see the event before, and `replaces_state`, which tells the two apart,
-  is in the specification only since v1.19. On one that leaves out both,
-  a member of years who changes their name would be taken for a
-  newcomer, and banned with the wave. Test: a room whose history is
-  shown from the joining on (`joined`), a member who joined before the
-  account and then changes their name, and somebody who joins for the
-  first time; what Synapse, Tuwunel, Continuwuity and Dendrite say in
-  each event of `/messages`. *Until it is answered*, as the section has
-  it: neither is a first joining, and the question lists everybody it
-  found before anybody is banned. If a homeserver leaves out both, the
-  shell hands over `was_in: None` unless the server's versions hold
-  v1.19. The core takes either. [verification.md §209]
+- **Q1450. On which homeservers is nearly everybody of a wave unclear?**
+  (Raised 2027-01-01 with component 209,
+  [D1262](architecture.md#decision-records); narrowed 2027-01-02.) A
+  first joining has neither `prev_content` nor `replaces_state` in its
+  `unsigned`. Nor has, on a homeserver that gives no `replaces_state`, a
+  change of name whose event before the account may not see. The two
+  can't be told apart there, so the core takes silence for a first
+  joining only where the homeserver advertises v1.19, which promises
+  `replaces_state`, or where an event of the same reading has one
+  (CU-11). Nobody who was there before is taken for that. What is open
+  is how many of a wave then count as unclear and have to be named by
+  hand. Test: a room with a few changes of name and then ten first
+  joinings; what Synapse, Tuwunel, Continuwuity and Dendrite say in each
+  event of `/messages` and in `/versions`. If a common homeserver says
+  neither, `--joined` is of little use there, and the question should
+  say why. [verification.md §209]
 
 ## Waiting on upstream
 
