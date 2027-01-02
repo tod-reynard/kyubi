@@ -11181,6 +11181,24 @@ Backfilled on 2026-12-19 (issue 2).
   `cx.update(|window, _| window.refresh()); cx.run_until_parked();`.
 - **Model**: Gemini 4 Neon in T3 Code.
 
+### 2027-01-02, the first run of the view tests of edges, tabs and buttons
+
+- **Check**: `cargo nextest` on a cloud machine, `shape_tests` and
+  `a11y::tests::a_faded_element_asks_the_theme`.
+- **Change under test**: D1223, before it landed.
+- **What failed**: seven of the eight new view tests, and the lint of
+  faded elements.
+- **Cause**: in the tests, for all but one. They set the settings and
+  did not have the window read them, and then three had a wrong start:
+  no open room, a tab that could not move, and a field reached without a
+  key, which has no outline on purpose. The lint looks for the letters
+  `d.opacity(` and met colours whose names end in `d`; they are called
+  otherwise now. One was a fault of the app.
+- **Bug**:
+  [B1582](bug-ledger.md#b1582-2027-01-02-most-fields-ignore-the-second-outline-that-is-asked-for).
+- **Follow-up**: none.
+- **Model**: `claude-opus-5-6`.
+
 ### 2026-12-30, cargo deny on zbus 5.19.1, 6.9.0 and zvariant 5.15.1, upstream
 
 - **Check**: `cargo deny` (the `deny` recipe) in the
