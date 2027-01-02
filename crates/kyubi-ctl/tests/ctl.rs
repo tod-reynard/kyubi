@@ -65,6 +65,8 @@ fn snapshot(unredacted: bool, dialog: bool) -> Snapshot {
                 label: text("Alice"),
                 tag: None,
                 selected: true,
+                count: 1,
+                unread: true,
             }],
             tabs: vec![TabSnapshot {
                 reference: "tab:outside".to_owned(),

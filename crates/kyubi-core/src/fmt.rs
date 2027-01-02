@@ -489,6 +489,19 @@ debug_variants!(crate::appearance::RowMark {
     Outline
 });
 debug_variants!(crate::appearance::ZoomStep { In, Out, Reset });
+
+// Where a zoom is saved (ZW-1 to ZW-6): a percentage.
+impl fmt::Debug for crate::appearance::ZoomWrite {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Nothing => f.write_str("Nothing"),
+            Self::InProfile(zoom) => f.debug_tuple("InProfile").field(zoom).finish(),
+            Self::InApplication(zoom) => f.debug_tuple("InApplication").field(zoom).finish(),
+            Self::TakeAway => f.write_str("TakeAway"),
+        }
+    }
+}
+
 debug_variants!(crate::dirs::BuildKind {
     Development,
     Release
@@ -7615,6 +7628,20 @@ impl fmt::Debug for crate::person::Field {
     }
 }
 
+debug_variants!(crate::device_trust::DeviceTrust {
+    Blocked,
+    NotSigned,
+    OwnerChanged,
+    OwnUnverified,
+    Signed,
+    Verified
+});
+debug_variants!(crate::device_trust::ThisDevice {
+    Unknown,
+    Verified,
+    NotVerified
+});
+
 debug_variants!(crate::inbox::Tab {
     Notifications,
     Invites,
@@ -10593,9 +10620,7 @@ impl fmt::Debug for crate::taskbar::RoomUnread {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("RoomUnread")
             .field("room", &self.room)
-            .field("level", &self.level)
-            .field("messages", &self.messages)
-            .field("mentions", &self.mentions)
+            .field("count", &self.count)
             .field("muted", &self.muted)
             .finish()
     }
@@ -10606,6 +10631,7 @@ impl fmt::Debug for crate::taskbar::ProfileUnread {
         f.debug_struct("ProfileUnread")
             .field("shown", &self.shown)
             .field("total", &self.total)
+            .field("unread", &self.unread)
             .finish()
     }
 }
@@ -14192,5 +14218,57 @@ impl fmt::Debug for crate::several_rooms::LevelsWrite {
 impl fmt::Debug for crate::several_rooms::OwnWrite {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_tuple("OwnWrite").field(&self.line()).finish()
+    }
+}
+
+// The wish to choose a profile (CP-1 to CP-5). A link prints as above.
+impl fmt::Debug for crate::choose_profile::Brought {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Link(link) => f.debug_tuple("Link").field(link).finish(),
+            Self::Profiles => f.write_str("Profiles"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::choose_profile::Showing {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Locked => f.write_str("Locked"),
+            Self::Profile => f.write_str("Profile"),
+            Self::List { fills } => f.debug_struct("List").field("fills", fills).finish(),
+            Self::Question => f.write_str("Question"),
+        }
+    }
+}
+
+debug_variants!(crate::choose_profile::OnWish {
+    Waits,
+    Opens,
+    Stays
+});
+
+debug_variants!(crate::task_line::Rank {
+    Awaited,
+    Asked,
+    Behind
+});
+
+impl fmt::Debug for crate::task_line::May {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Go => f.write_str("Go"),
+            Self::Wait(ms) => f.debug_tuple("Wait").field(ms).finish(),
+            Self::Stand => f.write_str("Stand"),
+            Self::Gone => f.write_str("Gone"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::task_line::Line {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Line")
+            .field("until_ms", &self.until_ms())
+            .finish_non_exhaustive()
     }
 }

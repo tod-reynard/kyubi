@@ -3,9 +3,11 @@
 //! `Debug` and `Display` for the crate's types, outside `verus!` (D30).
 //!
 //! Impls only: each names a variant or writes a length, and decides nothing.
-//! A username, a password and a destination host never reach the output. The
-//! first two are the helper's secrets, and a host names the server an account
-//! talks to, so their impls write a kind or a length instead of the bytes.
+//! A username, a password, a slot's ID and a destination's host and port never
+//! reach the output. The first two are the helper's secrets, an ID ties log
+//! lines to one account's connections, and a destination names the server an
+//! account talks to, so their impls write a kind or a length instead, or that
+//! something was left out.
 use crate::creds::{Credential, CredentialMap, MapError, Slot, SlotKind};
 use crate::handshake::{Authorized, ConnectOutcome, Handshake, Phase, Step};
 use crate::host::Host;
@@ -54,13 +56,12 @@ impl fmt::Display for MapError {
 
 impl core::error::Error for MapError {}
 
-// A slot's ID is a number the supervisor chose at random; it names no account.
+// The kind and never the ID: the helper's messages name no slot.
 impl fmt::Debug for Slot {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Slot")
-            .field("id", &self.id)
             .field("kind", &self.kind)
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 
@@ -118,8 +119,7 @@ impl fmt::Debug for Authorized {
         f.debug_struct("Authorized")
             .field("slot", &self.slot())
             .field("host", self.host())
-            .field("port", &self.port())
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 

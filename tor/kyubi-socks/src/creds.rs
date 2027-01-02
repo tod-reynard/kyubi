@@ -4,8 +4,7 @@
 //! which slot, and which host a per-destination slot is pinned to.
 //!
 //! Component 7 of [verification.md](../../../docs/verification.md#7-kyubi-socks):
-//! SX-4 (construction), and the map's part of SX-3 (authorisation). Two
-//! properties are proposed here and not yet in verification.md: SX-9, the
+//! SX-4 (construction), the map's part of SX-3 (authorisation), SX-9, the
 //! destination pin of
 //! [privacy-and-security.md](../../../docs/privacy-and-security.md#the-socks5-subset),
 //! and SX-10, which extends SX-4 to [`CredentialMap::insert`] and
@@ -591,7 +590,7 @@ impl CredentialMap {
     /// Registers one more credential, with its slot not pinned. It is what
     /// the helper does on `add_client`.
     ///
-    /// SX-10 (proposed): the answer is `Ok` exactly when the username and the
+    /// SX-10: the answer is `Ok` exactly when the username and the
     /// password are 1 to 255 bytes, no registered credential has the username
     /// and none belongs to the slot's ID, which are SX-4's conditions on the
     /// map with the credential added. The map then holds the credential as
@@ -663,7 +662,7 @@ impl CredentialMap {
     /// it. It is what the helper does on `remove_client`. The answer says
     /// whether there was one.
     ///
-    /// SX-10 (proposed): exactly the credentials of that slot leave the map,
+    /// SX-10: exactly the credentials of that slot leave the map,
     /// and the others keep their slots. SX-9: the slot's pin is cleared and
     /// no other pin changes.
     pub fn remove(&mut self, slot_id: u64) -> (removed: bool)

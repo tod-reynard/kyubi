@@ -120,7 +120,7 @@ const INVITED: RoomKey = RoomKey(2);
 const FAR: RoomKey = RoomKey(7);
 const HREF: &str = "https://matrix.to/#/%23harbour%3Aexample.org";
 
-fn entry(room: RoomKey, membership: Membership) -> RoomEntry {
+pub(super) fn entry(room: RoomKey, membership: Membership) -> RoomEntry {
     RoomEntry {
         messages: 0,
         notifications: 0,
@@ -129,6 +129,7 @@ fn entry(room: RoomKey, membership: Membership) -> RoomEntry {
         direct: false,
         highlights: 0,
         everyone: 0,
+        silent: 0,
         membership,
         space: false,
         encrypted: false,
@@ -141,7 +142,11 @@ fn entry(room: RoomKey, membership: Membership) -> RoomEntry {
 }
 
 /// Replaces the account's rooms.
-fn list(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, rooms: Vec<RoomEntry>) {
+pub(super) fn list(
+    workspace: &Entity<Workspace>,
+    cx: &mut VisualTestContext,
+    rooms: Vec<RoomEntry>,
+) {
     let values: eyeball_im::Vector<_> = rooms.into_iter().collect();
     workspace.update(cx, |ws, cx| {
         for event in [

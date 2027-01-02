@@ -432,6 +432,7 @@ fn entry(room: RoomKey, name: &str) -> RoomEntry {
         direct: false,
         highlights: 0,
         everyone: 0,
+        silent: 0,
         membership: Membership::Joined,
         space: room == SPACE,
         encrypted: false,
@@ -565,7 +566,7 @@ impl<'a> Window<'a> {
     /// Empties the composer.
     fn clear(&mut self) {
         self.write();
-        self.keys("ctrl-a backspace");
+        self.keys("secondary-a backspace");
         assert_eq!(self.text(), "");
     }
 
@@ -871,7 +872,7 @@ fn each_room_left_is_told_why(cx: &mut TestAppContext) {
     assert_eq!(chars(&mut w), Some(0));
     w.keys("tab");
     w.typed("  so long ");
-    w.keys("ctrl-enter");
+    w.keys("secondary-enter");
     assert_eq!(w.asked().why[2..], ["so long"]);
 
     // A dry run sends none, so it asks for none.
@@ -1484,7 +1485,7 @@ fn a_late_question_leaves_the_keys(cx: &mut TestAppContext) {
     w.wait();
     w.typed("/join #a:example.org");
     w.keys("enter");
-    w.keys("ctrl-a backspace");
+    w.keys("secondary-a backspace");
     w.typed("so");
     w.answer();
     assert_eq!(w.room(), Some(HOME));
@@ -1726,7 +1727,7 @@ fn an_answer_takes_the_place_of_its_sum(cx: &mut TestAppContext) {
     w.keys("tab");
     assert_eq!(w.text(), "5 ft = 152.4 cm");
     // One undo brings the command back.
-    w.keys("ctrl-z");
+    w.keys("secondary-z");
     assert_eq!(w.text(), "/convert 5 ft to cm");
 }
 

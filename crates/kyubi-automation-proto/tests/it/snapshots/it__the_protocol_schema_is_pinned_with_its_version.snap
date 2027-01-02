@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 91,
+  "protocol_version": 93,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -3597,6 +3597,18 @@ expression: schema
           "selected": {
             "description": "Whether it is the browsed account.",
             "type": "boolean"
+          },
+          "count": {
+            "description": "The number on its avatar: its unread messages that notify.",
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0,
+            "default": 0
+          },
+          "unread": {
+            "description": "Whether anything in its rooms is unread: a dot where there is no number.",
+            "type": "boolean",
+            "default": false
           }
         },
         "required": [
@@ -5748,6 +5760,10 @@ expression: schema
               "null"
             ]
           },
+          "trust": {
+            "description": "Who vouches for it: `verified`, `signed`, `own_unverified`,\n`owner_changed`, `not_signed` or `blocked` (protocol 91).",
+            "type": "string"
+          },
           "reads": {
             "description": "Whether it can read what the account sends: `reads`, `on_request`,\nor why not, as `not_signed`, `not_verified`, `blocked`,\n`identity_changed`, `no_own_identity`, `own_unverified` or\n`owner_changed`.",
             "type": "string"
@@ -5787,6 +5803,7 @@ expression: schema
         },
         "required": [
           "ref",
+          "trust",
           "reads",
           "this",
           "blocked_by",
@@ -6258,9 +6275,16 @@ expression: schema
             "type": "boolean"
           },
           "verified": {
-            "description": "Whether the account's identity signed it, where that is known.",
+            "description": "Whether it is verified, where the client knows keys of it.",
             "type": [
               "boolean",
+              "null"
+            ]
+          },
+          "trust": {
+            "description": "Who vouches for it, as in a person view; none where the client knows\nno keys of it (protocol 91).",
+            "type": [
+              "string",
               "null"
             ]
           },
@@ -6624,7 +6648,7 @@ expression: schema
             ]
           },
           "kind": {
-            "description": "`people`, `rooms`, `settings`, `broadcast`, `save` or `images`.",
+            "description": "`people`, `rooms`, `messages`, `settings`, `broadcast`, `save`,\n`images` or `fetch`.",
             "type": "string"
           },
           "state": {

@@ -34,7 +34,7 @@ use super::super::Workspace;
 use super::super::drafts::ReplyTo;
 use super::super::quotes::words;
 use super::rich::{draw, html_row, status};
-use super::{draft, feed, message_row, thread_waiting, waiting, workspace};
+use super::{BELL, draft, feed, message_row, thread_waiting, waiting, workspace};
 use crate::accounts::{self, composer};
 use crate::snapshot::{EmojiPickerSnap, ModelSnap};
 use crate::workspace::custom_emoji::ReactionKey;
@@ -750,7 +750,7 @@ fn a_sticker_is_sent_as_it_is_taken(cx: &mut TestAppContext) {
     w.typed("later");
     w.reply_to_5();
     // The reply's bell holds for it as for a text (D695).
-    w.keys("alt-i secondary-e secondary-e");
+    w.keys(&format!("{BELL} secondary-e secondary-e"));
     let own = Some("Your pack".to_owned());
     assert_eq!(w.picked(), ("stickers", own, Some(":nap:".to_owned())));
     w.keys("enter");

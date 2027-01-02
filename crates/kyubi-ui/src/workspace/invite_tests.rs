@@ -348,12 +348,12 @@ fn a_click_takes_a_suggested_person(cx: &mut TestAppContext) {
     // A whole user ID selects nobody: `enter` invites it as it stands.
     let finds = [("u1", 1, Some(1)), ("@u2:ex", 1, None), ("sora", 0, None)];
     for (typed, found, selected) in finds {
-        cx.simulate_keystrokes("ctrl-a backspace");
+        cx.simulate_keystrokes("secondary-a backspace");
         cx.simulate_input(typed);
         let (people, at, _) = suggested(&workspace, cx);
         assert_eq!((people.len(), at), (found, selected), "{typed}");
     }
-    cx.simulate_keystrokes("ctrl-a backspace");
+    cx.simulate_keystrokes("secondary-a backspace");
     cx.run_until_parked();
     cx.update(|window, cx| window.draw(cx).clear(cx));
     let p = workspace.read_with(cx, |ws, _| ws.layout.focused_panel().raw());
