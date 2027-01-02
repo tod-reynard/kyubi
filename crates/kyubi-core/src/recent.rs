@@ -4,7 +4,7 @@
 //! was run, and the order it gives the command palette's entries.
 //!
 //! Component 100 of [verification.md](../../../docs/verification.md),
-//! properties RC-1 to RC-8. A command is a number the shell gives: equal
+//! properties HY-1 to HY-8. A command is a number the shell gives: equal
 //! numbers mean the same command with the same arguments. The shell keeps a
 //! history, asks [`after_run`] for the next one when a command is run from the
 //! palette, and asks [`recent_first`] once, when the palette opens, in which
@@ -21,7 +21,7 @@ verus! {
 /// are in view, so two of the table's own stay in sight.
 pub const KEPT: usize = 10;
 
-/// RC-2. What the history holds of other commands than this one, in its order.
+/// HY-2. What the history holds of other commands than this one, in its order.
 pub closed spec fn spec_others(history: Seq<u32>, command: u32) -> Seq<u32>
     decreases history.len(),
 {
@@ -34,7 +34,7 @@ pub closed spec fn spec_others(history: Seq<u32>, command: u32) -> Seq<u32>
     }
 }
 
-/// RC-1 to RC-3. The history, the newest first, after `command` was run: the
+/// HY-1 to HY-3. The history, the newest first, after `command` was run: the
 /// command, and behind it what the history held of other commands, in its order
 /// and cut so that at most `most` are kept in all. Nothing for a `most` of 0.
 pub closed spec fn spec_after_run(history: Seq<u32>, command: u32, most: nat) -> Seq<u32> {
@@ -50,7 +50,7 @@ pub closed spec fn spec_after_run(history: Seq<u32>, command: u32, most: nat) ->
     }
 }
 
-/// RC-4. The history once the commands of `runs` were run, the first of them
+/// HY-4. The history once the commands of `runs` were run, the first of them
 /// first, from no history on.
 pub open spec fn spec_history_of(runs: Seq<u32>, most: nat) -> Seq<u32>
     decreases runs.len(),
@@ -62,7 +62,7 @@ pub open spec fn spec_history_of(runs: Seq<u32>, most: nat) -> Seq<u32>
     }
 }
 
-/// RC-6. The first place of a command in the history, or the history's length
+/// HY-6. The first place of a command in the history, or the history's length
 /// where it is not in it.
 pub closed spec fn spec_place(history: Seq<u32>, command: u32) -> nat
     decreases history.len(),
@@ -74,7 +74,7 @@ pub closed spec fn spec_place(history: Seq<u32>, command: u32) -> nat
     }
 }
 
-/// RC-6. Whether entry `i` stands before entry `j`: its number has the earlier
+/// HY-6. Whether entry `i` stands before entry `j`: its number has the earlier
 /// first place in the history, where a number that is not in it comes after
 /// all that are, or the same one and `i` is the lower index.
 pub closed spec fn spec_stands_before(
@@ -88,7 +88,7 @@ pub closed spec fn spec_stands_before(
     one < other || (one == other && i < j)
 }
 
-/// RC-5 and RC-6. Whether `order` is the order of the entries: it holds the
+/// HY-5 and HY-6. Whether `order` is the order of the entries: it holds the
 /// index of every one, each once, and each stands before those after it.
 pub closed spec fn spec_order(commands: Seq<u32>, history: Seq<u32>, order: Seq<usize>) -> bool {
     &&& forall|i: usize| #[trigger] order.contains(i) <==> i < commands.len()
@@ -129,29 +129,29 @@ pub open spec fn spec_run_since(runs: Seq<u32>, one: u32, other: u32) -> bool {
 
 /// The history after a command was run. Both histories hold the newest first.
 ///
-/// - RC-1: the command is first and nowhere else.
-/// - RC-2: behind it stands what the history held of other commands, in the
+/// - HY-1: the command is first and nowhere else.
+/// - HY-2: behind it stands what the history held of other commands, in the
 ///   order it had there, and nothing else. At most ten are kept in all, and
 ///   what is cut is the oldest.
-/// - RC-3: the history may be any numbers. A command other than this one that
+/// - HY-3: the history may be any numbers. A command other than this one that
 ///   it holds twice is kept at both places, and a longer one is cut.
-/// - RC-8: the function has no precondition and never panics.
+/// - HY-8: the function has no precondition and never panics.
 pub fn after_run(history: &[u32], command: u32) -> (r: Vec<u32>)
     ensures
         r@ == spec_after_run(history@, command, KEPT as nat),
-        // RC-1. The command is first,
+        // HY-1. The command is first,
         r@.len() > 0 && r@[0] == command,
         // and nowhere else.
         forall|k: int| 0 < k < r@.len() ==> #[trigger] r@[k] != command,
-        // RC-2. At most ten are kept.
+        // HY-2. At most ten are kept.
         r@.len() <= 10,
-        // RC-2. A command the history does not hold goes in front of it, and
+        // HY-2. A command the history does not hold goes in front of it, and
         // only the bound takes something from the end.
         !history@.contains(command) && history@.len() < 10 ==> r@ == seq![command] + history@,
         !history@.contains(command) && history@.len() >= 10 ==> r@ == seq![command] + history@.take(
             9,
         ),
-        // RC-2. One that it holds at one place moves from there to the front:
+        // HY-2. One that it holds at one place moves from there to the front:
         // what stood before it stands one further back, and what stood behind
         // it stays where it is.
         forall|at: int|
@@ -201,7 +201,7 @@ pub fn after_run(history: &[u32], command: u32) -> (r: Vec<u32>)
     kept
 }
 
-/// RC-1. What is held of other commands does not hold this one.
+/// HY-1. What is held of other commands does not hold this one.
 proof fn lemma_others_are_others(history: Seq<u32>, command: u32)
     ensures
         forall|k: int|
@@ -224,7 +224,7 @@ proof fn lemma_others_are_others(history: Seq<u32>, command: u32)
     }
 }
 
-/// RC-2. A history without the command holds only others.
+/// HY-2. A history without the command holds only others.
 proof fn lemma_others_of_a_new_one(history: Seq<u32>, command: u32)
     requires
         forall|k: int| 0 <= k < history.len() ==> #[trigger] history[k] != command,
@@ -237,7 +237,7 @@ proof fn lemma_others_of_a_new_one(history: Seq<u32>, command: u32)
     }
 }
 
-/// RC-2. A history with the command at one place holds others at the rest.
+/// HY-2. A history with the command at one place holds others at the rest.
 proof fn lemma_others_of_one_held_once(history: Seq<u32>, command: u32, at: int)
     requires
         0 <= at < history.len(),
@@ -254,7 +254,7 @@ proof fn lemma_others_of_one_held_once(history: Seq<u32>, command: u32, at: int)
     }
 }
 
-/// RC-6. The first place of a command in the history, or the history's length.
+/// HY-6. The first place of a command in the history, or the history's length.
 fn place(history: &[u32], command: u32) -> (r: usize)
     ensures
         r == spec_place(history@, command),
@@ -274,7 +274,7 @@ fn place(history: &[u32], command: u32) -> (r: usize)
     k
 }
 
-/// RC-6. The place in other words.
+/// HY-6. The place in other words.
 proof fn lemma_place(history: Seq<u32>, command: u32)
     ensures
         spec_place(history, command) <= history.len(),
@@ -295,7 +295,7 @@ proof fn lemma_place(history: Seq<u32>, command: u32)
     }
 }
 
-/// RC-5 and RC-6. Whether `order` is the order of the entries whose command
+/// HY-5 and HY-6. Whether `order` is the order of the entries whose command
 /// has an earlier place than `at`, and of those with that place below `upto`.
 spec fn spec_order_so_far(
     commands: Seq<u32>,
@@ -322,37 +322,37 @@ spec fn spec_order_so_far(
 /// run, the newest first. The answer holds indices into `commands`, the first
 /// to show first.
 ///
-/// - RC-5: it holds the index of every entry, each once.
-/// - RC-6: the entries whose number is in the history stand before all others,
+/// - HY-5: it holds the index of every entry, each once.
+/// - HY-6: the entries whose number is in the history stand before all others,
 ///   by the first place of their number in it; entries of one number stand by
 ///   the index.
-/// - RC-7: the entries whose number is not in it keep the table's order. With
+/// - HY-7: the entries whose number is not in it keep the table's order. With
 ///   an empty history that is all of them.
-/// - RC-8: the arguments leave one answer. The function has no precondition and
+/// - HY-8: the arguments leave one answer. The function has no precondition and
 ///   never panics: a number in the history that no entry has changes nothing,
 ///   and neither does a second place of one.
 pub fn recent_first(commands: &[u32], history: &[u32]) -> (r: Vec<usize>)
     ensures
         spec_order(commands@, history@, r@),
-        // RC-5. As many as there are entries, each an entry's, no two alike.
+        // HY-5. As many as there are entries, each an entry's, no two alike.
         r@.len() == commands@.len(),
         forall|a: int| 0 <= a < r@.len() ==> (#[trigger] r@[a]) < commands@.len(),
         forall|a: int, b: int| 0 <= a < b < r@.len() ==> #[trigger] r@[a] != #[trigger] r@[b],
-        // RC-6. However many of the newest runs are looked at: where an entry's
+        // HY-6. However many of the newest runs are looked at: where an entry's
         // command is among them, so is that of every entry before it.
         forall|a: int, b: int, newest: int|
             #![trigger r@[a], spec_run_within(history@, commands@[r@[b] as int], newest)]
             0 <= a < b < r@.len() && spec_run_within(history@, commands@[r@[b] as int], newest)
                 ==> spec_run_within(history@, commands@[r@[a] as int], newest),
-        // RC-6. Two entries of one command stand by the index,
+        // HY-6. Two entries of one command stand by the index,
         forall|a: int, b: int|
             0 <= a < b < r@.len() && commands@[#[trigger] r@[a] as int]
                 == commands@[#[trigger] r@[b] as int] ==> r@[a] < r@[b],
-        // RC-7. and so do two whose commands were not run.
+        // HY-7. and so do two whose commands were not run.
         forall|a: int, b: int|
             0 <= a < b < r@.len() && !history@.contains(commands@[#[trigger] r@[a] as int])
                 && !history@.contains(commands@[#[trigger] r@[b] as int]) ==> r@[a] < r@[b],
-        // RC-7. With nothing run, every entry as given.
+        // HY-7. With nothing run, every entry as given.
         history@.len() == 0 ==> r@ == Seq::new(commands@.len(), |i: int| i as usize),
 {
     let mut places: Vec<usize> = Vec::new();
@@ -429,7 +429,7 @@ pub fn recent_first(commands: &[u32], history: &[u32]) -> (r: Vec<usize>)
     order
 }
 
-/// RC-5 and RC-6. The next entry with the place `at` goes to the end.
+/// HY-5 and HY-6. The next entry with the place `at` goes to the end.
 proof fn lemma_one_more(commands: Seq<u32>, history: Seq<u32>, order: Seq<usize>, at: int, i: usize)
     requires
         i < commands.len(),
@@ -448,7 +448,7 @@ proof fn lemma_one_more(commands: Seq<u32>, history: Seq<u32>, order: Seq<usize>
     assert forall|a: int| 0 <= a < order.len() implies order.contains(#[trigger] order[a]) by {}
 }
 
-/// RC-5 to RC-7. The order in the words of `recent_first`.
+/// HY-5 to HY-7. The order in the words of `recent_first`.
 proof fn lemma_the_order_in_other_words(commands: Seq<u32>, history: Seq<u32>, order: Seq<usize>)
     requires
         commands.len() <= usize::MAX,
@@ -485,11 +485,11 @@ proof fn lemma_the_order_in_other_words(commands: Seq<u32>, history: Seq<u32>, o
         lemma_place(history, commands[order[a] as int]);
     }
     if history.len() == 0 {
-        lemma_rc8_the_order_is_the_only_one(commands, history, order, given);
+        lemma_hy8_the_order_is_the_only_one(commands, history, order, given);
     }
 }
 
-/// RC-5. Two lists of the same indices, each once, are as long.
+/// HY-5. Two lists of the same indices, each once, are as long.
 proof fn lemma_as_many(one: Seq<usize>, other: Seq<usize>)
     requires
         one.no_duplicates(),
@@ -505,9 +505,9 @@ proof fn lemma_as_many(one: Seq<usize>, other: Seq<usize>)
     assert(one.to_set() =~= other.to_set());
 }
 
-/// RC-1 to RC-3 in values: first the first command ever run, a new one, and
+/// HY-1 to HY-3 in values: first the first command ever run, a new one, and
 /// ones that were run before.
-pub proof fn lemma_rc2_histories_in_values()
+pub proof fn lemma_hy2_histories_in_values()
     ensures
         spec_after_run(seq![], 5, 10) == seq![5u32],
         spec_after_run(seq![5, 6, 7], 8, 10) == seq![8u32, 5, 6, 7],
@@ -520,10 +520,10 @@ pub proof fn lemma_rc2_histories_in_values()
         // Room for one, and for none.
         spec_after_run(seq![5, 6, 7], 6, 1) == seq![6u32],
         spec_after_run(seq![5, 6, 7], 6, 0) == Seq::<u32>::empty(),
-        // RC-3. Longer than allowed, the command among what goes or not.
+        // HY-3. Longer than allowed, the command among what goes or not.
         spec_after_run(seq![1, 2, 3, 4, 5], 5, 3) == seq![5u32, 1, 2],
         spec_after_run(seq![1, 2, 3, 4, 5], 6, 3) == seq![6u32, 1, 2],
-        // RC-3. Commands held twice: the one run goes from every place, and
+        // HY-3. Commands held twice: the one run goes from every place, and
         // another stays at both, each of which counts for the bound.
         spec_after_run(seq![6, 5, 6], 6, 10) == seq![6u32, 5],
         spec_after_run(seq![5, 6, 5, 7, 6], 7, 10) == seq![7u32, 5, 6, 5, 6],
@@ -570,11 +570,11 @@ pub proof fn lemma_rc2_histories_in_values()
     ]) by (compute_only);
 }
 
-/// RC-4. What a history means that began empty and was only ever changed by
+/// HY-4. What a history means that began empty and was only ever changed by
 /// [`after_run`] with one bound: it holds the commands run last, each once, by
 /// their last run, the latest first. A command is missing from it only while it
 /// is full, and then every command it holds was run since.
-pub proof fn lemma_rc4_the_commands_run_last(runs: Seq<u32>, most: nat)
+pub proof fn lemma_hy4_the_commands_run_last(runs: Seq<u32>, most: nat)
     ensures
         ({
             let history = spec_history_of(runs, most);
@@ -599,7 +599,7 @@ pub proof fn lemma_rc4_the_commands_run_last(runs: Seq<u32>, most: nat)
         let earlier = runs.drop_last();
         let last = runs.last();
         let before = spec_history_of(earlier, most);
-        lemma_rc4_the_commands_run_last(earlier, most);
+        lemma_hy4_the_commands_run_last(earlier, most);
         lemma_one_more_run(before, last, most);
         assert forall|c: u32| #[trigger] runs.contains(c) <==> earlier.contains(c) || c == last by {
             if earlier.contains(c) {
@@ -633,13 +633,13 @@ pub proof fn lemma_rc4_the_commands_run_last(runs: Seq<u32>, most: nat)
     }
 }
 
-/// RC-4. Whether the history holds `one` at a place before one of `other`.
+/// HY-4. Whether the history holds `one` at a place before one of `other`.
 spec fn spec_ahead(history: Seq<u32>, one: u32, other: u32) -> bool {
     exists|i: int, j: int|
         0 <= i < j < history.len() && #[trigger] history[i] == one && #[trigger] history[j] == other
 }
 
-/// RC-4. One more run on a history that holds nothing twice: who stands in
+/// HY-4. One more run on a history that holds nothing twice: who stands in
 /// front of whom stays as it was, and what goes stood behind all that stay.
 proof fn lemma_one_more_run(before: Seq<u32>, last: u32, most: nat)
     requires
@@ -697,7 +697,7 @@ proof fn lemma_one_more_run(before: Seq<u32>, last: u32, most: nat)
     }
 }
 
-/// RC-2. From which place of a history that held the command at `at` alone the
+/// HY-2. From which place of a history that held the command at `at` alone the
 /// one at `k`, not the first, comes.
 spec fn spec_from(at: int, k: int) -> int {
     if k <= at {
@@ -707,10 +707,10 @@ spec fn spec_from(at: int, k: int) -> int {
     }
 }
 
-/// RC-6 and RC-7 in values: the entries' numbers, the history, and the one
+/// HY-6 and HY-7 in values: the entries' numbers, the history, and the one
 /// order there is. In the first, two entries have the number 2, and no entry
 /// has the number 9.
-pub proof fn lemma_rc6_orders_in_values()
+pub proof fn lemma_hy6_orders_in_values()
     ensures
         spec_is_the_order(seq![1, 2, 3, 2, 4], seq![4, 9, 2], seq![4, 1, 3, 0, 2]),
         // The history's order, not the table's, and its newest first.
@@ -742,7 +742,7 @@ pub proof fn lemma_rc6_orders_in_values()
     lemma_an_order_in_values(seq![], seq![3, 1], seq![]);
 }
 
-/// RC-6. An order in values: as many indices as there are entries, each before
+/// HY-6. An order in values: as many indices as there are entries, each before
 /// those after it, are the one order.
 proof fn lemma_an_order_in_values(commands: Seq<u32>, history: Seq<u32>, order: Seq<usize>)
     requires
@@ -774,13 +774,13 @@ proof fn lemma_an_order_in_values(commands: Seq<u32>, history: Seq<u32>, order: 
     }
     assert forall|other: Seq<usize>| #[trigger] spec_order(commands, history, other) implies other
         == order by {
-        lemma_rc8_the_order_is_the_only_one(commands, history, other, order);
+        lemma_hy8_the_order_is_the_only_one(commands, history, other, order);
     }
 }
 
-/// RC-6 over both functions: once a command was run, its entry stands first
+/// HY-6 over both functions: once a command was run, its entry stands first
 /// when the palette opens next, and of several entries of it the first one.
-pub proof fn lemma_rc6_what_was_run_stands_first(
+pub proof fn lemma_hy6_what_was_run_stands_first(
     commands: Seq<u32>,
     history: Seq<u32>,
     command: u32,
@@ -806,8 +806,8 @@ pub proof fn lemma_rc6_what_was_run_stands_first(
     }
 }
 
-/// RC-8. The arguments leave one order.
-pub proof fn lemma_rc8_the_order_is_the_only_one(
+/// HY-8. The arguments leave one order.
+pub proof fn lemma_hy8_the_order_is_the_only_one(
     commands: Seq<u32>,
     history: Seq<u32>,
     one: Seq<usize>,
@@ -823,7 +823,7 @@ pub proof fn lemma_rc8_the_order_is_the_only_one(
     lemma_same_up_to(commands, history, one, other, one.len() as int);
 }
 
-/// RC-8. Two orders of the entries are the same up to every place.
+/// HY-8. Two orders of the entries are the same up to every place.
 proof fn lemma_same_up_to(
     commands: Seq<u32>,
     history: Seq<u32>,
