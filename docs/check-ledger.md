@@ -12063,3 +12063,15 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none; neither reached `master`.
 - **Follow-up**: both mended.
 - **Model**: Claude Opus 5.6.
+
+### 2027-01-02, a closure for a method, and an `expect` beside an `Option`, slip
+
+- **Check**: clippy in `just check`, in a cloud thread.
+- **Change under test**: the tooltip of a room's latest message (D1404).
+- **What failed**: `redundant_closure_for_method_calls` in
+  `navigator_view.rs`, and `unwrap_in_result` in the helper of the new
+  view test.
+- **Cause**: the first clippy run over the change, after its tests.
+- **Bug**: none; neither reached `master`.
+- **Follow-up**: both mended.
+- **Model**: Claude Opus 5.6.

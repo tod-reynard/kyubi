@@ -1606,7 +1606,7 @@ impl Workspace {
                 }
             })
             .menu_of(Subject::Room { entry: k, under })
-            .when_some(tooltip, |d, tooltip| d.tooltip(tooltip))
+            .when_some(tooltip, gpui::StatefulInteractiveElement::tooltip)
             // Focus stays on the panel while j and k move the selection, so
             // the selected entry is the active descendant a screen reader
             // announces.

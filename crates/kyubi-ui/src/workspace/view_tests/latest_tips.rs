@@ -7,7 +7,7 @@
 
 use std::time::Duration;
 
-use gpui::{Bounds, Entity, Modifiers, Pixels, TestAppContext, VisualTestContext};
+use gpui::{Bounds, Entity, Modifiers, Pixels, Point, TestAppContext, VisualTestContext};
 use kyubi_matrix::account::latest::LatestKind;
 use kyubi_settings::groups::{RoomRows, RoomTips};
 
@@ -26,6 +26,12 @@ fn set_tips(ws: &Entity<Workspace>, cx: &mut VisualTestContext, tips: RoomTips) 
     cx.run_until_parked();
 }
 
+/// The middle of the row of room `key`.
+fn middle(ws: &Entity<Workspace>, cx: &mut VisualTestContext, key: u64) -> Point<Pixels> {
+    let row = part(ws, cx, "row", key);
+    row.expect("the row is drawn").center()
+}
+
 /// The tooltip, once the pointer has rested on the row of room `key`.
 fn tip_of(ws: &Entity<Workspace>, cx: &mut VisualTestContext, key: u64) -> Option<Bounds<Pixels>> {
     // Away from every row first, which ends the last one's.
@@ -35,9 +41,9 @@ fn tip_of(ws: &Entity<Workspace>, cx: &mut VisualTestContext, key: u64) -> Optio
         Modifiers::default(),
     );
     cx.run_until_parked();
-    let row = part(ws, cx, "row", key).expect("the row is drawn");
+    let at = middle(ws, cx, key);
     for _ in 0..2 {
-        cx.simulate_mouse_move(row.center(), None, Modifiers::default());
+        cx.simulate_mouse_move(at, None, Modifiers::default());
         cx.run_until_parked();
     }
     cx.executor().advance_clock(Duration::from_secs(1));
