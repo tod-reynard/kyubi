@@ -3,8 +3,9 @@
 
 //! T0 tests that a blocked device gets no room key (D444), with real keys:
 //! `OlmMachine`s that talk through matrix-sdk's `MatrixMockServer`. They hold
-//! kyubi's copy of matrix-sdk-crypto (`crates/matrix-sdk-crypto`) to the five
+//! kyubi's copy of matrix-sdk-crypto (`crates/matrix-sdk-crypto`) to the six
 //! changes it makes, and fail when a copy of a newer version leaves one out.
+//! The last of them blocks a person, with the devices they add later (D1301).
 //! Where a key could go out, that is under every value of
 //! `encryption.send_to`. Alice blocks Bob's tablet;
 //! his phone, which stays, is the control. Every identifier is synthetic.
@@ -32,6 +33,7 @@ use matrix_sdk::test_utils::mocks::MatrixMockServer;
 use matrix_sdk::test_utils::wiremock::matchers::{method, path_regex};
 use matrix_sdk::test_utils::wiremock::{Mock, Request, ResponseTemplate};
 use matrix_sdk::{Client, encryption::identities::Device};
+use matrix_sdk_base::crypto::{PersonBlocks, RoomIdentityProvider as _};
 use matrix_sdk_test::JoinedRoomBuilder;
 use matrix_sdk_test::event_factory::EventFactory;
 use serde_json::{Value, json};
@@ -669,4 +671,160 @@ async fn a_block_set_while_an_answer_is_taken_in_stays() {
     assert!(undone.is_empty(), "undone in rounds {undone:?}");
     let tablet = known(&w.alice, tablet_id()).await;
     assert_ne!(tablet.display_name(), None, "the answers were taken in");
+}
+
+impl World {
+    /// The people Alice blocks, as kyubi reaches them.
+    async fn blocks(&self) -> PersonBlocks {
+        let room = self.alice.get_room(tea()).expect("Alice is in it");
+        let own = room.user_identity(alice_id()).await;
+        own.expect("she has an identity").person_blocks()
+    }
+
+    async fn block_bob(&self, blocked: bool) {
+        let set = self.blocks().await.set(bob_id(), blocked).await;
+        set.expect("the store is open");
+    }
+
+    async fn bob_blocked(&self) -> bool {
+        let blocked = self.blocks().await.contains(bob_id()).await;
+        blocked.expect("the store is open")
+    }
+
+    /// Which of Bob's devices Alice's store has, and whether each is blocked.
+    async fn bobs(&self) -> [Option<bool>; 2] {
+        let encryption = self.alice.encryption();
+        let mut found = [None; 2];
+        for (at, device) in [tablet_id(), phone_id()].into_iter().enumerate() {
+            let device = encryption.get_device(bob_id(), device).await;
+            let device = device.expect("the store is open");
+            found[at] = device.map(|device| device.is_blacklisted());
+        }
+        found
+    }
+
+    /// While the switch is on, the homeserver names none of Bob's devices.
+    async fn leave_out_bob(&self) -> Arc<AtomicBool> {
+        let left_out = Arc::new(AtomicBool::new(true));
+        let answers = Arc::clone(&left_out);
+        Mock::given(method("POST"))
+            .and(path_regex("/keys/query$"))
+            .and(move |_: &Request| answers.load(Ordering::SeqCst))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "device_keys": { "@bob:hs.test": {} }
+            })))
+            .with_priority(1)
+            .mount(self.server.server())
+            .await;
+        left_out
+    }
+}
+
+/// A person who is blocked gets no key with any device, those that Alice's
+/// store learns of only afterwards too, under any setting and after a new
+/// start. Lifting the block lifts it from them all.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_blocked_persons_later_devices_read_nothing_either() {
+    for send_to in SEND_TO {
+        let mut w = World::new(send_to).await;
+        let left_out = w.leave_out_bob().await;
+        w.hear_of(&w.alice, bob_id()).await;
+        assert_eq!(w.bobs().await, [None; 2], "forgotten");
+        w.block_bob(true).await;
+        left_out.store(false, Ordering::SeqCst);
+        w.hear_of(&w.alice, bob_id()).await;
+        assert_eq!(w.bobs().await, [Some(true); 2], "{send_to:?}: new");
+        let said = w.say(tea()).await;
+        assert!(!w.reads(&w.tablet, &said).await, "{send_to:?}");
+        assert!(!w.reads(&w.phone, &said).await, "{send_to:?}");
+
+        w.block_bob(false).await;
+        assert!(!w.bob_blocked().await);
+        assert_eq!(w.bobs().await, [Some(false); 2]);
+        let said = w.say(tea()).await;
+        assert!(w.reads(&w.tablet, &said).await, "{send_to:?}: lifted");
+        assert!(w.reads(&w.phone, &said).await, "{send_to:?}: lifted");
+
+        w.block_bob(true).await;
+        w.alice = alice(&w.server, w.send_to, &w.store).await;
+        assert!(w.bob_blocked().await, "started again");
+        assert_eq!(w.bobs().await, [Some(true); 2]);
+    }
+}
+
+/// One device of a blocked person can be let in by itself, and stays so until
+/// the person is blocked once more. Lifting the block of the person also lifts
+/// one that was set on a device alone.
+#[tokio::test(flavor = "multi_thread")]
+async fn one_device_of_a_blocked_person_can_be_let_in() {
+    let w = World::new(SendTo::CrossSignedDevices).await;
+    w.block_bob(true).await;
+    assert_eq!(w.bobs().await, [Some(true); 2]);
+    w.set(LocalTrust::Unset).await;
+    w.hear_of(&w.alice, bob_id()).await;
+    assert_eq!(w.bobs().await, [Some(false), Some(true)]);
+    assert!(w.bob_blocked().await);
+    let said = w.say(tea()).await;
+    assert!(w.reads(&w.tablet, &said).await);
+    assert!(!w.reads(&w.phone, &said).await);
+    w.block_bob(true).await;
+    assert_eq!(w.bobs().await, [Some(true); 2], "blocked once more");
+
+    w.block_bob(false).await;
+    w.set(LocalTrust::BlackListed).await;
+    w.block_bob(false).await;
+    assert_eq!(w.bobs().await, [Some(false); 2]);
+}
+
+/// A device that comes in while its owner is being blocked is blocked too,
+/// whichever is first.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_device_that_comes_in_during_the_block_is_blocked() {
+    let w = World::new(SendTo::CrossSignedDevices).await;
+    let left_out = w.leave_out_bob().await;
+    let encryption = w.alice.encryption();
+    let blocks = w.blocks().await;
+    let mut slipped = Vec::new();
+    for round in 0..30_u64 {
+        w.block_bob(false).await;
+        left_out.store(true, Ordering::SeqCst);
+        let asked = encryption.request_user_identity(bob_id()).await;
+        asked.expect("the mock answers");
+        assert_eq!(w.bobs().await, [None; 2], "forgotten");
+        left_out.store(false, Ordering::SeqCst);
+        let act = async {
+            tokio::time::sleep(Duration::from_micros(500 + round * 150)).await;
+            blocks.set(bob_id(), true).await
+        };
+        let (asked, set) = tokio::join!(encryption.request_user_identity(bob_id()), act);
+        asked.expect("the mock answers");
+        set.expect("the store is open");
+        if w.bobs().await != [Some(true); 2] {
+            slipped.push(round);
+        }
+    }
+    assert!(slipped.is_empty(), "not blocked in rounds {slipped:?}");
+}
+
+/// Where the list of blocked people does not read, nobody counts as not
+/// blocked: no new device is taken in, and the list is not written over.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_unreadable_list_of_blocked_people_lets_nobody_in() {
+    let w = World::new(SendTo::CrossSignedDevices).await;
+    let left_out = w.leave_out_bob().await;
+    w.hear_of(&w.alice, bob_id()).await;
+    let machine = w.alice.olm_machine_for_testing().await.clone();
+    let store = machine.expect("Alice is signed in");
+    let key = "blocked_users.v1";
+    let broken = store.store().set_custom_value(key, b"?".to_vec()).await;
+    broken.expect("the store is open");
+    left_out.store(false, Ordering::SeqCst);
+    w.hear_of(&w.alice, bob_id()).await;
+    assert_eq!(w.bobs().await, [None; 2]);
+    let blocks = w.blocks().await;
+    assert!(blocks.contains(bob_id()).await.is_err());
+    assert!(blocks.set(bob_id(), true).await.is_err());
+    assert!(blocks.set(bob_id(), false).await.is_err());
+    let kept = store.store().get_custom_value(key).await;
+    assert_eq!(kept.expect("the store is open").as_deref(), Some(&b"?"[..]));
 }

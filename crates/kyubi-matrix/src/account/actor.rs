@@ -4345,6 +4345,16 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 let result = actor.identities.answer(answer, people).await;
                 let _answered = done.send(logged("settle_identity", result));
             }
+            Command::Identities(IdentityCommand::Block { people, done }) => {
+                let _busy = actor.busy.raise();
+                let result = actor.identities.block(people).await;
+                let _answered = done.send(logged("settle_identity_by_block", result));
+            }
+            Command::Identities(IdentityCommand::BlockPerson { who, act, done }) => {
+                let _busy = actor.busy.raise();
+                let result = actor.identities.block_person(who, act).await;
+                let _answered = done.send(logged("block_person", result));
+            }
             Command::Identities(IdentityCommand::NoteOwn { shown, done }) => {
                 let _busy = actor.busy.raise();
                 let result = actor.identities.note_own(shown).await;
