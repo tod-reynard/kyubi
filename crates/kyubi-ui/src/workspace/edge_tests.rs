@@ -76,7 +76,13 @@ fn the_window_bar_reaches_the_top(cx: &mut TestAppContext) {
     }
 
     let top = |cx: &mut VisualTestContext, id| point(drawn(cx, id, "").x, HALF);
-    click(cx, point(HALF, HALF));
+    // The system's own buttons have the corner on macOS.
+    let corner = if cfg!(target_os = "macos") {
+        top(cx, "kyubi.bar.menu")
+    } else {
+        point(HALF, HALF)
+    };
+    click(cx, corner);
     assert!(entries(&workspace, cx).contains(&"quit"), "Kyubi's menu");
     cx.simulate_keystrokes("escape");
 

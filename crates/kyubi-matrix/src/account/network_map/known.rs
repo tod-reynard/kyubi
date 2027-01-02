@@ -12,10 +12,9 @@
 
 use std::collections::{HashMap, HashSet};
 use std::fmt;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 
-use matrix_sdk::event_handler::EventHandlerDropGuard;
-use matrix_sdk::ruma::events::room::member::{MembershipState, SyncRoomMemberEvent};
+use matrix_sdk::ruma::events::room::member::MembershipState;
 use matrix_sdk::ruma::{OwnedRoomId, OwnedUserId, RoomId, UserId};
 use matrix_sdk::{Client, Room, RoomMemberships};
 use matrix_sdk_base::RoomMembersUpdate;
@@ -29,23 +28,17 @@ use crate::account::notify::ProfileIds;
 /// More changed members than this, and the room is read whole again.
 const ONE_BY_ONE: usize = 64;
 
-/// Who changed in which room since the last reading.
-type Heard = Arc<Mutex<HashMap<OwnedRoomId, HashSet<OwnedUserId>>>>;
-
 /// What is known of an account's rooms' members while its map is open.
 /// `Debug` prints counts only.
 #[derive(Default)]
 pub struct Known {
-    heard: Heard,
-    /// Hears of changed members for as long as this is kept.
-    listens: Option<EventHandlerDropGuard>,
     rooms: HashMap<OwnedRoomId, KnownRoom>,
     people: HashMap<u64, KnownPerson>,
 }
 
 struct KnownRoom {
-    /// The SDK's own word on the members: that it fetched all of them, or,
-    /// under `/v3/sync` alone, which of them changed.
+    /// The SDK's word on the members, sent once the store has it: which of
+    /// them changed, or that it fetched all of them.
     updates: broadcast::Receiver<RoomMembersUpdate>,
     /// The joined ones by their profile-wide number, in order.
     joined: Vec<u64>,
@@ -77,54 +70,30 @@ enum Stale {
 }
 
 impl KnownRoom {
-    /// What the SDK said since the last reading, added to what was `heard`.
-    fn stale(&mut self, mut heard: HashSet<OwnedUserId>) -> Stale {
+    /// What the SDK said since the last reading.
+    fn stale(&mut self) -> Stale {
+        let mut changed = HashSet::new();
         loop {
             match self.updates.try_recv() {
-                Ok(RoomMembersUpdate::Partial(users)) => heard.extend(users),
+                Ok(RoomMembersUpdate::Partial { user_ids, .. }) => changed.extend(user_ids),
                 Ok(RoomMembersUpdate::FullReload)
                 | Err(TryRecvError::Lagged(_) | TryRecvError::Closed) => return Stale::All,
                 Err(TryRecvError::Empty) => break,
             }
         }
-        if heard.len() > ONE_BY_ONE {
+        if changed.len() > ONE_BY_ONE {
             Stale::All
         } else {
-            Stale::Some(heard)
+            Stale::Some(changed)
         }
     }
 }
 
 impl Known {
-    /// Begins to hear of changes, before anything is read, so that none falls
-    /// between the two.
-    pub(super) fn listen(&mut self, client: &Client) {
-        if self.listens.is_some() {
-            return;
-        }
-        let heard = Arc::clone(&self.heard);
-        let handler = client.add_event_handler(move |event: SyncRoomMemberEvent, room: Room| {
-            let heard = Arc::clone(&heard);
-            async move {
-                heard
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .entry(room.room_id().to_owned())
-                    .or_default()
-                    .insert(event.state_key().clone());
-            }
-        });
-        self.listens = Some(client.event_handler_drop_guard(handler));
-    }
-
     /// Forgets the rooms that are not among `joined`.
     pub(super) fn keep_only(&mut self, joined: &[Room]) {
         let joined: HashSet<&RoomId> = joined.iter().map(|room| room.room_id()).collect();
         self.rooms.retain(|room, _| joined.contains(&**room));
-        self.heard
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .retain(|room, _| joined.contains(&**room));
     }
 
     /// The joined members of `room` that this device knows of, as their
@@ -136,14 +105,8 @@ impl Known {
         room: &Room,
         ids: &ProfileIds,
     ) -> &[u64] {
-        let heard = self
-            .heard
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .remove(room.room_id())
-            .unwrap_or_default();
         let stale = match self.rooms.get_mut(room.room_id()) {
-            Some(known) => known.stale(heard),
+            Some(known) => known.stale(),
             None => Stale::All,
         };
         match stale {

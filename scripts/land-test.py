@@ -55,9 +55,6 @@ app = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(app)
 
 failures: list[str] = []
-# Whether the landings of a test share a CI run (D220) or have one each. What
-# holds for both ways is tested in both.
-together = True
 
 
 def expect(label: str, got: object, want: object) -> None:
@@ -179,14 +176,10 @@ class Sandbox:
         attention.show = lambda _env: print("attention shown")
         land.time.sleep = lambda _seconds: self.on_wait()
         origin_repo.environment = lambda: {"GH_REPO": "owner/name"}
-        args = argparse.Namespace(message=str(self.tmp / "message"),
-                                  first=[first, str(self.tmp / "spec")] if first else None)
+        sys.argv = ["land", "-F", str(self.tmp / "message"), *(("--first", first, str(self.tmp / "spec")) if first else ())]
         text = io.StringIO()
-        with contextlib.redirect_stdout(text), self.second():
-            try:
-                return (land_together if together else land).land_feature(args), text.getvalue()
-            except land.Stop as stop:
-                return stop.status, f"{text.getvalue()}{stop}"
+        with contextlib.redirect_stdout(text), contextlib.redirect_stderr(text), self.second():
+            return land.main(), text.getvalue()
 
 
 @contextlib.contextmanager
@@ -388,6 +381,12 @@ def test_free() -> None:
            sorted(listed[1].split(", ")) if listed else [],
            sorted(name for name, text in workflows.items() if re.search(r'^    branches: \[.*"ci/\*\*"\]$', text, re.M)
                   and "branches-ignore: [main, master" not in text))
+
+    mine = {name: re.findall(r"^  [\w-]+:\n(.*)", text[text.index("\njobs:"):], re.M) for name, text in workflows.items()
+            if "branches-ignore: [main, master" in text}
+    expect("a cloud thread's push takes no runner from the landings (D1176)", (
+        sorted(mine), {first for jobs in mine.values() for first in jobs}),
+        (["check", "check-verus"], {"    if: github.event.head_commit.author.email != 'noreply@anthropic.com'"}))
 
     with sandbox() as box:
         expect("freeing a free lock does nothing", free(box), (0, True))
@@ -868,34 +867,6 @@ def test_leases() -> None:
             box.remote(old.ref), box.remote(land.LOCK)), (master, master))
 
 
-def test_last_day() -> None:
-    """From TOGETHER_UNTIL on, a feature lands alone (D220)."""
-    global together
-    now = land.dt.datetime.now(land.dt.timezone.utc)
-    ran = []
-    land.land_feature = lambda _args: ran.append("alone") or 0
-    land_together.land_feature = lambda _args: ran.append("together") or 0
-    sys.argv = ["land", "-F", "message"]
-    for until in (now + land.dt.timedelta(hours=1), now):
-        land.TOGETHER_UNTIL = until
-        land.main()
-    expect("features share a run until the day the owner set, and not after it", ran, ["together", "alone"])
-    importlib.reload(land)
-    importlib.reload(land_together)
-    expect("which is 4 January", str(land.TOGETHER_UNTIL), "2027-01-04 00:00:00+00:00")
-    for together in (True, False):
-        with sandbox() as box:
-            box.commit("mine", b="b\n")
-            box.ask("two", c="c\n")
-            land.TOGETHER_UNTIL = now
-            before = box.remote("refs/heads/master")
-            status, _ = box.land()
-            box.git("fetch", "-q", "origin")
-            expect(f"a script started {'before' if together else 'after'} it takes no other feature along", (
-                status, box.git("log", "--format=%s", f"{before}..origin/master"), box.waiting()),
-                (0, "Land the feature", ["t3/two"]))
-
-
 def test_records() -> None:
     """Additions both sides made to a record merge by themselves (D221)."""
     table = "| Family | Entries |\n|---|---|\n| W. Walk | {} | no |\n| O. Every OS | {} | no |\n"
@@ -1240,11 +1211,22 @@ def test_attention() -> None:
         "2": [run(21, "failure"), run(22, "cancelled"), run(23, "failure"), run(24, "success")],
         "3": [run(31, "failure", "workflow_dispatch"), run(32, "success")],
         "4": [run(41, "cancelled"), run(42, "cancelled"), run(43, "cancelled")],
+        "5": [run(23, "failure")],
     }
+
+    good = {"event": "push", "headSha": "b" * 40}
+    by_hand = {"event": "workflow_dispatch", "headSha": "c" * 40}
+    ahead = {"status": "ahead", "total_commits": 102}
 
     def gh(_env: object, *args: str) -> object:
         if args[0] == "workflow":
             return [{"id": int(n), "path": f".github/workflows/w{n}.yml"} for n in runs]
+        if "success" in args:
+            return [by_hand, good] if "2" in args else []
+        if "/compare/" in args[1]:
+            first = 1 if args[1].endswith("&page=1") else 101
+            return {**ahead, "commits": [{"sha": f"{n:040}"[::-1], "commit": {"message": f"Landing {n}\n\nWhy."}}
+                                         for n in range(first, min(first + 100, 103))]}
         if args[:2] == ("run", "list"):
             return runs[args[args.index("--workflow") + 1]]
         if args[:2] == ("run", "view"):
@@ -1267,10 +1249,69 @@ def test_attention() -> None:
     expect("the newest verdict counts, not a run without one", [line.split(":")[0] for line in found], [
         "w2.yml failed on 2026-01-02 at aaaaaaaaa (lint); 2 runs since gave no verdict",
         "w4.yml has given no verdict in its last 3 scheduled runs (cancelled, or no runner)",
+        "w5.yml failed on 2026-01-02 at aaaaaaaaa (lint)",
         "issue 5, filed by a workflow",
         "code scanning alert 7",
     ])
     expect("what cannot be read is said", unread, ["Dependabot alerts: gh: disabled (HTTP 403)"])
+    under = [line.strip() for line in found[0].splitlines()[1:]]
+    expect("a failure names the landings since the last good run (D1177)", (
+        under[:2], under[15:], len(under)), (
+        ["102 landings since the last good run, at bbbbbbbbb:", "100000000 Landing 1"],
+        ["510000000 Landing 15", "... and 87 more, up to the last:", "201000000 Landing 102"], 18))
+    expect("a failure with no good run before it says so", found[2].splitlines()[1:], [
+        "      no good run is known, so any landing before it may have broken it"])
+
+
+def test_since_good() -> None:
+    """The scheduled checks of master run only where it changed, and take no
+    runner from the landings (D1177)."""
+    paths = [".", ":(exclude)docs", ":(exclude,glob)*.md"]
+    with sandbox() as box:
+        good = box.git("rev-parse", "HEAD")
+
+        def ask(answer: object) -> tuple[bool, list[str]]:
+            def gh(*_args: object) -> object:
+                if isinstance(answer, Exception):
+                    raise answer
+                return [{"event": "schedule", "headSha": answer}] if answer else []
+
+            real, attention.gh = attention.gh, gh
+            root, origin_repo.ROOT = origin_repo.ROOT, box.clone
+            try:
+                return attention.since_good({}, "w.yml", paths)
+            finally:
+                attention.gh, origin_repo.ROOT = real, root
+
+        expect("a run of the same commit is not repeated", ask(good)[0], False)
+        (box.clone / "docs").mkdir(exist_ok=True)
+        box.commit("Only words", **{"docs/a.txt": "a\n", "README.md": "b\n"})
+        run, lines = ask(good)
+        expect("documentation alone starts no check", (run, lines[0], lines[1].split(" ", 1)[1]),
+               (False, f"1 landing since the last good run, at {good[:9]}:", "Only words"))
+        box.commit("Code", b="b\n")
+        run, lines = ask(good)
+        expect("a change starts the checks and is named", (run, [line.split(" ", 1)[1] for line in lines[1:3]]),
+               (True, ["Only words", "Code"]))
+        expect("in doubt the checks run", [ask(answer)[0] for answer in (
+            "", "d" * 40, attention.Unreadable("gh: no answer"))], [True, True, True])
+
+    files = {path.name: path.read_text(encoding="utf-8") for path in (HERE.parent / ".github" / "workflows").glob("*.yml")}
+    asking = {name: text for name, text in files.items() if "attention.py --since-good" in text}
+    expect("the slow checks of master run on a schedule", sorted(asking),
+           ["ci-e2e.yml", "ci-windows.yml", "codeql.yml", "release-check.yml"])
+    for name, text in asking.items():
+        jobs = re.findall(r"^  ([\w-]+):\n(.*\n.*)", text[text.index("\njobs:"):], re.M)
+        expect(f"{name} runs on no landing, and asks about itself before any other job", (
+            "branches:" in text.split("\njobs:")[0], f"--since-good {name} -- " in text, jobs[0][0],
+            {lines for _, lines in jobs[1:]}),
+            (False, True, "plan", {"    needs: plan\n    if: needs.plan.outputs.run == 'true'"}))
+    release = asking["release-check.yml"]
+    expect("release-check.yml asks about the paths a pull request names", re.findall(r"':\(glob\)(.+?)'", release),
+           re.findall(r'^      - "(.+)"$', release, re.M))
+    expect("a version's tag starts every check a release needs",
+           sorted(name for name, text in files.items() if 'tags: ["v*"]' in text),
+           ["app.yml", "ci-e2e.yml", "ci-macos.yml", "ci-ui-stress.yml", "ci-windows.yml", "release-check.yml"])
 
 
 def test_local_master() -> None:
@@ -1397,24 +1438,20 @@ def test_local_master() -> None:
             (0, landed, "b2\n", "theirs\n", False))
 
 
-BOTH = (test_landing, test_a_session_link_stays_out, test_local_master, test_failure, test_unanswered, test_lock, test_free, test_refusals, test_two_commits,
-        test_records)
-TESTS = [(test, True) for test in (test_attention, *BOTH, test_batch, test_place, test_unblocks, test_prepared,
-                                   test_lock_deleted, test_hurry, test_batch_of_others, test_forgotten_failure,
-                                   test_leases, test_last_day, test_shared_entry,
-                                   test_additions, test_protocol, test_removals, test_install, test_urls)] + [(test, False) for test in BOTH]
+TESTS = (test_attention, test_since_good, test_landing, test_a_session_link_stays_out, test_local_master, test_failure, test_unanswered,
+         test_lock, test_free, test_refusals, test_two_commits, test_records, test_batch, test_place, test_unblocks,
+         test_prepared, test_lock_deleted, test_hurry, test_batch_of_others, test_forgotten_failure, test_leases,
+         test_shared_entry, test_additions, test_protocol, test_removals, test_install, test_urls)
 
 
 def run(number: int) -> tuple[str, list[str]]:
     """One test's report and failures, in a process of its own: a test puts
     made-up functions into the modules it tests."""
-    global together
-    test, together = TESTS[number]
-    land.TOGETHER_UNTIL = land.dt.datetime.max.replace(tzinfo=land.dt.timezone.utc)
+    test = TESTS[number]
     failures.clear()
     text = io.StringIO()
     with contextlib.redirect_stdout(text):
-        print(f"land-test: {test.__name__}{'' if together else ', one feature a run'}")
+        print(f"land-test: {test.__name__}")
         test()
     return text.getvalue(), list(failures)
 

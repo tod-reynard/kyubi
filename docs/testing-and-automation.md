@@ -3685,8 +3685,8 @@ an existing one ([Q81](open-questions.md#for-the-user)).
 | `just snapshots` | `cargo insta pending-snapshots` | cargo-insta |
 | `just verify` | `cargo verus verify` with `--no-cheating` on `kyubi-core`, `kyubi-socks` and, since 2026-12-07, the island crates `kyubi-settings` and `kyubi-media` ([verification.md](verification.md#ci)) | Verus release |
 | `just verify-heavy` | the same gate on the island crates `kyubi-matrix` and `kyubi-tor`, whose graphs hold matrix-sdk and arti; CI's `verify` job runs it on Linux (passing on master, run 49137744976, 2026-12-13) and on Windows, where it sets cargo's layout opt-out because the Verus driver misreads the argument file cargo passes for a long command line, passing there since CI run 49147685512 (2026-12-13) ([verus.md](implementation/verus.md#the-rustc-argument-file-on-windows-2026-12-13)); `just check` and `just ci` do not run it ([verification.md](verification.md#verified-islands)) | Verus release |
-| `just ci` | `sweep`, `md-check`, `skills-check`, `agents-check`, `reuse`, `upstream-lint`, `locks-check`, format check, `clippy`, `deny`, `test`, `verify`, `erasure`: every job of `ci.yml` but `e2e`, here; since 2026-12-06 for reproducing a CI failure, not before each commit | all of the above |
-| `just lint` | the checks that build nothing, while iterating (D83): `md-check`, `skills-check`, `agents-check`, `reuse`, `upstream-lint` (D760), `locks-check` (each workspace's `Cargo.lock`, since 2026-12-27; CI's `fmt` job runs it too), the format check of the Rust files changed since the merge base with `origin/master` (`fmt-check-changed`), `api-check`; exists since 2026-12-12 | toolchain, verusfmt |
+| `just ci` | `sweep`, `md-check`, `skills-check`, `agents-check`, `reuse`, `upstream-lint`, `own-name-check`, `locks-check`, format check, `clippy`, `deny`, `test`, `verify`, `erasure`: every job of `ci.yml` but `e2e`, here; since 2026-12-06 for reproducing a CI failure, not before each commit | all of the above |
+| `just lint` | the checks that build nothing, while iterating (D83): `md-check`, `skills-check`, `agents-check`, `reuse`, `upstream-lint` (D760), `own-name-check` (no text calls an own account "You", D1230), `locks-check` (each workspace's `Cargo.lock`, since 2026-12-27; CI's `fmt` job runs it too), the format check of the Rust files changed since the merge base with `origin/master` (`fmt-check-changed`), `api-check`; exists since 2026-12-12 | toolchain, verusfmt |
 | `just check` | the checks `check.yml` and `check-verus.yml` make of a branch, here ([CI while you work](#ci-while-you-work)): `just lint`, then of clippy on both workspaces with warnings denied, `verify` and `erasure` only the stages the changes since the merge base with `origin/master` can affect (`scripts/check-plan.py`, D83, since 2026-12-12; `just check all` runs every stage), all built into the worktree's own `<worktree>/target/check` (`scripts/check-target.sh`; `KYUBI_CHECK_TARGET` names another; one directory per worktree since 2026-12-07), which a new worktree's first run seeds with the main checkout's units of the registry crates (`scripts/check-seed.py`, [Q156](open-questions.md#for-the-user)), swept first once a day; exists since 2026-12-06 | toolchain, Verus |
 | `just check-plan-test` | checks which cargo stages and which files' format check `just check` and `just lint` choose for fixed lists of changed paths, and which paths count as changed in a throwaway git repository (`scripts/check-plan-test.py`, D83); CI's verify jobs run it; exists since 2026-12-12 | toolchain, git |
 | `just check-target-test` | shows in a throwaway repository with two worktrees that one shared target directory gives a worktree the other's clippy result, and that `just check`'s directory per worktree gives each its own ([One target directory per worktree](#one-target-directory-per-worktree)); CI's verify jobs run it; exists since 2026-12-07 | toolchain, git |
@@ -3728,7 +3728,7 @@ an existing one ([Q81](open-questions.md#for-the-user)).
 | leak in-process | yes | yes | yes | every PR |
 | leak OS-level (built 2026-12-14; trial jobs `leak-os-windows` and `leak-os-linux`, outside `gate`) | trial, every push: Filtering Platform auditing and a block rule | trial, every push: sudo netns, tcpdump, strace | | every push |
 | fuzz smoke, then long runs | | yes | | PRs touching a parser; nightly |
-| CodeQL code scanning (Actions, Python, Rust; no build) | | yes | | every push to master but documentation; weekly |
+| CodeQL code scanning (Actions, Python, Rust; no build) | | yes | | every four hours where master changed (D1177); weekly |
 | Kani (`kani.yml`, built 2026-12-18) | | yes | | nightly; on demand |
 | a11y smoke over AT-SPI | | NixOS VM; built as the GitHub Actions variant in `a11y-linux.yml` (2026-12-03) | | nightly |
 | a11y smoke over UIA (the `a11y` tier) | trial, every push: a step of `gui-windows` since 2026-12-14, expecting UIA's refusal at the divider move until [Q314](open-questions.md#waiting-on-upstream); by hand before (2026-12-03) | | | every push |
@@ -3767,11 +3767,13 @@ runs on the runner is not yet seen in a CI log (M6 12C).
 `.github/workflows/release-check.yml`, which runs `just release-check`
 on Linux and Windows on every push and pull request that changes a
 manifest, the lockfile, the automation crates, the check or its
-workflow, and on macOS too on a version tag and when started by hand. A
-release build takes long (thin LTO, one codegen unit), so it is not a
-job of `ci.yml`. Its control builds the automation binary after the
-release build, and whether both fit a hosted runner's disk is untested:
-the workflow had not run when it was committed.
+workflow, and on macOS too on a version tag and when started by hand.
+Since 2027-01-02 a push to master no longer starts it; it looks every
+few hours instead (D1177). A release build takes long (thin LTO, one
+codegen unit), so it is not a job of `ci.yml`. Its control builds the
+automation binary after the release build, and whether both fit a hosted
+runner's disk is untested: the workflow had not run when it was
+committed.
 
 *Built, 2026-12-07:* CodeQL code scanning moved from GitHub's default
 setup to advanced setup, `.github/workflows/codeql.yml`, because default
@@ -3889,6 +3891,12 @@ alone:
   the changes reach. It takes minutes when `kyubi-core` changed, so it
   is a run of its own.
 
+Neither starts a job when the last commit pushed is a
+[cloud thread's](#cloud-threads), by its author `noreply@anthropic.com`,
+since such a thread runs `just check` itself
+([D1176](architecture.md#decision-records)). GitHub lists such a run as
+skipped, and it takes no runner.
+
 `scripts/check-plan.py` chooses the stages as it does for `just check`
 ([D83](architecture.md#decision-records)), and a change to documentation
 alone compiles nothing. Neither run gates anything, and nobody waits for
@@ -3944,7 +3952,9 @@ first `just lint`.
 - `cargo check --workspace --all-targets --all-features --locked` after
   an edit, always with these words: another choice of crates or features
   builds its libraries anew. `just check`, for clippy and Verus on what
-  the branch changed, once before a landing.
+  the branch changed, once before a landing: no run on CI does it for
+  the branch (D1176). Commit as the machine's own git identity, by which
+  the workflows know a cloud thread.
 - `cargo nextest run -p <crate> --locked -E 'test(<name>)'` for the
   tests of what changed, and the whole crate's before landing. One crate
   at a time: with 16 GB the system ended the interface's tests while
@@ -4014,15 +4024,10 @@ checked together with those above it: another feature of the batch
 (D220), or a Verus feature's frozen spec, which lands right under its
 proof (D71). Local `master` is updated before `origin/master` is pushed.
 
-Until 2027-01-04, 00:00 UTC, features that wait share a run, as the
-owner allowed for those days (D220, D229). From then on `just land`
-gives each feature a run of its own again, by itself: what the steps
-below say of requests, of other features and of halving a run no longer
-applies, and every commit on master has passed `gate` as itself, a
-frozen spec aside.
-
-`just land -F <message file>` (`scripts/land.py`, and
-`scripts/land_together.py` while features share a run) lands HEAD:
+Features that wait share a run
+([D220, D1175](architecture.md#decision-records)).
+`just land -F <message file>` (`scripts/land.py`, which calls
+`scripts/land_together.py`) lands HEAD:
 
 1. It checks local `master` before taking the lock: when landing from
    another branch, local `master` must be an ancestor of `origin/master`
@@ -4120,16 +4125,17 @@ or was cancelled fails it, and so does one skipped when `plan` asked for
 all of them. Since D93 the 50-seed run of the view tests is a job of its
 own (`test-ui`); it had held the gate back by seven minutes. Since
 2026-12-23 it is two on each system, each with half of the tests
-([D227](architecture.md#decision-records)). CodeQL runs on master after
-a landing and weekly, and `release-check.yml` on master when what it
-reads changed: they take 20 and 44 minutes, and did not gate before
-either.
+([D227](architecture.md#decision-records)). CodeQL and
+`release-check.yml` run on master every few hours when what they read
+changed ([D1177](architecture.md#decision-records)): they take 20 and 44
+minutes, and did not gate before either.
 
 **In a fork** the same workflows run in the fork, on its own allowance,
 once its owner has enabled Actions on the Actions tab
 ([Workflows in forked repositories](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflows-in-forked-repositories),
 read 2026-12-17). A workflow with a schedule (`fuzz`, `a11y-linux`,
-`codeql`, `ci-macos`) has to be enabled there by itself
+`codeql`, `ci-macos`, `ci-windows`, `ci-e2e`, `release-check`) has to be
+enabled there by itself
 ([Disabling and enabling a workflow](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/disable-and-enable-workflows),
 read 2026-12-17); landing works without them. Every script takes the
 repository from this clone's `origin` (`scripts/origin_repo.py`),
@@ -4274,9 +4280,18 @@ checked live, and landed after.
 
 *Built, 2026-12-17* ([D93](architecture.md#decision-records)). Some
 checks are too slow or too unreliable to hold a landing: the nightly
-macOS, fuzz and accessibility runs, CodeQL, `release-check.yml` and the
-app build. Master can therefore pass `gate` and still be broken on
-macOS.
+macOS, fuzz and accessibility runs, Windows (`ci-windows.yml`), the
+end-to-end tiers (`ci-e2e.yml`), CodeQL, `release-check.yml` and the app
+build. Master can therefore pass `gate` and still be broken on macOS or
+Windows.
+
+Only the app build follows each landing. Since 2027-01-02 the Windows,
+end-to-end, CodeQL and release checks run every four hours on the newest
+master, if it changed since their last good run
+([D1177](architecture.md#decision-records)): each landing's own runs
+took the runners that the next landing waited for. To check one commit
+sooner, start the workflow by hand:
+`just gh workflow run ci-windows.yml --ref <branch>`.
 
 `just attention` (`scripts/attention.py`) lists what they found: each
 workflow whose newest verdict on master is a failure, the open issues a
@@ -4288,9 +4303,11 @@ what its own change caused and tells the user of the rest.
 
 Asked to clear the list, take each entry in turn:
 
-- **A failed workflow.** Read the log with the command given. A failure
-  already in [TODO.md](../TODO.md) or fixed on master since needs no
-  second fix. Check a fix where it failed:
+- **A failed workflow.** Read the log with the command given. Under it
+  stand the landings since the workflow's last good run, oldest first:
+  the cause is one of them, unless the test is flaky. A failure already
+  in [TODO.md](../TODO.md) or fixed on master since needs no second fix.
+  Check a fix where it failed:
   `just gh workflow run ci-macos.yml --ref <branch>` for macOS, and for
   a fuzz crash its input as a seed of the target.
 - **The `ci-macos` issue** closes itself at the next nightly run that
@@ -4300,6 +4317,11 @@ Asked to clear the list, take each entry in turn:
   a false one only with the user's go-ahead, with the reason as its
   comment. The repository is public: describe an unfixed vulnerability
   in no issue, commit message or file.
+
+**Before a release**, push the version's tag and wait until every run it
+started has passed: `app`, `ci-windows`, `ci-e2e`, `ci-macos`,
+`ci-ui-stress` and `release-check` (`just gh run list --branch <tag>`),
+and `packages` after `app`. A tag always starts all of their jobs.
 
 ### What kyubi waits for in other projects
 

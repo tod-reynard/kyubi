@@ -18,6 +18,7 @@ use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command, SendError}
 use kyubi_matrix::account::drafts::{
     Answers, Draft, DraftCommand, DraftPlace, Drafts, FoundReply, StoredReply,
 };
+use kyubi_matrix::account::links::{LinkCommand, LinkedEvent};
 use kyubi_matrix::account::mentions::{DraftMention, DraftText, MentionTo};
 use kyubi_matrix::account::quotes::{DraftQuote, QuoteAnswer, QuoteCommand};
 use kyubi_matrix::account::rows::{
@@ -45,6 +46,8 @@ pub(super) struct Asked {
     looked: usize,
     /// Where it is found.
     pub(super) found: Option<FoundReply>,
+    /// Where the message a draft answers is, when it is gone to.
+    pub(super) located: Option<LinkedEvent>,
     /// Whether the store takes nothing.
     full: bool,
     /// The messages sent.
@@ -95,6 +98,9 @@ impl AccountHandle for Keeping {
             Command::Drafts(DraftCommand::FindReply { done, .. }) => {
                 asked.looked += 1;
                 let _answered = done.send(asked.found.clone());
+            }
+            Command::Links(LinkCommand::Answered { done, .. }) => {
+                let _answered = done.send(asked.located);
             }
             Command::Quotes(QuoteCommand::Turn { quote, done }) => {
                 asked.quotes.push((quote, false));
@@ -213,7 +219,7 @@ impl<'a> Window<'a> {
         self.focused()
     }
 
-    fn focused(&mut self) -> PanelId {
+    pub(super) fn focused(&mut self) -> PanelId {
         let workspace = &self.workspace;
         self.cx
             .update(|_, cx| workspace.read(cx).layout.focused_panel())
@@ -492,7 +498,7 @@ fn a_stored_reply_waits_for_its_message(cx: &mut TestAppContext) {
     feed(&w.workspace, w.cx, push(&[3]));
     assert_eq!(w.asked().looked, 1);
     assert_eq!(w.reply_to(panel), None);
-    let waits = format!("composer-{}-reply-waits", panel.raw());
+    let waits = format!("composer-{}-reply", panel.raw());
     let drawn = |w: &mut Window<'_>| {
         w.cx.update(|window, cx| window.draw(cx).clear(cx));
         w.cx.debug_bounds(Box::leak(waits.clone().into_boxed_str()))

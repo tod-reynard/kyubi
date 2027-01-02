@@ -15,12 +15,14 @@ use gpui::{Entity, Focusable as _, TestAppContext, VisualTestContext};
 use gpui_base::input::InputState;
 use kyubi_core::account_edit::{DeedOutcome, DeedStage, SignOutWarnings};
 use kyubi_core::account_state::AccountState;
+use kyubi_core::device_trust::DeviceTrust;
 use kyubi_core::egress::{NetworkPolicy, PanelPolicy};
 use kyubi_core::layout::OpenKind;
 use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, ActorGone, Command};
+use kyubi_matrix::account::crypto::DeviceStatus;
 use kyubi_matrix::account::deed::{DeedAsk, DeedCommand, DeedMove, NoDeed};
 use kyubi_matrix::account::devices::{
-    DeviceKey, DeviceList, DevicesCommand, ListedDevice, NoAnswer, PageFor,
+    DeviceKey, DeviceList, DeviceMarks, DevicesCommand, ListedDevice, NoAnswer, PageFor,
 };
 use kyubi_matrix::account::file_facts::OlderPhotos;
 use kyubi_matrix::account::requests::RoomRequests;
@@ -143,7 +145,11 @@ fn device(key: u64, name: &str, this: bool) -> ListedDevice {
         seen: Some(1_700_000_000_000),
         address: Some("192.0.2.7".to_owned()),
         this,
-        signed: Some(this),
+        trust: Some(if this {
+            DeviceTrust::Verified
+        } else {
+            DeviceTrust::NotSigned
+        }),
     }
 }
 
@@ -302,6 +308,79 @@ fn devices_are_listed_on_request(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("escape");
     assert_eq!(snap(&workspace, cx).devices, None);
     assert!(shows(cx, ".account.devices"), "back on the page");
+}
+
+/// Whether the device at place `at` of a list is drawn with `mark`.
+fn marked(cx: &mut VisualTestContext, at: usize, mark: &str) -> bool {
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let name = format!("device-mark-{at}-{mark}");
+    cx.debug_bounds(name.leak()).is_some()
+}
+
+/// Each device says who vouches for it, and only one that somebody does is
+/// drawn in green. When an identity changes, the open list says so without
+/// asking the homeserver, also where the change came before its answer
+/// (D1300).
+#[gpui::test]
+fn an_open_list_says_who_vouches_for_each_device(cx: &mut TestAppContext) {
+    let (workspace, [a, _], cx) = managing(cx, NetworkPolicy::Direct);
+    let says = |cx: &mut VisualTestContext| {
+        let list = snap(&workspace, cx).devices.expect("the list is open");
+        let trust = list.devices.iter().map(|device| device.trust);
+        trust.collect::<Vec<_>>()
+    };
+    let told = |event: AccountEvent, cx: &mut VisualTestContext| {
+        workspace.update(cx, |ws, cx| ws.account_event(0, event, cx));
+        cx.run_until_parked();
+    };
+    let answer = |trust: [Option<DeviceTrust>; 3], cx: &mut VisualTestContext| {
+        let mut asked = devices_sent(&a);
+        assert_eq!(asked.len(), 1);
+        let Some(DevicesCommand::Marks { done }) = asked.pop() else {
+            panic!("the account's store is read, and nothing else")
+        };
+        let of = [7, 8, 9].map(DeviceKey).into_iter().zip(trust);
+        let marks = DeviceMarks {
+            trust: of.filter_map(|(key, trust)| Some((key, trust?))).collect(),
+            warnings: three(false).warnings,
+        };
+        done.send(marks).expect("the window waits");
+        cx.run_until_parked();
+    };
+    cx.simulate_keystrokes("d");
+    let mut first = devices_sent(&a);
+    told(AccountEvent::Device(DeviceStatus::Unverified), cx);
+    assert!(devices_sent(&a).is_empty(), "there is no list yet");
+    let Some(DevicesCommand::List { done }) = first.pop() else {
+        panic!("the homeserver is asked")
+    };
+    done.send(Ok(three(false))).expect("the window waits");
+    cx.run_until_parked();
+    assert_eq!(
+        says(cx),
+        [Some("verified"), Some("not_signed"), Some("not_signed")]
+    );
+    assert!(marked(cx, 0, "ShieldCheck-Safe"));
+    assert!(marked(cx, 1, "ShieldWarning-Careful"));
+    answer(
+        [
+            Some(DeviceTrust::OwnUnverified),
+            Some(DeviceTrust::OwnerChanged),
+            None,
+        ],
+        cx,
+    );
+    assert_eq!(
+        says(cx),
+        [Some("own_unverified"), Some("owner_changed"), None]
+    );
+    for at in 0..3 {
+        assert!(marked(cx, at, "ShieldWarning-Careful"), "{at}");
+    }
+    told(AccountEvent::Identities, cx);
+    answer([Some(DeviceTrust::Signed), None, None], cx);
+    assert_eq!(says(cx), [Some("signed"), None, None]);
+    assert!(marked(cx, 0, "Lock-Safe"));
 }
 
 /// A device that an action names is the selected one once they are listed,

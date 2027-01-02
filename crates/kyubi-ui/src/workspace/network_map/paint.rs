@@ -7,9 +7,9 @@
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, Context, InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, ParentElement as _, Pixels, Point, Render, ScrollDelta,
-    ScrollEvent, SharedString, Styled as _, WeakEntity, Window, canvas, div,
+    AnyElement, Context, CursorStyle, InteractiveElement as _, IntoElement, MouseButton,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement as _, Pixels, Point, Render,
+    ScrollDelta, ScrollEvent, SharedString, Styled as _, WeakEntity, Window, canvas, div,
 };
 use kyubi_core::network_map::NodeKind;
 
@@ -45,7 +45,7 @@ impl NetworkMapCanvas {
 }
 
 impl Render for NetworkMapCanvas {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<'_, Self>) -> impl IntoElement {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let ws_paint = self.workspace.clone();
         let shown_labels = Rc::clone(&self.shown_labels);
         let canvas_el = canvas(
@@ -56,10 +56,26 @@ impl Render for NetworkMapCanvas {
         )
         .size_full();
 
+        // A node is pressed, the free canvas is held and dragged.
+        let cursor = self
+            .workspace
+            .upgrade()
+            .map_or(CursorStyle::OpenHand, |ws| {
+                let nm = &ws.read(cx).network_map;
+                if nm.panning.is_some() || nm.dragging.is_some_and(|drag| drag.moved) {
+                    CursorStyle::ClosedHand
+                } else if nm.hovered.is_some() {
+                    CursorStyle::PointingHand
+                } else {
+                    CursorStyle::OpenHand
+                }
+            });
         let ws_down = self.workspace.clone();
         let ws_move = self.workspace.clone();
         let ws_up = self.workspace.clone();
         let ws_up_out = self.workspace.clone();
+        let ws_middle_up = self.workspace.clone();
+        let ws_middle_out = self.workspace.clone();
         let ws_scroll = self.workspace.clone();
 
         // Use plain closures rather than `cx.listener(...)` so GPUI does not
@@ -74,15 +90,15 @@ impl Render for NetworkMapCanvas {
             .relative()
             .size_full()
             .overflow_hidden()
-            .cursor_grab()
-            .on_mouse_down(
-                MouseButton::Left,
-                move |event: &MouseDownEvent, window, cx| {
-                    if let Some(ws) = ws_down.upgrade() {
-                        ws.update(cx, |ws, cx| ws.network_mouse_down(event, window, cx));
-                    }
-                },
-            )
+            .cursor(cursor)
+            .on_any_mouse_down(move |event: &MouseDownEvent, window, cx| {
+                if !matches!(event.button, MouseButton::Left | MouseButton::Middle) {
+                    return;
+                }
+                if let Some(ws) = ws_down.upgrade() {
+                    ws.update(cx, |ws, cx| ws.network_mouse_down(event, window, cx));
+                }
+            })
             .on_mouse_move(move |event: &MouseMoveEvent, _, cx| {
                 if let Some(ws) = ws_move.upgrade() {
                     ws.update(cx, |ws, cx| ws.network_mouse_move(event, cx));
@@ -95,6 +111,16 @@ impl Render for NetworkMapCanvas {
             })
             .on_mouse_up_out(MouseButton::Left, move |event: &MouseUpEvent, _, cx| {
                 if let Some(ws) = ws_up_out.upgrade() {
+                    ws.update(cx, |ws, cx| ws.network_mouse_up_out(event, cx));
+                }
+            })
+            .on_mouse_up(MouseButton::Middle, move |event: &MouseUpEvent, _, cx| {
+                if let Some(ws) = ws_middle_up.upgrade() {
+                    ws.update(cx, |ws, cx| ws.network_mouse_up(event, cx));
+                }
+            })
+            .on_mouse_up_out(MouseButton::Middle, move |event: &MouseUpEvent, _, cx| {
+                if let Some(ws) = ws_middle_out.upgrade() {
                     ws.update(cx, |ws, cx| ws.network_mouse_up_out(event, cx));
                 }
             })
@@ -132,7 +158,18 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
+        self.network_map.followed = None;
+        // The keys go back to the map.
+        if self.network_map.numbers.has_keys() {
+            self.select_map_number(None, window, cx);
+        }
         let (lx, ly) = self.local_canvas_pos(event.position);
+        // The middle button, or Shift, moves the map wherever the pointer is,
+        // so that no node is grabbed.
+        if event.button == MouseButton::Middle || event.modifiers.shift {
+            self.pan_network_map_from((lx, ly), false, cx);
+            return;
+        }
         let (wx, wy) = self.network_map.camera.screen_to_world(lx, ly);
         if let Some(hit) = self.network_map.sim.hit_test(wx, wy) {
             if event.click_count >= 2 {
@@ -168,15 +205,27 @@ impl Workspace {
                 self.network_map_acted(cx);
                 return;
             }
-            self.network_map.dragging = None;
-            self.network_map.panning = Some(PanDrag {
-                start_x: lx,
-                start_y: ly,
-                cam_tx: self.network_map.camera.tx,
-                cam_ty: self.network_map.camera.ty,
-                moved: false,
-            });
+            self.pan_network_map_from((lx, ly), true, cx);
         }
+    }
+
+    /// Has the map follow the pointer from `start` on the canvas.
+    fn pan_network_map_from(
+        &mut self,
+        (start_x, start_y): (f32, f32),
+        clears: bool,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.network_map.dragging = None;
+        self.network_map.panning = Some(PanDrag {
+            start_x,
+            start_y,
+            cam_tx: self.network_map.camera.tx,
+            cam_ty: self.network_map.camera.ty,
+            moved: false,
+            clears,
+        });
+        self.notify_network_canvas(cx);
     }
 
     pub(super) fn network_mouse_move(
@@ -229,9 +278,11 @@ impl Workspace {
             }
             return;
         }
-        if let Some(pan) = self.network_map.panning.take()
-            && !pan.moved
-        {
+        if let Some(pan) = self.network_map.panning.take() {
+            self.notify_network_canvas(cx);
+            if pan.moved || !pan.clears {
+                return;
+            }
             self.network_map.selected = None;
             self.network_map.choosing_account = None;
             self.network_map_acted(cx);
@@ -254,6 +305,7 @@ impl Workspace {
             }
         }
         self.network_map.panning = None;
+        self.notify_network_canvas(cx);
     }
 
     pub(super) fn network_scroll_wheel(&mut self, event: &ScrollEvent, cx: &mut Context<'_, Self>) {
@@ -264,6 +316,7 @@ impl Workspace {
         if dy.abs() < 0.01 {
             return;
         }
+        self.network_map.followed = None;
         let prev_pct = self.network_map.camera.zoom_pct();
         let (lx, ly) = self.local_canvas_pos(event.position);
         let factor = if dy > 0.0 { 1.12 } else { 1.0 / 1.12 };

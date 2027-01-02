@@ -206,7 +206,7 @@ impl<'a> Shown<'a> {
 
     /// Opens the view by its keys, and has the keys in it.
     fn open_view(&mut self) {
-        self.keys("escape ctrl-shift-b");
+        self.keys("escape secondary-shift-b");
         let workspace = &self.workspace;
         self.cx.update(|_, cx| {
             let ws = workspace.read(cx);

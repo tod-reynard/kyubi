@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! A window's button in the Windows taskbar: the picture over its icon and
-//! its flashing (D832). What it shows and when it flashes the caller has
+//! its flashing (D832), and the tasks in the menu of the program's icon
+//! ([`set_tasks`], D1341). What it shows and when it flashes the caller has
 //! decided.
 //!
 //! A window is named by its `HWND` as a number. Windows checks it on every
@@ -11,19 +12,28 @@
 
 use std::cell::RefCell;
 use std::io;
+use std::path::Path;
 use std::rc::Rc;
 use std::sync::OnceLock;
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
-use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
+use windows::Win32::Storage::EnhancedStorage::PKEY_Title;
+use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
+use windows::Win32::System::Com::{
+    CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
+    CoUninitialize,
+};
+use windows::Win32::UI::Shell::Common::{IObjectArray, IObjectCollection};
+use windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore;
 use windows::Win32::UI::Shell::{
-    DefSubclassProc, ITaskbarList3, RemoveWindowSubclass, SetWindowSubclass, TaskbarList,
+    DefSubclassProc, DestinationList, EnumerableObjectCollection, ICustomDestinationList,
+    IShellLinkW, ITaskbarList3, RemoveWindowSubclass, SetWindowSubclass, ShellLink, TaskbarList,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateIcon, DestroyIcon, FLASHW_STOP, FLASHW_TIMERNOFG, FLASHW_TRAY, FLASHWINFO,
     FLASHWINFO_FLAGS, FlashWindowEx, HICON, RegisterWindowMessageW, WM_NCDESTROY,
 };
-use windows::core::{HSTRING, w};
+use windows::core::{GUID, HSTRING, Interface, w};
 
 /// How often a brief flash flashes.
 const BRIEF: u32 = 3;
@@ -197,6 +207,113 @@ fn show(window: isize, overlay: Option<&Overlay>) -> io::Result<()> {
     Ok(())
 }
 
+/// An entry in the menu of the program's icon, which starts the program.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Task {
+    /// What the menu calls it.
+    pub title: &'static str,
+    /// The one argument the program is started with: a flag, without a space
+    /// or a quote. Windows shows no task that has none.
+    pub argument: &'static str,
+}
+
+/// Puts `tasks`, and nothing else, into the menu that Windows shows for the
+/// icon of the application `app_id`, on the taskbar and in the Start menu,
+/// also while it does not run. Each starts `program`. Windows keeps them in a
+/// file of the user's.
+///
+/// COM runs for the length of the call on the thread that makes it, which
+/// should not be one that draws: the list is written to the disk.
+///
+/// # Errors
+///
+/// When an argument is no plain flag, or the shell does not take the list.
+pub fn set_tasks(app_id: &str, program: &Path, tasks: &[Task]) -> io::Result<()> {
+    let plain = |argument: &str| {
+        argument.starts_with("--") && !argument.contains(|c: char| c.is_whitespace() || c == '"')
+    };
+    if !tasks.iter().all(|task| plain(task.argument)) {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    let _com = Com::start();
+    write_tasks(app_id, program, tasks).map_err(|e| crate::windows::win_err(&e))
+}
+
+/// A new object of the shell's own class `class`.
+#[expect(unsafe_code, reason = "Win32 jump list (D35, D1341)")]
+fn made<T: Interface>(class: &GUID) -> windows::core::Result<T> {
+    // SAFETY: a plain COM activation; where COM is not running it is an error.
+    unsafe { CoCreateInstance(class, None, CLSCTX_INPROC_SERVER) }
+}
+
+/// What the menu has for `task`.
+#[expect(unsafe_code, reason = "Win32 jump list (D35, D1341)")]
+fn entry(program: &HSTRING, task: &Task) -> windows::core::Result<IShellLinkW> {
+    let link: IShellLinkW = made(&ShellLink)?;
+    let argument = HSTRING::from(task.argument);
+    let title = PROPVARIANT::from(task.title);
+    // SAFETY: `link` is live and copies the string, which ends in a zero.
+    unsafe { link.SetPath(program) }?;
+    // SAFETY: as above.
+    unsafe { link.SetArguments(&argument) }?;
+    // SAFETY: as above.
+    unsafe { link.SetIconLocation(program, 0) }?;
+    let store: IPropertyStore = link.cast()?;
+    // SAFETY: `store` is live, and the key and the value are read in the call.
+    unsafe { store.SetValue(&PKEY_Title, &raw const title) }?;
+    // SAFETY: `store` is live.
+    unsafe { store.Commit() }?;
+    Ok(link)
+}
+
+#[expect(unsafe_code, reason = "Win32 jump list (D35, D1341)")]
+fn write_tasks(app_id: &str, program: &Path, tasks: &[Task]) -> windows::core::Result<()> {
+    let app_id = HSTRING::from(app_id);
+    let program = HSTRING::from(program);
+    let entries: IObjectCollection = made(&EnumerableObjectCollection)?;
+    for task in tasks {
+        let entry = entry(&program, task)?;
+        // SAFETY: both are live, and `entries` keeps `entry` by a count of its
+        // own.
+        unsafe { entries.AddObject(&entry) }?;
+    }
+    let list: ICustomDestinationList = made(&DestinationList)?;
+    // SAFETY: `list` is live, as in each call below, and copies the string,
+    // which ends in a zero.
+    unsafe { list.SetAppID(&app_id) }?;
+    let mut slots = 0;
+    // What the user took off the list is never a task.
+    // SAFETY: `slots` is a number to write to.
+    let _taken_off: IObjectArray = unsafe { list.BeginList(&raw mut slots) }?;
+    // SAFETY: `entries` is live.
+    unsafe { list.AddUserTasks(&entries) }?;
+    // SAFETY: it ends what `BeginList` began.
+    unsafe { list.CommitList() }
+}
+
+/// COM on this thread, until dropped.
+struct Com(bool);
+
+impl Com {
+    #[expect(unsafe_code, reason = "COM for a thread (D35, D1341)")]
+    fn start() -> Self {
+        // SAFETY: the call takes no pointer. It fails where the thread has COM
+        // of another kind already, which serves as well and is not ended here.
+        Self(unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.is_ok())
+    }
+}
+
+impl Drop for Com {
+    #[expect(unsafe_code, reason = "COM for a thread (D35, D1341)")]
+    fn drop(&mut self) {
+        if self.0 {
+            // SAFETY: it ends the one start that this value stands for, on the
+            // same thread, after every interface made since is gone.
+            unsafe { CoUninitialize() };
+        }
+    }
+}
+
 /// `rgba` in the order Windows has a pixel's bytes in.
 fn blue_first(rgba: &[u8]) -> Vec<u8> {
     let mut bytes = rgba.to_vec();
@@ -241,12 +358,15 @@ impl Drop for Icon {
 #[cfg(test)]
 mod tests {
     use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::Shell::{DestinationList, ICustomDestinationList};
     use windows::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DestroyWindow, SendMessageW, WINDOW_EX_STYLE, WINDOW_STYLE,
     };
-    use windows::core::w;
+    use windows::core::{HSTRING, w};
 
-    use super::{Overlay, SHOWN, blue_first, button_created, listen, set_overlay};
+    use super::{
+        Com, Overlay, SHOWN, Task, blue_first, button_created, listen, made, set_overlay, set_tasks,
+    };
 
     fn overlay() -> Overlay {
         Overlay {
@@ -303,6 +423,53 @@ mod tests {
         unsafe { DestroyWindow(window) }.expect("it is there");
         assert_eq!(SHOWN.with_borrow(Vec::len), 0);
         assert!(listen(of).is_err(), "no such window any more");
+    }
+
+    /// Takes the list of the application `app_id` away.
+    #[expect(unsafe_code, reason = "the test's own list")]
+    fn delete_tasks(app_id: &str) {
+        let _com = Com::start();
+        let list: ICustomDestinationList = made(&DestinationList).expect("the shell");
+        // SAFETY: `list` is live, and the string ends in a zero.
+        unsafe { list.DeleteList(&HSTRING::from(app_id)) }.expect("it goes");
+    }
+
+    /// The files in which Windows keeps programs' lists, that hold `text`.
+    fn lists_with(text: &str) -> usize {
+        let roaming = std::env::var_os("APPDATA").expect("a user's folder");
+        let lists =
+            std::path::Path::new(&roaming).join("Microsoft\\Windows\\Recent\\CustomDestinations");
+        let wide: Vec<u8> = text.encode_utf16().flat_map(u16::to_le_bytes).collect();
+        std::fs::read_dir(lists)
+            .into_iter()
+            .flatten()
+            .filter_map(|file| std::fs::read(file.ok()?.path()).ok())
+            .filter(|bytes| bytes.windows(wide.len()).any(|part| part == wide))
+            .count()
+    }
+
+    /// D1341: Windows takes the tasks, keeps them in a file, has one list for
+    /// a program however often it is written, and lets go of it.
+    #[test]
+    fn the_icon_s_menu_is_kept_and_taken_away() {
+        let app_id = format!("Kyubi.Test.{}", std::process::id());
+        let argument: &'static str = Box::leak(format!("--test-{app_id}").into_boxed_str());
+        let task = Task {
+            title: "Choose a profile",
+            argument,
+        };
+        let program = std::env::current_exe().expect("this test's file");
+        for _ in 0..2 {
+            set_tasks(&app_id, &program, &[task]).expect("the shell takes it");
+            assert_eq!(lists_with(argument), 1);
+        }
+        delete_tasks(&app_id);
+        assert_eq!(lists_with(argument), 0);
+        for argument in ["", "choose", "--two words", "--a\"b"] {
+            let task = Task { argument, ..task };
+            let refused = set_tasks(&app_id, &program, &[task]).expect_err("no plain flag");
+            assert_eq!(refused.kind(), std::io::ErrorKind::InvalidInput);
+        }
     }
 
     #[test]

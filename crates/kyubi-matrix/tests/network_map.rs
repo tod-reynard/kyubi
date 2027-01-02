@@ -924,7 +924,7 @@ async fn slide(server: &MatrixMockServer, client: &Client, rooms: serde_json::Va
         .expect("a name for the sync")
         .add_list(
             SlidingSyncList::builder("all")
-                .sync_mode(SlidingSyncMode::new_selective().add_range(0..=10)),
+                .sync_mode(SlidingSyncMode::new_selective().range(0..=10)),
         )
         .build()
         .await

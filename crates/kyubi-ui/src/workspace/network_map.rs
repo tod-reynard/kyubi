@@ -20,7 +20,10 @@
 pub mod actions;
 mod building;
 mod draw;
+mod numbers;
 mod paint;
+mod reading;
+mod show;
 pub(super) mod sim;
 mod view;
 
@@ -28,7 +31,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use gpui::{
     App, AppContext as _, Bounds, Context, Entity, Hsla, InteractiveElement, Pixels, Task, Window,
@@ -39,8 +42,9 @@ use kyubi_core::layout::OpenKind;
 use kyubi_core::network_map::{
     AccountObs, ActivityWindow, Filter, GraphNode, LabelMode, NetworkGraph, NodeKind, NodeRef,
     OpenDecision, RoomObs, SizeMode, SpaceEdgeKind, StepDir, cycle_label_mode, next_size_mode,
-    open_room_decision, step_selection, window_days,
+    open_room_decision, step_selection,
 };
+use kyubi_core::reruns::{Reruns, Told};
 use kyubi_core::tasks::Item as TaskItem;
 use kyubi_core::timing::{Draw, GapBounds, fan_out_schedule};
 use kyubi_matrix::account::actor::{AccountState, Command};
@@ -54,8 +58,9 @@ use kyubi_settings::groups::{
 };
 use tokio::sync::{mpsc, oneshot, watch};
 
-use self::building::{Built, Parts, Told};
+use self::building::{Built, Parts};
 use self::paint::NetworkMapCanvas;
+use self::reading::AccountReading;
 use self::sim::{Camera, ForceConfig, MAX_PULSES, Pulse, Ripple, Simulation};
 use super::Workspace;
 use super::tasks::{About, What};
@@ -73,12 +78,8 @@ type SyncTurn = (
     usize,
 );
 
-/// Debounce delay after room/space changes before re-collecting snapshots.
-const REFRESH_PAUSE: Duration = Duration::from_millis(450);
 /// Frame interval (~30 fps) for smooth physics settle and live signal comets.
 const ANIM_STEP: Duration = Duration::from_millis(33);
-/// Milliseconds in one day.
-const DAY_MS: u64 = 86_400_000;
 
 /// The colours of the map's nodes, and what they were chosen from.
 #[derive(Default)]
@@ -130,6 +131,9 @@ pub(super) struct PanDrag {
     pub(super) cam_tx: f32,
     pub(super) cam_ty: f32,
     pub(super) moved: bool,
+    /// Whether a press that moves nothing takes the selection away: one on
+    /// the free canvas, not one that may have hit a node.
+    pub(super) clears: bool,
 }
 
 /// Pointer node drag state.
@@ -231,9 +235,13 @@ pub(super) struct NetworkMapUi {
     pub(super) live_signals: bool,
     pub(super) max_people_per_room: usize,
     pub(super) max_people_total: usize,
+    /// How the numbers of the controls are being changed.
+    pub(super) numbers: numbers::NumbersUi,
+    /// The settings as last read. A choice made in the panel stays until the
+    /// setting behind it changes.
+    pub(super) settings: Option<NetworkMapSettings>,
     /// Lines between people and rooms drawn at once.
     pub(super) max_lines: usize,
-    pub(super) settings_loaded: bool,
 
     /// Last collected per-account local snapshots (keyed by 0-based account index)
     /// tagged with the [`ActivityWindow`] whose cutoff produced their counts.
@@ -268,6 +276,11 @@ pub(super) struct NetworkMapUi {
 
     pub(super) selected: Option<NodeRef>,
     pub(super) hovered: Option<NodeRef>,
+    /// What the map was asked to show and has not found yet.
+    wanted: Option<show::Sought>,
+    /// The node kept in the middle while the map settles, until the user
+    /// moves the view.
+    followed: Option<NodeRef>,
     pub(super) dragging: Option<NodeDrag>,
     pub(super) panning: Option<PanDrag>,
     pub(super) inspector_open: bool,
@@ -282,7 +295,8 @@ pub(super) struct NetworkMapUi {
     pub(super) room_flash: HashMap<u64, f32>,
     pub(super) reduced_motion: bool,
 
-    pub(super) stale: bool,
+    /// Each account's reading of its rooms, by 0-based index.
+    reads: HashMap<usize, AccountReading>,
     pub(super) watching_pulses: HashSet<usize>,
     pub(super) backgrounded: bool,
     pub(super) syncing_members: bool,
@@ -295,11 +309,10 @@ pub(super) struct NetworkMapUi {
     sync_members_task_steps: usize,
     sync_members_cancels: HashMap<usize, watch::Sender<bool>>,
     sync_members_task: Option<Task<()>>,
-    due: Option<Task<()>>,
-    collect_task: Option<Task<()>>,
+    /// Whether a graph is being built in the background, and another owed.
+    builds: Reruns,
     build_task: Option<Task<()>>,
     anim_task: Option<Task<()>>,
-    generation: u64,
     build_generation: u64,
 }
 
@@ -324,7 +337,9 @@ impl NetworkMapUi {
             max_people_per_room: old.max_people_per_room,
             max_people_total: old.max_people_total,
             max_lines: old.max_lines,
-            settings_loaded: old.settings_loaded,
+            settings: old.settings,
+            // An answer that is on its way is still waited for.
+            reads: old.reads,
             inspector_open: old.inspector_open,
             controls_open: old.controls_open,
             legend_open: old.legend_open,
@@ -348,9 +363,7 @@ impl NetworkMapUi {
             sync_members_task_steps: old.sync_members_task_steps,
             sync_members_cancels: old.sync_members_cancels,
             sync_members_task: old.sync_members_task,
-            generation: old.generation.wrapping_add(1),
             build_generation: old.build_generation.wrapping_add(1),
-            stale: true,
             ..Self::default()
         };
     }
@@ -423,8 +436,9 @@ impl Default for NetworkMapUi {
             live_signals: true,
             max_people_per_room: 50,
             max_people_total: 1500,
+            numbers: numbers::NumbersUi::default(),
+            settings: None,
             max_lines: 20_000,
-            settings_loaded: false,
             snapshots: HashMap::new(),
             graph: NetworkGraph {
                 nodes: Vec::new(),
@@ -447,6 +461,8 @@ impl Default for NetworkMapUi {
             canvas_bounds: Rc::new(Cell::new(Bounds::default())),
             selected: None,
             hovered: None,
+            wanted: None,
+            followed: None,
             dragging: None,
             panning: None,
             inspector_open: true,
@@ -457,7 +473,7 @@ impl Default for NetworkMapUi {
             ripples: Vec::new(),
             room_flash: HashMap::new(),
             reduced_motion: false,
-            stale: false,
+            reads: HashMap::new(),
             watching_pulses: HashSet::new(),
             backgrounded: false,
             syncing_members: false,
@@ -470,11 +486,9 @@ impl Default for NetworkMapUi {
             sync_members_task_steps: 0,
             sync_members_cancels: HashMap::new(),
             sync_members_task: None,
-            due: None,
-            collect_task: None,
+            builds: Reruns::default(),
             build_task: None,
             anim_task: None,
-            generation: 0,
             build_generation: 0,
         }
     }
@@ -482,7 +496,8 @@ impl Default for NetworkMapUi {
 
 /// Registers every `network_map::*` action handler on the workspace root (D25).
 pub(super) fn on_actions<E: InteractiveElement>(root: E, cx: &Context<'_, Workspace>) -> E {
-    root.on_action(cx.listener(|this, _: &actions::Open, w, cx| this.open_network_map(w, cx)))
+    show::on_actions(numbers::on_actions(root, cx), cx)
+        .on_action(cx.listener(|this, _: &actions::Open, w, cx| this.open_network_map(w, cx)))
         .on_action(cx.listener(|this, _: &actions::Toggle, w, cx| this.toggle_network_map(w, cx)))
         .on_action(cx.listener(|this, _: &actions::StepNext, _, cx| {
             this.step_network_selection(StepDir::Next, cx);
@@ -605,6 +620,7 @@ pub(super) fn on_actions<E: InteractiveElement>(root: E, cx: &Context<'_, Worksp
         .on_action(cx.listener(|this, _: &actions::Fit, _, cx| {
             let (w, h) = this.network_canvas_dims();
             this.network_map.camera = this.network_map.sim.fit(w, h);
+            this.network_map.followed = None;
             this.network_map.fitted_once = true;
             this.network_map_acted(cx);
         }))
@@ -613,6 +629,7 @@ pub(super) fn on_actions<E: InteractiveElement>(root: E, cx: &Context<'_, Worksp
             this.network_map.fitted_once = false;
             this.fit_network_map_once();
             this.settle_or_animate_network(cx);
+            this.network_map.followed = None;
             this.network_map_acted(cx);
         }))
         .on_action(cx.listener(|this, _: &actions::ResetLayout, _, cx| {
@@ -620,41 +637,20 @@ pub(super) fn on_actions<E: InteractiveElement>(root: E, cx: &Context<'_, Worksp
             this.network_map.fitted_once = false;
             this.fit_network_map_once();
             this.settle_or_animate_network(cx);
+            this.network_map.followed = None;
             this.network_map_acted(cx);
         }))
-        .on_action(cx.listener(|this, _: &actions::ResetForces, _, cx| {
-            this.network_map.sim.reset_forces();
-            this.settle_or_animate_network(cx);
-            this.network_map_acted(cx);
+        .on_action(cx.listener(|this, a: &actions::Pan, _, cx| {
+            this.pan_network_map(a.direction, cx);
         }))
-        .on_action(cx.listener(|this, a: &actions::AdjustForce, _, cx| {
-            this.adjust_network_force(a.param, a.delta, cx);
-        }))
-        .on_action(cx.listener(|this, a: &actions::SetPeopleCaps, _, cx| {
-            let mut changed = false;
-            if let Some(per_room) = a.per_room {
-                let clamped = per_room.min(5000);
-                if this.network_map.max_people_per_room != clamped {
-                    this.network_map.max_people_per_room = clamped;
-                    changed = true;
-                }
-            }
-            if let Some(total) = a.total {
-                let clamped = total.min(20_000);
-                if this.network_map.max_people_total != clamped {
-                    this.network_map.max_people_total = clamped;
-                    changed = true;
-                }
-            }
-            if changed {
-                this.rebuild_network_map_graph(cx);
+        .on_action(
+            cx.listener(|this, _: &actions::ToggleControls, window, cx| {
+                let open = !this.network_map.controls_open;
+                this.select_map_number(None, window, cx);
+                this.network_map.controls_open = open;
                 this.network_map_acted(cx);
-            }
-        }))
-        .on_action(cx.listener(|this, _: &actions::ToggleControls, _, cx| {
-            this.network_map.controls_open = !this.network_map.controls_open;
-            this.network_map_acted(cx);
-        }))
+            }),
+        )
         .on_action(cx.listener(|this, _: &actions::ToggleInspector, _, cx| {
             this.network_map.inspector_open = !this.network_map.inspector_open;
             this.network_map_acted(cx);
@@ -739,6 +735,7 @@ impl Workspace {
     pub(super) fn network_map_step_back(&mut self, cx: &App) {
         self.network_map.backgrounded = true;
         self.cancel_network_member_sync();
+        self.leave_network_reading();
         self.release_network_map();
         self.sync_network_pulse_watch(cx);
     }
@@ -758,6 +755,7 @@ impl Workspace {
     pub(super) fn network_map_stop_all(&mut self) {
         self.network_map.backgrounded = true;
         self.cancel_network_member_sync();
+        self.leave_network_reading();
         self.release_network_map();
         for index in self.network_map.watching_pulses.drain() {
             if let Some(account) = self.accounts.get(index) {
@@ -768,43 +766,12 @@ impl Workspace {
         }
     }
 
-    /// Reloads `network_map.*` caps/defaults after settings writes.
-    pub(super) fn network_map_settings_changed(&mut self, cx: &mut Context<'_, Self>) {
-        let context = kyubi_settings::store::Context::Window {
-            profile: self.window_profile(),
-        };
-        let cfg: NetworkMapSettings = cx
-            .try_global::<SettingsGlobal>()
-            .and_then(|s| s.0.stack(&context).ok())
-            .and_then(|stack| stack.group().ok())
-            .unwrap_or_default();
-        let next_per_room = usize::try_from(cfg.max_people_per_room.get()).unwrap_or(usize::MAX);
-        let next_total = usize::try_from(cfg.max_people_total.get()).unwrap_or(usize::MAX);
-        let caps_changed = self.network_map.max_people_per_room != next_per_room
-            || self.network_map.max_people_total != next_total;
-        self.network_map.max_people_per_room = next_per_room;
-        self.network_map.max_people_total = next_total;
-        let max_lines = usize::try_from(cfg.max_lines.get()).unwrap_or(usize::MAX);
-        if self.network_map.max_lines != max_lines {
-            self.network_map.max_lines = max_lines;
-            self.network_map_acted(cx);
-        }
-        if !self.network_map.settings_loaded {
-            self.load_network_map_defaults(cx);
-        } else if caps_changed && self.network_map_is_open() {
-            self.rebuild_network_map_graph(cx);
-            cx.notify();
-        }
-    }
-
     /// Wires a newly started account into live pulse watching and collection.
-    pub(super) fn network_map_account_added(&mut self, _index: usize, cx: &mut Context<'_, Self>) {
+    pub(super) fn network_map_account_added(&mut self, index: usize, cx: &mut Context<'_, Self>) {
         self.sync_network_pulse_watch(cx);
         if self.network_map_is_open() {
-            self.collect_network_map_now(cx);
+            self.network_map_told(index, Told::Asked, cx);
             self.rebuild_network_map_graph(cx);
-        } else {
-            self.network_map.stale = true;
         }
     }
 
@@ -813,12 +780,12 @@ impl Workspace {
         self.cancel_network_member_sync_for(index);
         self.network_map.watching_pulses.remove(&index);
         self.network_map.snapshots.remove(&index);
+        // The actor that read is gone, and its reading with it.
+        self.network_map.reads.remove(&index);
         self.sync_network_pulse_watch(cx);
         if self.network_map_is_open() {
-            self.collect_network_map_now(cx);
+            self.network_map_told(index, Told::Asked, cx);
             self.rebuild_network_map_graph(cx);
-        } else {
-            self.network_map.stale = true;
         }
     }
 
@@ -832,6 +799,7 @@ impl Workspace {
     ) {
         self.cancel_network_member_sync_for(index);
         self.network_map.snapshots.remove(&index);
+        self.network_map.reads.remove(&index);
         self.network_map.watching_pulses.remove(&index);
         if removed && self.network_map.account_filter == Some(index) {
             self.network_map.account_filter = None;
@@ -847,8 +815,6 @@ impl Workspace {
         if self.network_map_is_open() {
             self.rebuild_network_map_graph(cx);
             cx.notify();
-        } else {
-            self.network_map.stale = true;
         }
     }
 
@@ -861,6 +827,7 @@ impl Workspace {
         let active_open = self.network_map_is_open() && self.network_map_is_foreground();
         if !active_open {
             self.network_map.anim_task = None;
+            self.leave_network_reading();
         }
         let want = active_open && self.network_map.live_signals && !reduced;
         if !want {
@@ -909,31 +876,6 @@ impl Workspace {
     pub(super) fn settle_or_animate_network(&mut self, cx: &mut Context<'_, Self>) {
         self.network_map.reduced_motion = cx.reduce_motion();
         self.ensure_network_anim(cx);
-    }
-
-    /// Adjusts one force-directed physics knob by `delta` discrete steps.
-    fn adjust_network_force(
-        &mut self,
-        param: actions::ForceParamArg,
-        delta: i32,
-        cx: &mut Context<'_, Self>,
-    ) {
-        let mut cfg = self.network_map.sim.force_config();
-        #[expect(
-            clippy::cast_precision_loss,
-            reason = "delta is a small stepper click count"
-        )]
-        let step = delta as f32;
-        match param {
-            actions::ForceParamArg::Center => cfg.center_strength += step * 0.015,
-            actions::ForceParamArg::Repel => cfg.repel_strength += step * 0.2,
-            actions::ForceParamArg::LinkStrength => cfg.link_strength += step * 0.2,
-            actions::ForceParamArg::LinkDistance => cfg.link_distance += step * 0.15,
-            actions::ForceParamArg::Spacing => cfg.collide_padding += step * 2.0,
-        }
-        self.network_map.sim.set_force_config(cfg);
-        self.settle_or_animate_network(cx);
-        self.network_map_acted(cx);
     }
 
     /// Toggles `ViewKind::NetworkMap`: closes it if already open, otherwise opens it.
@@ -1307,11 +1249,9 @@ impl Workspace {
                             ws.network_map.sync_members_failed = failed_now;
                             ws.network_map.sync_members_total = total_now;
                             ws.report_network_member_task_progress(done_now, failed_now, cx);
-                            if should_refresh
-                                && ws.network_map_is_open()
-                                && ws.network_map_is_foreground()
-                            {
-                                ws.collect_network_map_now(cx);
+                            if should_refresh {
+                                let told = if u.done { Told::Asked } else { Told::Changed };
+                                ws.network_map_told(index, told, cx);
                             }
                             ws.network_map_acted(cx);
                             true
@@ -1366,9 +1306,6 @@ impl Workspace {
                         .into(),
                     );
                 }
-                if ws.network_map_is_open() && ws.network_map_is_foreground() {
-                    ws.collect_network_map_now(cx);
-                }
                 ws.network_map_acted(cx);
             });
         }));
@@ -1380,144 +1317,135 @@ impl Workspace {
         self.layout.find(ViewKind::NetworkMap.key()).is_some()
     }
 
-    /// Loads initial preferences from `network_map.*` once per workspace.
-    fn load_network_map_defaults(&mut self, cx: &App) {
-        if self.network_map.settings_loaded {
-            return;
-        }
-        self.network_map.settings_loaded = true;
+    /// The `network_map.*` settings that hold in this window.
+    fn network_map_settings(&self, cx: &App) -> NetworkMapSettings {
         let context = kyubi_settings::store::Context::Window {
             profile: self.window_profile(),
         };
-        let cfg: NetworkMapSettings = cx
-            .try_global::<SettingsGlobal>()
+        cx.try_global::<SettingsGlobal>()
             .and_then(|s| s.0.stack(&context).ok())
             .and_then(|stack| stack.group().ok())
-            .unwrap_or_default();
-        self.network_map.size_mode = match cfg.size_mode {
-            NetworkMapSizeMode::Dual => SizeMode::Dual,
-            NetworkMapSizeMode::Members => SizeMode::Members,
-            NetworkMapSizeMode::Activity => SizeMode::Activity,
-        };
-        self.network_map.window = match cfg.window {
-            NetworkMapWindow::Hours24 => ActivityWindow::Hours24,
-            NetworkMapWindow::Days7 => ActivityWindow::Days7,
-            NetworkMapWindow::Days30 => ActivityWindow::Days30,
-            NetworkMapWindow::All => ActivityWindow::All,
-        };
-        self.network_map.show_hierarchy = cfg.show_hierarchy;
-        self.network_map.show_hulls = cfg.show_hulls;
-        self.network_map.show_people = cfg.show_people;
-        self.network_map.labels = match cfg.labels {
-            NetworkMapLabels::Auto => LabelMode::Auto,
-            NetworkMapLabels::All => LabelMode::All,
-            NetworkMapLabels::None => LabelMode::None,
-        };
-        self.network_map.live_signals = cfg.live_signals;
-        self.network_map.max_people_per_room =
-            usize::try_from(cfg.max_people_per_room.get()).unwrap_or(usize::MAX);
-        self.network_map.max_people_total =
-            usize::try_from(cfg.max_people_total.get()).unwrap_or(usize::MAX);
-        self.network_map.max_lines = usize::try_from(cfg.max_lines.get()).unwrap_or(usize::MAX);
+            .unwrap_or_default()
     }
 
-    /// Marks the network map stale after room/space/account changes and
-    /// schedules a debounced local re-collection while the panel is open.
-    pub(super) fn network_map_changed(&mut self, cx: &mut Context<'_, Self>) {
-        if !self.network_map_is_open() || !self.network_map_is_foreground() {
-            self.network_map.stale = true;
-            return;
+    /// The key context of the map: a question comes first, then a number of
+    /// the controls.
+    pub(super) const fn network_map_key_context(&self) -> &'static str {
+        if self.network_map.choosing_account.is_some() {
+            "NetworkMap choosing"
+        } else if self.network_map.controls_open && self.network_map.numbers.has_keys() {
+            "NetworkMap numbers"
+        } else {
+            "NetworkMap"
         }
-        self.network_map.stale = true;
-        if self.network_map.due.is_some() {
-            return;
-        }
-        self.network_map.due = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(REFRESH_PAUSE).await;
-            let _gone = this.update(cx, |this, cx| {
-                this.network_map.due = None;
-                if this.network_map.stale
-                    && this.network_map_is_open()
-                    && this.network_map_is_foreground()
-                {
-                    this.collect_network_map_now(cx);
-                }
-            });
-        }));
     }
 
-    /// Requests a fresh zero-egress local snapshot from every live account of
-    /// the active profile, batching their replies into one graph rebuild so
-    /// multi-account profiles do not flash or rebuild N times in a row.
-    pub(super) fn collect_network_map_now(&mut self, cx: &mut Context<'_, Self>) {
-        self.network_map.stale = false;
-        self.network_map.generation = self.network_map.generation.wrapping_add(1);
-        let generation = self.network_map.generation;
+    /// Where the selected node is drawn, in the window.
+    #[cfg(test)]
+    pub(super) fn network_node_place(&self) -> Option<gpui::Point<Pixels>> {
+        let (wx, wy) = self.network_map.sim.pos_of(self.network_map.selected?)?;
+        let (x, y) = self.network_map.camera.world_to_screen(wx, wy);
+        let at = self.network_map.canvas_bounds.get().origin;
+        Some(gpui::point(at.x + gpui::px(x), at.y + gpui::px(y)))
+    }
+
+    /// Moves the view over the map by part of its size.
+    fn pan_network_map(&mut self, direction: actions::DirectionArg, cx: &mut Context<'_, Self>) {
+        let (w, h) = self.network_canvas_dims();
+        let step = (w.min(h) * 0.15).max(24.);
+        let (dx, dy) = match direction {
+            actions::DirectionArg::Left => (step, 0.),
+            actions::DirectionArg::Right => (-step, 0.),
+            actions::DirectionArg::Up => (0., step),
+            actions::DirectionArg::Down => (0., -step),
+        };
+        self.network_map.followed = None;
+        self.network_map.camera.tx += dx;
+        self.network_map.camera.ty += dy;
+        self.network_map_acted(cx);
+    }
+
+    /// Loads the preferences of `network_map.*` once per workspace.
+    fn load_network_map_defaults(&mut self, cx: &App) {
+        if self.network_map.settings.is_none() {
+            self.take_network_map_settings(cx);
+        }
+    }
+
+    /// Reads `network_map.*` after a setting was written, whichever it was.
+    /// What the user chose in the panel stays as it is unless the setting
+    /// behind it changed (B1630).
+    pub(super) fn network_map_settings_changed(&mut self, cx: &mut Context<'_, Self>) {
         let window = self.network_map.window;
-        self.network_map.collect_task = None;
-
-        let now_ms = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .ok()
-            .and_then(|d| u64::try_from(d.as_millis()).ok())
-            .unwrap_or(0);
-        let cutoff_ms = match window {
-            ActivityWindow::All => 0,
-            win => now_ms.saturating_sub(window_days(win).saturating_mul(DAY_MS)),
-        };
-
-        let live = self.live_accounts();
-        // Drop snapshots belonging to accounts no longer live in this profile.
-        self.network_map
-            .snapshots
-            .retain(|idx, _| live.contains(idx));
-
-        let mut receivers: Vec<(usize, oneshot::Receiver<NetworkMapSnapshot>)> =
-            Vec::with_capacity(live.len());
-        for index in live {
-            let Some(account) = self.accounts.get(index) else {
-                continue;
-            };
-            let (tx, rx) = oneshot::channel();
-            if account
-                .handle
-                .command(Command::CollectNetworkMap {
-                    cutoff_ms,
-                    done: tx,
-                })
-                .is_ok()
-            {
-                receivers.push((index, rx));
-            }
-        }
-        if receivers.is_empty() {
+        if !self.take_network_map_settings(cx) {
             return;
         }
-        self.network_map.collect_task = Some(cx.spawn(async move |this, cx| {
-            let mut arrived = Vec::with_capacity(receivers.len());
-            for (index, rx) in receivers {
-                if let Ok(snap) = rx.await {
-                    arrived.push((index, snap));
-                }
+        self.sync_network_pulse_watch(cx);
+        if self.network_map_is_open() {
+            if self.network_map.window != window {
+                self.collect_network_map_now(cx);
             }
-            if arrived.is_empty() {
-                return;
-            }
-            let _gone = this.update(cx, |this, cx| {
-                if this.network_map.generation != generation {
-                    return;
-                }
-                let mut news = false;
-                for (index, snap) in arrived {
-                    news |= this.take_network_snapshot(index, window, snap);
-                }
-                // Most readings of a busy account find what is known.
-                if news {
-                    this.rebuild_network_map_graph(cx);
-                    cx.notify();
-                }
-            });
-        }));
+            self.rebuild_network_map_graph(cx);
+            cx.notify();
+        }
+    }
+
+    /// Takes over each setting that is not as it was last read, all of them
+    /// the first time. Says whether there was one.
+    fn take_network_map_settings(&mut self, cx: &App) -> bool {
+        let now = self.network_map_settings(cx);
+        let was = self.network_map.settings.replace(now.clone());
+        if was.as_ref() == Some(&now) {
+            return false;
+        }
+        let was = was.as_ref();
+        let map = &mut self.network_map;
+        if was.is_none_or(|was| was.size_mode != now.size_mode) {
+            map.size_mode = match now.size_mode {
+                NetworkMapSizeMode::Dual => SizeMode::Dual,
+                NetworkMapSizeMode::Members => SizeMode::Members,
+                NetworkMapSizeMode::Activity => SizeMode::Activity,
+            };
+        }
+        if was.is_none_or(|was| was.window != now.window) {
+            map.window = match now.window {
+                NetworkMapWindow::Hours24 => ActivityWindow::Hours24,
+                NetworkMapWindow::Days7 => ActivityWindow::Days7,
+                NetworkMapWindow::Days30 => ActivityWindow::Days30,
+                NetworkMapWindow::All => ActivityWindow::All,
+            };
+        }
+        if was.is_none_or(|was| was.show_hierarchy != now.show_hierarchy) {
+            map.show_hierarchy = now.show_hierarchy;
+        }
+        if was.is_none_or(|was| was.show_hulls != now.show_hulls) {
+            map.show_hulls = now.show_hulls;
+        }
+        if was.is_none_or(|was| was.show_people != now.show_people) {
+            map.show_people = now.show_people;
+        }
+        if was.is_none_or(|was| was.labels != now.labels) {
+            map.labels = match now.labels {
+                NetworkMapLabels::Auto => LabelMode::Auto,
+                NetworkMapLabels::All => LabelMode::All,
+                NetworkMapLabels::None => LabelMode::None,
+            };
+        }
+        if was.is_none_or(|was| was.live_signals != now.live_signals) {
+            map.live_signals = now.live_signals;
+        }
+        if was.is_none_or(|was| was.max_people_per_room != now.max_people_per_room) {
+            map.max_people_per_room =
+                usize::try_from(now.max_people_per_room.get()).unwrap_or(usize::MAX);
+        }
+        if was.is_none_or(|was| was.max_lines != now.max_lines) {
+            map.max_lines = usize::try_from(now.max_lines.get()).unwrap_or(usize::MAX);
+        }
+        if was.is_none_or(|was| was.max_people_total != now.max_people_total) {
+            map.max_people_total =
+                usize::try_from(now.max_people_total.get()).unwrap_or(usize::MAX);
+        }
+        true
     }
 
     /// Keeps what account `index` told, and says whether it is news.
@@ -1540,7 +1468,14 @@ impl Workspace {
     /// Rebuilds the verified `NetworkGraph` via `kyubi_core::network_map::build_graph`
     /// from the active profile's cached snapshots (or mirrored rooms while an
     /// actor snapshot has not arrived yet) and warm-syncs the 2D simulation.
+    /// A graph that is being built for what was asked before is not shown.
     pub(super) fn rebuild_network_map_graph(&mut self, cx: &mut Context<'_, Self>) {
+        self.network_map.build_generation = self.network_map.build_generation.wrapping_add(1);
+        self.network_map_graph_told(Told::Asked, cx);
+    }
+
+    /// Builds the graph of what is known now.
+    fn build_network_map_graph(&mut self, cx: &mut Context<'_, Self>) {
         self.network_map.reduced_motion = cx.reduce_motion();
 
         let live = self.live_accounts();
@@ -1583,7 +1518,7 @@ impl Workspace {
                         snapshot.own_user_id
                     },
                 });
-                told.push(Told {
+                told.push(building::Told {
                     index,
                     same_window,
                     snapshot: Arc::clone(snapshot),
@@ -1658,9 +1593,7 @@ impl Workspace {
             max_people_total: self.network_map.max_people_total,
         };
 
-        self.network_map.build_generation = self.network_map.build_generation.wrapping_add(1);
         let build_gen = self.network_map.build_generation;
-        self.network_map.build_task = None;
         let parts = Parts {
             told,
             accounts,
@@ -1671,6 +1604,7 @@ impl Workspace {
         };
         if parts.is_small() {
             self.apply_rebuilt_network_graph(parts.build(), account_meta, activity_partial, cx);
+            self.network_map_graph_told(Told::Ended, cx);
             return;
         }
         self.network_map.build_task = Some(cx.spawn(async move |this, cx| {
@@ -1679,11 +1613,11 @@ impl Workspace {
                 .spawn(async move { parts.build() })
                 .await;
             let _gone = this.update(cx, |this, cx| {
-                if this.network_map.build_generation != build_gen {
-                    return;
+                if this.network_map.build_generation == build_gen {
+                    this.apply_rebuilt_network_graph(built, account_meta, activity_partial, cx);
+                    cx.notify();
                 }
-                this.apply_rebuilt_network_graph(built, account_meta, activity_partial, cx);
-                cx.notify();
+                this.network_map_graph_told(Told::Ended, cx);
             });
         }));
     }
@@ -1906,10 +1840,13 @@ impl Workspace {
                     None => None,
                 };
                 let shown = this.update(cx, |this, cx| {
-                    if let Some(round) = round
-                        && this.network_map.sim.finish_round(round)
-                    {
-                        this.fit_network_map_once();
+                    if let Some(round) = round {
+                        let rests = this.network_map.sim.finish_round(round);
+                        this.follow_network_node();
+                        if rests {
+                            this.network_map.followed = None;
+                            this.fit_network_map_once();
+                        }
                     }
                     this.step_network_signals(ANIM_STEP.as_secs_f32());
                     this.notify_network_canvas(cx);
@@ -2011,6 +1948,7 @@ impl Workspace {
         cx: &mut Context<'_, Self>,
     ) {
         self.network_map.selected = target;
+        self.network_map.followed = None;
         self.network_map.choosing_account = None;
         if let Some(node) = target {
             if open_inspector {

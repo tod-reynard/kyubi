@@ -21,7 +21,7 @@ use std::time::{Duration, SystemTime};
 use image::{DynamicImage, ImageFormat, RgbaImage};
 use kyubi_decoder::Palette;
 use kyubi_matrix::account::actor::{AccountEvent, Busy};
-use kyubi_matrix::account::avatars::{AvatarWant, Avatars};
+use kyubi_matrix::account::avatars::{AvatarAsk, AvatarWant, Avatars};
 use kyubi_matrix::account::downloads::{Downloads, SentFile, Writes};
 use kyubi_matrix::account::pictures::Pictures;
 use kyubi_matrix::account::previews::{PreviewAnswer, PreviewFiles, PreviewWant, Previews};
@@ -293,11 +293,12 @@ async fn show(client: &Client, source: &MediaSource) -> Vec<Vec<u8>> {
 
     if let MediaSource::Plain(uri) = source {
         let mut avatars = Avatars::new(client.clone(), acct, keys.clone(), events, rules, pictures);
-        avatars.load(vec![AvatarWant {
+        let want = AvatarWant {
             avatar: keys.avatar(uri),
             room: Some(room),
             asks: true,
-        }]);
+        };
+        avatars.load(&[AvatarAsk { want, anew: true }]);
         let image = match in_time(sent.recv()).await {
             Some(AccountEvent::Avatar { image, .. }) => Some(image),
             _ => None,

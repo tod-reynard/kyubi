@@ -30,6 +30,17 @@ struct Scale {
 /// be the same before and after a change.
 struct Numbers(u64);
 
+/// Sets the map's limits to those of `scale`.
+fn limit_people(scale: &Scale, cx: &mut VisualTestContext) {
+    for (number, to) in [
+        (NumberArg::PeoplePerRoom, scale.per_room),
+        (NumberArg::PeopleTotal, scale.total),
+    ] {
+        let to = u32::try_from(to).unwrap_or(u32::MAX);
+        cx.dispatch_action(SetNumber { number, to });
+    }
+}
+
 impl Numbers {
     fn below(&mut self, limit: u64) -> u64 {
         self.0 ^= self.0 << 13;
@@ -191,20 +202,14 @@ fn measure(cx: &mut TestAppContext, name: &str, scale: &Scale) {
         .collect();
     let (ws, cx) = workspace_of(cx, handles);
     cx.update(|_, cx| cx.set_reduce_motion(false));
-    cx.dispatch_action(SetPeopleCaps {
-        per_room: Some(scale.per_room),
-        total: Some(scale.total),
-    });
+    limit_people(scale, cx);
     cx.run_until_parked();
     println!("== {name}: {given} memberships given");
     println!("   memory before opening       {} MB", memory("VmRSS:"));
 
     let at = Instant::now();
     cx.dispatch_action(Open);
-    cx.dispatch_action(SetPeopleCaps {
-        per_room: Some(scale.per_room),
-        total: Some(scale.total),
-    });
+    limit_people(scale, cx);
     cx.run_until_parked();
     println!("   open to first frame         {:?}", at.elapsed());
     let snap = map_snap(&ws, cx);

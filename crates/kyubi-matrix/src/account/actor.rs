@@ -72,7 +72,7 @@ use super::arrivals;
 use super::attachments::{
     self, Attachment, AttachmentSend, Drawn, FileRelation, Items, NotSent, PrepareError, Review,
 };
-use super::avatars::{AvatarImage, AvatarKey, AvatarWant, Avatars, Profile};
+use super::avatars::{AvatarAsk, AvatarImage, AvatarKey, AvatarWant, Avatars, Profile};
 use super::bots::{BotCommandSend, Bots, ButtonPress, Invocation, Listing, RoomCommands};
 use super::broadcast::{
     self as broadcasts, BroadcastCommand, BroadcastError, BroadcastSend, Queued, Ready, SEND_WAIT,
@@ -156,6 +156,7 @@ use super::rows::{
     self, Keys, Person, RoomActivity, RoomEntry, RoomKey, RowKey, SpaceTab, TimelineRow, UserKey,
 };
 use super::runtime::spawn_owner;
+use super::sealed_changes::{NewKeys, SealedChanges};
 use super::search::{self, SearchCommand, SearchEvent, Searches};
 use super::send_as::{Asked, Confirms, SendAs, SendChecks, SendRefusal, Target, read_as};
 use super::services::ServiceStart;
@@ -337,14 +338,16 @@ pub enum Command {
         /// Its handle.
         item: u64,
     },
-    /// Load avatars the UI draws. Each is loaded only as
-    /// `privacy.media.autoload` and the homeserver's settings allow
-    /// (`kyubi_core::egress::media_loads`), and is answered with
-    /// [`AccountEvent::Avatar`]; one that is held back or fails is not
-    /// answered.
+    /// The avatars that one frame draws and the UI has no image of. Each that
+    /// is asked for is loaded only as `privacy.media.autoload` and the
+    /// homeserver's settings allow (`kyubi_core::egress::media_loads`), and
+    /// is answered with [`AccountEvent::Avatar`]; one that is held back or
+    /// fails is not answered. What the last frame drew goes first, and where
+    /// too many wait the oldest are put off
+    /// ([`AccountEvent::AvatarsPutOff`], D1155).
     LoadAvatars {
         /// The avatars, and the room each is shown for.
-        wants: Vec<AvatarWant>,
+        asks: Vec<AvatarAsk>,
     },
     /// Load the previews of images the UI draws. Each is loaded only as
     /// `kyubi_core::egress::preview_fetch` and `media_loads` allow, and is
@@ -1450,6 +1453,12 @@ pub enum AccountEvent {
         /// The image.
         image: AvatarImage,
     },
+    /// Avatars that were asked for and no longer wait, since too many do: the
+    /// UI may ask for them again.
+    AvatarsPutOff {
+        /// Which, and for which room each.
+        wants: Vec<AvatarWant>,
+    },
     /// A message changed that a stored draft of `room` answers and the
     /// room's timeline has not loaded: `DraftCommand::FindReply` says what
     /// is known of it now (D692).
@@ -1817,6 +1826,13 @@ pub trait AccountHandle: Send + Sync {
         None
     }
 
+    /// The number person `user` of this account has for every account of its
+    /// profile, so that the network map shows them once (D1070). None before
+    /// its actor runs and for somebody it does not know.
+    fn shared_user(&self, _user: UserKey) -> Option<u64> {
+        None
+    }
+
     /// The number the root of thread `thread` of this account has as an event
     /// for every account of its profile (D508). None before its actor runs
     /// and for a thread it does not know.
@@ -1942,6 +1958,11 @@ impl AccountHandle for ActorHandle {
     fn shared_room(&self, room: RoomKey) -> Option<u64> {
         let ids = self.numbers.0.get()?;
         self.table.keys.room_id(room).map(|room| ids.room(&room))
+    }
+
+    fn shared_user(&self, user: UserKey) -> Option<u64> {
+        let ids = self.numbers.0.get()?;
+        self.table.keys.user_id(user).map(|user| ids.user(&user))
     }
 
     fn shared_root(&self, thread: ThreadKey) -> Option<u64> {
@@ -2085,6 +2106,12 @@ impl Commands {
             Some(command) => Some(command),
             None => self.channel.recv().await,
         }
+    }
+
+    /// The next command that has come already, if there is one.
+    fn ready(&mut self) -> Option<Command> {
+        let held = self.held.pop_front();
+        held.or_else(|| self.channel.try_recv().ok())
     }
 }
 
@@ -2309,6 +2336,11 @@ pub async fn start_prepared(
         previewed,
     } = table;
     links.look_up_with(acct, options.room_settings.clone());
+    keys.link_servers().tell(
+        acct,
+        options.room_settings.clone(),
+        options.own_users.clone(),
+    );
     if let Some(own) = client.user_id() {
         keys.set_own(own);
     }
@@ -2520,7 +2552,8 @@ pub async fn start_prepared(
         crypto::watch_status(client.clone(), events.clone()).instrument(span.clone()),
     ));
     tasks.push(tokio::spawn(
-        crypto::watch_identities(client.clone(), events.clone()).instrument(span.clone()),
+        crypto::watch_identities(client.clone(), Some(&identities), events.clone())
+            .instrument(span.clone()),
     ));
     let (incoming, incoming_rx) = mpsc::unbounded_channel();
     tasks.push(tokio::spawn(
@@ -2723,6 +2756,7 @@ pub async fn start_prepared(
         keys: keys.clone(),
         key: Arc::clone(&thread_key),
         busy: busy.clone(),
+        imported: imported.clone(),
     })
     .await;
     tasks.push(tokio::spawn(
@@ -2766,7 +2800,8 @@ pub async fn start_prepared(
 
     let (settled, settling) = crypto::Settled::after_start(client.clone());
     tasks.push(tokio::spawn(settling.instrument(span.clone())));
-    let loads = Loads::default();
+    let turns = Turns::default();
+    let loads = Loads::at(&turns);
     // Before the first sync, so that the index hears of every one (D893).
     let index = options.index.clone().unwrap_or_else(MessageIndex::none);
     let following = index.follow(&client).await;
@@ -2833,7 +2868,6 @@ pub async fn start_prepared(
         Arc::clone(&thread_key),
     );
     let reaction_uses = ReactionUses::new(client.clone(), Arc::clone(&thread_key));
-    let turns = Turns::default();
     let pins = Pins::new(client.clone(), keys.clone(), events.clone()).at(&turns, &read_only);
     let reaches = Reaches::new(acct, options.own_users.clone(), keys.clone());
     let members = Members::new(
@@ -2853,13 +2887,15 @@ pub async fn start_prepared(
         events.clone(),
         busy.clone(),
         options.send_to,
-    );
+    )
+    .with_identities(identities.clone());
     let reader = options.sharing.clone().map(|parts| history_share::Reader {
         read_only: Some(read_only.clone()),
         client: client.clone(),
         keys: keys.clone(),
         parts,
         send_to: options.send_to,
+        identities: Some(identities.clone()),
     });
     let (sharing, sharing_tasks) = Sharing::new(
         reader,
@@ -2867,7 +2903,7 @@ pub async fn start_prepared(
         Arc::clone(&thread_key),
         busy.clone(),
         read_only.clone(),
-        turns.clone(),
+        turns.behind(),
     );
     links.tell(sharing.own_joins());
     if let Some(sharing) = sharing_tasks {
@@ -2914,7 +2950,7 @@ pub async fn start_prepared(
             index: index.clone(),
             lookups: options.room_settings.clone(),
             indexes: options.indexes.clone(),
-            turns: turns.clone(),
+            turns: turns.behind(),
             loads: loads.clone(),
             sync: sync.state(),
             answers: sync.room_list_service().state(),
@@ -3654,7 +3690,7 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
             Command::BrowseTab { tab } => {
                 let _sent = actor.tabs.send(tab);
             }
-            Command::LoadAvatars { wants } => actor.avatars.load(wants),
+            Command::LoadAvatars { asks } => actor.avatars.load(&asks),
             Command::LoadPreviews { wants } => actor.previews.load(wants),
             Command::PlayImage { want, done } => actor.previews.play(want, done),
             Command::PlayAttachment { item, done } => {
@@ -4188,7 +4224,8 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 done,
             } => {
                 let _busy = actor.busy.raise();
-                let result = space_edits::edit(&actor.client, &space, &child, edit).await;
+                let result =
+                    space_edits::edit(&actor.client, &actor.keys, &space, &child, edit).await;
                 let _answered = done.send(result);
             }
             Command::Polls(command) => {
@@ -4505,6 +4542,9 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
             }) => {
                 actor.join_listed(href, reason, stop, done);
             }
+            Command::Links(LinkCommand::Permalink { room, row, done }) => {
+                actor.permalink(room, row, done);
+            }
             Command::Links(command) => {
                 let _busy = actor.busy.raise();
                 let (timelines, threads) = (&actor.timelines, &actor.threads);
@@ -4618,7 +4658,8 @@ const STOP_STORES: Duration = Duration::from_secs(5);
 
 /// Runs the command loop until it ends or the actor is told to end at once
 /// ([`Halts`]), which drops the command being carried out and those that
-/// wait, but for the drafts given before the stop; then ends everything the
+/// wait, but for the drafts given before the stop and what was asked of the
+/// fetching of old messages; then ends everything the
 /// actor started, and answers each [`Command::Stop`] last.
 async fn serve(mut actor: Actor) {
     let halts = actor.halts.clone();
@@ -4641,8 +4682,18 @@ async fn serve(mut actor: Actor) {
             Some(Command::Drafts(
                 command @ (DraftCommand::Store { .. } | DraftCommand::Settle { .. }),
             )) => actor.draft_command(command).await,
+            Some(Command::History(command)) => actor.history.command(command),
             Some(_dropped) => {}
             None => break,
+        }
+    }
+    // A signal it shares with others comes without a stop, and a pause of the
+    // fetching that was sent before it holds all the same.
+    while let Some(command) = actor.commands.ready() {
+        match command {
+            Command::Stop { done } => actor.commands.owed.push(done),
+            Command::History(command) => actor.history.command(command),
+            _dropped => {}
         }
     }
     // An actor whose handles are gone counts as told to stop too.
@@ -5311,6 +5362,31 @@ impl Actor {
         ));
     }
 
+    /// [`LinkCommand::Permalink`], on a task of its own, since the homeserver
+    /// may have to be asked who is in the room (D1320).
+    fn permalink(
+        &mut self,
+        room: RoomKey,
+        row: RowKey,
+        done: oneshot::Sender<links::PermalinkOutcome>,
+    ) {
+        let client = self.client.clone();
+        let keys = self.keys.clone();
+        let live = self
+            .timelines
+            .get(&room)
+            .map(|open| (Arc::clone(&open.timeline), open.generation));
+        let busy = self.busy.raise();
+        self.tasks.retain(|task| !task.is_finished());
+        self.tasks.push(tokio::spawn(
+            async move {
+                links::permalink_told(&client, &keys, live, (room, row), done).await;
+                drop(busy);
+            }
+            .in_current_span(),
+        ));
+    }
+
     /// [`Command::ShareHistory`], a share on a task of its own: it asks the
     /// homeserver several times and uploads a file.
     fn share_history(&mut self, command: ShareCommand) {
@@ -5366,11 +5442,13 @@ impl Actor {
     fn read_invitation(&mut self, room: RoomKey, done: oneshot::Sender<Option<Invitation>>) {
         let client = self.client.clone();
         let keys = self.keys.clone();
+        let identities = self.identities.clone();
         let busy = self.busy.raise();
         self.tasks.retain(|task| !task.is_finished());
         self.tasks.push(tokio::spawn(
             async move {
-                let _answered = done.send(room_membership::invitation(&client, &keys, room).await);
+                let read = room_membership::invitation(&client, &keys, Some(&identities), room);
+                let _answered = done.send(read.await);
                 drop(busy);
             }
             .in_current_span(),
@@ -6018,6 +6096,7 @@ impl Actor {
             polls: self.polls.watch(),
             read_by: ReadBy::new(self.keys.clone(), Some(roots.clone())),
             mention_marks: MentionMarks::default(),
+            sealed_changes: SealedChanges::new(self.keys.clone()),
             roots,
             typists: Arc::clone(&typists),
             pinned: std::sync::Mutex::new(sdk_room.pinned_event_ids().unwrap_or_default()),
@@ -7660,6 +7739,8 @@ struct Forward {
     read_by: ReadBy,
     /// Which rows are to everyone in the room (D506).
     mention_marks: MentionMarks,
+    /// What the encrypted changes of the room say (D1098).
+    sealed_changes: SealedChanges,
     /// Says who types in the room (D186).
     typists: Arc<Typists>,
     /// The room's pinned events, which mark their rows; kept up to date
@@ -7812,6 +7893,7 @@ impl Forward {
             .as_ref()
             .and_then(|seat| seat.entry(item.as_event()?.event_id()?));
         let mut row = rows::row(&self.keys, self.room, self.generation, item, pool);
+        self.sealed_changes.attach(item, &mut row);
         self.polls.attach(&self.room_id, item, &mut row);
         self.roots.attach(&self.room_id, item, &mut row);
         self.read_by.attach(item, &mut row);
@@ -7934,6 +8016,8 @@ impl Forward {
         // So is a change to the members, before any reader's profile is
         // read.
         let mut members = Some(MemberChanges::of(&self.sdk_room));
+        // And the keys, before any encrypted change is opened.
+        let mut new_keys = NewKeys::of(&self.keys);
         // Who types, which the server says anew at each change; the handler
         // goes with the guard when this task ends.
         let (_typing_guard, typing) = self.sdk_room.subscribe_to_typing_notifications();
@@ -7942,6 +8026,9 @@ impl Forward {
         let mut rights = RightsWatch::new(self.sdk_room.clone(), self.room, self.events.clone());
         let mut mirror = items;
         self.mention_marks
+            .learn(&self.sdk_room, mirror.iter())
+            .await;
+        self.sealed_changes
             .learn(&self.sdk_room, mirror.iter())
             .await;
         let mut shown: eyeball_im::Vector<TimelineRow> =
@@ -7984,8 +8071,9 @@ impl Forward {
                 diffs = stream.next() => {
                     let Some(diffs) = diffs else { break };
                     let reset = resets_list(&diffs);
-                    let items = diffs.iter().flat_map(|diff| diff_values(diff));
-                    self.mention_marks.learn(&self.sdk_room, items).await;
+                    let items = || diffs.iter().flat_map(|diff| diff_values(diff));
+                    self.mention_marks.learn(&self.sdk_room, items()).await;
+                    self.sealed_changes.learn(&self.sdk_room, items()).await;
                     let mut out = Vec::with_capacity(diffs.len());
                     for diff in diffs {
                         for item in diff_values(&diff) {
@@ -8014,6 +8102,13 @@ impl Forward {
                         continue;
                     };
                     if self.read_by.relearn(&self.sdk_room, &mirror, &changed).await
+                        && !self.send(self.reconvert(&mirror, &mut shown))
+                    {
+                        break;
+                    }
+                }
+                () = new_keys.came(&self.room_id) => {
+                    if self.sealed_changes.learn_again(&self.sdk_room, mirror.iter()).await
                         && !self.send(self.reconvert(&mirror, &mut shown))
                     {
                         break;

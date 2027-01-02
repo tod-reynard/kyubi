@@ -147,7 +147,6 @@ fn thread(key: u64, subscription: Subscription, messages: u64) -> ThreadEntry {
         },
         root_body: format!("root {key}"),
         latest: None,
-        latest_body: None,
         replies: 1,
         last_activity: 0,
         info: ThreadInfo {
