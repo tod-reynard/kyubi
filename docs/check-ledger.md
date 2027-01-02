@@ -7637,6 +7637,24 @@ Backfilled on 2026-12-19 (issue 2).
   request for each. It passed 64 times with 16 at once.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2027-01-02, `a_sound_plays_in_its_message`, wrong check
+
+- **Check**: view test of `kyubi-ui`, in a cloud thread's own container
+  while two other builds ran: once in the run of all, and in each of
+  three runs looked at beside clippy and another suite. Alone it passed
+  six times in six.
+- **Change under test**: rooms that wait for their account's turn
+  (D333), which the test doesn't reach.
+- **What failed**: the sound that a video paused was "waiting", where
+  "paused" was expected.
+- **Cause**: a player that stands for 300 ms says that it loads, and the
+  player's page read the system's clock for it. The test's sound stands
+  after a jump, and on a busy machine the steps that follow take longer.
+- **Bug**: none.
+- **Follow-up**: the page reads the executor's clock, which a test moves
+  by hand.
+- **Model**: not known for the test.
+
 ### 2026-12-25, `merged` of the room order runs out of its rlimit, wrong check
 
 - **Check**: Verus, the gate of `kyubi-core` with `--no-cheating`, in a
