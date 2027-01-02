@@ -13,7 +13,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use gpui::Context;
-use kyubi_core::tasks::Item;
 use kyubi_matrix::account::rows::RoomKey;
 use kyubi_matrix::account::waits::{WaitNow, WaitsFor};
 
@@ -76,12 +75,11 @@ impl Workspace {
                 self.tasks_moved(cx);
             }
             Some((task, waits)) => {
-                if waits.of.len() == 1 && waits.of.contains_key(&now.id) {
-                    self.task_heard(task, 0, Item::Done, None, cx);
-                } else {
-                    waits.of.remove(&now.id);
-                    self.tasks_moved(cx);
+                waits.of.remove(&now.id);
+                if waits.of.is_empty() {
+                    self.tasks.list.retain(|listed| listed.id != task);
                 }
+                self.tasks_moved(cx);
             }
             None if !now.over => {
                 let what = What::Waits(Waits {
