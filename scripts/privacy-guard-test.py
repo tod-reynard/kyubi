@@ -247,7 +247,21 @@ def main() -> int:
             file.write("Grüner Weg\n")
         (repo / "a.txt").write_text("GRÜNER WEG 5\n", encoding="utf-8")
         refused("a word of the machine's own list", git("commit", "-qam", "More"))
+        with words.open("a", encoding="utf-8") as file:
+            file.write("allow a.txt: GRÜNER WEG 5\n")
+        for path, text, label in (("a.txt", "GRÜNER WEG 5, and more", "a longer line than the list allows"),
+                                  ("a.txt", "GRÜNER WEG 5\nGrüner Weg", "the word beside the line that is allowed"),
+                                  ("c.txt", "GRÜNER WEG 5", "the allowed line in another file")):
+            git("reset", "-q", "--hard")
+            (repo / path).write_text(f"{text}\n", encoding="utf-8")
+            git("add", path)
+            refused(label, git("commit", "-qm", "More"))
         git("reset", "-q", "--hard")
+        (repo / "a.txt").write_text("One\nGRÜNER WEG 5\n", encoding="utf-8")
+        refused("the allowed line in a message", git("commit", "-qam", "GRÜNER WEG 5"))
+        expect("a line that the list allows goes", git("commit", "-qam", "More").returncode, 0)
+        expect("and is pushed", git("push", "-q", "origin", "work").returncode, 0)
+        git("reset", "-q", "--hard", "HEAD")
 
         other = Path(folder) / "other"
         git("worktree", "add", "-q", "-b", "other", str(other))

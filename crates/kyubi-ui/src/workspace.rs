@@ -209,6 +209,9 @@ mod invite_tests;
 mod key_lookup;
 pub(crate) mod key_tip;
 pub(crate) use key_tip::plain_tip;
+mod freeze_reports;
+#[cfg(test)]
+mod freeze_reports_tests;
 #[cfg(test)]
 mod kept_tasks_tests;
 mod keys_mark;
@@ -515,6 +518,7 @@ pub use emoji_picker::actions as emoji_picker_actions;
 pub use file_facts::actions as file_facts_actions;
 pub use focused::actions as event_panel_actions;
 pub use forward::actions as forward_actions;
+pub use freeze_reports::actions as freeze_report_actions;
 pub use hints::actions as hint_actions;
 pub use identity_notice::actions as identity_actions;
 pub use invites::actions as invite_actions;
@@ -709,6 +713,9 @@ pub struct Workspace {
     /// How far each text of a row's head is moved down to share one
     /// baseline, measured in `render` (D125).
     head_baseline: head_line::HeadBaseline,
+    /// How wide the margin with the avatars and the times is, measured
+    /// with it.
+    sender_margin: head_line::SenderMargin,
     /// The resolved theme mode (AP-1).
     mode: ThemeMode,
     tokens: Tokens,
@@ -920,6 +927,9 @@ pub struct Workspace {
     /// The room picker of `spaces::AddChild`, while it is open
     /// (`room_picker.rs`).
     room_picker: Option<Entity<room_picker::RoomPicker>>,
+    /// The reports of freezes and crashes, while they are shown
+    /// (`freeze_reports.rs`).
+    freeze_reports: Option<Entity<freeze_reports::FreezeReports>>,
     /// The list of layouts, while it is open (`layout_list.rs`).
     layout_list: Option<Entity<layout_list::LayoutList>>,
     /// What had the focus when the list of layouts opened.
@@ -1222,6 +1232,7 @@ impl Workspace {
             frames: 0,
             link_tips: link_tips::LinkTips::default(),
             head_baseline: head_line::HeadBaseline::default(),
+            sender_margin: head_line::SenderMargin::default(),
             mode: ThemeMode::Light,
             tokens: Tokens::for_look(ThemeMode::Light),
             identity_colours: kyubi_settings::groups::IdentityColours::default(),
@@ -1319,6 +1330,7 @@ impl Workspace {
             recent_emoji: Vec::new(),
             emoji_tone: 0,
             room_picker: None,
+            freeze_reports: None,
             layout_list: None,
             layout_list_back: None,
             joined: space_edit::JoinedSets::default(),
@@ -2853,6 +2865,7 @@ impl Workspace {
             || self.menu.is_some()
             || self.emoji_picker.is_some()
             || self.quiet.dialog.is_some()
+            || self.freeze_reports.is_some()
             || self.focus_broadcast(window, cx)
             || self.viewer_stays(cx)
         {
@@ -3288,6 +3301,7 @@ impl Workspace {
         }
         self.menu = None;
         self.quiet.dialog = None;
+        self.freeze_reports = None;
         self.close_layout_list(window, cx);
         self.close_viewer(window, cx);
         let workspace = cx.entity().downgrade();
@@ -4876,6 +4890,7 @@ impl Render for Workspace {
         rich_rows::forget_gone();
         self.previews.forget_gone();
         self.head_baseline = head_line::HeadBaseline::measure(cx.text_system());
+        self.sender_margin = head_line::SenderMargin::measure(cx.text_system());
         self.window_units = window_units(window);
         self.theme_editor.window = window.viewport_size();
         self.begin_pointing();
@@ -5515,6 +5530,9 @@ impl Render for Workspace {
             }))
             .on_action(cx.listener(|this, _: &actions::ToggleLog, w, cx| {
                 this.toggle_view(ViewKind::Log, w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &log_actions::OpenReports, w, cx| {
+                this.toggle_freeze_reports(w, cx);
             }))
             .on_action(cx.listener(|this, _: &log_actions::FocusFilter, w, cx| {
                 this.focus_log_filter(w, cx);
@@ -7238,6 +7256,11 @@ impl Render for Workspace {
                 },
             ))
             .on_action(
+                cx.listener(|this, _: &attachment_review::actions::MakeCopy, w, cx| {
+                    this.review_step(attachment_review::ReviewStep::MakeCopy, w, cx);
+                }),
+            )
+            .on_action(
                 cx.listener(|this, _: &attachment_review::actions::PlayPicture, w, cx| {
                     this.review_step(attachment_review::ReviewStep::PlayPicture, w, cx);
                 }),
@@ -7362,6 +7385,7 @@ impl Render for Workspace {
             .children(self.quiet.dialog.clone())
             .children(self.room_picker.clone())
             .children(self.layout_list.clone())
+            .children(self.freeze_reports.clone())
             .children(self.render_broadcast(window, cx))
             // Last, so that they are over all else.
             .child(self.render_badges(cx))
@@ -7673,6 +7697,10 @@ impl Workspace {
                 this.receive_network_pulse(index, pulse, cx);
                 None
             }
+            kyubi_matrix::account::actor::AccountEvent::NetworkChanged => {
+                this.network_map_changed(index, cx);
+                None
+            }
             event => Some(event),
         };
         let place = this.nav_place();
@@ -7812,15 +7840,6 @@ impl Workspace {
                 this.account_synced(index, cx);
                 this.privacy_account_changed(index, cx);
                 this.network_map_changed(index, cx);
-            }
-            if let Some(s) = state
-                && matches!(
-                    kyubi_core::account_state::sync_phase(s),
-                    kyubi_core::gate::SyncPhase::TokenRejected
-                        | kyubi_core::gate::SyncPhase::Stopped
-                )
-            {
-                this.cancel_network_member_sync_for(index);
             }
             if let Some(batch) = spaces_batch {
                 this.spaces_changed(index, &batch);

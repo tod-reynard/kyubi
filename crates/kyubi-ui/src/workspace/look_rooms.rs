@@ -127,7 +127,10 @@ impl Workspace {
         }
         let alone = accounts.len() == 1;
         let shares: Vec<Share> = self
-            .turns_of(accounts)
+            .turns_of(
+                accounts,
+                "No randomness to space the accounts' requests: some rooms are left out",
+            )
             .into_iter()
             .map(|(wait, account, rooms)| Share {
                 account,

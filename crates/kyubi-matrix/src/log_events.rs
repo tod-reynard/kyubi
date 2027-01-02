@@ -408,6 +408,11 @@ pub const HISTORY_STANDS: &str = "history.stands";
 /// A request for old messages was answered after `ms`; `done` says
 /// whether the answer could be used.
 pub const HISTORY_FETCHED: &str = "history.fetched";
+/// So many of the old messages that were fetched, of so many rooms, have a
+/// key that is not here (D1432). Said once for all that came since the last
+/// time: when the fetching ends, rests or is paused, and when the account
+/// stops.
+pub const HISTORY_NO_KEY: &str = "history.no_key";
 /// A request for old messages failed; `why`, and `status` and `code` where
 /// the homeserver answered.
 pub const HISTORY_REFUSED: &str = "history.refused";
@@ -844,6 +849,17 @@ pub const FOLDER_CHECKED: &str = "folder.checked";
 /// turned on again: `os_error` is the system's error code, or -1. `kyubi`
 /// emits it.
 pub const LOG_FILE_FAILED: &str = "log_file.failed";
+/// The window answered nothing for `seconds` or a little longer, and does
+/// again (D1160); `reported` says whether there is a report of it. `kyubi`
+/// emits it.
+pub const WINDOW_FROZE: &str = "window.froze";
+/// Kyubi's code panicked at `line` of the source file `file`, a name without
+/// its folder (D1160); `reported` says whether there is a report of it. `kyubi`
+/// emits it, once for each place.
+pub const CODE_PANICKED: &str = "code.panicked";
+/// A report of a freeze or a panic could not be written: `os_error` is the
+/// system's error code, or -1. `kyubi` emits it.
+pub const REPORT_NOT_WRITTEN: &str = "report.not_written";
 /// What a move of the keys left behind was seen to (D634): `step` is
 /// `put_back` or `deleted` for the old key file, `forgotten` for the
 /// keyring's copies, or `failed`. `kyubi` emits it.
@@ -1488,6 +1504,11 @@ pub const EVENTS: &[EventDecl] = &[
         name: HISTORY_FETCHED,
         level: "debug",
         fields: &[("ms", "number"), ("done", "boolean")],
+    },
+    EventDecl {
+        name: HISTORY_NO_KEY,
+        level: "info",
+        fields: &[("rooms", "number"), ("messages", "number")],
     },
     EventDecl {
         name: HISTORY_REFUSED,
@@ -2214,6 +2235,25 @@ pub const EVENTS: &[EventDecl] = &[
     },
     EventDecl {
         name: LOG_FILE_FAILED,
+        level: "warn",
+        fields: &[("os_error", "number")],
+    },
+    EventDecl {
+        name: WINDOW_FROZE,
+        level: "warn",
+        fields: &[("seconds", "number"), ("reported", "boolean")],
+    },
+    EventDecl {
+        name: CODE_PANICKED,
+        level: "error",
+        fields: &[
+            ("file", "string"),
+            ("line", "number"),
+            ("reported", "boolean"),
+        ],
+    },
+    EventDecl {
+        name: REPORT_NOT_WRITTEN,
         level: "warn",
         fields: &[("os_error", "number")],
     },

@@ -14131,6 +14131,7 @@ impl fmt::Debug for crate::network_map::Filter {
             .field("show_people", &self.show_people)
             .field("max_people_per_room", &self.max_people_per_room)
             .field("max_people_total", &self.max_people_total)
+            .field("kept", &self.kept)
             .finish()
     }
 }

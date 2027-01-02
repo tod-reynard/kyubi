@@ -402,6 +402,7 @@ impl Account {
             | AccountEvent::Person(_)
             | AccountEvent::RoomPreview(_)
             | AccountEvent::NetworkPulse(_)
+            | AccountEvent::NetworkChanged
             | AccountEvent::Typing { .. }
             | AccountEvent::Mutes(_)
             | AccountEvent::PutOut(_)

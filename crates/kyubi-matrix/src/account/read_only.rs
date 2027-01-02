@@ -290,6 +290,7 @@ fn asks(command: &Command) -> Asks<'_> {
         | Command::FetchSentEvent { .. }
         | Command::LookForKey { .. }
         | Command::PrepareAttachment { .. }
+        | Command::SameFile(_)
         | Command::DiscardAttachment { .. }
         | Command::PlayAttachment { .. }
         | Command::LoadAvatars { .. }
@@ -458,7 +459,8 @@ fn asks(command: &Command) -> Asks<'_> {
         | Command::CollectNetworkMap { .. }
         | Command::LeaveNetworkMap
         | Command::WatchNetworkPulses { .. }
-        | Command::SyncNetworkMembers { .. }
+        | Command::WatchNetworkChanges { .. }
+        | Command::FetchMembers(_)
         | Command::Shutdown
         | Command::Stop { .. }
         | Command::Wake => Asks::Nothing,

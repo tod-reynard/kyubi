@@ -86,7 +86,10 @@ impl Workspace {
         let (ready, stop) = Ready::new();
         let mut shares: Vec<Share> = Vec::new();
         let alone = accounts.len() == 1;
-        for (wait, account, rooms) in self.turns_of(accounts) {
+        for (wait, account, rooms) in self.turns_of(
+            accounts,
+            "No randomness to space the accounts' receipts: some rooms stay unread",
+        ) {
             let first = shares.iter().map(|share| share.rooms.len()).sum();
             let (go, turn) = oneshot::channel();
             let how = Marks {
@@ -138,12 +141,14 @@ impl Workspace {
         }))
     }
 
-    /// The accounts in the order they go in, each with its wait after the
-    /// one before.
-    pub(super) fn turns_of(
+    /// The accounts with their work, in the order they go in, each with its
+    /// wait after the one before. One no seed can be drawn for is left out,
+    /// and the status bar says `without`.
+    pub(super) fn turns_of<R>(
         &mut self,
-        accounts: Vec<(usize, Vec<RoomKey>)>,
-    ) -> Vec<(u32, usize, Vec<RoomKey>)> {
+        accounts: Vec<(usize, Vec<R>)>,
+        without: &'static str,
+    ) -> Vec<(u32, usize, Vec<R>)> {
         if accounts.len() < 2 {
             let alone = accounts.into_iter();
             return alone.map(|(account, rooms)| (0, account, rooms)).collect();
@@ -154,9 +159,7 @@ impl Workspace {
             let raw = self.accounts.get(account).map(|m| m.acct.as_u128());
             let seed = kyubi_matrix::storage::keys::random_seed();
             let (Some(raw), Ok(seed)) = (raw, seed) else {
-                self.status = Some(StatusLine::failed(
-                    "No randomness to space the accounts' requests: some rooms are left out",
-                ));
+                self.status = Some(StatusLine::failed(without));
                 continue;
             };
             draws.push(Draw {

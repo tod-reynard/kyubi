@@ -51,7 +51,8 @@
 //! every identifier the window draws: the pieces it is drawn as, runs of
 //! printable ASCII and escapes of every other character ([`id_escape`]).
 //! For a view that reads what keeps changing: when it is read again
-//! ([`reruns`]).
+//! ([`reruns`]). For the network map: how much of each room's member list is
+//! held, and which lists are fetched through whom ([`member_lists`]).
 //! For every text the window draws through its own text elements: which
 //! clusters are drawn as emoji, and in which face ([`emoji`]), and which of
 //! them a short code finds, also a mistyped one ([`emoji_search`]). For the
@@ -310,7 +311,9 @@
 //!
 //! For the settings of several rooms together: whether the rooms agree and
 //! which has what, the list of changes the user agrees to, and what may still
-//! be sent just before each request ([`several_rooms`]).
+//! be sent just before each request ([`several_rooms`]). For a forwarded
+//! file: whether the message may name the file it came in, without a new
+//! copy ([`same_file`]).
 //!
 //! Also here: attachment names, generated text and the attachment permit
 //! ([`attachment`]), the account state after a rejected token
@@ -421,6 +424,8 @@ pub mod exposure;
 
 pub mod formatted_copy;
 
+pub mod freeze;
+
 pub mod gate;
 
 pub mod history_ahead;
@@ -488,6 +493,8 @@ pub mod log_select;
 pub mod logs;
 
 pub mod long_message;
+
+pub mod member_lists;
 
 pub mod map_controls;
 
@@ -584,6 +591,8 @@ pub mod room_preview;
 pub mod room_sidebar;
 
 pub mod room_tree;
+
+pub mod same_file;
 
 pub mod saved_layouts;
 
