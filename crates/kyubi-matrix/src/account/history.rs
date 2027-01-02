@@ -75,7 +75,7 @@ use super::room_settings::{ManyInputs, RoomSettingsLookups};
 use super::rows::{Keys, RoomKey};
 use super::shared_rooms::{Board, Wants, stands};
 use super::steer::{self, Stop, Stopper, Turns, stopper};
-use super::waits::{Wait, Waits, WaitsFor};
+use super::waits::{SlowWaits, Wait, WaitsFor};
 use crate::fault::Fault;
 use crate::key_pool;
 use crate::log_events;
@@ -133,7 +133,7 @@ const LAST_COMMANDS: Duration = Duration::from_secs(2);
 pub struct Loads {
     loading: Arc<Mutex<Loading>>,
     turns: Turns,
-    waits: Waits,
+    waits: SlowWaits,
 }
 
 #[derive(Debug, Default)]
@@ -145,7 +145,7 @@ struct Loading {
 impl Loads {
     /// Those of the account whose turns `turns` are, and which says in
     /// `waits` what its user waits for.
-    pub(super) fn at(turns: &Turns, waits: &Waits) -> Self {
+    pub(super) fn at(turns: &Turns, waits: &SlowWaits) -> Self {
         Self {
             loading: Arc::default(),
             turns: turns.clone(),

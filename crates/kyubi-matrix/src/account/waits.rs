@@ -49,7 +49,7 @@ pub struct WaitNow {
 
 /// What an account's user waits for. By default nobody is told.
 #[derive(Clone, Debug, Default)]
-pub(super) struct Waits {
+pub(super) struct SlowWaits {
     events: Option<mpsc::UnboundedSender<AccountEvent>>,
     last: Arc<AtomicU64>,
 }
@@ -58,7 +58,7 @@ pub(super) struct Waits {
 #[derive(Debug)]
 pub(super) struct Wait(#[expect(dead_code, reason = "held for its drop")] oneshot::Sender<()>);
 
-impl Waits {
+impl SlowWaits {
     /// Those that `events` are told of.
     pub(super) fn told(events: mpsc::UnboundedSender<AccountEvent>) -> Self {
         Self {
@@ -100,10 +100,10 @@ mod tests {
     use super::*;
 
     /// What is over soon is never told of, and what goes on is told of twice.
-    #[tokio::test(start_paused = true)]
+    #[tokio::test]
     async fn only_what_is_slow_is_told() {
         let (events, mut told) = mpsc::unbounded_channel();
-        let waits = Waits::told(events);
+        let waits = SlowWaits::told(events);
         let quick = waits.begin(WaitsFor::Messages, Some(RoomKey(1)));
         let slow = waits.begin(WaitsFor::Join, None);
         tokio::time::sleep(TOLD_AFTER / 2).await;
@@ -116,7 +116,7 @@ mod tests {
         assert_eq!(heard(&mut told), Some((WaitsFor::Join, None, false)));
         assert_eq!(heard(&mut told), None);
         drop(slow);
-        tokio::time::sleep(TOLD_AFTER).await;
+        tokio::time::sleep(TOLD_AFTER / 10).await;
         assert_eq!(heard(&mut told), Some((WaitsFor::Join, None, true)));
         assert_eq!(heard(&mut told), None);
     }

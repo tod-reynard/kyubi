@@ -136,7 +136,7 @@ impl Account {
         let answers = SharedObservable::new(ListState::Init);
         let (chosen, choice) = watch::channel("everything");
         let turns = Turns::default();
-        let loads = Loads::at(&turns, &Waits::default());
+        let loads = Loads::at(&turns, &SlowWaits::default());
         let history = History::start(Parts {
             client: client.clone(),
             acct: AcctId::new_random(),

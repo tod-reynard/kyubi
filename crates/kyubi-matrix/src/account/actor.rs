@@ -178,7 +178,7 @@ use super::tor_service::{AccountTor, CircuitAsker, Hop};
 use super::typing::Typists;
 use super::unread::{self, UnreadCommand};
 use super::uploads::{Follower, UploadNow, Uploads};
-use super::waits::{WaitNow, Waits, WaitsFor};
+use super::waits::{SlowWaits, WaitNow, WaitsFor};
 use super::{BackupDownload, ReceiveFrom, Threading};
 use crate::fault::{self, Cause, Fault};
 use crate::key_pool::{self, KeyLookup, KeyPool, Seat};
@@ -2854,7 +2854,7 @@ pub async fn start_prepared(
     let (settled, settling) = crypto::Settled::after_start(client.clone());
     tasks.push(tokio::spawn(settling.instrument(span.clone())));
     let turns = Turns::default();
-    let waits = Waits::told(events.clone());
+    let waits = SlowWaits::told(events.clone());
     let loads = Loads::at(&turns, &waits);
     // Before the first sync, so that the index hears of every one (D893).
     let index = options.index.clone().unwrap_or_else(MessageIndex::none);
@@ -3342,7 +3342,7 @@ struct Actor {
     /// way to.
     loads: Loads,
     /// Tells what the user waits for, once it is slow.
-    waits: Waits,
+    waits: SlowWaits,
     /// What fetches the account's old messages (D893).
     history: History,
     /// The message index's hold on the syncs of this run.
