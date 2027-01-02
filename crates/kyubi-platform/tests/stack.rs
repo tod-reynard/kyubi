@@ -84,24 +84,39 @@ fn goes_deep(left: u32, freed: &Receiver<()>, arrived: &Sender<()>) -> u64 {
 fn a_waiting_thread_says_what_it_waits_in() {
     let stuck = stuck(|freed, arrived| black_box(waits_for_an_answer(freed, arrived) + 1));
     let calls = stuck.watched.calls().expect("the thread answers");
-    let functions = functions(&calls);
+    let names = functions(&calls);
     assert!(
-        functions
+        names
             .iter()
             .any(|function| is(function, "waits_for_an_answer")),
-        "{functions:#?}"
+        "{names:#?}"
     );
     // Neither the handler nor what walks the stack is the thread's. Further
     // out Windows may name any function whose code is the same.
     assert!(
-        !functions
+        !names
             .iter()
             .take_while(|function| !is(function, "waits_for_an_answer"))
             .any(|function| function.contains("kyubi_platform")
                 || is(function, "answer")
                 || function.starts_with("backtrace::")),
-        "{functions:#?}"
+        "{names:#?}"
     );
+    // The innermost call is the system's, which does the waiting, once.
+    let places: Vec<_> = calls.iter().map(|&call| stack::place(call)).collect();
+    let own = std::env::current_exe().expect("the test's own file");
+    let own = own.file_name().expect("a name").to_string_lossy();
+    assert!(
+        places
+            .first()
+            .and_then(Option::as_ref)
+            .is_some_and(|place| place.module != own),
+        "{places:#?}"
+    );
+    assert_ne!(calls.first(), calls.get(1), "{places:#?}");
+    for (call, place) in calls.iter().zip(&places).take(6) {
+        eprintln!("LOOK {call:#x} {place:?} {:?}", functions(&[*call]));
+    } // TEMPORARY
     stuck.free.send(()).expect("the thread waits");
     assert_eq!(stuck.thread.join().expect("the thread ends well"), 2);
 }
