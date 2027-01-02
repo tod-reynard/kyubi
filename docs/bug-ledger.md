@@ -11010,10 +11010,12 @@ found is answered under I or V, which would have come before it.
 - **Would have caught it first**: library sequences
   ([R](#checks-the-entries-call-for)), with a reader that falls behind
   and the requests counted.
-- **Regression test**: none yet;
-  `opening_and_closing_ask_nothing_until_told_to_fetch` allows for it.
-- **Fixed by**: open; `TODO.md`, "A list given again is not a list cut
-  short".
+- **Regression test**: `tests/first_screen_rule.rs` in `kyubi-matrix`,
+  and `opening_and_closing_ask_nothing_until_told_to_fetch`, which
+  counts pages and allows for none of these.
+- **Fixed by**: this entry's commit (2027-01-02): the account asks when
+  a replaced list is short of a first screen and its turn has come
+  (`asks_for_first_screen`, EF-12).
 
 ### B700. 2026-12-23, a quote says "not loaded" for ever, and of messages that are loaded
 

@@ -77,6 +77,8 @@ mod file_facts;
 mod file_replies;
 #[path = "../filter.rs"]
 mod filter;
+#[path = "../first_screen_rule.rs"]
+mod first_screen_rule;
 #[path = "../focused.rs"]
 mod focused;
 #[path = "../held_by.rs"]

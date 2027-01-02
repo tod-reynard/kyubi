@@ -36,7 +36,7 @@ use kyubi_core::message_arrivals::Came;
 use kyubi_core::notify::SharedEvent;
 use kyubi_core::quick_reactions::{Counting, counting};
 use kyubi_core::send::{PrivacyRead, SendPermit};
-use kyubi_core::timeline::{DiffKind, refills_first_screen};
+use kyubi_core::timeline::{DiffKind, asks_for_first_screen, refills_first_screen};
 use kyubi_decoder::{Decoder, Palette};
 use matrix_sdk::config::RequestConfig;
 use matrix_sdk::encryption::identities::RequestVerificationError;
@@ -3175,6 +3175,9 @@ struct OpenTimeline {
     /// the room is among the account's room subscriptions. A timeline built
     /// again keeps it.
     known: bool,
+    /// Whether the account's turn to ask for its first screen has come
+    /// (D333). Its forwarding task reads it, and asks for none before.
+    fetched: Arc<AtomicBool>,
 }
 
 struct Actor {
@@ -6127,6 +6130,7 @@ impl Actor {
         let (resend, resends) = mpsc::unbounded_channel();
         let typists = Arc::new(Typists::new(room, self.events.clone()));
         let roots = self.threads.roots();
+        let fetched = Arc::new(AtomicBool::new(false));
         let forward = Forward {
             room,
             room_id,
@@ -6146,6 +6150,7 @@ impl Actor {
             timeline: Arc::downgrade(&timeline),
             fills: std::sync::Mutex::default(),
             carried: std::sync::Mutex::default(),
+            fetched: Arc::clone(&fetched),
         };
         // Also where it is built again, which may show other polls.
         self.polls.watch().wait(&forward.room_id);
@@ -6164,6 +6169,7 @@ impl Actor {
                 forward,
                 typists,
                 known,
+                fetched,
             },
         );
         self.sharing.opened(room);
@@ -6266,6 +6272,9 @@ impl Actor {
                 continue;
             };
             let opened = Arc::clone(&open.timeline);
+            // Before the request, so that a cut which comes meanwhile is
+            // filled again (EF-12).
+            open.fetched.store(true, Ordering::Release);
             let filled = self.fill_first(room, opened);
             let _in_time = tokio::time::timeout_at(until, filled).await;
         }
@@ -7888,6 +7897,9 @@ struct Forward {
     /// The rows converted since the last send that stand for an event an
     /// earlier row stood for, sent with the next batch.
     carried: std::sync::Mutex<Vec<(RowKey, RowKey)>>,
+    /// Whether the account's turn to ask for the first screen has come
+    /// (D333), as its [`OpenTimeline`] says.
+    fetched: Arc<AtomicBool>,
 }
 
 /// How many events opening a timeline paginates back, to fill the first
@@ -7943,8 +7955,10 @@ async fn fill_while_empty(room: RoomKey, timeline: std::sync::Weak<Timeline>) {
 /// only that chunk's events, possibly two rows, until something paginates
 /// back (found 2026-12-04, when the polls T1a test lost its poll row).
 ///
-/// Whether a batch asks for the refill is the core's
-/// `refills_first_screen` (EF-10), asked with each diff's kind.
+/// A reader that fell behind is given the whole list again the same way, so
+/// whether the account then asks for a page is another question, which the
+/// core answers by the rows that are left (`asks_for_first_screen`, EF-12).
+/// This is its `refills_first_screen` (EF-10), asked with each diff's kind.
 pub fn resets_list<T: Clone>(diffs: &[VectorDiff<T>]) -> bool {
     let kinds: Vec<DiffKind> = diffs.iter().map(diff_kind).collect();
     refills_first_screen(&kinds)
@@ -8200,7 +8214,7 @@ impl Forward {
             tokio::select! {
                 diffs = stream.next() => {
                     let Some(diffs) = diffs else { break };
-                    let reset = resets_list(&diffs);
+                    let kinds: Vec<DiffKind> = diffs.iter().map(diff_kind).collect();
                     let items = || diffs.iter().flat_map(|diff| diff_values(diff));
                     self.mention_marks.learn(&self.sdk_room, items()).await;
                     self.sealed_changes.learn(&self.sdk_room, items()).await;
@@ -8217,7 +8231,9 @@ impl Forward {
                     if !self.send(out) {
                         break;
                     }
-                    if reset {
+                    let fetched = self.fetched.load(Ordering::Acquire);
+                    let screen = usize::from(FIRST_SCREEN);
+                    if asks_for_first_screen(&kinds, mirror.len(), screen, fetched) {
                         self.refill(mirror.len());
                     }
                     if !self.refresh_roots(&mirror, &mut shown, false).await
