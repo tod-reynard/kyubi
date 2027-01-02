@@ -220,6 +220,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [240. The post-quantum upgrade of a session](#240-the-post-quantum-upgrade-of-a-session)
   - [241. What is said of post-quantum protection](#241-what-is-said-of-post-quantum-protection)
   - [244. Upgrading a room](#244-upgrading-a-room)
+  - [245. What moderators did](#245-what-moderators-did)
   - [248. The rooms a space lists](#248-the-rooms-a-space-lists)
 - [Order of work](#order-of-work)
   - [168. The playing process](#168-the-playing-process)
@@ -431,6 +432,7 @@ attempt, successful or not, is recorded in
 | 240 | The post-quantum upgrade of a session | `kyubi-core::pq_session` | PQ-1 to PQ-9 | Once two devices use an upgraded session, no message and no order of messages sends a key through another, only the user can allow it, and a key needs a permit that names the session and is checked again when it is used; a session is installed only for an answer with a right tag to the offer that waits; no offer gets two keys; the one that answered keeps the session until it is used or a newer one replaces it; of two offers at once one counts; starting over after a lost session asks first; a device with the secret of own devices insists on it ([D1420](architecture.md#decision-records)); verified 2027-01-02 |
 | 241 | What is said of post-quantum protection | `kyubi-core::pq_claim` | PQ-10 to PQ-13 | A message is called protected exactly where this device sent it, every device that got its key got it through an upgraded session, none is dehydrated, and no backup that Kyubi knows or has to expect holds it; else the first reason is named ([D1420](architecture.md#decision-records)); verified 2027-01-02 |
 | 244 | Upgrading a room | `kyubi-core::room_upgrade` | UP-1 to UP-12 | A room is never upgraded without the user's yes to a question that says what it means in this room as it is now, and a yes to another question is none; offered is only a version that is known and newer than the room's, finished numbers first and from the newest down, and never chosen by itself is an unfinished one; only the creators of a room, or where its version has none with unlimited power the others who may upgrade it, can be made creators of the new one; the others are to be invited exactly where they can't all get in by themselves; and the new room is in a space before the old one is taken out, so that at no point neither is ([D1266](architecture.md#decision-records)); specified, audited and proved 2027-01-02 |
+| 245 | What moderators did | `kyubi-core::moderation_log` | WM-1 to WM-9 | The list of "Manage room" has what one person did to somebody else or to the room and nothing that people do about themselves, and where it can't be told whose a deleted message was, it is taken for somebody else's exactly where its deleter may delete those of others; the homeserver is asked for every type that can be shown under what the user chose and for no other; a step reads at most five pages and no further once it found 30 entries, and "Load more" is there exactly where the homeserver has more; it is asked whose a message was only where that decides, for 20 messages a step at most; and deletions in a row are one entry only if person, author and reason are the same, with no deletion lost or counted twice ([D1267](architecture.md#decision-records)); specified 2027-01-02, not proved yet |
 | 248 | The rooms a space lists | `kyubi-core::space_list` | CH-1 to CH-7 | The browser of a space lists, each once, the rooms that a page of the homeserver's answer listed, those the space names and the account is in, and until the answer is whole those that were kept of the last one and that the space still names; a room the account is in is drawn from its own store, and another from the newest answer there is; the rooms stand in the space's order, and no page moves a row that is there; what the space names and nothing is known of is counted until the answer is whole; and what is kept is what the pages listed and, until then, what was kept before ([D1440](architecture.md#decision-records)); specified, audited and proved 2027-01-02 |
 
 Components 8 to 39 are decisions that
@@ -815,6 +817,7 @@ existing one:
 | Which servers a link to a room or a message names, whether the user is asked first, and whether the member list is read for it | [221. Which servers a link names](#221-which-servers-a-link-names) | [D1320](architecture.md#decision-records) |
 | Which requests change a room's addresses, in which order, and whether the user is asked first; what an address is to be that they add | [210. Changing a room's addresses](#210-changing-a-rooms-addresses) | [D1265](architecture.md#decision-records) |
 | To which versions a room can be upgraded and which is chosen at first, who can be a creator of the new one, what the user is asked before it and when again, whether the others are to be invited, how the new room takes the old one's place in a space, and what "Manage room" offers beside the version | [244. Upgrading a room](#244-upgrading-a-room) | [D1266](architecture.md#decision-records) |
+| Which events the list of what moderators did has and under which choice, what the homeserver is asked for it, when a step of reading ends, of which deletions it is asked whose message it was, and which deletions are one entry | [245. What moderators did](#245-what-moderators-did) | [D1267](architecture.md#decision-records) |
 | Which nodes, directed canonical/listed space edges, dual scores, people caps, canonical hulls, keyboard steps and multi-account room-open decisions the active profile's network map shows | [183. The profile network map](#183-the-profile-network-map) | [D1070](architecture.md#decision-records), [plans/network-map.md](plans/network-map.md) |
 | What a typed number, a press of − or + and a place on a slider make of a number in the map's controls | [215. The numbers of the map's controls](#215-the-numbers-of-the-maps-controls) | [D1293](architecture.md#decision-records) |
 | Which nodes a narrowed network map shows, which direct chats are lines, and which chat a person opens | [216. What of the network map is shown](#216-what-of-the-network-map-is-shown) | [D1290, D1291](architecture.md#decision-records) |
@@ -62514,6 +62517,208 @@ are all that the locked ruma-common 0.21.0 has rules for, only 12 has it
 
 **Cost.** At most the square of the number of versions, and of people.
 
+### 245. What moderators did
+
+**Purpose.** "History" in "Manage room" lists what was done to others
+and to the room ([D1267](architecture.md#decision-records)). A
+homeserver can't be asked for that: a filter names types of events, and
+a ban has the type of a join. So Kyubi reads page by page, and decides
+of each event whether it belongs in the list, whether to read on, of
+which deleted messages to ask who wrote them, and which deletions are
+one entry. These are choices over plain data, so under D15 the core
+makes them: `kyubi-core::moderation_log`.
+
+**Status.** Specified on 2027-01-02 by the verus-specifier (ledger entry
+"What moderators did, not verified"). The six bodies are stubs, so
+nothing is proved of them yet; every lemma on the specification is. Not
+audited yet ([D89](architecture.md#decision-records)). It says how much
+the account's homeserver is asked, so it is on the
+[high-stakes list](implementation/verus.md#specifications-that-catch-a-wrong-rule)
+with WM-5 and WM-6.
+
+*Sketch (as frozen):*
+
+```rust
+pub const STEP_PAGES: u32 = 5;
+pub const STEP_ENTRIES: usize = 30;
+pub const STEP_ASKED: usize = 20;
+
+pub enum Deed {
+    Joined, Left, Invited, Declined, Uninvited, Removed, Banned, Unbanned, Knocked, Unknocked,
+    LetIn, TurnedAway, Unclear,
+}
+pub enum Author { Unknown, Deleter, Other }
+pub struct Deletion { pub author: Author, pub may_others: bool }
+pub enum Happened { Member { deed: Deed, own: bool }, Deletion(Deletion), State, Part }
+pub enum Group { People, Messages, Room }
+pub enum Choice { Everything, Only(Group) }
+pub struct Types { pub members: bool, pub deletions: bool, pub state: bool }
+pub enum Next { Page, End { load_more: bool } }
+pub struct Deleted { pub by: u64, pub author: Option<u64>, pub reason: Option<u64> }
+pub enum Row { Deletion(Deleted), Other }
+pub struct Entry { pub at: usize, pub events: usize }
+
+pub fn group_of(happened: Happened) -> Option<Group>;
+pub fn shown(choice: Choice, group: Group) -> bool;
+pub fn types_asked(choice: Choice) -> Types;
+pub fn after_page(pages: u32, found: usize, more: bool, stopped: bool) -> Next;
+pub fn to_ask(deletions: &[Deletion], asked: usize) -> Vec<usize>;
+pub fn entries(rows: &[Row]) -> Vec<Entry>;
+```
+
+**What the shell supplies** (planned: the account's actor in
+`kyubi-matrix`, and the page of D1267 in "Manage room"):
+
+- **The types.** `members` stands for `m.room.member` and
+  `m.room.third_party_invite`, `deletions` for `m.room.redaction`, and
+  `state` for a list of types that the shell keeps, each of which it
+  hands in as `State`. A page has up to 100 events. What is on no list
+  is not asked for and not in the list: types that Kyubi does not know,
+  `m.room.encrypted`, and those about their sender alone (`Part`), such
+  as a part in a call or a live location.
+- **`deed`** is what the membership before and the one now make of each
+  other, in the cases of `Deed` in `account/changes.rs`. In ruma-events
+  0.36.0 (the locked version) a missing `prev_content` counts as having
+  left. A removal is `Unclear` then, as it should be, but somebody who
+  was let in is `Invited`, which the shell must not take over: where the
+  homeserver does not say what was before an invitation, it is
+  `Unclear`. That nothing was before is said by a homeserver whose
+  `/versions` hold v1.19 or a later one, where the event has neither
+  `prev_content` nor `replaces_state`; it is the same fact as in
+  [section 209](#209-cleaning-up-after-a-wave-of-spam).
+- **An invitation by email** (`m.room.third_party_invite`) is `Invited`,
+  and where its content is empty, and so it was taken back, `Uninvited`.
+  It is never `own`.
+- **`own`** is that the sender is the person in the `state_key`.
+- **`author`** comes from the account's own store, or from the
+  homeserver's answer. A deleted event still has its sender there.
+  `may_others` is that the deleter's power reaches the levels for
+  `redact` and for sending `m.room.redaction`, by the power levels that
+  the shell has.
+- **One page, in this order**: the page is fetched; `to_ask` gets those
+  of its deletions whose author is not in the store, newest first; the
+  answers are awaited; then `group_of` and `shown` judge each event,
+  what is shown is put after the rows there are, `entries` is asked for
+  all of them, and `after_page` with the number of entries that the list
+  has more than before the step. `asked` counts each deletion that was
+  asked about in this step, answered or not, and none is handed in twice
+  in a step.
+- **`more`** is that the answer had an `end`. Before the first page of a
+  step it is true, since "Load more" was there. `stopped` is that the
+  user stopped the step, or that a request failed.
+- **The numbers** in `Deleted` are equal exactly where the texts are. A
+  reason that is empty is `None`.
+
+**Properties**, for any arguments:
+
+- WM-1. *People* has a membership event exactly if somebody else than
+  the person set it and it removed, banned or unbanned them, took their
+  invitation back, let them in or turned them away after they asked, or
+  it can't be told what it did. What people do about themselves is never
+  there, and neither is a join, a leave, an invitation, one that was
+  declined, or a request to join. Second statements: the literal clauses
+  of `group_of`, `lemma_wm1_in_values`.
+- WM-2. *Messages* has a deletion exactly if somebody else wrote the
+  message, or if it is not known who did and the deleter may delete the
+  messages of others. Second statements: the literal clauses of
+  `group_of`, `lemma_wm2_whose_it_is_taken_for`, relational: an unknown
+  author is taken for one of the two known cases.
+- WM-3. *Room* has every other change of the room's state for all, and
+  nothing that is about its sender alone. Second statements: a literal
+  clause of `group_of`, `lemma_wm3_in_values`.
+- WM-4. "Everything" shows all three groups, and a group itself alone.
+  The homeserver is asked for each type of which an event can be shown
+  under the choice, so nothing is missing, and for no other. Second
+  statements: the clauses of `shown` and `types_asked`, one of them over
+  every event; `lemma_wm4_nothing_is_missing` and
+  `lemma_wm4_nothing_in_vain`, relational with `group_of`.
+- WM-5. Another page is asked for exactly where the homeserver has more,
+  the step was not stopped, it has read fewer than five pages and found
+  fewer than 30 entries. Where a step ends, "Load more" is offered
+  exactly where the homeserver has more. Second statements: the literal
+  clauses of `after_page`; `lemma_wm5_a_step_ends`, over the whole step
+  whatever its pages have; `lemma_wm5_load_more_loads`, that what is
+  offered reads a page; `lemma_wm5_in_values`.
+- WM-6. The homeserver is asked whose message it was exactly for the
+  first deletions, in the order given, of which that is not known and
+  the deleter may delete those of others, as long as the step has not
+  asked about 20. Second statements: the literal clauses of `to_ask`;
+  `lemma_wm6_where_it_matters`, relational with `group_of`: the answer
+  decides whether the list has it, and without one the list would;
+  `lemma_wm6_what_is_asked`, which tells the same places by what they
+  are and not by how they come about.
+- WM-7. A deletion is in one entry with the event right before it in the
+  list exactly if that is a deletion too, by the same person, of the
+  same author or both of none that is known, and for the same reason or
+  both for none. Nothing else is in an entry with another event. Second
+  statements: a literal clause of `entries`,
+  `lemma_wm7_an_entry_says_one_thing`, `lemma_wm7_in_values`,
+  `lemma_wm8_in_values`.
+- WM-8. The entries are the list cut into pieces, in order and without a
+  gap. So each event is in one entry, and the numbers on all entries of
+  deletions make the number of deletions. What is loaded later changes
+  no entry but the last, which can get more. Second statements: the
+  literal clauses of `entries`; `lemma_wm8_the_list_in_pieces`,
+  `lemma_wm8_each_event_once`, `lemma_wm8_the_numbers_add_up`,
+  `lemma_wm8_more_changes_only_the_last`; and the design's example for
+  any number, `lemma_wm8_deleted_so_many`.
+- WM-9. Totality and one answer. No precondition, no panic, and each
+  contract allows one answer.
+
+*Determinacy.* A `group_of` that always says `None` fails on a ban, a
+`shown` that is always false under "everything", a `types_asked` that
+names nothing under any choice, an `after_page` that always ends before
+the first page, a `to_ask` without places on one deletion that matters,
+and `entries` without any on one event.
+
+**Readings chosen**, where D1267 is silent:
+
+- **A membership that somebody else set again as it was** is in the
+  list, such as a second ban with another reason: it was done to
+  somebody, and what it did can't be told.
+- **Where a homeserver says nothing of what was before, an invitation is
+  in the list**, since it can have let somebody in. That is D1267 by the
+  letter. A homeserver that is older than v1.19 and does not say so can
+  fill the list with first invitations that way.
+- **An invitation by email counts as one**, and one that is taken back
+  is under *People*.
+- **What is about its sender alone is no change "for all"**: a part in a
+  call, a live location. That the room was made, and all that was set
+  while it was, is one.
+- **Under *Messages* is every deletion**, also of a reaction or a state
+  event: the event does not say what it deleted.
+- **With a known author nobody asks what the deleter may do.** With an
+  unknown one it is asked of the power levels the shell has, which are
+  mostly those of now. Who was a moderator then and is none any more has
+  their deletions of unknown authors taken for their own, and nobody is
+  asked about these.
+- **"In a row" is in the list as it is shown.** What the list does not
+  have, such as somebody's deletion of their own message, parts nothing.
+  Under "messages" two deletions can be one entry that are two under
+  "everything", where a ban is between them.
+- **Nothing but the three parts an entry**: no time does, and no end of
+  a page or a step.
+- **Two authors that are not known count as the same**, and one that is
+  not known is another one than each that is. So of many deleted
+  messages of one person, those asked about are one entry and the rest
+  another.
+- **The 30 are entries and not events**, those of this step alone. A
+  page is always read to its end, so a step can find more. A deletion
+  that joins the last entry of the step before is no new one.
+- **A step that the user stopped, or whose request failed, offers "Load
+  more"**, which goes on from there.
+- **The newest deletions are asked about first**, page by page, so a
+  first page with 20 of them leaves none for the others.
+
+**Not proved.** That the shell's facts are true, that its list of types
+is complete, and that it counts the pages, the entries and the questions
+of a step. That the homeserver's filter leaves out nothing it was asked
+for. What the list says of how far back it has read is the shell's.
+
+**Cost.** Each function goes once over what it is given. `entries` is
+asked for the whole list after each page, which is at most 500 events
+more a step.
+
 ### 248. The rooms a space lists
 
 **Purpose.** "Browse space" used to show nothing until the homeserver
@@ -63001,6 +63206,7 @@ island lands.
 | Cleaning up after a wave of spam (CU-1 to CU-13) | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of cleaning up after a wave of spam"), by neither Verus role and by somebody who has not read `cleanup`'s specification functions ([D77](architecture.md#decision-records)), from D1261, D1262 and the prose of section 209: random batches over a few rooms and people, with every reason of `moderation::Refusal`, pairs listed twice and every act, with and without the choice, against a plain filter; random histories of one room made by a small model of it, in which people come, are invited, change their names, leave, are banned and come back while it knows who is in, with times dated back and forth, told by homeservers of three kinds (one that promises `replaces_state`, one that gives it without a promise, one that never does) which hide `prev_content` at random, with moderators, creators, the account itself and people whom the command does not name among them, against what the model knows: nobody is taken who was there before, and who came in is taken or unclear; `offers_to_delete` over every act, both values of its flag and every list of up to four rooms, the acts through a `match` with no wildcard; runs of 199, 200 and 201 older events, broken by one in the span, over pages of every size; and beside the callers, that each `Answer` of a batch is handed over as what it was, and what an event's `unsigned`, the room's power levels and `/versions` are handed over as |
 | Changing a room's addresses (AD-1 to AD-11) | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of a room's addresses"), by neither Verus role and by somebody who has not read `addresses`'s specification functions ([D77](architecture.md#decision-records)), from D1265 and the prose of section 210: random rooms and wishes over at most five addresses, with entries that repeat and wishes that contradict each other, against a reference that keeps for each address one state and turns the whole into an event; the plan carried out on a small model of a homeserver that refuses an event for a new address that leads nowhere, stopped at every place and gone on with, ends where the whole plan ends; and nothing that the model frees was not agreed to |
 | Upgrading a room (UP-1 to UP-12) | `kyubi-matrix`, `tests/room_upgrade_props.rs` | Built 2027-01-02, from D1266 and the prose of section 244, by the author of the shell, who is neither Verus role but had read the module, so only partly independent ([D77](architecture.md#decision-records)); one by somebody who has not is an open item of [TODO.md](../TODO.md) ("The property test of upgrading a room"): random lists of versions, numbers, names, nearly numbers, repeated, unknown and unfinished ones among them, against a reference that sorts with the standard library, with its parser for the numbers; random rooms of up to five people, for who can be a creator; for the question a table of every sentence of it against the fact that makes it true, every single change of a fact between the question and the yes, and no request without a question shown before; the join rules and the eight cases of a space through a `match` with no wildcard; a space on a small model of a homeserver, stopped after every request and gone on with, which has one of the two rooms at every point; and "Upgrade" beside the version exactly where some wish is not refused |
+| What moderators did (WM-1 to WM-9) | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of what moderators did"), by neither Verus role and by somebody who has not read `moderation_log`'s specification functions ([D77](architecture.md#decision-records)), from D1267 and the prose of section 245. Exhaustive, each list built through a `match` with no wildcard: `group_of` over every deed by the person and by another one, every deletion and every other event, against a table written by hand from D1267; `shown` and `types_asked` over the four choices, with every event that is shown among those asked for; `after_page` with 0, 4, 5, 6 and the largest number of pages, 0, 29, 30, 31 and the largest number of entries, and both values of the two flags. Random: histories of a small model of a homeserver that hands out pages by type, read step by step until it has no more, against the same history filtered at once, with both stopped and resumed at any page; `to_ask` over a step's pages against a plain filter and a counter; `entries` over lists of few people, authors and reasons, against the standard library's `chunk_by`, with the sum of the numbers, and the list cut at every place and loaded in two parts |
 | What a paste puts in | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property tests of pasted and copied formatting"), by neither Verus role ([D77](architecture.md#decision-records)), from D1331 and the prose of section 223 and not from the specification functions. Exhaustive: all 32 places with every outcome of the clipboard, each list built through a `match` with no wildcard; `line_gaps` with zero to three line ends and `usize::MAX` on each side, text or none, against a reference that puts the strings together and looks for an empty line |
 | The shape of a formatted copy | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property tests of pasted and copied formatting"), by neither Verus role ([D77](architecture.md#decision-records)), from D1330 and the prose of section 224 and not from the specification functions. Random trees of containers with parts at their leaves, and any stretch of the parts: the steps written as HTML and parsed again give the tree back. Random paths over few numbers, some twice in a path, against a stack. `copy_shape` over every list of up to three parts, plain and not. `link_shown` against a reference that paints each character of a short text, for every link and up to three masks, empty and reversed ones too |
 | What the picture of a Tor circuit says | `kyubi-ui` | Built 2027-01-01 in `tests/core/tor_circuit.rs` by the verus-prover, who had read the specification functions, so not yet the independent check of [D77](architecture.md#decision-records): that it be written or gone through by neither Verus role and by somebody who has not read them is an open item of [TODO.md](../TODO.md) ("The property test of the picture of a Tor circuit"). From D1350, D1351 and the prose of section 227: `stops` over every list of up to nine hops (29,524), built through a `match` with no wildcard, against a reader that takes the list apart from its two ends; `said` over every policy, every state, `unsettled`, and no answer or one about the same, an earlier and a later run with 0, 1 and the largest number of circuits, of age 0, 10,000, 10,001 and the largest, and `asks_now` over everything `said` can say, `watched`, `out`, and no question or one 0, 2,999, 3,000, 9,999, 10,000 and the largest number of milliseconds ago, against a table of D1350's sentences. Passes on the proved bodies; all three tests fail on the frozen stubs |

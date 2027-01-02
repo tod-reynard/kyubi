@@ -3602,6 +3602,27 @@ What M6 built is under Done. What is left of the rules in
       on the high-stakes list of
       [the companion](docs/implementation/verus.md).
 
+- [ ] The property test of what moderators did
+      ([verification.md](docs/verification.md#245-what-moderators-did),
+      WM-1 to WM-9 of component 245, D1267), by neither Verus role and
+      by somebody who has not read `moderation_log`'s specification
+      functions (D77). What it covers is in verification.md,
+      *Property tests in the shell*, "What moderators did". Done when it
+      stands in `kyubi-matrix`, fails on the frozen spec's stubs and
+      passes on the proved bodies.
+
+- [ ] Prove and mutate the spec of what moderators did, component 245
+      ([verification.md](docs/verification.md#245-what-moderators-did),
+      WM-1 to WM-9), frozen on 2027-01-02. The entry "What moderators
+      did, not verified" of the [ledger](docs/verification-ledger.md)
+      holds the plan of mutants. What remains is the audit (D89), the
+      six bodies and their proofs, the independent mutation pass (D84),
+      the property test, which is the item above, and the owner's
+      reading. Done when the crate's gate passes with the bodies, the
+      pass has run with each survivor fixed or explained, and the owner
+      has read the component's top-level statements, since it is on the
+      high-stakes list of [the companion](docs/implementation/verus.md).
+
 - [ ] What Kyubi keeps for a room goes along when the room is upgraded
       ([D1266](docs/architecture.md#decision-records)): how much it
       notifies, its own settings, its place among the pinned rooms and
