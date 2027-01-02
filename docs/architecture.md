@@ -21552,6 +21552,51 @@ Reason: the user decided it on 2026-12-26. A theme might want another
 code font, and most code fonts tell those letters apart. A theme's own
 font files are asked about before their first use (D1006).
 
+### D1210. A theme says itself which theme a part comes from, and the editor saves everything in the theme you chose (accepted; the choices listed as proposed are proposed)
+
+The owner reported on 2027-01-01 that what the theme editor's "Take the
+shape from" says is not saved into the theme. It was only ever the
+setting `appearance.from.<part>`, so a theme made by picking parts of
+others lost them as soon as it was given away, or chosen in another
+profile. This supersedes two points of D889: that saving writes into the
+theme that a part comes from, and that the choice of that theme is saved
+at once as a setting.
+
+- **A theme file may have a `[from]` table** with `light_colours`,
+  `dark_colours`, `shape`, `fonts`, `icons` and `window`, each the ID of
+  another theme, as the settings `appearance.from.*` have them. An empty
+  text says that the part is taken from nobody.
+- **The theme's own values win over what it takes.** For a part the
+  order is: the theme, what it extends down to the one that says
+  `[from]` for that part, the theme taken from with all that gives that
+  one the part, then the rest of what the theme extends. The first theme
+  of a chain that says anything for the part counts, so a theme can undo
+  what the one it extends takes.
+- **A theme taken from brings its own `[from]` along.** Following them
+  ends, as with `extends` (D881), at a theme that is not there, at a
+  circle, which is a theme that the part was already asked of, and after
+  eight. What was found up to there is used, and the user is told which
+  of the three it was. A theme that comes up twice, as what two others
+  extend, counts where it comes first.
+- **The user's setting still wins.** `appearance.from.<part>` names a
+  theme whose part comes before the chosen theme's, as before.
+- **In the editor the choice is a draft** like any other value. Saving
+  writes every change into the chosen theme, and the part's theme into
+  its `[from]`, also where that was the user's setting until then, which
+  goes. "Save as a new theme" does the same with the new one.
+- **Taking a part replaces it** (**proposed**). Saving drops those of
+  the theme's own values for the part that the other theme sets too,
+  since they would hide what was just taken. Values changed after that
+  are the theme's own again.
+- **Icons and fonts that the theme brings as files stay its own**
+  (**proposed**) and come before those of the theme taken from. Nothing
+  deletes a file.
+
+Reason: a theme is what is given to others and carried along, so what it
+looks like belongs in it. Writing into several themes at once also
+changed themes that the user had not chosen, as soon as a part of them
+was borrowed.
+
 ### D1010. One way to tick several things, in every list (accepted; the choices listed as proposed are proposed)
 
 The owner asked on 2026-12-26 to act on several messages at once, and

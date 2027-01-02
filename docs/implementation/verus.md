@@ -311,6 +311,8 @@ From
   written to the session file.
 - **`TV-`** is the prefix of the theme lookup (component 156, module
   `theme_lookup`).
+- **`TX-`** is the prefix of the parts a theme takes from others
+  (component 199, module `theme_parts`).
 - **The move of the data folder** (component 149) is the module
   `data_move`, and its properties are `DM-`. A wrong answer deletes
   every account's encryption keys, so it is on the list of
