@@ -73,7 +73,7 @@ found is answered under I or V, which would have come before it.
 | F. Fuzzers | fuzzed input to parsers and boundaries | no panic; round trips; an invariant of the output (masked text stays masked, an empty result says so) | 34: B17, B21, B22, B23, B59, B74, B140, B200, B234, B276, B392, B514, B516, B531, B570, B573, B580, B581, B620, B688, B1119, B1213, B1220, B1277, B1307, B1312, B1410, B1629, B1681, B1682, B1756, B1757, B1870, B1871 | yes, nightly (`fuzz.yml`), judging no panic, round trips and limits only |
 | O. Every OS | the same tests on each OS | two outputs that describe one thing agree (the accessibility tree's key and the automation endpoint's); a name kyubi asks the platform for (a face's family) resolves there | 12: B16, B93, B126, B269, B350, B1051, B1540, B1541, B1542, B1543, B1544, B1581 | nightly only on macOS |
 | V. Second statements | each rule stated a second time from the design in another form: the design's worked examples and sentences in values, cases at its corners, relational properties (a set in another order is the same set) (D77) | Verus proves each against the frozen spec | 5: B24, B25, B26, B551, B653 | yes, for properties specified or changed since 2026-12-12 (D77); older properties have them where a change touched them |
-| A. Spec audit | nothing run: an agent that did not write the spec reads the design, then the frozen spec and the source of the libraries it relies on (D89) | each case the spec permits that the design rules out | 14: B40, B41, B44, B45, B48, B142, B271, B326, B482, B760, B1214, B1411, B1683, B1701 | yes, at every freeze since 2026-12-16; the one-time audit of 2026-12-16 ran it late over specs proved before |
+| A. Spec audit | nothing run: an agent that did not write the spec reads the design, then the frozen spec and the source of the libraries it relies on (D89) | each case the spec permits that the design rules out | 15: B40, B41, B44, B45, B48, B142, B271, B326, B482, B760, B1214, B1411, B1658, B1683, B1701 | yes, at every freeze since 2026-12-16; the one-time audit of 2026-12-16 ran it late over specs proved before |
 | E. The change's own tests | the fixed cases written with a change, from its design | the outcome the design states | 88: B49, B109, B110, B173, B174, B177, B197, B238, B354, B355, B393, B405, B437, B438, B439, B550, B562, B566, B571, B572, B583, B585, B586, B597, B624, B673, B674, B690, B691, B693, B695, B696, B697, B730, B785, B786, B815, B816, B861, B862, B866, B867, B900, B902, B904, B905, B921, B922, B926, B929, B953, B959, B1070, B1081, B1090, B1111, B1114, B1182, B1184, B1200, B1201, B1202, B1203, B1204, B1206, B1241, B1315, B1316, B1318, B1321, B1335, B1338, B1346, B1400, B1473, B1480, B1481, B1510, B1582, B1583, B1669, B1670, B1671, B1672, B1710, B1750, B1762, B1872 | yes, with every change |
 | L. Planted data | a session whose accounts, drafts, room names, refusal texts and module texts hold planted identifiers and text, in sessions that are and are not fixture sessions, under random endpoint requests, actions and failures | no reply, log line or record handed to the OS carries a planted byte except where the design lets it out (a reveal permit for its kind) | 20: B58, B81, B211, B407, B474, B475, B532, B582, B787, B938, B955, B1130, B1150, B1154, B1155, B1324, B1471, B1680, B1775, B1826 | in part, since 2026-12-23: `planted_tests` in `kyubi-automation`, over the endpoint's replies in sessions the core refuses and in fixture sessions; not over log lines on disk, notifications or the tree handed to the OS |
 | D. Data-root states | random data roots (accounts stored under the keyring's or the fixture store's key, a harness file absent, damaged or naming other homeservers, a kyubi already running there) started with each flag and build kind | the design's start rules: the endpoint starts only when every stored account is on the allowlist, and a start the rules refuse changes nothing in the root | 8: B65, B533, B800, B1041, B1050, B1132, B1764, B1767 | yes, since 2026-12-23: `start_rules_tests` in `kyubi`, over every root as plain data and, for a development build, on disk |
@@ -85,8 +85,8 @@ found is answered under I or V, which would have come before it.
 | K. Refused steps in scripts | each git push, gh call and file write of a workflow script (`scripts/land.py`, `scripts/app-install.py`) refused or failing in turn, in a throwaway repository | the script ends, says what failed, and leaves nothing held that it does not name (a lock, a moved branch, a half-installed file) | 5: B95, B171, B172, B689, B1554 | in part: `just land-test` makes up a refused deletion, a refused takeover, a refused push to master and a GitHub that gives no answer, chosen by hand |
 | X. Zoom scaling | every frame of the workspace, drawn at two interface zooms in windows whose sizes have the same ratio | each element's bounds have that ratio too, but for one-pixel lines | 1: B123 | in part, since 2026-12-21: `kyubi-ui`'s `zoom_tests` measure parts chosen by hand; not over every drawn element (`TODO.md`, "Every drawn element follows the zoom") |
 | Y. Accessibility contract | every frame any view test or the workspace walk draws, in a window with a screen reader connected | the tree GPUI makes for the reader: every element with a role has a name, what can be selected or pressed has a Click, no label holds an identifier, and a selection the keys move is the focused element or is spoken; and each announcement changes what the platform's adapter reads | 11: B178, B340, B341, B342, B343, B348, B680, B1160, B1163, B1183, B1611 | yes, since 2026-12-22: `kyubi-ui`'s `workspace/contract_tests.rs`; that every announcement is a change is a unit test of the live region, not judged over every frame |
-| H. Load | the workspace over synthetic accounts of the largest sizes there are (a room of 200,000 members, 5,000 rooms, a day's messages in a minute), with every view opened and every kind of event arriving | the window's thread never works longer than a set time on one event or frame | 12: B1030, B1207, B1243, B1250, B1460, B1461, B1631, B1641, B1642, B1643, B1644, B1645 | no; `TODO.md`, "Performance at scale, DWIM input composition and CI benchmarks" |
-| J. Read scopes | nothing run: every place in the shell that reads a setting | every registered setting is read somewhere; a setting whose max scope is `room` is read for its room, except at listed sites with a reason | 5: B98, B651, B743, B1180, B1186, B1552 | in part, since 2026-12-26: a view test that hands the workspace a room's setting which no watch asks for stops (`only_asked_for`), and since 2027-01-02 a test that each setting has a reader (`readers.rs` in `kyubi-settings`); the rest: `TODO.md`, "A lint for settings read in too broad a place" |
+| H. Load | the workspace over synthetic accounts of the largest sizes there are (a room of 200,000 members, 5,000 rooms, a day's messages in a minute), with every view opened and every kind of event arriving | the window's thread never works longer than a set time on one event or frame | 13: B1030, B1207, B1243, B1250, B1460, B1461, B1631, B1641, B1642, B1643, B1644, B1645, B1657 | no; `TODO.md`, "Performance at scale, DWIM input composition and CI benchmarks" |
+| J. Read scopes | nothing run: every place in the shell that reads a setting | every registered setting is read somewhere; a setting whose max scope is `room` is read for its room, except at listed sites with a reason | 6: B98, B651, B743, B1180, B1186, B1552 | in part, since 2026-12-26: a view test that hands the workspace a room's setting which no watch asks for stops (`only_asked_for`), and since 2027-01-02 a test that each setting has a reader (`readers.rs` in `kyubi-settings`); the rest: `TODO.md`, "A lint for settings read in too broad a place" |
 | AA. Documented settings | nothing run: every row of configuration.md's tables, each of which says whether its setting is read yet | a setting the tables call read is in the registry with the default and bounds of its row, and the registry has none without a row | 1: B686 | no; most rows do not say it yet |
 
 ## Entries
@@ -20649,6 +20649,119 @@ found is answered under I or V, which would have come before it.
   checked for each control with the role of a number.
 - **Regression test**: the other tests in `network_map_controls.rs`.
 - **Fixed by**: this entry's commit (D1293).
+
+### B1652. 2027-01-01, a direct chat is in the network map neither as a line nor as a room
+
+- **Found by**: the verus-auditor reading component 216, which ran the
+  shell's filter against the core, before the filter had landed.
+- **Where**: `kyubi_ui::workspace::network_map::filter`, unverified
+  shell.
+- **What goes wrong**: whether a chat is a line was decided before the
+  limits said who has a node. While people are not drawn, or where a
+  limit left the person out, the chat's room was taken out and no line
+  drawn. A chosen chat that is a line led to nobody, so the map was
+  empty, and one of twelve people of whom the map knows two was a line.
+- **Since**: the lines were written, the same day.
+- **Would have caught it first**: a check over every combination of the
+  map's switches that each room an account is in is a node, a line or
+  left out by name.
+- **Regression test**: `no_room_goes_missing`, which is that check, and
+  the three tests before it.
+- **Fixed by**: this entry's commit (D1291).
+
+### B1653. 2027-01-02, nodes of the network map lie over each other
+
+- **Found by**: the owner, in the installed build on Windows.
+- **Where**: `kyubi_ui::workspace::network_map::layout`, unverified
+  shell.
+- **What goes wrong**: a step of the layout undoes only a part of an
+  overlap, and what pulls two nodes together undoes that part again. In
+  a crowd some rooms stay over each other once the map is at rest. A
+  room was also taken to be a circle as wide as its square, so that two
+  corners could overlap.
+- **Since**: the map was built.
+- **Would have caught it first**: a check over random maps that no two
+  nodes overlap once the map is at rest.
+- **Regression test**: `a_crowd_pulled_together_lies_bare`, which is
+  that check for one crowd.
+- **Fixed by**: this entry's commit (D1292).
+
+### B1654. 2027-01-02, one account's network map shows who speaks in another's rooms
+
+- **Found by**: the `shell-reviewer`, before this landed.
+- **Where**: `kyubi_ui::workspace::network_map::filter` (`graph_of`,
+  `narrow`), unverified shell.
+- **What goes wrong**: with the map narrowed to one account, two people
+  it knows had a line for what they said in a room that only another
+  account is in, and a chosen node's connections led through such rooms.
+- **Since**: D1290 and D1295, neither of which had landed.
+- **Would have caught it first**: a check over random profiles that the
+  map of one account is the map of a profile with that account alone.
+- **Regression test**:
+  `an_account_shows_nothing_that_another_alone_knows`.
+- **Fixed by**: this entry's commit.
+
+### B1655. 2027-01-02, a person opens a direct chat that they have left
+
+- **Found by**: the `shell-reviewer`, before this landed.
+- **Where**: `kyubi_matrix::account::network_map`, unverified shell.
+- **What goes wrong**: who wrote in a room counts as being in it, for
+  not everybody who is in it is known. So somebody who left an old
+  direct chat could be tied by it still, and opening them opened it.
+- **Since**: D1291, which had not landed.
+- **Would have caught it first**: a model of two accounts that join,
+  write and leave, with the members that the map names compared to those
+  that are there.
+- **Regression test**:
+  `who_speaks_with_whom_and_who_left_a_direct_chat`.
+- **Fixed by**: this entry's commit. Where the SDK doesn't know that the
+  person left, they still count.
+
+### B1656. 2027-01-02, the network map opens as one pile
+
+- **Found by**: looking at a picture of the map's first frame.
+- **Where**: `kyubi_ui::workspace::network_map::sim`
+  (`Simulation::take_graph`), unverified shell.
+- **What goes wrong**: the map first shows the few nodes that are known
+  at once. When all the others came, each began beside what it is tied
+  to, which put every room over the one account until the first steps
+  were computed.
+- **Since**: D1280, which hadn't landed.
+- **Would have caught it first**: a check over random graphs that come
+  in two parts that no two nodes begin in one place.
+- **Regression test**: `many_new_nodes_do_not_start_in_one_place`.
+- **Fixed by**: this entry's commit.
+
+### B1657. 2027-01-02, the network map's outlines hold every frame up
+
+- **Found by**: measuring the map with a made-up large profile, and
+  `callgrind` on it.
+- **Where**: `kyubi_ui::workspace::network_map::draw` (`hulls`),
+  unverified shell.
+- **What goes wrong**: the outlines of all spaces were found anew in
+  each frame, also where only the pointer had moved. They were half of
+  what a frame cost, 22 ms with 25 spaces and 350 rooms.
+- **Since**: D1292, which hadn't landed.
+- **Would have caught it first**: family H.
+- **Regression test**: none; the ignored measurements in
+  `network_map/scale.rs` tell it.
+- **Fixed by**: this entry's commit.
+
+### B1658. 2027-01-02, one person chosen and selected on the map makes room for two
+
+- **Found by**: the audit of MV-10 (D1298).
+- **Where**: `kyubi_ui::workspace::network_map` (`Choice::kept`),
+  unverified shell, and the contract of
+  `kyubi_core::map_view::room_for_kept`, which took a bare number.
+- **What goes wrong**: the list of who is kept named somebody twice who
+  was both chosen and selected. With limits of one person a second one
+  came and went with the selection.
+- **Since**: D1298, which hadn't landed.
+- **Would have caught it first**: family A, a spec audit, which did find
+  it before it landed.
+- **Regression test**: `the_limits_leave_out_nobody_who_is_chosen`, and
+  `lemma_mv10_in_values`.
+- **Fixed by**: this entry's commit.
 
 ### B1660. 2027-01-01, a green lock on every device of a person, signed or not
 

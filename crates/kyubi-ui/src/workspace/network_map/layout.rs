@@ -344,11 +344,24 @@ impl Layout {
         }
     }
 
-    /// Pushes nodes apart that are nearer than `padding` to each other.
-    pub(super) fn separate(&mut self, padding: f32) {
+    /// Parts the nodes that still lie over each other after the steps of a
+    /// round, `tries` times at most: a step undoes only a part of an overlap,
+    /// and what pulls two nodes together can undo that part again.
+    pub(super) fn lay_bare(&mut self, tries: u32) {
+        for _ in 0..tries {
+            if self.separate(1.0) < 1.0 {
+                break;
+            }
+        }
+    }
+
+    /// Pushes nodes apart that are nearer than `padding` to each other, and
+    /// says how deep the deepest lay.
+    fn separate(&mut self, padding: f32) -> f32 {
         let count = self.x.len();
+        let mut deepest = 0.0_f32;
         if count < 2 {
-            return;
+            return deepest;
         }
         #[expect(clippy::cast_precision_loss, reason = "a mean of some thousand radii")]
         let mean = self.radius.iter().sum::<f32>() / count as f32;
@@ -397,19 +410,21 @@ impl Layout {
                     if its > radius || (its >= radius && other <= node) {
                         continue;
                     }
-                    self.part(node, other, radius + its + padding);
+                    deepest = deepest.max(self.part(node, other, radius + its + padding));
                 }
             }
         }
+        deepest
     }
 
-    /// Moves two nodes towards being `apart` from each other.
-    fn part(&mut self, one: usize, other: usize, apart: f32) {
+    /// Moves two nodes towards being `apart` from each other, and says how
+    /// much they lacked.
+    fn part(&mut self, one: usize, other: usize, apart: f32) -> f32 {
         let mut dx = self.x[other] - self.x[one];
         let mut dy = self.y[other] - self.y[one];
         let squared = dx * dx + dy * dy;
         if squared >= apart * apart {
-            return;
+            return 0.0;
         }
         let mut distance = squared.sqrt();
         if distance < 0.01 {
@@ -418,18 +433,20 @@ impl Layout {
             let angle = other as f32 * 2.4;
             (dx, dy, distance) = (angle.cos(), angle.sin(), 1.0);
         }
-        let push = (apart - distance) / distance.max(0.5) * PART;
+        let lacks = apart - distance;
+        let push = lacks / distance.max(0.5) * PART;
         // A held node stays, and the other goes the whole way.
         let (one_moves, other_moves) = match (self.held[one], self.held[other]) {
             (None, None) => (push, push),
             (None, Some(_)) => (push * 2.0, 0.0),
             (Some(_), None) => (0.0, push * 2.0),
-            (Some(_), Some(_)) => return,
+            (Some(_), Some(_)) => return 0.0,
         };
         self.x[one] -= dx * one_moves;
         self.y[one] -= dy * one_moves;
         self.x[other] += dx * other_moves;
         self.y[other] += dy * other_moves;
+        lacks
     }
 
     /// Moves the nodes by their speed, damped.
@@ -534,6 +551,35 @@ mod tests {
             for other in &places[at + 1..] {
                 let distance = (one.0 - other.0).hypot(one.1 - other.1);
                 assert!(distance > 11.0, "{distance}");
+            }
+        }
+    }
+
+    /// However strongly lines pull a crowd together, nobody lies over another
+    /// once it rests.
+    #[test]
+    fn a_crowd_pulled_together_lies_bare() {
+        let mut layout = cloud(400);
+        for at in 0..400 {
+            layout.set_radius(at, if at % 5 == 0 { 24.0 } else { 6.0 });
+        }
+        layout.set_springs((1..400).map(|other| Spring {
+            source: other,
+            target: other % 5,
+            distance: 20.0,
+            strength: 1.5,
+            share: 0.1,
+        }));
+        for _ in 0..60 {
+            layout.step(ForceConfig::default(), 0.3);
+        }
+        layout.lay_bare(200);
+        let places = places(&layout);
+        for (at, one) in places.iter().enumerate() {
+            for (other, two) in places.iter().enumerate().skip(at + 1) {
+                let distance = (one.0 - two.0).hypot(one.1 - two.1);
+                let least = layout.radius[at] + layout.radius[other];
+                assert!(distance >= least - 0.01, "{at} and {other}: {distance}");
             }
         }
     }

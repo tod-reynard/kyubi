@@ -26,17 +26,18 @@
 
 mod known;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::sync::Arc;
 
 use kyubi_core::member_lists::{Coverage, List, coverage};
 use matrix_sdk::ruma::events::StateEventType;
-use matrix_sdk::ruma::{OwnedUserId, RoomId};
+use matrix_sdk::ruma::events::room::member::MembershipState;
+use matrix_sdk::ruma::{OwnedUserId, RoomId, UserId};
 use matrix_sdk::{Client, Room, RoomState};
 
 pub use self::known::Known;
-use super::avatars;
+use super::avatars::AvatarKey;
 use super::message_index::MessageIndex;
 use super::message_index::table::NetworkActivity;
 use super::network_members::FetchedLists;
@@ -56,6 +57,8 @@ pub struct NetworkRoomInfo {
     pub name: String,
     /// Deterministic identity-colour seed derived from the room ID.
     pub colour_seed: u64,
+    /// The account's key of the room's avatar, if it has one.
+    pub avatar: Option<AvatarKey>,
     /// Whether the room is a Matrix space.
     pub is_space: bool,
     /// Whether the room is marked as a direct chat in local state.
@@ -106,6 +109,8 @@ pub struct NetworkPersonInfo {
     pub name: Arc<str>,
     /// Deterministic identity-colour seed derived from the user ID.
     pub colour_seed: u64,
+    /// The account's key of their avatar, if they have one.
+    pub avatar: Option<AvatarKey>,
 }
 
 impl fmt::Debug for NetworkPersonInfo {
@@ -128,6 +133,18 @@ pub struct NetworkMembership {
     pub msgs_in_window: u64,
 }
 
+/// Two people who spoke with each other in a room: one answered the other or
+/// mentioned them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NetworkTalk {
+    /// The room's profile-wide handle.
+    pub room: u64,
+    /// The two people's profile-wide handles, the smaller first.
+    pub people: [u64; 2],
+    /// Messages from either to the other during the requested window.
+    pub messages: u64,
+}
+
 /// One account's complete local snapshot for the profile network map.
 /// `Debug` prints counts only and no names or Matrix identifiers.
 #[derive(Clone, Default, PartialEq, Eq)]
@@ -140,6 +157,8 @@ pub struct NetworkMapSnapshot {
     pub people: Vec<NetworkPersonInfo>,
     /// Who of them is in which room.
     pub memberships: Vec<NetworkMembership>,
+    /// Who of them spoke with whom, as far as the local index knows.
+    pub talk: Vec<NetworkTalk>,
     /// True when the local message index is absent or has rooms not yet read whole.
     pub activity_partial: bool,
 }
@@ -151,6 +170,7 @@ impl fmt::Debug for NetworkMapSnapshot {
             .field("rooms", &self.rooms.len())
             .field("people", &self.people.len())
             .field("memberships", &self.memberships.len())
+            .field("talk", &self.talk.len())
             .field("activity_partial", &self.activity_partial)
             .finish()
     }
@@ -237,7 +257,7 @@ pub async fn collect_at(
         let is_direct = room.is_direct().await.unwrap_or(false);
         let encrypted = room.encryption_state().is_encrypted();
         let counted = room.joined_members_count();
-        let colour_seed = avatars::seed(room_id.as_str());
+        let face = keys.room_face(room_id, room.avatar_url().as_deref());
         let name = room
             .cached_display_name()
             .map(|display| display.to_string())
@@ -306,9 +326,13 @@ pub async fn collect_at(
         // known to be members.
         let mut wrote: HashMap<u64, u64> = HashMap::new();
         for (sender, count) in indexed_senders.get(room_id).into_iter().flatten() {
-            wrote.insert(known.meet(sender, None, false, ids), *count);
+            // Who has left a direct chat can't be spoken to there.
+            if is_direct && has_left(room, sender).await {
+                continue;
+            }
+            wrote.insert(known.meet(sender, None, false, (ids, keys)), *count);
         }
-        let here = known.joined(client, room, ids).await;
+        let here = known.joined(client, room, (ids, keys)).await;
         let cached_joined = u64::try_from(here.len()).unwrap_or(u64::MAX);
         for &person in here {
             memberships.push(NetworkMembership {
@@ -336,7 +360,8 @@ pub async fn collect_at(
             shared_id,
             room_key,
             name,
-            colour_seed,
+            colour_seed: face.seed,
+            avatar: face.avatar,
             is_space,
             is_direct,
             encrypted,
@@ -350,11 +375,40 @@ pub async fn collect_at(
         });
     }
 
+    let here: HashSet<&RoomId> = joined.iter().map(|room| room.room_id()).collect();
+    let mut talk: Vec<NetworkTalk> = activity
+        .talk
+        .iter()
+        .filter(|talk| here.contains(&*talk.room))
+        .map(|talk| {
+            let [one, two] = talk.people.each_ref().map(|person| ids.user(person));
+            NetworkTalk {
+                room: ids.room(&talk.room),
+                people: [one.min(two), one.max(two)],
+                messages: talk.messages,
+            }
+        })
+        .collect();
+    talk.sort_unstable_by_key(|talk| (talk.room, talk.people));
+
     NetworkMapSnapshot {
         own_user_id,
         rooms,
         people: known.people(memberships.iter().map(|m| m.person)),
         memberships,
+        talk,
         activity_partial,
     }
+}
+
+/// Whether `user` is known to have left `room`. Of a room whose members load
+/// lazily not everybody is known.
+async fn has_left(room: &Room, user: &UserId) -> bool {
+    let member = room.get_member_no_sync(user).await.ok().flatten();
+    member.is_some_and(|member| {
+        matches!(
+            member.membership(),
+            MembershipState::Leave | MembershipState::Ban
+        )
+    })
 }

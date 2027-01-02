@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 96,
+  "protocol_version": 97,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -3256,6 +3256,54 @@ expression: schema
                 "format": "uint",
                 "minimum": 0
               },
+              "people_lines": {
+                "description": "Lines between two people.",
+                "type": "integer",
+                "format": "uint",
+                "minimum": 0
+              },
+              "chosen": {
+                "description": "How many nodes the map is narrowed to, with their connections; 0\nwhen it shows everything.",
+                "type": "integer",
+                "format": "uint",
+                "minimum": 0
+              },
+              "connections": {
+                "description": "How many connections from a chosen node are shown.",
+                "type": "integer",
+                "format": "uint32",
+                "minimum": 0
+              },
+              "hidden": {
+                "description": "How many nodes the user hid.",
+                "type": "integer",
+                "format": "uint",
+                "minimum": 0
+              },
+              "direct_chats": {
+                "description": "Direct chats as `lines`, as `rooms`, or `hidden`.",
+                "type": "string"
+              },
+              "talk_lines": {
+                "description": "Whether replies and mentions are lines between people.",
+                "type": "boolean"
+              },
+              "circles": {
+                "description": "Whether every node is a circle.",
+                "type": "boolean"
+              },
+              "type_colours": {
+                "description": "Whether a node's colour says what it is.",
+                "type": "boolean"
+              },
+              "pictures": {
+                "description": "Whether nodes show their pictures.",
+                "type": "boolean"
+              },
+              "space_rooms": {
+                "description": "Whether a space's size counts the members of its rooms.",
+                "type": "boolean"
+              },
               "account_filter": {
                 "description": "Filtered account (`acct:<n>`), or `None` for all accounts.",
                 "type": [
@@ -3348,6 +3396,16 @@ expression: schema
               "accounts",
               "canonical_edges",
               "listed_edges",
+              "people_lines",
+              "chosen",
+              "connections",
+              "hidden",
+              "direct_chats",
+              "talk_lines",
+              "circles",
+              "type_colours",
+              "pictures",
+              "space_rooms",
               "size_mode",
               "window",
               "labels",

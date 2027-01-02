@@ -90314,6 +90314,173 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   build with six repeated patterns, 64,000 characters took at most 0.5
   ms and 640,000 at most 4 ms.
 
+### 2027-01-01, What of the network map is shown, verified
+
+- **Component and properties**:
+  [component 216](verification.md#216-what-of-the-network-map-is-shown),
+  MV-1 to MV-7, all proved.
+
+- **Kind**: core (`kyubi-core::map_view`).
+
+- **Versions**: Verus 0.2026.11.22.1ce6a59, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+
+- **Model and effort**: `claude-opus-5-6` in Claude Code, for the
+  specification and the proof. The roles were not split: functions over
+  lists of numbers without state.
+
+- **Size**: about 1,000 lines with comments; exec and proof lines were
+  not counted apart.
+
+- **Effort**: one session. The lemma that one tie more keeps the order
+  and the sums went through at first, and ran into the resource limit
+  once two functions that it does not use were added to the file. The
+  order is a lemma of its own now (`lemma_stays_sorted`), and the file
+  goes through under three seeds.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as section 216 lists them.
+
+- **Mutants**: 24 run against the text after the audit, all rejected.
+  Slips: an own account always leads on; a hidden node that is chosen is
+  shown; one step too many; a link leads back where it should not; a
+  link shows a hidden node; a step goes on from what the same step
+  found; five people are a line; a tie takes the last weight; a tie to
+  oneself; a sum that wraps; the last of equal chats; nothing chosen
+  shows nothing; the members of a chat not read; hidden chats are rooms;
+  a limit takes a chat away; choosing a hidden node keeps it hidden.
+  Misreadings in body and specification: an own account always leads on;
+  links lead one way; one person is a line; a tie counts one direction;
+  a space leaves its own members out; a limit takes a chat away; asking
+  to see a node narrows a map that shows everything; a larger chat with
+  more messages opens first.
+
+- **Second check**: partial; the unit tests of `filter.rs` and the view
+  tests. An independent property test is in [TODO.md](../TODO.md).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the verus-auditor (`claude-opus-5-6`), 2027-01-01,
+  which also ran the shell's `filter.rs` against the core. No finding in
+  what MV-1 to MV-5 said of their inputs; four in what the shell gave
+  them, all fixed. A chat whose person had no node, because people were
+  not drawn or a limit left them out, was neither line nor room; a
+  chosen chat that is a line showed nothing; the size of a chat was read
+  from who the map knows and not from its members; nodes were connected
+  through people who are not drawn. What the shell decided about that is
+  MV-6 and MV-7 now, and MV-5 prefers the chat of two. Left open: a
+  chosen person still falls to the people limits (`TODO.md`).
+
+### 2027-01-02, Whom a mention is to (MV-8), verified
+
+- **Component and properties**:
+  [component 216](verification.md#216-what-of-the-network-map-is-shown),
+  MV-8.
+
+- **Kind**: core (`kyubi-core::map_view`).
+
+- **Versions**: Verus 0.2026.11.22.1ce6a59, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+
+- **Model and effort**: `claude-opus-5-6` in Claude Code, for the
+  specification and the body: one comparison with a number.
+
+- **Effort**: went through at once; the file under two more seeds.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Mutants**: 3, all rejected: a limit one lower, one higher, and a
+  strict comparison.
+
+- **Second check**: the index's test `a_call_to_everybody_is_to_nobody`
+  has a message on either side of the limit.
+
+- **Human help**: none.
+
+### 2027-01-02, Where an arrow key goes on the map (MV-9), verified
+
+- **Component and properties**:
+  [component 216](verification.md#216-what-of-the-network-map-is-shown),
+  MV-9.
+
+- **Kind**: core (`kyubi-core::map_view`).
+
+- **Versions**: Verus 0.2026.11.22.1ce6a59, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+
+- **Model and effort**: `claude-opus-5-6` in Claude Code, for the
+  specification and the proof.
+
+- **Effort**: one pass. The first try failed on the types of negative
+  numbers in `lemma_mv9_in_values` alone. The file goes through under
+  two more seeds.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Mutants**: 10, all rejected. Slips: the last of equal nodes; what is
+  aside counted once; nodes of every way; the node itself; up as down; a
+  distance aside below 0; the farthest. Misreadings in body and
+  specification: a narrower cone, which leaves nodes out of reach; what
+  is aside counted once; up and down swapped.
+
+- **Second check**: the view test `arrows_go_to_the_nearest_node`.
+
+- **Human help**: none.
+
+### 2027-01-02, Everybody chosen in the network map is kept (NM-8 for D1298, and MV-10), verified
+
+- **Component and properties**:
+  [component 183](verification.md#183-the-profile-network-map), NM-8,
+  and
+  [component 216](verification.md#216-what-of-the-network-map-is-shown),
+  MV-10.
+
+- **Kind**: core (`kyubi-core::network_map`, `kyubi-core::map_view`).
+
+- **Versions**: Verus 0.2026.11.22.1ce6a59, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+
+- **Model and effort**: `claude-opus-5-6` in Claude Code, for the
+  specification and the proof, in one session and without a frozen
+  specification of its own before the proof.
+
+- **Effort**: the kept person became a list, so the filter is no longer
+  `Copy` and every specification function takes its view
+  (`FilterModel`). A direct clause says that a kept person is before
+  fewer others than are kept (`lemma_fewer_than_kept_before`). After the
+  audit one try failed: that two lists with the same people among the
+  candidates rank alike needed each set compared element by element.
+  Both modules in one crate: 347 verified, 0 errors, with
+  `--no-cheating`.
+
+- **Exec bugs a failed proof exposed**: none. The audit found B1658.
+
+- **Spec review**: the `verus-auditor` (`claude-opus-5-6`), which wrote
+  neither. One `WRONG`: a person both chosen and selected made room for
+  two, as the shell counted the list; the core counts the different
+  people now. Three `WEAK`, each repaired: `build_graph` counted repeats
+  in the limit; two kept people ranked by number alone met every
+  statement in values, which now have the busier one with the higher
+  number; and nothing said that a kept person who isn't on the map
+  changes nothing beside one who is (`lemma_nm8_kept_as_a_set`). A
+  `NOTE`: people who aren't on the map raise the limits too; D1298 says
+  so now.
+
+- **Mutants**: 3 misreadings, each in body and specification, all
+  rejected: the kept last; only the first of the list kept; of two kept
+  the one with the lower number first, whatever they wrote.
+
+- **Second check**: the property test of `network_map_properties.rs`
+  with several kept in any order, and the view test
+  `the_limits_leave_out_nobody_who_is_chosen`.
+
+- **Human help**: none.
+
 ### 2027-01-01, The profile network map (NM-8 and NM-9 for D1273, frozen spec)
 
 - **Component and properties**:

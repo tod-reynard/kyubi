@@ -17,8 +17,8 @@ use super::sort::{Pair, binary_search_pair, lower_bound_pair_first, sort_dedup_p
 #[cfg(verus_only)]
 use super::sort::{lemma_push_contains, spec_pair_lt, spec_pairs_sorted};
 use super::{
-    AccountObs, Filter, MemberEdge, NodeKind, PersonObs, RoomObs, RoomObsModel, SpaceEdge,
-    SpaceEdgeKind,
+    AccountObs, Filter, FilterModel, MemberEdge, NodeKind, PersonObs, RoomObs, RoomObsModel,
+    SpaceEdge, SpaceEdgeKind,
 };
 #[cfg(verus_only)]
 use super::{
@@ -685,7 +685,7 @@ fn sort_merge_edge_cands(xs: &[EdgeCand]) -> (out: Vec<EdgeCand>)
 /// observation of `parent` lists `child` in `children`.
 fn collect_listed_child_pairs(
     Ghost(accounts): Ghost<Seq<AccountObs>>,
-    Ghost(filter): Ghost<Filter>,
+    Ghost(filter): Ghost<FilterModel>,
     idx: &ActiveIndex,
     rooms: &[RoomObs],
 ) -> (pairs: Vec<Pair>)
@@ -859,27 +859,27 @@ pub(super) fn build_space_edges(
     filter: &Filter,
 ) -> (edges: Vec<SpaceEdge>)
     requires
-        spec_active_index_ok(accounts, *filter, *idx),
-        spec_room_aggs_ok(accounts, spec_rooms_model(rooms@), *filter, aggs@),
+        spec_active_index_ok(accounts, filter@, *idx),
+        spec_room_aggs_ok(accounts, spec_rooms_model(rooms@), filter@, aggs@),
     ensures
         spec_space_edges_sorted(edges@),
         forall|i: int|
             0 <= i < edges@.len() ==> {
                 let e = #[trigger] edges@[i];
                 let rm = spec_rooms_model(rooms@);
-                &&& spec_space_edge_exists(accounts, rm, *filter, e.parent, e.child)
+                &&& spec_space_edge_exists(accounts, rm, filter@, e.parent, e.child)
                 &&& e.kind == spec_space_edge_kind(accounts, rm, e.parent, e.child)
                 &&& e.has_opposite == spec_space_edge_exists(
                     accounts,
                     rm,
-                    *filter,
+                    filter@,
                     e.child,
                     e.parent,
                 )
             },
         forall|p: u64, c: u64|
-            #![trigger spec_space_edge_exists(accounts, spec_rooms_model(rooms@), *filter, p, c)]
-            spec_space_edge_exists(accounts, spec_rooms_model(rooms@), *filter, p, c) ==> exists|
+            #![trigger spec_space_edge_exists(accounts, spec_rooms_model(rooms@), filter@, p, c)]
+            spec_space_edge_exists(accounts, spec_rooms_model(rooms@), filter@, p, c) ==> exists|
                 i: int,
             |
                 0 <= i < edges@.len() && (#[trigger] edges@[i]).parent == p && edges@[i].child == c,
@@ -888,7 +888,7 @@ pub(super) fn build_space_edges(
     if !filter.show_hierarchy {
         return Vec::new();
     }
-    let listed_pairs = collect_listed_child_pairs(Ghost(accounts), Ghost(*filter), idx, rooms);
+    let listed_pairs = collect_listed_child_pairs(Ghost(accounts), Ghost(filter@), idx, rooms);
 
     // Part 1: candidates from m.space.child listings (canonical = false).
     let mut cands_raw: Vec<EdgeCand> = Vec::new();
@@ -898,7 +898,7 @@ pub(super) fn build_space_edges(
             li <= listed_pairs@.len(),
             rm == spec_rooms_model(rooms@),
             filter.show_hierarchy,
-            spec_room_aggs_ok(accounts, rm, *filter, aggs@),
+            spec_room_aggs_ok(accounts, rm, filter@, aggs@),
             spec_pairs_sorted(listed_pairs@),
             forall|p: u64, c: u64|
                 #![trigger listed_pairs@.contains(Pair { first: p, second: c })]
@@ -914,9 +914,9 @@ pub(super) fn build_space_edges(
                 spec_has_edge_cand(cands_raw@, p, c) <==> (p != c && spec_emitted_space(
                     accounts,
                     rm,
-                    *filter,
+                    filter@,
                     p,
-                ) && spec_emitted_room_or_space(accounts, rm, *filter, c) && listed_pairs@.take(
+                ) && spec_emitted_room_or_space(accounts, rm, filter@, c) && listed_pairs@.take(
                     li as int,
                 ).contains(Pair { first: p, second: c })),
             forall|p: u64, c: u64|
@@ -928,8 +928,8 @@ pub(super) fn build_space_edges(
         let p = pair.first;
         let c = pair.second;
         let ghost prev = cands_raw@;
-        if p != c && agg_emitted_space(Ghost(accounts), Ghost(rm), Ghost(*filter), aggs, p)
-            && agg_emitted_room_or_space(Ghost(accounts), Ghost(rm), Ghost(*filter), aggs, c) {
+        if p != c && agg_emitted_space(Ghost(accounts), Ghost(rm), Ghost(filter@), aggs, p)
+            && agg_emitted_room_or_space(Ghost(accounts), Ghost(rm), Ghost(filter@), aggs, c) {
             let cand = EdgeCand { parent: p, child: c, canonical: false };
             cands_raw.push(cand);
             proof {
@@ -940,9 +940,9 @@ pub(super) fn build_space_edges(
                     spec_has_edge_cand(cands_raw@, pp, cc) <==> (pp != cc && spec_emitted_space(
                         accounts,
                         rm,
-                        *filter,
+                        filter@,
                         pp,
-                    ) && spec_emitted_room_or_space(accounts, rm, *filter, cc)
+                    ) && spec_emitted_room_or_space(accounts, rm, filter@, cc)
                         && listed_pairs@.take(li + 1).contains(Pair { first: pp, second: cc })) by {
                     if spec_has_edge_cand(cands_raw@, pp, cc) {
                         let k = choose|k: int|
@@ -955,8 +955,8 @@ pub(super) fn build_space_edges(
                             assert(pp == p && cc == c);
                         }
                     }
-                    if pp != cc && spec_emitted_space(accounts, rm, *filter, pp)
-                        && spec_emitted_room_or_space(accounts, rm, *filter, cc)
+                    if pp != cc && spec_emitted_space(accounts, rm, filter@, pp)
+                        && spec_emitted_room_or_space(accounts, rm, filter@, cc)
                         && listed_pairs@.take(li + 1).contains(Pair { first: pp, second: cc }) {
                         if listed_pairs@.take(li as int).contains(Pair { first: pp, second: cc }) {
                             assert(spec_has_edge_cand(prev, pp, cc));
@@ -1004,8 +1004,8 @@ pub(super) fn build_space_edges(
             ri <= rooms@.len(),
             rm == spec_rooms_model(rooms@),
             filter.show_hierarchy,
-            spec_active_index_ok(accounts, *filter, *idx),
-            spec_room_aggs_ok(accounts, rm, *filter, aggs@),
+            spec_active_index_ok(accounts, filter@, *idx),
+            spec_room_aggs_ok(accounts, rm, filter@, aggs@),
             spec_pairs_sorted(listed_pairs@),
             forall|p: u64, c: u64|
                 #![trigger listed_pairs@.contains(Pair { first: p, second: c })]
@@ -1021,9 +1021,9 @@ pub(super) fn build_space_edges(
                 spec_has_edge_cand(cands_raw@, p, c) <==> (p != c && spec_emitted_space(
                     accounts,
                     rm,
-                    *filter,
+                    filter@,
                     p,
-                ) && spec_emitted_room_or_space(accounts, rm, *filter, c) && (
+                ) && spec_emitted_room_or_space(accounts, rm, filter@, c) && (
                 spec_space_lists_child(accounts, rm, p, c) || exists|k: int|
                     0 <= k < ri && spec_is_active_account(accounts, (#[trigger] rm[k]).account)
                         && rm[k].room == c && spec_obs_valid_parent(
@@ -1038,17 +1038,17 @@ pub(super) fn build_space_edges(
                 spec_has_canon_edge_cand(cands_raw@, p, c) <==> (p != c && spec_emitted_space(
                     accounts,
                     rm,
-                    *filter,
+                    filter@,
                     p,
-                ) && spec_emitted_room_or_space(accounts, rm, *filter, c) && exists|k: int|
+                ) && spec_emitted_room_or_space(accounts, rm, filter@, c) && exists|k: int|
                     0 <= k < ri && spec_is_active_account(accounts, (#[trigger] rm[k]).account)
                         && rm[k].room == c && spec_obs_valid_parent(accounts, rm, rm[k], p, true)),
         decreases rooms@.len() - ri,
     {
         let acct = rooms[ri].account;
         let child = rooms[ri].room;
-        if is_active_account(Ghost(accounts), Ghost(*filter), idx, acct)
-            && agg_emitted_room_or_space(Ghost(accounts), Ghost(rm), Ghost(*filter), aggs, child) {
+        if is_active_account(Ghost(accounts), Ghost(filter@), idx, acct)
+            && agg_emitted_room_or_space(Ghost(accounts), Ghost(rm), Ghost(filter@), aggs, child) {
             let mut pi: usize = 0;
             while pi < rooms[ri].parents.len()
                 invariant
@@ -1057,12 +1057,12 @@ pub(super) fn build_space_edges(
                     rm == spec_rooms_model(rooms@),
                     rm[ri as int] == rooms@[ri as int]@,
                     filter.show_hierarchy,
-                    spec_active_index_ok(accounts, *filter, *idx),
-                    spec_room_aggs_ok(accounts, rm, *filter, aggs@),
+                    spec_active_index_ok(accounts, filter@, *idx),
+                    spec_room_aggs_ok(accounts, rm, filter@, aggs@),
                     spec_pairs_sorted(listed_pairs@),
                     child == rm[ri as int].room,
                     spec_is_active_account(accounts, rm[ri as int].account),
-                    spec_emitted_room_or_space(accounts, rm, *filter, child),
+                    spec_emitted_room_or_space(accounts, rm, filter@, child),
                     forall|p: u64, c: u64|
                         #![trigger listed_pairs@.contains(Pair { first: p, second: c })]
                         #![trigger spec_space_lists_child(accounts, rm, p, c)]
@@ -1073,9 +1073,9 @@ pub(super) fn build_space_edges(
                         spec_has_edge_cand(cands_raw@, p, c) <==> (p != c && spec_emitted_space(
                             accounts,
                             rm,
-                            *filter,
+                            filter@,
                             p,
-                        ) && spec_emitted_room_or_space(accounts, rm, *filter, c) && (
+                        ) && spec_emitted_room_or_space(accounts, rm, filter@, c) && (
                         spec_space_lists_child(accounts, rm, p, c) || (exists|k: int|
                             0 <= k < ri && spec_is_active_account(
                                 accounts,
@@ -1098,8 +1098,8 @@ pub(super) fn build_space_edges(
                     forall|p: u64, c: u64|
                         #![trigger spec_has_canon_edge_cand(cands_raw@, p, c)]
                         spec_has_canon_edge_cand(cands_raw@, p, c) <==> (p != c
-                            && spec_emitted_space(accounts, rm, *filter, p)
-                            && spec_emitted_room_or_space(accounts, rm, *filter, c) && ((exists|
+                            && spec_emitted_space(accounts, rm, filter@, p)
+                            && spec_emitted_room_or_space(accounts, rm, filter@, c) && ((exists|
                             k: int,
                         |
                             0 <= k < ri && spec_is_active_account(
@@ -1132,14 +1132,14 @@ pub(super) fn build_space_edges(
                 let ok_valid = parent != child && agg_emitted_space(
                     Ghost(accounts),
                     Ghost(rm),
-                    Ghost(*filter),
+                    Ghost(filter@),
                     aggs,
                     parent,
                 ) && (binary_search_pair(&listed_pairs, parent, child).is_some()
                     || agg_space_allows_sender(
                     Ghost(accounts),
                     Ghost(rm),
-                    Ghost(*filter),
+                    Ghost(filter@),
                     aggs,
                     parent,
                     claim.sender_level,
@@ -1153,9 +1153,9 @@ pub(super) fn build_space_edges(
                             spec_has_edge_cand(cands_raw@, p, c) <==> (p != c && spec_emitted_space(
                                 accounts,
                                 rm,
-                                *filter,
+                                filter@,
                                 p,
-                            ) && spec_emitted_room_or_space(accounts, rm, *filter, c) && (
+                            ) && spec_emitted_room_or_space(accounts, rm, filter@, c) && (
                             spec_space_lists_child(accounts, rm, p, c) || (exists|k: int|
                                 0 <= k < ri && spec_is_active_account(
                                     accounts,
@@ -1208,8 +1208,8 @@ pub(super) fn build_space_edges(
                                     assert(rm[ri as int].parents[pi as int] == claim);
                                 }
                             }
-                            if p != c && spec_emitted_space(accounts, rm, *filter, p)
-                                && spec_emitted_room_or_space(accounts, rm, *filter, c) && (
+                            if p != c && spec_emitted_space(accounts, rm, filter@, p)
+                                && spec_emitted_room_or_space(accounts, rm, filter@, c) && (
                             spec_space_lists_child(accounts, rm, p, c) || (exists|k: int|
                                 0 <= k < ri && spec_is_active_account(
                                     accounts,
@@ -1265,8 +1265,8 @@ pub(super) fn build_space_edges(
                         assert forall|p: u64, c: u64|
                             #![trigger spec_has_canon_edge_cand(cands_raw@, p, c)]
                             spec_has_canon_edge_cand(cands_raw@, p, c) <==> (p != c
-                                && spec_emitted_space(accounts, rm, *filter, p)
-                                && spec_emitted_room_or_space(accounts, rm, *filter, c) && ((exists|
+                                && spec_emitted_space(accounts, rm, filter@, p)
+                                && spec_emitted_room_or_space(accounts, rm, filter@, c) && ((exists|
                                 k: int,
                             |
                                 0 <= k < ri && spec_is_active_account(
@@ -1323,8 +1323,8 @@ pub(super) fn build_space_edges(
                                     assert(rm[ri as int].parents[pi as int] == claim);
                                 }
                             }
-                            if p != c && spec_emitted_space(accounts, rm, *filter, p)
-                                && spec_emitted_room_or_space(accounts, rm, *filter, c) && ((exists|
+                            if p != c && spec_emitted_space(accounts, rm, filter@, p)
+                                && spec_emitted_room_or_space(accounts, rm, filter@, c) && ((exists|
                                 k: int,
                             |
                                 0 <= k < ri && spec_is_active_account(
@@ -1389,9 +1389,9 @@ pub(super) fn build_space_edges(
                             spec_has_edge_cand(cands_raw@, p, c) <==> (p != c && spec_emitted_space(
                                 accounts,
                                 rm,
-                                *filter,
+                                filter@,
                                 p,
-                            ) && spec_emitted_room_or_space(accounts, rm, *filter, c) && (
+                            ) && spec_emitted_room_or_space(accounts, rm, filter@, c) && (
                             spec_space_lists_child(accounts, rm, p, c) || (exists|k: int|
                                 0 <= k < ri && spec_is_active_account(
                                     accounts,
@@ -1431,7 +1431,7 @@ pub(super) fn build_space_edges(
                                     ));
                                 assert(0 <= j < pi + 1);
                             }
-                            if p != c && spec_emitted_space(accounts, rm, *filter, p) && c == child
+                            if p != c && spec_emitted_space(accounts, rm, filter@, p) && c == child
                                 && exists|j: int|
                                 0 <= j < pi + 1 && (#[trigger] rm[ri as int].parents[j]).space == p
                                     && (spec_space_lists_child(accounts, rm, p, child)
@@ -1456,8 +1456,8 @@ pub(super) fn build_space_edges(
                         assert forall|p: u64, c: u64|
                             #![trigger spec_has_canon_edge_cand(cands_raw@, p, c)]
                             spec_has_canon_edge_cand(cands_raw@, p, c) <==> (p != c
-                                && spec_emitted_space(accounts, rm, *filter, p)
-                                && spec_emitted_room_or_space(accounts, rm, *filter, c) && ((exists|
+                                && spec_emitted_space(accounts, rm, filter@, p)
+                                && spec_emitted_room_or_space(accounts, rm, filter@, c) && ((exists|
                                 k: int,
                             |
                                 0 <= k < ri && spec_is_active_account(
@@ -1501,7 +1501,7 @@ pub(super) fn build_space_edges(
                                     ));
                                 assert(0 <= j < pi + 1);
                             }
-                            if p != c && spec_emitted_space(accounts, rm, *filter, p) && c == child
+                            if p != c && spec_emitted_space(accounts, rm, filter@, p) && c == child
                                 && exists|j: int|
                                 0 <= j < pi + 1 && (#[trigger] rm[ri as int].parents[j]).space == p
                                     && rm[ri as int].parents[j].canonical && (
@@ -1535,9 +1535,9 @@ pub(super) fn build_space_edges(
                     spec_has_edge_cand(cands_raw@, p, c) <==> (p != c && spec_emitted_space(
                         accounts,
                         rm,
-                        *filter,
+                        filter@,
                         p,
-                    ) && spec_emitted_room_or_space(accounts, rm, *filter, c) && (
+                    ) && spec_emitted_room_or_space(accounts, rm, filter@, c) && (
                     spec_space_lists_child(accounts, rm, p, c) || exists|k: int|
                         0 <= k < ri + 1 && spec_is_active_account(
                             accounts,
@@ -1584,9 +1584,9 @@ pub(super) fn build_space_edges(
                     spec_has_canon_edge_cand(cands_raw@, p, c) <==> (p != c && spec_emitted_space(
                         accounts,
                         rm,
-                        *filter,
+                        filter@,
                         p,
-                    ) && spec_emitted_room_or_space(accounts, rm, *filter, c) && exists|k: int|
+                    ) && spec_emitted_room_or_space(accounts, rm, filter@, c) && exists|k: int|
                         0 <= k < ri + 1 && spec_is_active_account(
                             accounts,
                             (#[trigger] rm[k]).account,
@@ -1636,9 +1636,9 @@ pub(super) fn build_space_edges(
                     spec_has_edge_cand(cands_raw@, p, c) <==> (p != c && spec_emitted_space(
                         accounts,
                         rm,
-                        *filter,
+                        filter@,
                         p,
-                    ) && spec_emitted_room_or_space(accounts, rm, *filter, c) && (
+                    ) && spec_emitted_room_or_space(accounts, rm, filter@, c) && (
                     spec_space_lists_child(accounts, rm, p, c) || exists|k: int|
                         0 <= k < ri + 1 && spec_is_active_account(
                             accounts,
@@ -1650,8 +1650,8 @@ pub(super) fn build_space_edges(
                             p,
                             false,
                         ))) by {
-                    if p != c && spec_emitted_space(accounts, rm, *filter, p)
-                        && spec_emitted_room_or_space(accounts, rm, *filter, c) && exists|k: int|
+                    if p != c && spec_emitted_space(accounts, rm, filter@, p)
+                        && spec_emitted_room_or_space(accounts, rm, filter@, c) && exists|k: int|
                         0 <= k < ri + 1 && spec_is_active_account(
                             accounts,
                             (#[trigger] rm[k]).account,
@@ -1681,9 +1681,9 @@ pub(super) fn build_space_edges(
                     spec_has_canon_edge_cand(cands_raw@, p, c) <==> (p != c && spec_emitted_space(
                         accounts,
                         rm,
-                        *filter,
+                        filter@,
                         p,
-                    ) && spec_emitted_room_or_space(accounts, rm, *filter, c) && exists|k: int|
+                    ) && spec_emitted_room_or_space(accounts, rm, filter@, c) && exists|k: int|
                         0 <= k < ri + 1 && spec_is_active_account(
                             accounts,
                             (#[trigger] rm[k]).account,
@@ -1694,8 +1694,8 @@ pub(super) fn build_space_edges(
                             p,
                             true,
                         )) by {
-                    if p != c && spec_emitted_space(accounts, rm, *filter, p)
-                        && spec_emitted_room_or_space(accounts, rm, *filter, c) && exists|k: int|
+                    if p != c && spec_emitted_space(accounts, rm, filter@, p)
+                        && spec_emitted_room_or_space(accounts, rm, filter@, c) && exists|k: int|
                         0 <= k < ri + 1 && spec_is_active_account(
                             accounts,
                             (#[trigger] rm[k]).account,
@@ -1736,11 +1736,11 @@ pub(super) fn build_space_edges(
             spec_edge_cands_sorted(merged@),
             forall|p: u64, c: u64|
                 #![trigger spec_has_edge_cand(merged@, p, c)]
-                #![trigger spec_space_edge_exists(accounts, rm, *filter, p, c)]
+                #![trigger spec_space_edge_exists(accounts, rm, filter@, p, c)]
                 spec_has_edge_cand(merged@, p, c) <==> spec_space_edge_exists(
                     accounts,
                     rm,
-                    *filter,
+                    filter@,
                     p,
                     c,
                 ),
@@ -1749,7 +1749,7 @@ pub(super) fn build_space_edges(
                 spec_has_canon_edge_cand(merged@, p, c) <==> (spec_space_edge_exists(
                     accounts,
                     rm,
-                    *filter,
+                    filter@,
                     p,
                     c,
                 ) && spec_has_valid_parent(accounts, rm, p, c, true)),
@@ -1759,12 +1759,12 @@ pub(super) fn build_space_edges(
                     let e = #[trigger] edges@[k];
                     &&& e.parent == merged@[k].parent
                     &&& e.child == merged@[k].child
-                    &&& spec_space_edge_exists(accounts, rm, *filter, e.parent, e.child)
+                    &&& spec_space_edge_exists(accounts, rm, filter@, e.parent, e.child)
                     &&& e.kind == spec_space_edge_kind(accounts, rm, e.parent, e.child)
                     &&& e.has_opposite == spec_space_edge_exists(
                         accounts,
                         rm,
-                        *filter,
+                        filter@,
                         e.child,
                         e.parent,
                     )
@@ -1806,8 +1806,8 @@ pub(super) fn build_space_edges(
             assert(spec_edge_cand_lt(merged@[i], merged@[j]));
         }
         assert forall|p: u64, c: u64|
-            #![trigger spec_space_edge_exists(accounts, rm, *filter, p, c)]
-            spec_space_edge_exists(accounts, rm, *filter, p, c) implies exists|i: int|
+            #![trigger spec_space_edge_exists(accounts, rm, filter@, p, c)]
+            spec_space_edge_exists(accounts, rm, filter@, p, c) implies exists|i: int|
             0 <= i < edges@.len() && (#[trigger] edges@[i]).parent == p && edges@[i].child == c by {
             assert(spec_has_edge_cand(merged@, p, c));
             let k = choose|k: int|
@@ -1845,15 +1845,15 @@ pub(super) fn build_account_edges(
     filter: &Filter,
 ) -> (edges: Vec<MemberEdge>)
     requires
-        spec_active_index_ok(accounts, *filter, *idx),
-        spec_room_aggs_ok(accounts, rm, *filter, aggs@),
+        spec_active_index_ok(accounts, filter@, *idx),
+        spec_room_aggs_ok(accounts, rm, filter@, aggs@),
     ensures
         spec_member_edges_sorted(edges@),
         forall|i: int|
             0 <= i < edges@.len() ==> {
                 let e = #[trigger] edges@[i];
                 &&& e.member_kind == NodeKind::Account
-                &&& spec_emitted_account_edge(accounts, rm, *filter, e.member, e.room)
+                &&& spec_emitted_account_edge(accounts, rm, filter@, e.member, e.room)
                 &&& e.msgs_in_window == spec_account_room_msgs(
                     accounts,
                     rm,
@@ -1863,8 +1863,8 @@ pub(super) fn build_account_edges(
                 )
             },
         forall|a: u64, r: u64|
-            #![trigger spec_emitted_account_edge(accounts, rm, *filter, a, r)]
-            spec_emitted_account_edge(accounts, rm, *filter, a, r) ==> exists|i: int|
+            #![trigger spec_emitted_account_edge(accounts, rm, filter@, a, r)]
+            spec_emitted_account_edge(accounts, rm, filter@, a, r) ==> exists|i: int|
                 0 <= i < edges@.len() && (#[trigger] edges@[i]).member_kind == NodeKind::Account
                     && edges@[i].member == a && edges@[i].room == r,
 {
@@ -1874,13 +1874,13 @@ pub(super) fn build_account_edges(
     while ai < aggs.len()
         invariant
             ai <= aggs@.len(),
-            spec_room_aggs_ok(accounts, rm, *filter, aggs@),
+            spec_room_aggs_ok(accounts, rm, filter@, aggs@),
             forall|pair: Pair|
                 #![trigger raw_pairs@.contains(pair)]
                 raw_pairs@.contains(pair) <==> (spec_emitted_account_edge(
                     accounts,
                     rm,
-                    *filter,
+                    filter@,
                     pair.first,
                     pair.second,
                 ) && exists|k: int| 0 <= k < ai && (#[trigger] aggs@[k]).room == pair.second),
@@ -1893,7 +1893,7 @@ pub(super) fn build_account_edges(
                 invariant
                     ai < aggs@.len(),
                     si <= aggs@[ai as int].seen_by@.len(),
-                    spec_room_aggs_ok(accounts, rm, *filter, aggs@),
+                    spec_room_aggs_ok(accounts, rm, filter@, aggs@),
                     room == aggs@[ai as int].room,
                     aggs@[ai as int].emitted,
                     forall|pair: Pair|
@@ -1901,7 +1901,7 @@ pub(super) fn build_account_edges(
                         raw_pairs@.contains(pair) <==> (spec_emitted_account_edge(
                             accounts,
                             rm,
-                            *filter,
+                            filter@,
                             pair.first,
                             pair.second,
                         ) && ((exists|k: int|
@@ -1919,8 +1919,8 @@ pub(super) fn build_account_edges(
                     proof {
                         assert(aggs@[ai as int].seen_by@.contains(acct));
                         assert(spec_account_observes_room(accounts, rm, acct, room));
-                        assert(spec_emitted_account(accounts, *filter, acct));
-                        assert(spec_emitted_account_edge(accounts, rm, *filter, acct, room));
+                        assert(spec_emitted_account(accounts, filter@, acct));
+                        assert(spec_emitted_account_edge(accounts, rm, filter@, acct, room));
                         lemma_push_contains(prev, pair);
                         lemma_push_contains(aggs@[ai as int].seen_by@.take(si as int), acct);
                         assert(aggs@[ai as int].seen_by@.take(si + 1)
@@ -1943,7 +1943,7 @@ pub(super) fn build_account_edges(
                     raw_pairs@.contains(pair) <==> (spec_emitted_account_edge(
                         accounts,
                         rm,
-                        *filter,
+                        filter@,
                         pair.first,
                         pair.second,
                     ) && exists|k: int|
@@ -1957,7 +1957,7 @@ pub(super) fn build_account_edges(
                             assert(aggs@[ai as int].room == pair.second);
                         }
                     }
-                    if spec_emitted_account_edge(accounts, rm, *filter, pair.first, pair.second)
+                    if spec_emitted_account_edge(accounts, rm, filter@, pair.first, pair.second)
                         && exists|k: int|
                         0 <= k < ai + 1 && (#[trigger] aggs@[k]).room == pair.second {
                         let k = choose|k: int|
@@ -1976,12 +1976,12 @@ pub(super) fn build_account_edges(
                     raw_pairs@.contains(pair) <==> (spec_emitted_account_edge(
                         accounts,
                         rm,
-                        *filter,
+                        filter@,
                         pair.first,
                         pair.second,
                     ) && exists|k: int|
                         0 <= k < ai + 1 && (#[trigger] aggs@[k]).room == pair.second) by {
-                    if spec_emitted_account_edge(accounts, rm, *filter, pair.first, pair.second)
+                    if spec_emitted_account_edge(accounts, rm, filter@, pair.first, pair.second)
                         && exists|k: int|
                         0 <= k < ai + 1 && (#[trigger] aggs@[k]).room == pair.second {
                         let k = choose|k: int|
@@ -1998,15 +1998,15 @@ pub(super) fn build_account_edges(
     proof {
         assert forall|a: u64, r: u64|
             #![trigger acct_room_pairs@.contains(Pair { first: a, second: r })]
-            #![trigger spec_emitted_account_edge(accounts, rm, *filter, a, r)]
+            #![trigger spec_emitted_account_edge(accounts, rm, filter@, a, r)]
             acct_room_pairs@.contains(Pair { first: a, second: r }) <==> spec_emitted_account_edge(
                 accounts,
                 rm,
-                *filter,
+                filter@,
                 a,
                 r,
             ) by {
-            if spec_emitted_account_edge(accounts, rm, *filter, a, r) {
+            if spec_emitted_account_edge(accounts, rm, filter@, a, r) {
                 assert(spec_active_room(accounts, rm, r));
             }
         }
@@ -2030,8 +2030,8 @@ pub(super) fn build_account_edges(
     while pi < people.len()
         invariant
             pi <= people@.len(),
-            spec_active_index_ok(accounts, *filter, *idx),
-            spec_room_aggs_ok(accounts, rm, *filter, aggs@),
+            spec_active_index_ok(accounts, filter@, *idx),
+            spec_room_aggs_ok(accounts, rm, filter@, aggs@),
             spec_pairs_sorted(acct_room_pairs@),
             msgs@.len() == acct_room_pairs@.len(),
             forall|e: int|
@@ -2051,7 +2051,7 @@ pub(super) fn build_account_edges(
         if agg_account_observes_room(
             Ghost(accounts),
             Ghost(rm),
-            Ghost(*filter),
+            Ghost(filter@),
             aggs,
             po.account,
             po.room,
@@ -2066,7 +2066,7 @@ pub(super) fn build_account_edges(
                     po == people@[pi as int],
                     pref == people@.take(pi as int),
                     next_pref == people@.take(pi + 1),
-                    spec_active_index_ok(accounts, *filter, *idx),
+                    spec_active_index_ok(accounts, filter@, *idx),
                     spec_pairs_sorted(acct_room_pairs@),
                     spec_account_observes_room(accounts, rm, po.account, po.room),
                     forall|k: int|
@@ -2266,9 +2266,9 @@ pub(super) fn build_account_edges(
             msgs@.len() == acct_room_pairs@.len(),
             forall|a: u64, r: u64|
                 #![trigger acct_room_pairs@.contains(Pair { first: a, second: r })]
-                #![trigger spec_emitted_account_edge(accounts, rm, *filter, a, r)]
+                #![trigger spec_emitted_account_edge(accounts, rm, filter@, a, r)]
                 acct_room_pairs@.contains(Pair { first: a, second: r })
-                    <==> spec_emitted_account_edge(accounts, rm, *filter, a, r),
+                    <==> spec_emitted_account_edge(accounts, rm, filter@, a, r),
             forall|e: int|
                 0 <= e < acct_room_pairs@.len() ==> (#[trigger] msgs@[e]) == spec_account_room_msgs(
                     accounts,
@@ -2284,7 +2284,7 @@ pub(super) fn build_account_edges(
                     &&& e.member_kind == NodeKind::Account
                     &&& e.member == acct_room_pairs@[k].first
                     &&& e.room == acct_room_pairs@[k].second
-                    &&& spec_emitted_account_edge(accounts, rm, *filter, e.member, e.room)
+                    &&& spec_emitted_account_edge(accounts, rm, filter@, e.member, e.room)
                     &&& e.msgs_in_window == spec_account_room_msgs(
                         accounts,
                         rm,
@@ -2318,8 +2318,8 @@ pub(super) fn build_account_edges(
             assert(spec_pair_lt(acct_room_pairs@[i], acct_room_pairs@[j]));
         }
         assert forall|a: u64, r: u64|
-            #![trigger spec_emitted_account_edge(accounts, rm, *filter, a, r)]
-            spec_emitted_account_edge(accounts, rm, *filter, a, r) implies exists|i: int|
+            #![trigger spec_emitted_account_edge(accounts, rm, filter@, a, r)]
+            spec_emitted_account_edge(accounts, rm, filter@, a, r) implies exists|i: int|
             0 <= i < edges@.len() && (#[trigger] edges@[i]).member_kind == NodeKind::Account
                 && edges@[i].member == a && edges@[i].room == r by {
             assert(acct_room_pairs@.contains(Pair { first: a, second: r }));

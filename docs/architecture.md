@@ -23390,6 +23390,110 @@ map while changes kept coming, and worked on several readings at once.
 - The rule is `kyubi-core::reruns` (component 211), for other views to
   use as well.
 
+### D1290. The network map is narrowed to chosen nodes with their connections, and nodes can be hidden (accepted; the choices listed as proposed are proposed)
+
+2027-01-01. The owner asked to show certain rooms, spaces and people
+with what they are connected to.
+
+- **Chosen nodes add up.** With none chosen the map shows everything.
+  Else it shows each chosen node and what is at most a number of
+  connections away, one unless the user says otherwise (0 to 5,
+  **proposed**). Every line of the map is a connection: of a person or
+  an own account and a room, of a space and what is in it, and of two
+  people. While people are not drawn nothing is connected through one.
+  What is in a space is connected to it also while those lines are off,
+  since its outline shows it too.
+- **An own account is an end.** It is connected to every room, so going
+  on through it would show the whole map at two connections. It leads
+  further only where it is chosen itself.
+- **Hiding is the other way round**: a hidden node is never shown, and
+  nothing is reached through it.
+- **The choice comes before the limits.** The people limits count only
+  who may be shown, so a map narrowed to one room shows its people up to
+  the limit and not those that the whole map had room for.
+- **The bar over the map names what is chosen**, and each name takes its
+  node out. Keys: `o` chooses the selected node or takes it out, `x`
+  hides it, `shift-x` shows the hidden ones, `shift-o` everything
+  (**proposed**).
+- "Show in network map" (D1293) adds its node to a narrowed map rather
+  than ending the user's choice, and shows one that was hidden.
+- The choice stays while the window lives, also when the map is closed,
+  and is written nowhere.
+
+`kyubi-core::map_view` decides which nodes are shown
+([component 216](verification.md#216-what-of-the-network-map-is-shown)).
+
+Considered and not taken: dimming the rest instead of leaving it out. A
+selection does that already, and the rest would still push the chosen
+nodes apart.
+
+### D1291. A direct chat is a line between the people in it (accepted; the number of people is proposed)
+
+2027-01-01. The owner asked for direct chats to be left out, or shown as
+lines between people. It answers the fourth question of
+[the plan](plans/network-map.md#7-candidate-open-questions).
+
+- **`interface.network_map.direct_chats`** is `lines` (default), `rooms`
+  or `hidden`. `d` and the controls change it for the window.
+- **A line joins every two people of the chat**, an own account among
+  them, and is wider for more messages. All chats of the same two people
+  are one line. A chat of more than four people is drawn as a room
+  (**proposed**), and so is one in which the map knows nobody else.
+- **Only the user leaves a chat out.** Where a line has nobody to lead
+  to, because people are not drawn or a limit left the person out, the
+  chat is a room. Hiding the person hides the chat with them.
+- **Opening the person opens the chat**, as the account that has it.
+  Where that account has several it is the one with the fewest others in
+  it, and of those the busiest. Where several accounts have one Kyubi
+  asks, as for a room (D11). Messages that arrive run along the line.
+- A direct chat is what the account's `m.direct` says, as everywhere in
+  Kyubi. Where two accounts disagree about a room, the map of one goes
+  by what that one says, and the map of all draws the line, which only
+  an account that has the chat can open. Who is known to have left the
+  chat is not in it. Nothing is asked of a server.
+
+Reason: a room with two people in it says nothing that a line doesn't,
+and takes the place of a node and two lines.
+
+### D1292. The outlines of spaces are a Venn diagram, no node lies over another, and people are near the rooms they write in (accepted; the numbers are proposed)
+
+The owner on 2027-01-01: outlines also where no lines to subspaces are
+shown, overlapping only around rooms that are in both spaces; rooms lie
+over each other; people are to be pulled more strongly to the rooms they
+are more active in.
+
+- **A space's outline holds what is nearest to its rooms.** Every point
+  of the map within 46 px of a room belongs to the room it is nearest
+  to, and a space's outline goes around the points of the rooms in it.
+  So two outlines overlap exactly at the rooms that both hold, and none
+  reaches over a room that isn't in its space. Where rooms of other
+  spaces lie between those of a space, its outline is of several parts.
+  The outlines are made with the steps of the layout (D1280), away from
+  the interface's thread, and kept until a node moves or the zoom asks
+  for finer ones.
+- **A space holds all that is below it**: the rooms and spaces it lists
+  or that name it as their parent, and what those hold in turn. That
+  takes the place of D1070's direct canonical children, and
+  `canonical_hull_members` (NM-11) has no caller any more.
+- **Outlines don't depend on the lines.** `h` turns the lines between
+  spaces and rooms off and on, `u` the outlines. Neither makes the map
+  anew.
+- **A room follows its space** more than the people in it, so that the
+  rooms of a space stay together.
+- **No node over another.** After each round of the layout the nodes
+  that still overlap are parted, until none do once the map is at rest.
+  A node the user holds or has pinned stays, and the others give way.
+- **People by activity.** The line of a person to the room they write in
+  most is the shortest and strongest, and the others are longer and
+  weaker by the share of what they write there. Who wrote nothing is as
+  near to each of their rooms.
+
+Considered: a smooth field around each room (metaballs), which looks
+softer, but lets outlines of two spaces overlap where no room is shared.
+
+Reason: a convex outline around a space's rooms covers rooms that aren't
+in it, and an overlap then says nothing.
+
 ### D1293. The map's numbers are typed, dragged or stepped, and the map is moved without touching a node (accepted; the choices listed as proposed are proposed)
 
 The owner on 2027-01-01, after using the map's controls: numbers can't
@@ -23437,6 +23541,107 @@ held.
 
 Reason: the map is set by eye. That takes a control that goes through
 all values quickly, and one that takes an exact number.
+
+### D1294. How the map's nodes look can be chosen (accepted; the defaults are proposed)
+
+The owner on 2027-01-01: pictures on the nodes, people sized by
+activity, spaces by members, optionally with those of their rooms, and
+other ways to draw the nodes, such as circles for everything with a
+colour for the kind and not for who it is.
+
+- **`interface.network_map.node_shape`** is `type` (a hexagon for a
+  space, a square for a room, a circle for a person) or `circle`.
+- **`interface.network_map.node_colour`** is `own` (each node its own
+  colour, as everywhere in Kyubi) or `type` (one for spaces, one for
+  rooms, one for people, one for own accounts). An outline keeps its
+  space's own colour in both.
+- **`interface.network_map.pictures`** draws the picture of a room, a
+  space or a person on its node where that is large enough. Only
+  pictures the account already has are drawn: no node asks a server for
+  one.
+- **Sizes.** A person is larger the more they wrote in the chosen time.
+  A space is as large as it has members; with
+  `interface.network_map.count_space_rooms` those of the rooms in it
+  count too, each room in full (MV-4).
+- Each has a switch in the controls and a key: `b` circles, `y` colours,
+  `a` pictures, `e` the members of a space's rooms.
+
+Reason: whether one reads a map by kind or by who is who is the reader's
+choice, and depends on how many nodes there are.
+
+### D1295. Replies and mentions are lines between people (accepted; the choices listed as proposed are proposed)
+
+The owner on 2027-01-01 asked to consider it.
+
+- **Who answers or mentions somebody is tied to them**, by a line that
+  is wider for more messages. An answer that also mentions whom it
+  answers, as most do, is one message. A message in a thread answers
+  only what it says it answers. Two people who also have a direct chat
+  keep one line, and one without is fainter.
+- **A message that mentions more than eight people is to nobody**
+  (**proposed**; `is_to_people`, MV-8), and one that mentions the whole
+  room neither, whoever it names besides.
+- **It is read from the local message index** (D890), which keeps for
+  each message whom it mentions and what it answers. Both are deleted
+  with the message; the bare ID of who was mentioned stays in the
+  encrypted index, as that of a sender does, and names no room. An index
+  made before this is given them when it is opened, and its rooms are
+  read once more from what is stored here. No server is asked. Without
+  the index there are no such lines.
+- **`interface.network_map.talk_lines`**, on by default, and `t` turn
+  them off. Two people are tied only while both are shown, and with one
+  account chosen only by what was said in its own rooms.
+
+Reason: who is in a room together says little; who speaks with whom is
+what a map of people is for.
+
+### D1296. Arrow keys go to the nearest node of the map (accepted)
+
+2027-01-02. The arrows stepped through the nodes in the order of their
+internal numbers, which has nothing to do with where they are drawn.
+
+- **An arrow, `j` or `k` selects the nearest node that lies that way**
+  from the selected one: ahead, and no further to the side than ahead.
+  What is to the side counts twice, so that a key goes straight on where
+  it can. Every other node lies some way, so none is out of reach of all
+  four keys (`kyubi-core::map_view`, MV-9).
+- With nothing selected the way begins in the middle of the view.
+- `n` and `p` still step through all nodes, and `[` and `]` through the
+  spaces.
+- The details of a node list its people and rooms by messages, the
+  busiest first, and say how many.
+
+Reason: who uses the keyboard looks at the same picture as who uses the
+mouse (D200).
+
+### D1297. `/` finds a node of the map by its name (accepted)
+
+2027-01-02. `/`, or "Find" in the map's header, opens a field over the
+map. Up to eight of the nodes that are shown are listed by how well
+their name fits, with the order of every searched list (D551). The
+arrows move in the list, `enter` or a click selects the node and brings
+it into the middle, and `escape` or a click on the map shuts the field.
+Only what the map shows is searched, so that what is found can be seen:
+a room that the limits or a filter leave out is reached by "Show in
+network map" (D1293), which widens them. What is typed is kept nowhere.
+
+### D1298. Everybody chosen in the network map has a place on it (accepted)
+
+2027-01-02. Supersedes what [D1273](#decision-records) says of one
+person who is kept. A quiet person chosen in the map's filter (D1290)
+could be left out by the limits, while the bar named them as chosen.
+
+- **All who are chosen, and who is selected, are kept.** They rank
+  before all others in both steps, and among each other as people do. In
+  which order they were chosen, and how often, changes nothing.
+- **A limit makes room for them.** Where more people are kept than a
+  limit allows, the limit is their number, each counted once and also
+  those who are in no room on the map. That can show others in a room
+  where none of them is. A limit of none still shows nobody: it is how
+  people are turned off.
+
+Reason: whom the user names is what they want to see, and the limits are
+there to keep out what nobody asked for.
 
 ### D1090. Kyubi reads encrypted room state itself, in every room that says it has it (accepted; the choices listed as proposed are proposed)
 
