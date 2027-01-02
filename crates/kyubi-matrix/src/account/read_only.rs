@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The gate of a read-only room or account (`composer.read_only`,
+//! The gate of a read-only room or account (`writing.composer.read_only`,
 //! [D350](../../../docs/architecture.md#decision-records);
 //! [verification.md §102](../../../docs/verification.md#102-wrong-account-guards)).
 //!
@@ -67,23 +67,23 @@ use crate::log_events;
 use crate::storage::AcctId;
 
 /// The setting that makes a room, or an account's rooms, read-only (D350).
-pub const READ_ONLY: &str = "composer.read_only";
+pub const READ_ONLY: &str = "writing.composer.read_only";
 
 /// Why a read-only room or account refused a command. The messages name no
 /// identifier.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum HeldBack {
     /// The setting is on.
-    #[error("this account only reads here (composer.read_only)")]
+    #[error("this account only reads here (writing.composer.read_only)")]
     ReadOnly,
     /// The setting could not be read; nothing was sent.
-    #[error("composer.read_only could not be read")]
+    #[error("writing.composer.read_only could not be read")]
     Unread,
     /// The verified identity of somebody in the room changed (D871).
     #[error("the verified identity of a member of this room has changed")]
     IdentityBroken,
     /// The account's verification of somebody in the room no longer counts,
-    /// and `encryption.send_to` refuses to send to them (D871).
+    /// and `security.encryption.send_to` refuses to send to them (D871).
     #[error("the verification of a member of this room no longer counts")]
     VerificationLapsed,
     /// Whether the identity of a member changed, or who the members are,

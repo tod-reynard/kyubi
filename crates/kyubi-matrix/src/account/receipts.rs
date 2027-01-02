@@ -17,10 +17,10 @@
 //!   `TimelineFocusKind::receipt_thread`: `main` for a live timeline that
 //!   hides thread replies, unthreaded for one that shows them, the thread's
 //!   root for a thread timeline). It is public or private as
-//!   `privacy.receipts.send` resolves for the room, and where that is
+//!   `privacy.activity.read_receipts` resolves for the room, and where that is
 //!   `none` it is kept on this computer instead (`super::own_reads`, D522);
 //! - a typing notice goes to the permit's room, through
-//!   `Room::typing_notice`, only while `privacy.typing.send` resolves to
+//!   `Room::typing_notice`, only while `privacy.activity.typing_notices` resolves to
 //!   `true` for it;
 //! - [`ReceiptCommand::StopTyping`] carries no permit: it names no room and
 //!   only ends the notice this account started under one.
@@ -73,7 +73,7 @@ use crate::log_events;
 use crate::storage::AcctId;
 
 /// The setting that allows typing notices.
-const TYPING_SEND: &str = "privacy.typing.send";
+const TYPING_SEND: &str = "privacy.activity.typing_notices";
 /// How long a typing notice may take. The SDK repeats one for up to 15
 /// minutes while a server fails, and one that comes that late is wrong.
 const TYPING_WAITS: Duration = Duration::from_secs(10);
@@ -132,7 +132,7 @@ pub enum Done {
         /// Whether it was public.
         public: bool,
     },
-    /// `privacy.receipts.send` lets no read receipt go out, so how far the
+    /// `privacy.activity.read_receipts` lets no read receipt go out, so how far the
     /// account has read is kept on this computer (D522).
     Kept {
         /// Whether that was not known here yet.
@@ -515,7 +515,7 @@ impl Receipts {
     }
 
     /// Turns on the typing notice `permit` allows in its room, ending one
-    /// that is on in another room first, when `privacy.typing.send` is
+    /// that is on in another room first, when `privacy.activity.typing_notices` is
     /// `true` there. Nothing where another command about typing notices came
     /// before the turn of this one, and an end that comes later stops it.
     async fn type_in(

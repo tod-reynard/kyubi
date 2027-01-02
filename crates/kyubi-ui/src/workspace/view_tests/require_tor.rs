@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! View tests of `network.require_tor` turned on while accounts run
+//! View tests of `network.tor.required` turned on while accounts run
 //! (`workspace/require_tor.rs`): an account the setting refuses is told to
 //! stop, once, and one that uses Tor is left alone.
 

@@ -5425,12 +5425,12 @@ pub proof fn lemma_hs3_app_links_in_values(attrs: Seq<HtmlAttr>, theme: Theme)
         attrs.len() == 1,
         attrs[0].name@ == "href"@,
     ensures
-        attrs[0].value@ == "kyubi://settings/appearance.theme"@ ==> spec_classify(
+        attrs[0].value@ == "kyubi://settings/appearance.colours.theme"@ ==> spec_classify(
             "a"@,
             attrs,
             theme,
         ) == ClassModel::Element(KindModel::AppLink { href: attrs[0].value@ }),
-        attrs[0].value@ == "KYUBI://settings/appearance.theme"@ ==> spec_classify(
+        attrs[0].value@ == "KYUBI://settings/appearance.colours.theme"@ ==> spec_classify(
             "a"@,
             attrs,
             theme,

@@ -1133,7 +1133,7 @@ proof fn lemma_first_thread_plan(m: LayoutModel, from: PanelId, facts: PanelFact
 {
 }
 
-/// LT-43, L1-16: with `threads.tab_replaces` off no panel leaves. The
+/// LT-43, L1-16: with `messages.threads.tab_replaces` off no panel leaves. The
 /// thread is the tab after the active one of the timeline's own group, the
 /// closed-panel list is as it was, no link is made, and the timeline's
 /// earlier thread tab stays, without its mark (WF-12).
@@ -1175,7 +1175,7 @@ pub proof fn lemma_lt43_without_replacing_no_panel_leaves(
     }
 }
 
-/// LT-43, D60: with `threads.tab_replaces` on, the timeline's earlier
+/// LT-43, D60: with `messages.threads.tab_replaces` on, the timeline's earlier
 /// thread tab `u` in its own group is the one panel that leaves, and the
 /// new thread has its tab index.
 pub proof fn lemma_lt43_replacing_takes_the_earlier_tabs_place(
@@ -1211,7 +1211,7 @@ pub proof fn lemma_lt43_replacing_takes_the_earlier_tabs_place(
     }
 }
 
-/// LT-43: `threads.tab_replaces` is asked only of a timeline in the centre
+/// LT-43: `messages.threads.tab_replaces` is asked only of a timeline in the centre
 /// that has an earlier thread tab in its own group. Everywhere else, in a
 /// dock with or without a target link too, the two values do the same.
 pub proof fn lemma_lt43_replaces_is_read_only_for_an_earlier_thread_tab(

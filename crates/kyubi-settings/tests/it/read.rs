@@ -53,9 +53,9 @@ fn codes(read: &kyubi_settings::read::ReadFile) -> Vec<&'static str> {
 #[test]
 fn flat_nested_and_mixed_keys_read_the_same() {
     for text in [
-        r#"{ "privacy.typing.send": true }"#,
-        r#"{ "privacy": { "typing": { "send": true } } }"#,
-        r#"{ "privacy": { "typing.send": true } }"#,
+        r#"{ "privacy.activity.typing_notices": true }"#,
+        r#"{ "privacy": { "activity": { "typing_notices": true } } }"#,
+        r#"{ "privacy": { "activity.typing_notices": true } }"#,
     ] {
         let read = read_jsonc(text, FileKind::Application);
         assert!(
@@ -64,7 +64,8 @@ fn flat_nested_and_mixed_keys_read_the_same() {
             read.diagnostics
         );
         assert_eq!(
-            read.top().and_then(|t| t.get("privacy.typing.send")),
+            read.top()
+                .and_then(|t| t.get("privacy.activity.typing_notices")),
             Some(&json!(true))
         );
     }
@@ -73,19 +74,19 @@ fn flat_nested_and_mixed_keys_read_the_same() {
 #[test]
 fn a_duplicate_is_an_error_on_every_occurrence_and_unsets_the_key() {
     let read = read_jsonc(
-        r#"{ "log.filter": "info", "log": { "filter": "warn" }, "appearance.mode": "dark" }"#,
+        r#"{ "advanced.logs.filter": "info", "advanced": { "logs.filter": "warn" }, "appearance.colours.mode": "dark" }"#,
         FileKind::Application,
     );
     assert_eq!(codes(&read), ["duplicate", "duplicate"]);
     let top = read.top().expect("top");
-    assert!(!top.contains_key("log.filter"));
-    assert_eq!(top.get("appearance.mode"), Some(&json!("dark")));
+    assert!(!top.contains_key("advanced.logs.filter"));
+    assert_eq!(top.get("appearance.colours.mode"), Some(&json!("dark")));
 }
 
 #[test]
 fn null_unknown_and_wrong_types_drop_only_their_key() {
     let read = read_jsonc(
-        r#"{ "log.filter": null, "no.such": 1, "appearance.mode": "purple", "keymap.preset": "standard" }"#,
+        r#"{ "advanced.logs.filter": null, "no.such": 1, "appearance.colours.mode": "purple", "controls.keyboard.preset": "standard" }"#,
         FileKind::Application,
     );
     let mut got = codes(&read);
@@ -93,13 +94,16 @@ fn null_unknown_and_wrong_types_drop_only_their_key() {
     assert_eq!(got, ["null", "type", "unknown-key"]);
     let top = read.top().expect("top");
     assert_eq!(top.len(), 1);
-    assert_eq!(top.get("keymap.preset"), Some(&json!("standard")));
+    assert_eq!(
+        top.get("controls.keyboard.preset"),
+        Some(&json!("standard"))
+    );
     let type_error = read
         .diagnostics
         .iter()
         .find(|d| d.code == "type")
         .expect("type");
-    assert_eq!(type_error.key, Some("appearance.mode"));
+    assert_eq!(type_error.key, Some("appearance.colours.mode"));
     assert_eq!(type_error.severity, Severity::Error);
     assert_eq!(type_error.start.line, 1);
 }
@@ -107,10 +111,10 @@ fn null_unknown_and_wrong_types_drop_only_their_key() {
 #[test]
 fn the_scope_answer_drops_keys_with_one_warning_each() {
     let text = r#"{
-  "log.filter": "debug",
-  "[dm]": { "accounts.marker_tag": "x", "composer.send_key": "ctrl-enter" },
+  "advanced.logs.filter": "debug",
+  "[dm]": { "accounts.names.tag": "x", "writing.composer.send_key": "ctrl-enter" },
   "grants.share_with": ["acct-1"],
-  "rooms": { "!r:example.org": { "grants.share_with": ["acct-1"], "accounts.marker_tag": "W" } }
+  "rooms": { "!r:example.org": { "grants.share_with": ["acct-1"], "accounts.names.tag": "W" } }
 }"#;
     let read = read_jsonc(text, FileKind::Account);
     let mut got = codes(&read);
@@ -147,7 +151,7 @@ fn the_scope_answer_drops_keys_with_one_warning_each() {
 #[test]
 fn condition_blocks_are_normalised_and_duplicates_cancel() {
     let read = read_jsonc(
-        r#"{ "[encrypted][dm]": { "composer.send_key": "enter" }, "[dm][encrypted]": { "composer.send_key": "ctrl-enter" }, "[thread]": { "composer.send_key": "enter" } }"#,
+        r#"{ "[encrypted][dm]": { "writing.composer.send_key": "enter" }, "[dm][encrypted]": { "writing.composer.send_key": "ctrl-enter" }, "[thread]": { "writing.composer.send_key": "enter" } }"#,
         FileKind::Application,
     );
     assert_eq!(codes(&read), ["duplicate", "duplicate"]);
@@ -167,7 +171,7 @@ fn reserved_keys_and_aliases_are_diagnosed() {
     );
     assert_eq!(codes(&read), ["alias-key", "reserved-key"]);
     let profile = read_jsonc(
-        r#"{ "extends": "private", "[dm]": { "composer.send_key": "enter" } }"#,
+        r#"{ "extends": "private", "[dm]": { "writing.composer.send_key": "enter" } }"#,
         FileKind::Profile,
     );
     assert!(profile.diagnostics.is_empty(), "{:?}", profile.diagnostics);
@@ -194,13 +198,13 @@ fn settings_parent_is_read_per_table() {
 #[test]
 fn diagnostics_have_lines_and_character_columns() {
     let read = read_jsonc(
-        "{\n  \"accounts.marker_tag\": \"狐\", \"no.such\": 1\n}",
+        "{\n  \"accounts.names.tag\": \"狐\", \"no.such\": 1\n}",
         FileKind::Account,
     );
     let d = read.diagnostics.first().expect("one");
     assert_eq!(d.code, "unknown-key");
-    // Column 31 in characters; in bytes it would be 33, after the three bytes of 狐.
-    assert_eq!((d.start.line, d.start.column), (2, 31));
+    // Column 30 in characters; in bytes it would be 32, after the three bytes of 狐.
+    assert_eq!((d.start.line, d.start.column), (2, 30));
 }
 
 /// A file from before D140 that still sets `accounts.marker_color` loads:
@@ -209,7 +213,7 @@ fn diagnostics_have_lines_and_character_columns() {
 #[test]
 fn a_removed_marker_colour_is_an_unknown_key() {
     let read = read_jsonc(
-        "{\n  \"accounts.marker_color\": \"teal\",\n  \"accounts.marker_tag\": \"W\"\n}",
+        "{\n  \"accounts.marker_color\": \"teal\",\n  \"accounts.names.tag\": \"W\"\n}",
         FileKind::Account,
     );
     let found: Vec<(&str, Severity)> = read
@@ -219,7 +223,7 @@ fn a_removed_marker_colour_is_an_unknown_key() {
         .collect();
     assert_eq!(found, [("unknown-key", Severity::Warning)]);
     assert_eq!(
-        read.top().and_then(|top| top.get("accounts.marker_tag")),
+        read.top().and_then(|top| top.get("accounts.names.tag")),
         Some(&json!("W"))
     );
 }
@@ -274,7 +278,7 @@ fn new_files_reference_their_schema_relative_to_themselves() {
     // A new file reads clean, and the first edit keeps the reference.
     let edit = SettingEdit {
         section: Section::top(),
-        key: "accounts.marker_tag",
+        key: "accounts.names.tag",
         op: EditOp::Set(json!("W")),
     };
     let jsonc = new_file(SchemaFile::Account, FileFormat::Jsonc);
@@ -300,7 +304,7 @@ fn new_files_reference_their_schema_relative_to_themselves() {
 #[test]
 fn toml_and_yaml_files_go_through_the_same_pipeline_with_positions() {
     let toml =
-        "[accounts]\nmarker_tag = 3\n\n[rooms.\"!r:example.org\"]\naccounts.marker_tag = \"W\"\n";
+        "[accounts.names]\ntag = 3\n\n[rooms.\"!r:example.org\"]\naccounts.names.tag = \"W\"\n";
     let root = kyubi_settings::toml::parse(toml).expect("parses");
     let read = read_root(&root, toml, FileKind::Account);
     let mut found: Vec<(&str, usize, usize)> = read
@@ -309,12 +313,11 @@ fn toml_and_yaml_files_go_through_the_same_pipeline_with_positions() {
         .map(|d| (d.code, d.start.line, d.start.column))
         .collect();
     found.sort_unstable();
-    // `marker_tag = 3` is not a string; the marker tag may not be set in a
+    // `tag = 3` is not a string; the marker tag may not be set in a
     // room. A dotted key is reported at its last segment.
-    assert_eq!(found, [("max-scope", 5, 10), ("type", 2, 14)]);
+    assert_eq!(found, [("max-scope", 5, 16), ("type", 2, 7)]);
 
-    let yaml =
-        "accounts:\n  marker_tag: 3\nrooms:\n  \"!r:example.org\":\n    accounts.marker_tag: W\n";
+    let yaml = "accounts:\n  names:\n    tag: 3\nrooms:\n  \"!r:example.org\":\n    accounts.names.tag: W\n";
     let parsed = kyubi_settings::yaml::parse(yaml).expect("parses");
     let read = read_root(&parsed.root, yaml, FileKind::Account);
     let mut found: Vec<(&str, usize, usize)> = read
@@ -323,5 +326,5 @@ fn toml_and_yaml_files_go_through_the_same_pipeline_with_positions() {
         .map(|d| (d.code, d.start.line, d.start.column))
         .collect();
     found.sort_unstable();
-    assert_eq!(found, [("max-scope", 5, 5), ("type", 2, 15)]);
+    assert_eq!(found, [("max-scope", 6, 5), ("type", 3, 10)]);
 }

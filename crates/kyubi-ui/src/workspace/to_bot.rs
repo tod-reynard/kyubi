@@ -6,7 +6,7 @@
 //!
 //! A command goes through the checks of any message: the actor asks the
 //! core's `send_check` and refuses it in a room that is read-only, and
-//! `composer.confirm_send` asks before it. It goes to the thread its panel
+//! `writing.composer.confirm_send` asks before it. It goes to the thread its panel
 //! shows. It answers no message, so a draft that does is refused. The draft
 //! goes once the command is queued, and stays whatever else happens. The
 //! command of a button that was pressed (`buttons.rs`) goes the same way and

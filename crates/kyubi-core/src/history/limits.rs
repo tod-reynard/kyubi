@@ -38,7 +38,7 @@ pub struct Day {
 pub struct SpaceCut {
     /// The moment; 0 for none.
     pub cut_ms: u64,
-    /// What `search.max_disk` allowed when it was made.
+    /// What `messages.search.max_disk` allowed when it was made.
     pub limit: u64,
 }
 
@@ -383,7 +383,7 @@ pub fn vouching(vouched: bool, answers: bool, woke: bool) -> (becomes: Vouching)
     }
 }
 
-/// Says what an age makes the cut: `days` is what `search.delete_after` allows, or
+/// Says what an age makes the cut: `days` is what `messages.search.delete_after` allows, or
 /// nothing where messages are never deleted for their age.
 ///
 /// HL-1: what was sent that many days ago or earlier is older than the cut, but
@@ -444,7 +444,7 @@ pub fn limit(was_ms: u64, wanted_ms: u64, floor: Floor) -> (limit: Limit)
 }
 
 /// Says where the cut for the space of an account is after a look at it: `was` is
-/// the one on record, `limit` what `search.max_disk` allows now, and `fit` where
+/// the one on record, `limit` what `messages.search.max_disk` allows now, and `fit` where
 /// [`cut_to_fit`] puts it if the account has to give way.
 ///
 /// HL-2: it only ever moves on, until the setting allows more than when it was made;
@@ -558,7 +558,7 @@ pub fn cover_above(cover: Cover, cut_ms: u64) -> (above: Cover)
 
 /// Says to what size an account brings its index down, if it has to: `own` is the
 /// size of its own, `sizes` those of all accounts of the profile, and `limit` what
-/// `search.max_disk` allows, all in bytes.
+/// `messages.search.max_disk` allows, all in bytes.
 ///
 /// HL-5: none has to while they take no more than the limit together. Else there is
 /// one level that none may be above, the highest that keeps to the limit, so the

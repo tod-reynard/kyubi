@@ -4,7 +4,7 @@
 //! without telling its homeserver (D522).
 //!
 //! Part of component 119 of [verification.md](../../../docs/verification.md).
-//! Where `privacy.receipts.send` sends no receipt, the shell keeps on this
+//! Where `privacy.activity.read_receipts` sends no receipt, the shell keeps on this
 //! computer the event the receipt would have named. [`kept_read`] says, over
 //! the events the account's cache holds, whether that event is the latest the
 //! account is known to have read (RR-14), and what is unread after it (RR-15).

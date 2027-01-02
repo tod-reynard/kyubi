@@ -12,7 +12,7 @@
 //!
 //! A relay's address and network are drawn once the user presses them, and
 //! hidden again when the window loses the focus or the page is left. What is
-//! drawn without a press is `privacy.tor_circuit`. None of it is logged, and
+//! drawn without a press is `network.tor.circuit`. None of it is logged, and
 //! neither the snapshot nor the accessibility tree has an address.
 
 use std::collections::HashMap;
@@ -382,7 +382,7 @@ impl Workspace {
         }
     }
 
-    /// What `privacy.tor_circuit` says for account `index`. One that cannot
+    /// What `network.tor.circuit` says for account `index`. One that cannot
     /// be read hides the most.
     fn circuit_setting(&self, index: usize, cx: &App) -> Shown {
         let Some(settings) = cx.try_global::<SettingsGlobal>() else {
@@ -397,8 +397,8 @@ impl Workspace {
             place: Place::Account,
         };
         let stack = settings.0.stack(&scope);
-        let group = stack.and_then(|stack| stack.group::<groups::Privacy>());
-        group.map_or(Shown::Hidden, |privacy| privacy.tor_circuit)
+        let group = stack.and_then(|stack| stack.group::<groups::Tor>());
+        group.map_or(Shown::Hidden, |tor| tor.circuit)
     }
 
     /// Whether the addresses of account `index`'s relays are drawn.

@@ -16,18 +16,20 @@ use gpui::{
 use gpui_base::input::{InlineToken, InlineTokenSpan, Redo, TextareaState};
 use kyubi_core::composer::{DraftEdit, Mention, edit_mentions};
 use kyubi_core::layout::{OpenKind, PanelId};
-use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command};
+use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, AccountState, ActorGone, Command};
 use kyubi_matrix::account::avatars::Face;
 use kyubi_matrix::account::members::{Candidate, MembersCommand, Mentionable};
 use kyubi_matrix::account::mentions::{DraftMention, DraftText, MentionTo};
+use kyubi_matrix::account::room_settings::RoomSettingValues;
 use kyubi_matrix::account::rows::{Keys, RoomKey, RowKey, TimelineRow, UserKey};
 use kyubi_matrix::account::spaces::{JoinedRoom, SpaceRef};
 use kyubi_matrix::account::threads::ThreadKey;
 use kyubi_matrix::storage::AcctId;
 use tokio::sync::oneshot;
 
-use super::super::Workspace;
 use super::super::people::UNNAMED_PERSON;
+use super::super::status_bar::Lead;
+use super::super::{SEND_KEY, Workspace};
 use super::{draft, feed, message_row, workspace};
 use crate::accounts::{self, composer};
 use crate::snapshot::{CompletionSnap, EmojiPickerSnap, ModelSnap};
@@ -890,4 +892,65 @@ fn the_core_and_the_field_edit_mentions_alike(cx: &mut TestAppContext) {
             }
         }
     }
+}
+
+/// D1193: with `ctrl-enter` as the key that sends, `enter` starts a new
+/// line, still takes an entry of an open menu, and `secondary-enter` sends.
+/// The status bar names the key that does, and the button sends.
+#[gpui::test]
+fn enter_starts_a_new_line_where_the_other_key_sends(cx: &mut TestAppContext) {
+    let mut w = Window::whole(cx, false);
+    w.write();
+    let send_key = |w: &mut Window<'_>, key: &str| {
+        w.workspace.update(w.cx, |ws, cx| {
+            let account = ws.accounts.first().expect("the account");
+            let handle = Arc::clone(&account.handle);
+            let values = || RoomSettingValues(vec![(SEND_KEY.to_owned(), Some(key.into()))]);
+            let event = AccountEvent::RoomSettings {
+                room: RoomKey(1),
+                values: values(),
+                in_thread: values(),
+            };
+            let syncing = AccountState::Syncing;
+            ws.features.watch(0, RoomKey(1));
+            ws.features
+                .before_event(0, "acct-test", &handle, syncing, &event, cx);
+            cx.notify();
+        });
+        w.cx.run_until_parked();
+    };
+    let sends = |w: &mut Window<'_>| {
+        let workspace = w.workspace.clone();
+        w.cx.update(|window, cx| {
+            let leads = workspace.read(cx).leads_now(window, cx).into_iter();
+            let mut keys = leads.filter(|(_, lead)| *lead == Lead::Send);
+            keys.next().map(|(keys, _)| keys.to_string())
+        })
+    };
+    assert_eq!(sends(&mut w).as_deref(), Some("enter"));
+
+    send_key(&mut w, "ctrl-enter");
+    w.typed("one");
+    w.keys("enter");
+    w.typed("two");
+    assert_eq!(w.text(), "one\ntwo");
+    assert!(w.asked().sent.is_empty(), "nothing is sent");
+    let named = sends(&mut w).expect("the key that sends");
+    assert_ne!(named, "enter");
+    w.keys("secondary-enter");
+    assert_eq!(w.asked().sent[0].text, "one\ntwo");
+
+    w.typed("@fr");
+    assert!(w.menu().is_some());
+    w.keys("enter");
+    assert_eq!(w.menu(), None, "the entry is taken");
+    assert!(!w.text().contains('\n'), "{:?}", w.text());
+    let panel = w.focused().raw();
+    super::click(w.cx, &format!("{panel}.send"));
+    assert_eq!(w.asked().sent.len(), 2, "the button sends");
+
+    send_key(&mut w, "enter");
+    w.typed("three");
+    w.keys("enter");
+    assert_eq!(w.asked().sent[2].text, "three");
 }

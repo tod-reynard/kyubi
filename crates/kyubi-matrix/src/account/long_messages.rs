@@ -33,17 +33,17 @@ use super::rows::{Keys, RoomKey};
 use super::send_as::{Message, SendChecks, text_as};
 use crate::markdown::{Outgoing, json_len};
 
-/// `composer.long_messages.send_as_file`: whether a long message goes as a
+/// `writing.long_messages.send_as_file`: whether a long message goes as a
 /// file.
-pub const SEND_AS_FILE: &str = "composer.long_messages.send_as_file";
-/// `composer.long_messages.characters`: how many a message may have before it
+pub const SEND_AS_FILE: &str = "writing.long_messages.send_as_file";
+/// `writing.long_messages.characters`: how many a message may have before it
 /// is long.
-pub const CHARACTERS: &str = "composer.long_messages.characters";
-/// `composer.long_messages.lines`: how many a message may have before it is
+pub const CHARACTERS: &str = "writing.long_messages.characters";
+/// `writing.long_messages.lines`: how many a message may have before it is
 /// long.
-pub const LINES: &str = "composer.long_messages.lines";
-/// `composer.long_messages.file_type`: the kind of file.
-pub const FILE_TYPE: &str = "composer.long_messages.file_type";
+pub const LINES: &str = "writing.long_messages.lines";
+/// `writing.long_messages.file_type`: the kind of file.
+pub const FILE_TYPE: &str = "writing.long_messages.file_type";
 
 /// The stem of the file's name, the same for everyone.
 const STEM: &str = "message";
@@ -295,7 +295,7 @@ pub(crate) fn edit_fits(room: &Room, message: &Message) -> bool {
 
 /// Whether one message to several rooms fits into an event of each, which is
 /// asked before the first gets it: `draft` with whom it mentions, as it was
-/// typed and as each room's `composer.markdown` may format it; or a file of
+/// typed and as each room's `writing.composer.markdown` may format it; or a file of
 /// the name `file`, with the text beside it, which mentions nobody. `clear` says that no room of them is encrypted, or may be. The
 /// account's actor measures the same for each room.
 #[must_use]

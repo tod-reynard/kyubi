@@ -19,7 +19,8 @@ use super::theme_editor::actions::{Open, Save, Set};
 use crate::file_watch::Changed;
 use crate::theme::live::{heard, look_again};
 
-const PROFILE: &str = r#"{ "appearance.mode": "dark", "appearance.theme": "mine" }"#;
+const PROFILE: &str =
+    r#"{ "appearance.colours.mode": "dark", "appearance.colours.theme": "mine" }"#;
 const MINE: &str = "themes/mine/theme.toml";
 const READ: &str = "Read your themes again";
 

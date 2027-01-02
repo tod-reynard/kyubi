@@ -11705,6 +11705,21 @@ Backfilled on 2026-12-19 (issue 2).
   took 10 minutes when started again, so nothing is known to be wrong.
 - **Model**: Claude Opus 5.6 in T3 Code.
 
+### 2027-01-02, a test of the wheel presses a section that lies below the window's edge, slip
+
+- **Check**: `a_notch_scrolls_the_settings_as_far_as_a_room`, in
+  `cargo nextest run -p kyubi-ui` on a merge of two features.
+- **Change under test**: D1192's headings in the list of sections,
+  merged with the test of D1310, which pressed "Mouse" there.
+- **What failed**: no entry of that name was drawn: the section's name
+  is `controls.mouse` now, and with the headings above it the entry lies
+  below the edge of a test's window.
+- **Cause**: each side was right by itself. The first repair changed the
+  name alone.
+- **Bug**: none.
+- **Follow-up**: the test presses a section near the top.
+- **Model**: Claude Opus 5.6.
+
 ### 2027-01-01, a desktop test holds the old label of a room, slip
 
 - **Check**: `gui-linux` of `ci-e2e.yml` and `gui-windows` of
@@ -11731,8 +11746,7 @@ Backfilled on 2026-12-19 (issue 2).
   after 161 seconds, as the last of 59 tests.
 - **Cause**: not found. It passed on the next master, run 53161821215.
 - **Bug**: none known.
-- **Follow-up**: none yet. If it comes back, look at what the second
-  room waits for.
+- **Follow-up**: it came back once; see the entry of 2027-01-02.
 - **Model**: Claude Opus 5.6 in T3 Code.
 
 ### 2027-01-01, "Show in network map" in the menus and the palette, slip
@@ -12163,6 +12177,41 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the dot's line is a `MARK`.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
+### 2027-01-02, `a_space_invitation_shares_the_history_of_its_rooms` timed out again, bug
+
+- **Check**: `e2e` of `ci-e2e.yml`, run 53214086035, on master, as in
+  run 53005966453. Seven other runs since 2026-12-31 passed, the newest
+  master's (53221689634) among them.
+- **Change under test**: none that touches the sharing of history.
+- **What failed**: "timed out waiting for the second room to be read",
+  after 162 seconds.
+- **Cause**: not proved, since CI keeps no log of the accounts. More
+  than 200 repeats in a cloud thread passed, with delays of the network
+  and inside the task, under load and beside the rest of the tier. What
+  gives exactly this failure is one broken connection while the file
+  with the second room's keys is fetched, which was not tried again.
+- **Bug**: B1498.
+- **Follow-up**: the file is fetched again, and the test passes with
+  that connection cut. A step of `e2ee.rs` that times out now says how
+  many rows the open rooms show, how many are locked, and where their
+  offers stand. If it comes back, that tells a failed fetch from a
+  message that never came to the timeline.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, `a_space_invitation_shares_the_history_of_its_rooms` waits for a message that was sent, wrong check
+
+- **Check**: the same test in a cloud thread, through a proxy that holds
+  each piece back for up to half a second: 10 of 16 rounds.
+- **Change under test**: none.
+- **What failed**: "timed out waiting for the message to be sent".
+- **Cause**: the helper waited for `SendState::Sent`. Where a sync
+  brings the message before the send is answered, its row goes from
+  `Sending` to `Remote` and never is `Sent`.
+- **Bug**: none.
+- **Follow-up**: the four places that wait for a sent message in
+  `e2ee.rs` and `e2ee_mock.rs` take either. 12 of 12 rounds passed.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
 ### 2027-01-01, the first rule for a room's number was one short in a random world, slip
 
 - **Check**: `every_number_agrees_with_the_inbox`, a new property test
@@ -12283,3 +12332,19 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: both jobs check out the commit that the packages were
   made of, as the job that makes them does.
 - **Model**: Claude Opus 5.6.
+
+### 2027-01-02, tests that compiled on Linux alone, test defect
+
+- **Check**: every Windows job that compiles tests in `ci-windows.yml`,
+  run 53229419047, which runs after a landing.
+- **Change under test**: the move to matrix-sdk 0.21 and what landed
+  with it.
+- **What failed**: `row.get(0)` in `kyubi-matrix`'s
+  `tests/databases.rs`, "type annotations needed" (E0283).
+- **Cause**: the row's type was left to be found from a `Vec<u8>` that
+  it is collected into. On Windows `encode_unicode` is among the
+  dependencies, which gives that vector two more types to be collected
+  from.
+- **Bug**: none; no code of the app.
+- **Follow-up**: the type is named.
+- **Model**: not known for the test.

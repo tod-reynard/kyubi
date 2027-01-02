@@ -2,7 +2,7 @@
 
 Status: **partly adopted** (researched 2026-12-09, updated 2026-12-23).
 The default table became the `kyubi` preset, as a third value of
-`keymap.preset`, on 2026-12-17
+`controls.keyboard.preset`, on 2026-12-17
 ([D101](../architecture.md#decision-records), which supersedes D28;
 [The kyubi preset](../ui-and-keyboard.md#the-kyubi-preset) has what is
 built). Its chords were replaced on 2026-12-20 by
@@ -19,15 +19,15 @@ files. The Vim mode was adopted the same day
 ([D560 to D563](../architecture.md#decision-records);
 [Vim keys](../ui-and-keyboard.md#vim-keys) is the design), with
 `keymap.modal` and `keymap.modal_scope` as proposed here and these
-differences: `keymap.preset` keeps its name and loses `vim-like`,
-`enter` in Insert does what `composer.send_key` says, the engine is
-`kyubi_core::vim` with properties of its own in place of
-`kyubi-core::modal` and `MD-1` to `MD-5`, and registers belong to an
-account. Since 2026-12-26 Vim is a preset and the two modal settings are
-gone ([D566](../architecture.md#decision-records)), which decides
-against option B below. The rest is **proposed** and no code depends on
-it: scoped bindings, rebinding from the palette, other programs' keymaps
-and the Helix mode. Tracked in
+differences: `controls.keyboard.preset` keeps its name and loses
+`vim-like`, `enter` in Insert does what `writing.composer.send_key`
+says, the engine is `kyubi_core::vim` with properties of its own in
+place of `kyubi-core::modal` and `MD-1` to `MD-5`, and registers belong
+to an account. Since 2026-12-26 Vim is a preset and the two modal
+settings are gone ([D566](../architecture.md#decision-records)), which
+decides against option B below. The rest is **proposed** and no code
+depends on it: scoped bindings, rebinding from the palette, other
+programs' keymaps and the Helix mode. Tracked in
 [TODO.md](../../TODO.md#planned-features-and-exploratory-plans).
 
 ## Current state vs intent (answering "what are presets?")
@@ -74,7 +74,7 @@ etc.) from mutually exclusive **Modal Editing** toggles (`vim_mode` XOR
 
 | Model | Settings shape | Strengths | Drawbacks |
 |---|---|---|---|
-| **Option A — Single flat preset** | `keymap.preset = "kyubi" \| "vim" \| "helix" \| "vscode" \| "emacs" \| "tmux" \| "chat" \| "none"` | One dropdown; zero interaction questions between layers | Forces false choices: you cannot pair VS Code chords with a Vim composer, tmux splits with a Helix composer, or Kyubi timeline shortcuts with Vim editing without maintaining `N × 3` presets |
+| **Option A — Single flat preset** | `controls.keyboard.preset = "kyubi" \| "vim" \| "helix" \| "vscode" \| "emacs" \| "tmux" \| "chat" \| "none"` | One dropdown; zero interaction questions between layers | Forces false choices: you cannot pair VS Code chords with a Vim composer, tmux splits with a Helix composer, or Kyubi timeline shortcuts with Vim editing without maintaining `N × 3` presets |
 | **Option B — Orthogonal split (recommended)** | `keymap.base` + `keymap.modal` (`"none" \| "vim" \| "helix"`) + optional `keymap.modal_scope` | Composes cleanly with zero preset explosion; mirrors Zed's proven mental model; a single `keymap.modal` enum prevents invalid `vim + helix` states in TOML | Needs a clear, documented precedence rule where `modal` overrides conflicting keys in `base` |
 
 ### Recommended settings shape
@@ -420,7 +420,7 @@ without pressing `escape` first. Flagged as Candidate Question 2 below.
   shared reason/confirmation dialog.
 - **Configurable quick reactions:** `l`, `h`, `d` bind to
   `timeline::QuickReact { slot: 1..3 }` (driven by
-  `timeline.quick_reactions = ["👍", "❤️", "👎"]`, settable per account
+  `messages.reactions.quick = ["👍", "❤️", "👎"]`, settable per account
   or per room) or directly to `timeline::React { key = "..." }`.
 
 ## Modal editing modes (`keymap.modal = "vim"` and `"helix"`)
@@ -624,7 +624,7 @@ and multi-caret commands that do not map to chat.
 Not yet assigned `Q`-numbers in
 [open-questions.md](../open-questions.md):
 
-1. Confirm replacing single `keymap.preset` with orthogonal
+1. Confirm replacing single `controls.keyboard.preset` with orthogonal
    `keymap.base` (default `"kyubi"`, superseding D28) plus
    `keymap.modal` (`"none"`, `"vim"` or `"helix"`, default `"none"`) and
    `keymap.modal_scope` (`"everywhere"` or `"composer_only"`).
@@ -640,7 +640,8 @@ Not yet assigned `Q`-numbers in
    Composer Insert mode insert a newline (sending via Normal-mode
    `enter` or `secondary-enter`), or send immediately unless shifted?
    *Settled for Vim on 2026-12-23 (D561, proposed):* it does what
-   `composer.send_key` says, and Normal-mode `enter` always sends.
+   `writing.composer.send_key` says, and Normal-mode `enter` always
+   sends.
 5. Should `l` / `h` / `d` quick-react immediately on keypress, or show a
    subtle toast with undo (pooled messages still confirm under D46)?
 6. Should standalone `<config>/keymap.toml` stay supported alongside

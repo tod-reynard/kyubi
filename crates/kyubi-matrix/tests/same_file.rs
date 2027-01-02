@@ -55,7 +55,7 @@ struct Says {
 
 fn settings(says: &Arc<Mutex<Says>>) -> RoomSettingsLookups {
     let known: HashMap<&str, Value> = HashMap::from([
-        ("composer.confirm_send", json!("never")),
+        ("writing.composer.confirm_send", json!("never")),
         (READ_ONLY, json!(false)),
         (KEEP_OUT, json!(false)),
         (attachments::STRIP, json!(true)),

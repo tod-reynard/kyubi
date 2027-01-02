@@ -254,7 +254,7 @@ fn vacuum_modes(files: &[PathBuf], key: &StoreKey, sql: &str) -> Vec<u8> {
         let connection = Connection::open(file).expect("the database opens");
         connection.execute_batch(sql).expect("it runs");
         connection
-            .query_row("PRAGMA auto_vacuum", (), |row| row.get(0))
+            .query_row("PRAGMA auto_vacuum", (), |row| row.get::<_, u8>(0))
             .expect("the mode is read")
     };
     files.iter().map(mode).collect()

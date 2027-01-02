@@ -764,7 +764,7 @@ pub enum Command {
         key: String,
     },
     /// Move a space to a place on the space rail (D940), as the core
-    /// arranges it. With `navigator.share_space_order` on, the order of
+    /// arranges it. With `interface.navigator.share_space_order` on, the order of
     /// top-level spaces goes to the account's homeserver too. A place or a
     /// space that is not on the rail changes nothing.
     ArrangeSpace {
@@ -1168,14 +1168,14 @@ pub struct Options {
     /// The key pool the account takes part in (D46); none for an account
     /// outside any pool.
     pub pool: Option<KeyPool>,
-    /// The `encryption.receive_from` the account's client was built with.
+    /// The `security.encryption.receive_from` the account's client was built with.
     pub receive_from: ReceiveFrom,
-    /// The `encryption.backup_download` the account's client was built with:
+    /// The `security.encryption.backup_download` the account's client was built with:
     /// whether the account fetches single keys from its backup (KS-42).
     /// Only an account in a key pool does, since the pool's seat is what
     /// sees its rows; the account manager gives every account one.
     pub backup_download: BackupDownload,
-    /// The `encryption.send_to` the account's client was built with, which
+    /// The `security.encryption.send_to` the account's client was built with, which
     /// the person panel tells each device's answer by.
     pub send_to: super::SendTo,
     /// Where room-scope settings lookups go (D54); none, and watched rooms
@@ -1539,7 +1539,7 @@ pub enum AccountEvent {
         /// Its room.
         room: RoomKey,
     },
-    /// The account was not started: `network.require_tor` is on and its
+    /// The account was not started: `network.tor.required` is on and its
     /// network policy does not use Tor (NP-4). Its state becomes `Stopped`
     /// next.
     TorRequired,
@@ -1750,11 +1750,11 @@ pub enum SendError {
     /// has been since; nothing was redacted.
     #[error("it has been sent meanwhile, so deleting it asks again")]
     SentMeanwhile,
-    /// `composer.markdown` is not what it was when the edit began, so its
+    /// `writing.composer.markdown` is not what it was when the edit began, so its
     /// text would go out in a form it was not written for; nothing was sent.
-    #[error("composer.markdown has changed since the edit began: cancel it and edit again")]
+    #[error("writing.composer.markdown has changed since the edit began: cancel it and edit again")]
     MarkdownChanged,
-    /// `composer.confirm_send` asks the user to confirm the send, in a
+    /// `writing.composer.confirm_send` asks the user to confirm the send, in a
     /// dialog that names the account, and the command carried no
     /// confirmation for its own account.
     #[error("the send needs a confirmation that names the account")]
@@ -1762,12 +1762,12 @@ pub enum SendError {
     /// The send-as check refused the command.
     #[error("the send-as check refused the send: {0}")]
     Refused(SendRefusal),
-    /// `composer.confirm_send` could not be read for the room; nothing
+    /// `writing.composer.confirm_send` could not be read for the room; nothing
     /// was sent.
-    #[error("composer.confirm_send could not be read")]
+    #[error("writing.composer.confirm_send could not be read")]
     SettingUnread,
-    /// `composer.markdown` could not be read for the room; nothing was sent.
-    #[error("composer.markdown could not be read")]
+    /// `writing.composer.markdown` could not be read for the room; nothing was sent.
+    #[error("writing.composer.markdown could not be read")]
     MarkdownUnread,
     /// The message hides text and is too long to go out formatted; nothing
     /// was sent.
@@ -7379,7 +7379,7 @@ impl Actor {
         let _sent = self.events.send(AccountEvent::ReactionUses(uses));
     }
 
-    /// `timeline.most_used_reactions` for a room or a thread of it, or for the
+    /// `messages.reactions.most_used` for a room or a thread of it, or for the
     /// account as a whole; the registered default for an actor started without
     /// settings, and `None` where it cannot be read.
     async fn most_used_setting(&self, place: Option<(RoomKey, LookupFor)>) -> Option<usize> {

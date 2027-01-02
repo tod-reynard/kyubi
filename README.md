@@ -86,12 +86,12 @@ change.
   `kyubi-ui` reconciles GPUI entities from it.
 - **Full keyboard control.** A default keymap of single chords, a
   `standard` preset with the keys of a browser and a `vim` preset with a
-  modal composer beside it (`keymap.preset`), fuzzy-ranked command
-  palette (`:`), `which-key` overlay for pending key sequences, and hint
-  mode (`secondary-j`, which is `ctrl-j`, or `cmd-j` on macOS).
+  modal composer beside it (`controls.keyboard.preset`), fuzzy-ranked
+  command palette (`:`), `which-key` overlay for pending key sequences,
+  and hint mode (`secondary-j`, which is `ctrl-j`, or `cmd-j` on macOS).
 - **Themes.** Built-in light and dark themes that follow the operating
-  system's appearance or the `appearance.mode` setting, with their own
-  bundled typefaces and contrast checked by the verified core.
+  system's appearance or the `appearance.colours.mode` setting, with
+  their own bundled typefaces and contrast checked by the verified core.
 - **Accessibility.** AccessKit roles, labels, `accessibility_id`s, and a
   live-region announcer for screen readers, checked out of process in CI
   against AT-SPI and tested on Windows with UIA and NVDA.
