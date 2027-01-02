@@ -12245,3 +12245,19 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: the test presses the theme by its name.
 - **Model**: Claude Opus 5.6.
+
+### 2027-01-02, tests that compiled on Linux alone, test defect
+
+- **Check**: every Windows job that compiles tests in `ci-windows.yml`,
+  run 53229419047, which runs after a landing.
+- **Change under test**: the move to matrix-sdk 0.21 and what landed
+  with it.
+- **What failed**: `row.get(0)` in `kyubi-matrix`'s
+  `tests/databases.rs`, "type annotations needed" (E0283).
+- **Cause**: the row's type was left to be found from a `Vec<u8>` that
+  it is collected into. On Windows `encode_unicode` is among the
+  dependencies, which gives that vector two more types to be collected
+  from.
+- **Bug**: none; no code of the app.
+- **Follow-up**: the type is named.
+- **Model**: not known for the test.
