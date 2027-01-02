@@ -57,7 +57,7 @@ use kyubi_matrix::account::pins::{PinCommand, PinError, PinOutcome};
 use kyubi_matrix::account::read_only::HeldBack;
 use kyubi_matrix::account::removal::KeyLossFacts;
 use kyubi_matrix::account::reporting::{ReportCommand, ReportError, ReportOutcome, Subject};
-use kyubi_matrix::account::room_settings::RoomSettingsLookups;
+use kyubi_matrix::account::room_settings::{RoomRequest, RoomSettingsLookups, RoomsOwn};
 use kyubi_matrix::account::rows::{
     RoomEntry, RoomKey, RowContent, RowKey, RowPool, SendFailure, SendState, TimelineRow,
 };
@@ -752,13 +752,27 @@ impl Kept {
         let (lookups, mut asked) = RoomSettingsLookups::channel();
         tokio::spawn(async move {
             while let Some(request) = asked.recv().await {
-                let Some(lookup) = request.into_lookup() else {
-                    continue;
+                let kept = self.0.lock().expect("no holder panics").clone();
+                let lookup = match request {
+                    RoomRequest::Lookup(lookup) => lookup,
+                    RoomRequest::Rooms(lookup)
+                        if lookup.key == "security.encryption.backup_upload" =>
+                    {
+                        let own = |(room, _): &(OwnedRoomId, _)| {
+                            Some(RoomsOwn {
+                                value: json!(!kept.contains(room)),
+                                own: kept.contains(room),
+                                locked: false,
+                                certain: false,
+                            })
+                        };
+                        let answer = lookup.rooms.iter().map(own).collect();
+                        let _answered = lookup.reply.send(answer);
+                        continue;
+                    }
+                    _ => continue,
                 };
-                let goes = {
-                    let kept = self.0.lock().expect("no holder panics");
-                    lookup.room_id.is_none_or(|room| !kept.contains(&room))
-                };
+                let goes = lookup.room_id.is_none_or(|room| !kept.contains(&room));
                 let value = |key: &String| match key.as_str() {
                     "security.encryption.backup_upload" => Some(json!(goes)),
                     "writing.composer.confirm_send" => Some(json!("never")),
