@@ -13660,3 +13660,16 @@ Backfilled on 2026-12-19 (issue 2).
   and for no fixed time. It passed with nine pairs of delays up to 2.5
   s. The repair of 2026-12-27 of this test had left the fixed wait in.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, the pinned list of log events, right check, own change
+
+- **Check**: `declared_events_match_the_pinned_list` of `kyubi-matrix`,
+  in the full run before the landing, in the cloud container.
+- **Change under test**: the second check on encryption trust (D1414 to
+  D1417).
+- **What failed**: four new events were declared and not in the list.
+- **Cause**: while the change was written only its own tests were run.
+- **Bug**: none.
+- **Follow-up**: the list has them, with names and types as declared: a
+  kind, a reason and a number, and no value of an account.
+- **Model**: Claude Opus 5.6 in Claude Code.
