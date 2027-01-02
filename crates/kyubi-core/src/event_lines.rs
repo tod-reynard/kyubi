@@ -44,7 +44,8 @@ pub closed spec fn spec_coloured(setting: Colours, pointed: bool, chosen: bool) 
 
 /// Says whether the names in a line of a change have their identity colours.
 /// `pointed`: the pointer is on the line. `chosen`: the selection rests on it and is
-/// shown. Where identity colours are off for names, they have none whatever this says.
+/// shown. Each element has its own switch for identity colours (D116), which the shell
+/// asks as for every other name: one that is off has none whatever this says.
 ///
 /// - EL-1: `always` and `never` hold whatever is on the line; `at_hand` while the
 ///   pointer or the selection is, one as good as the other.
@@ -84,8 +85,8 @@ pub struct SpaceLink {
     /// Whether the space is the room's main one (`canonical` of an `m.space.parent`;
     /// `false` for an `m.space.child`).
     pub main: bool,
-    /// A number for its place in the order: equal for equal `order` texts, and for
-    /// none. Only equality counts.
+    /// A number for its place in the order: equal exactly for equal `order` texts, with
+    /// one for none that no text has. Only equality counts.
     pub order: u64,
 }
 
@@ -151,7 +152,8 @@ pub closed spec fn spec_link_deed(before: Option<SpaceLink>, after: SpaceLink) -
 ///
 /// - EL-2: where no link stands now, one was removed, or there was none before either.
 /// - EL-3: a link was added exactly where one stands now and none is known to have
-///   stood before. So one that is sent again is never told as added.
+///   stood before. So one that is sent again is not told as added, unless the
+///   homeserver left out what it was.
 /// - EL-4: of a link that stood and stands, the first of these that differs is told:
 ///   recommended, the main one, its place in the order. Where none does, it changed.
 /// - EL-5: where it is not known what was there, nothing is said of that.

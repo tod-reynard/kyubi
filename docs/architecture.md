@@ -23073,3 +23073,81 @@ from the moment somebody reads it, which moves every message below.
 
 Reason: the owner's request. Who has read a message has read it to its
 end.
+
+### D1406. A change of the room names whom, which room and what it concerns (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2027-01-02 that the lines of changes (D1030) say what
+they are about, such as the space a room was added to, with identity
+colours and with everything they name open to a click. It adds to D1030
+and D1031 and supersedes nothing in them.
+
+- **A line says what the event says.** Which room came into the space
+  and which space the room came into, and whether it was added, removed,
+  recommended, made the main one or put elsewhere in the order; who can
+  join, with the rooms whose members may; which addresses, servers and
+  pinned messages came and went; the new room of an upgrade and the
+  former one; whom a ban list names, and why; whose roles changed, the
+  first two by name. Where the line has no place for all, it counts and
+  the difference has the rest.
+- **Names are this account's.** A room or a space is called what the
+  panel's own account calls it: one it is in, is invited to, or has been
+  put out of, or one whose preview was opened since Kyubi started. Of
+  any other the line says "an unknown room" or "an unknown space", and
+  the tooltip has its ID. No other account of the user is asked, and the
+  line never says that another one knows the room (D46, D134).
+- **Drawing asks no server.** Neither a name, a picture nor the colour
+  of somebody is fetched because a line is on the screen or the pointer
+  is on it: a homeserver would learn what is read.
+- **It does not claim more than it knows.** Where the homeserver did not
+  send what was there before, a link that stands now is said to be put
+  there, and nothing is said of what it was.
+
+Reason: the owner's request. "Put the room in a space" leaves out the
+one thing the reader wants to know.
+
+### D1407. Names in a change take their colours when the line is at hand (accepted; the choices listed as proposed are proposed)
+
+2027-01-02. `timeline.change_colours` says when the people, rooms and
+spaces a change names have their identity colours (D116): `always`;
+`at_hand`, the default, while the pointer is on the line or the
+selection rests on it; `never`. The words around them stay muted in any
+case. Whether people, rooms and spaces have identity colours at all
+stays for the appearance settings of each to say.
+
+- **Nothing moves** when the colours come or go.
+- **The difference of a change that is open** follows the setting too.
+- **It can be set for a profile**, as the other identity colours can.
+
+Reason: the owner wants the colours and does not want changes to draw
+the eye away from messages. The keys' selection counts as the pointer
+does (D200).
+
+### D1408. What a change names opens its own view, and a room elsewhere can be joined from there (accepted; the choices listed as proposed are proposed)
+
+2027-01-02. The people, messages, rooms and spaces that a change names
+are links of its row, and every way that a message's link has works on
+them: a click, `o` for the first, `g k` for the card that lists them,
+the hints, and the row's menu. What is opened depends on what is named
+and on how the account stands to it:
+
+- **A person** opens the view of them that a sender's name opens (D440,
+  D714).
+- **A pinned message** is gone to, as a link to a message is.
+- **A room or a space the account is in** opens its information beside
+  the panel, and there stands a button to go to it.
+- **One it is invited to or asks to join** opens its own page, where the
+  invitation is answered or the request taken back.
+- **Any other** opens its preview (D730): what the homeserver says of
+  it, whether anyone can read it, and the button that the room allows,
+  to join or to ask to join. Only this press asks a server about the
+  room, and only that button joins it.
+
+A server, an address, a pattern and a room on a ban list are named and
+open nothing (**proposed**): a ban list names rooms to keep away from
+them. A press anywhere else on the line opens its difference, as before.
+
+Which of them is opened is the core's to say (`kyubi_core::event_lines`,
+[verification.md §236](verification.md#236-what-a-change-names)).
+
+Reason: the owner's request. Nobody should have to copy an ID to see
+which space a room was put into.
