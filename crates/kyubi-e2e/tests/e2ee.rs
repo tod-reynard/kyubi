@@ -423,8 +423,26 @@ impl Account {
     async fn until_within(&mut self, what: &str, within: Duration, done: impl Fn(&Self) -> bool) {
         assert!(
             self.reaches(within, done).await,
-            "timed out waiting for {what}"
+            "timed out waiting for {what}; the open rooms show {}",
+            self.outline()
         );
+    }
+
+    /// What the open rooms show, in counts and without a name: the messages,
+    /// the rows without a key and the others, and where each offer of older
+    /// messages stands.
+    fn outline(&self) -> String {
+        let rooms = self.rows.iter().map(|(room, rows)| {
+            let count =
+                |of: fn(&RowContent) -> bool| rows.iter().filter(|r| of(&r.content)).count();
+            let messages = count(|c| matches!(c, RowContent::Message { .. }));
+            let locked = count(|c| matches!(c, RowContent::Undecryptable));
+            let others = rows.len() - messages - locked;
+            let offers = self.offers.get(room).into_iter().flatten();
+            let offers: Vec<_> = offers.map(|offer| offer.phase).collect();
+            format!("{messages} messages, {locked} locked, {others} others, offers {offers:?}")
+        });
+        rooms.collect::<Vec<_>>().join("; ")
     }
 
     /// Applies events until `done` holds or `within` passes, and tells
@@ -540,7 +558,7 @@ impl Account {
         self.until("the message to be sent", |a| {
             a.rows.get(&room).is_some_and(|rows| {
                 rows.iter().any(|r| {
-                    r.send_state == SendState::Sent
+                    matches!(r.send_state, SendState::Sent | SendState::Remote)
                         && matches!(&r.content, RowContent::Message { body: b, .. } if b == body)
                 })
             })
@@ -3582,7 +3600,7 @@ async fn key_pool_decrypts_for_another_account_of_the_profile() {
     second
         .until("the reply sent", |s| {
             s.row_of(at_b, &reply)
-                .is_some_and(|r| r.send_state == SendState::Sent)
+                .is_some_and(|r| matches!(r.send_state, SendState::Sent | SendState::Remote))
         })
         .await;
 
@@ -3924,7 +3942,7 @@ async fn key_pool_decrypts_a_thread_for_another_account() {
     first
         .until("A's reply sent in its thread", |s| {
             s.threads.values().flatten().any(|r| {
-                r.send_state == SendState::Sent
+                matches!(r.send_state, SendState::Sent | SendState::Remote)
                     && matches!(&r.content, RowContent::Message { body, .. } if *body == reply)
             })
         })
