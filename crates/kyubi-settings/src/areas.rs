@@ -85,6 +85,7 @@ pub const AREAS: &[Area] = &[
             section("panels", "Panels"),
             section("status_bar", "Status bar"),
             section("network_map", "Network map"),
+            section("tasks", "Tasks"),
         ],
     },
     Area {
