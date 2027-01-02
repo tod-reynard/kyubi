@@ -90,7 +90,7 @@ mod tests {
                 "\u{1f98a} ask @mika:example.org in #garden:example.org, see \
                  https://example.org/#/@sora:example.org or \
                  (matrix:r/garden:example.org?action=join). Try \
-                 kyubi://settings/appearance.theme."
+                 kyubi://settings/appearance.colours.theme."
             ),
             led(&[
                 ("@mika:example.org", "https://matrix.to/#/@mika:example.org"),
@@ -107,8 +107,8 @@ mod tests {
                     "matrix:r/garden:example.org?action=join"
                 ),
                 (
-                    "kyubi://settings/appearance.theme",
-                    "kyubi://settings/appearance.theme"
+                    "kyubi://settings/appearance.colours.theme",
+                    "kyubi://settings/appearance.colours.theme"
                 ),
             ])
         );
@@ -133,7 +133,7 @@ mod tests {
             "@mika:example.org:99999",
             "kyubi: a client",
             "kyubi://settings",
-            "kyubi:settings/appearance.theme",
+            "kyubi:settings/appearance.colours.theme",
             "",
         ] {
             assert_eq!(links(text), Vec::new(), "{text}");

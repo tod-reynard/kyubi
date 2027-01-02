@@ -2246,8 +2246,8 @@ fn a_login_goes_into_the_windows_profile(cx: &mut TestAppContext) {
     };
     let unresolved = said(Some("unresolved")).expect("the login failed");
     let default = said(None).expect("the login failed");
-    assert!(unresolved.contains("require_tor"), "{unresolved}");
-    assert!(!default.contains("require_tor"), "{default}");
+    assert!(unresolved.contains("network.tor.required"), "{unresolved}");
+    assert!(!default.contains("network.tor.required"), "{default}");
     assert!(default.contains("Login failed"), "{default}");
 }
 
@@ -2621,11 +2621,11 @@ fn a_window_reads_its_own_profiles_settings(cx: &mut TestAppContext) {
 
     let config = Config::new(&[(
         "work",
-        r#"{ "appearance.mode": "dark", "appearance.identity_colours.avatars": false }"#,
+        r#"{ "appearance.colours.mode": "dark", "appearance.identity_colours.avatars": false }"#,
     )]);
     config.write(
         "settings.jsonc",
-        r#"{ "appearance.mode": "light", "appearance.identity_colours.tab_name": false }"#,
+        r#"{ "appearance.colours.mode": "light", "appearance.identity_colours.tab_name": false }"#,
     );
     let (stage, cx) = staged(cx, &config, None);
     let read = |cx: &mut VisualTestContext| {

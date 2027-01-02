@@ -90,7 +90,7 @@ fn the_os_checks_revocation_only_with_the_cores_permit() {
     }
 }
 
-/// Under `network.direct.ipv4_only` the operating system fetches nothing by
+/// Under `network.connections.ipv4_only` the operating system fetches nothing by
 /// itself, whose requests kyubi could not keep off IPv6: no policy has the
 /// permit, and the client takes the bundled roots (Q386, EG-29). A permit
 /// from before the setting was turned on fits no client made after it.

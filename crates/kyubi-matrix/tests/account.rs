@@ -118,7 +118,7 @@ async fn build_client_admits_a_harness_homeserver() {
     assert!(format!("{fetcher:?}").starts_with("AuthenticatedMedia"));
 }
 
-/// `encryption.receive_from` (accounts-and-crypto.md, MSC4153): the value a
+/// `security.encryption.receive_from` (accounts-and-crypto.md, MSC4153): the value a
 /// `ClientSpec` carries is the trust requirement of the built client's
 /// decryption settings, `cross-signed` as `CrossSigned` and so on.
 #[tokio::test]
@@ -155,7 +155,7 @@ async fn build_client_takes_the_specs_receive_from() {
     }
 }
 
-/// `encryption.send_to` (accounts-and-crypto.md, MSC4153; D135): each value
+/// `security.encryption.send_to` (accounts-and-crypto.md, MSC4153; D135): each value
 /// maps to its SDK recipient strategy, `cross-signed-devices`, the default,
 /// to `IdentityBasedStrategy`. The built client keeps the strategy in its
 /// base client, which matrix-sdk 0.20.0 does not expose, so the mapping
@@ -229,7 +229,7 @@ async fn build_client_refuses_a_tor_external_url_without_a_port() {
     assert!(requests.is_empty(), "nothing reached the server");
 }
 
-/// NP-4: with `network.require_tor` on, a `direct` and a `proxy` account are
+/// NP-4: with `network.tor.required` on, a `direct` and a `proxy` account are
 /// refused before any request leaves, at onboarding as later. A `tor` and a
 /// `tor-external` account are admitted, as far as asking for the lease and
 /// the SOCKS slots this test gives them none of.

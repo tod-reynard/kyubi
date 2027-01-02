@@ -282,7 +282,7 @@ fn one_account_shows_it_for_all(cx: &mut TestAppContext) {
         let edit = Edit {
             target: Target::Account(acct.clone()),
             condition: None,
-            key: "notifications.when_on_screen".to_owned(),
+            key: "notifications.messages.when_on_screen".to_owned(),
             op: EditOp::Set(true.into()),
         };
         let store = &mut cx.global_mut::<SettingsGlobal>().0;

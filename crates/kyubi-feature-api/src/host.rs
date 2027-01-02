@@ -49,7 +49,7 @@ pub enum HostRequest {
     /// As [`Self::NextUnreadThread`], backwards (`threads::PrevUnread`).
     PrevUnreadThread,
     /// Open the thread selected in the threads at a timeline's side where
-    /// `threads.open_in` does not say: in a tab for a split, or in a split
+    /// `messages.threads.open_in` does not say: in a tab for a split, or in a split
     /// for a tab (`threads::OpenOther`).
     OpenThreadElsewhere,
     /// Open the room's thread list in a panel of its own
@@ -189,7 +189,7 @@ pub enum HostError {
     SendWaits,
 }
 
-/// A module's send that `composer.confirm_send` asks the user about
+/// A module's send that `writing.composer.confirm_send` asks the user about
 /// (the actor answered `SendError::ConfirmSend`). The host keeps it in
 /// the panel the action ran in, behind the confirmation dialog that names
 /// the panel's account (`send_as::Confirm`, `send_as::Cancel`), as it keeps

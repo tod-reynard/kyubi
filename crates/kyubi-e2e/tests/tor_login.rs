@@ -203,7 +203,7 @@ async fn until(started: &mut Started, wanted: AccountState) {
     .unwrap_or_else(|_elapsed| unreachable!("no {wanted:?} within {STEP:?}"));
 }
 
-/// The whole life of a `tor` account, though `network.require_tor` is on.
+/// The whole life of a `tor` account, though `network.tor.required` is on.
 /// Every connection goes to the helper's port by the homeserver's name; the
 /// login's and the account's take different circuits.
 #[tokio::test(flavor = "multi_thread")]

@@ -787,7 +787,7 @@ expression: schema
                 "default": null
               },
               "sort": {
-                "description": "The order of the rooms: `recent`, `name` or `space-order`, the\n`navigator.sort` of the browsed account (protocol 36) or of the\nspace shown (protocol 50).",
+                "description": "The order of the rooms: `recent`, `name` or `space-order`, the\n`interface.navigator.sort` of the browsed account (protocol 36) or of the\nspace shown (protocol 50).",
                 "type": [
                   "string",
                   "null"
@@ -800,7 +800,7 @@ expression: schema
                 "default": false
               },
               "rows": {
-                "description": "`compact` or `preview`, the browsed account's `navigator.rows`\n(protocol 36).",
+                "description": "`compact` or `preview`, the browsed account's `interface.navigator.rows`\n(protocol 36).",
                 "type": [
                   "string",
                   "null"
@@ -1081,7 +1081,7 @@ expression: schema
                 ]
               },
               "send_as": {
-                "description": "The confirmation `composer.confirm_send` asks for, while a send\nwaits for it.",
+                "description": "The confirmation `writing.composer.confirm_send` asks for, while a send\nwaits for it.",
                 "anyOf": [
                   {
                     "$ref": "#/$defs/SendAsSnapshot"
@@ -1359,6 +1359,14 @@ expression: schema
                   }
                 ],
                 "default": null
+              },
+              "folded": {
+                "description": "The areas folded in the list of sections, by name (protocol 91).",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "default": []
               },
               "rows": {
                 "description": "The settings the search lists, in the editor's order.",
@@ -1656,7 +1664,7 @@ expression: schema
                 "default": null
               },
               "send_as": {
-                "description": "The confirmation `composer.confirm_send` asks for, while a reply\nwaits for it.",
+                "description": "The confirmation `writing.composer.confirm_send` asks for, while a reply\nwaits for it.",
                 "anyOf": [
                   {
                     "$ref": "#/$defs/SendAsSnapshot"
@@ -2082,7 +2090,7 @@ expression: schema
                 ]
               },
               "asks_depth": {
-                "description": "Where the view asks how far back to fetch old messages, what is\npicked, as the setting `search.history` has it.",
+                "description": "Where the view asks how far back to fetch old messages, what is\npicked, as the setting `messages.search.history` has it.",
                 "type": [
                   "string",
                   "null"
@@ -3577,7 +3585,7 @@ expression: schema
                 "type": "boolean"
               },
               "session_filter": {
-                "description": "Whether `log.filter` is set for this session.",
+                "description": "Whether `advanced.logs.filter` is set for this session.",
                 "type": "boolean"
               },
               "editing_session_filter": {
@@ -3901,7 +3909,7 @@ expression: schema
             "default": false
           },
           "level": {
-            "description": "How much the room notifies, as `notifications.level` names it; none\nfor a space, and before the account has said (protocol 63, D500).",
+            "description": "How much the room notifies, as `notifications.messages.level` names it; none\nfor a space, and before the account has said (protocol 63, D500).",
             "type": [
               "string",
               "null"
@@ -4574,7 +4582,7 @@ expression: schema
         ]
       },
       "SendAsSnapshot": {
-        "description": "The confirmation `composer.confirm_send` asks for before a send.",
+        "description": "The confirmation `writing.composer.confirm_send` asks for before a send.",
         "type": "object",
         "properties": {
           "send": {
@@ -5168,7 +5176,7 @@ expression: schema
         "type": "object",
         "properties": {
           "key": {
-            "description": "The setting's key, such as `composer.send_key`.",
+            "description": "The setting's key, such as `writing.composer.send_key`.",
             "type": "string"
           },
           "title": {
@@ -5641,7 +5649,7 @@ expression: schema
         "type": "object",
         "properties": {
           "line": {
-            "description": "What it sets, such as `notifications.level`: the end of its\n`kyubi.panel.several_rooms.<p>.line.` accessibility ID.",
+            "description": "What it sets, such as `notifications.messages.level`: the end of its\n`kyubi.panel.several_rooms.<p>.line.` accessibility ID.",
             "type": "string"
           },
           "state": {
@@ -7195,7 +7203,7 @@ expression: schema
             "default": false
           },
           "badge": {
-            "description": "How many unread messages notify, over the profiles that\n`notifications.badge_profiles` counts: what the window title shows\n(since protocol 66; the shown profile's mentions before, D830).",
+            "description": "How many unread messages notify, over the profiles that\n`notifications.taskbar.badge_profiles` counts: what the window title shows\n(since protocol 66; the shown profile's mentions before, D830).",
             "type": "integer",
             "format": "uint64",
             "minimum": 0,

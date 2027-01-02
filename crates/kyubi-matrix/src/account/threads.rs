@@ -304,7 +304,7 @@ pub enum ThreadError {
     #[error("the message could not be queued")]
     Queue(#[source] Box<matrix_sdk_ui::timeline::Error>),
     /// The send-as check gave no permit for the send
-    /// ([`super::send_as`]): it was refused, or `composer.confirm_send`
+    /// ([`super::send_as`]): it was refused, or `writing.composer.confirm_send`
     /// asks the user first ([`SendError::ConfirmSend`]).
     #[error(transparent)]
     SendAs(SendError),
@@ -484,7 +484,7 @@ pub enum ThreadCommand {
     },
     /// Send a threaded read receipt on an open thread's latest event
     /// (MSC3771): the receipt's thread follows the timeline's focus. The
-    /// actor reads `privacy.receipts.send` for the thread's room, its
+    /// actor reads `privacy.activity.read_receipts` for the thread's room, its
     /// `[thread]` blocks included, and the core says from that whether the
     /// receipt is public, private or kept here (SA-9, D522).
     MarkRead {
@@ -1831,7 +1831,7 @@ pub(crate) async fn subscription_of(
 }
 
 /// Says that the thread `on` is read up to its newest event: to the
-/// homeserver, or only here, as `privacy.receipts.send` has it (D522).
+/// homeserver, or only here, as `privacy.activity.read_receipts` has it (D522).
 async fn read_up(
     client: &Client,
     settings: Option<&(String, RoomSettingsLookups)>,

@@ -76,7 +76,7 @@ pub(super) struct Restarts {
 #[derive(Default)]
 struct State {
     busy: HashSet<AcctId>,
-    /// Those of them that `network.require_tor` came on for since they
+    /// Those of them that `network.tor.required` came on for since they
     /// began.
     tor_required: HashSet<AcctId>,
     /// The profiles that are being disconnected.
@@ -355,7 +355,7 @@ impl Manager {
         self.again(handle, entry, Why::Connect, inputs, seeds)
     }
 
-    /// `network.require_tor` came on for `acct`, which may be restarted just
+    /// `network.tor.required` came on for `acct`, which may be restarted just
     /// now with the settings it had: its next actor hears of it before it
     /// starts (NP-4).
     pub fn require_tor_of(&self, acct: AcctId) {

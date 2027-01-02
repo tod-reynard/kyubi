@@ -160,10 +160,10 @@ pub enum AddError {
     /// Login failed, or the core refused the homeserver.
     #[error("the login failed")]
     Login(#[source] LoginError),
-    /// The core refused the account because `network.require_tor` is on and
+    /// The core refused the account because `network.tor.required` is on and
     /// it would not use Tor (NP-4). Nothing was sent, or, when the setting
     /// came on during the login, nothing more.
-    #[error("network.require_tor is on, and the new account would not use Tor")]
+    #[error("network.tor.required is on, and the new account would not use Tor")]
     TorRequired,
     /// The server logged in another user than the whole user ID that was
     /// typed.
@@ -231,7 +231,7 @@ pub enum AddFailure {
     NotThrough,
     /// The server offers no simplified sliding sync (D13).
     NoSlidingSync,
-    /// `network.require_tor` is on (NP-4).
+    /// `network.tor.required` is on (NP-4).
     TorRequired,
     /// The server refused the user name or the password.
     Credentials,
@@ -433,7 +433,7 @@ impl From<BuildError> for AddError {
     }
 }
 
-/// Whether the core refused the account by `network.require_tor` (NP-4).
+/// Whether the core refused the account by `network.tor.required` (NP-4).
 pub(super) fn tor_required(error: &LoginError) -> bool {
     matches!(error, LoginError::Build(BuildError::Refused(r)) if r.require_tor)
 }

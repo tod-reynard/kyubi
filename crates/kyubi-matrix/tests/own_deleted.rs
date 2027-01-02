@@ -89,14 +89,14 @@ async fn brings(server: &Server, client: &Client, room: &RoomId, events: Vec<Val
     server.sync_room(client, room).await;
 }
 
-/// The settings where `timeline.show_deleted_messages` is `value`, or can't be
+/// The settings where `messages.timeline.show_deleted_messages` is `value`, or can't be
 /// read.
 fn setting(value: Option<&'static str>) -> RoomSettingsLookups {
     let (route, mut asked) = RoomSettingsLookups::channel();
     tokio::spawn(async move {
         while let Some(request) = asked.recv().await {
             if let Some(lookup) = request.into_lookup() {
-                assert_eq!(lookup.keys, ["timeline.show_deleted_messages"]);
+                assert_eq!(lookup.keys, ["messages.timeline.show_deleted_messages"]);
                 let _answered = lookup.reply.send(vec![value.map(|value| json!(value))]);
             }
         }

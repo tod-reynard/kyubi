@@ -150,7 +150,7 @@ is what D11 and D134 guard against. So the default is local alone.
 | `private` | also a private receipt, after a random delay from the core's schedule (D11) |
 
 - `private` says in its description what it gives away. An account whose
-  `privacy.receipts.send` sends none sends none here either.
+  `privacy.activity.read_receipts` sends none sends none here either.
 - With `local`, other clients of B still show the message as unread. A
   receipt that B sends later, when the user does open the room in it,
   covers it as usual.

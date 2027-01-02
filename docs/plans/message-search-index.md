@@ -193,9 +193,9 @@ have been much slower than any row here.
 
 | Setting | Values | Scopes | Default |
 |---|---|---|---|
-| `search.history`, how far back to fetch | everything, 5 years, 1 year, 90 days, `arriving`, `off` | profile, account, room | asked once per profile |
-| `search.delete_after` | 30 days, 90 days, 1 year, 5 years, never | profile, account, room | never |
-| `search.max_disk` | a size | profile | 1 GB, about 3.5 million messages |
+| `messages.search.history`, how far back to fetch | everything, 5 years, 1 year, 90 days, `arriving`, `off` | profile, account, room | asked once per profile |
+| `messages.search.delete_after` | 30 days, 90 days, 1 year, 5 years, never | profile, account, room | never |
+| `messages.search.max_disk` | a size | profile | 1 GB, about 3.5 million messages |
 | `search.meaning` | off, on this computer | profile, account, room | off |
 
 The names, values and defaults are *proposed*.

@@ -503,7 +503,7 @@ pub(super) fn settings(dir: &std::path::Path) -> kyubi_settings::store::Settings
 }
 
 /// `alt-o` hands a direct account's login page to the system's browser,
-/// and does not once `network.require_tor` is on.
+/// and does not once `network.tor.required` is on.
 #[gpui::test]
 fn a_direct_accounts_page_opens_when_asked(cx: &mut TestAppContext) {
     let dir = std::env::temp_dir().join(format!("kyubi-login-page-{}", std::process::id()));
@@ -512,7 +512,7 @@ fn a_direct_accounts_page_opens_when_asked(cx: &mut TestAppContext) {
     for (require_tor, opened) in [(true, None), (false, Some(PAGE))] {
         std::fs::write(
             dir.join("settings.jsonc"),
-            format!("{{\"network.require_tor\": {require_tor}}}"),
+            format!("{{\"network.tor.required\": {require_tor}}}"),
         )
         .expect("the settings file");
         let settings = settings(&dir);

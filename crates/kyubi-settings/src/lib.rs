@@ -17,6 +17,7 @@
 extern crate self as kyubi_settings;
 
 pub mod accounts;
+pub mod areas;
 pub mod check;
 pub mod convert;
 pub mod edit;
@@ -31,6 +32,7 @@ pub mod profiles;
 pub mod read;
 pub mod reformat;
 mod registry;
+mod renamed;
 pub mod rooms;
 pub mod schema;
 pub mod shape;
@@ -45,9 +47,10 @@ pub mod yaml;
 
 pub use kyubi_settings_macros::{SafeOrder, Setting};
 pub use registry::{
-    Deprecation, Effect, GroupRef, MergeKind, RENAMED, Registry, RegistryError, SafeOrder,
-    SafeOrderDecl, Scope, Setting, SettingGroup, SettingMeta, Storage, SyncMode, Tag, ValueError,
+    Deprecation, Effect, GroupRef, MergeKind, Registry, RegistryError, SafeOrder, SafeOrderDecl,
+    Scope, Setting, SettingGroup, SettingMeta, Storage, SyncMode, Tag, ValueError,
 };
+pub use renamed::RENAMED;
 
 use vstd::prelude::*;
 

@@ -210,7 +210,7 @@ pub struct ClientInputs<'a> {
     /// a password, so it is in no `Debug` output. Ignored for any other
     /// route.
     pub proxy: Option<&'a str>,
-    /// The resolved `network.key_exchange` (D720): which key exchange the
+    /// The resolved `network.connections.key_exchange` (D720): which key exchange the
     /// client's TLS handshakes offer first, on every route.
     pub key_exchange: KeyExchange,
     /// Whether the client follows no redirect at all. Otherwise the core is
@@ -274,7 +274,7 @@ pub enum ClientError {
 ///
 /// The address family comes from `permit.facts().family` alone: an
 /// `Ipv4` permit, which the core issues only for `direct` with
-/// `network.direct.ipv4_only` on (EG-15, D43), binds every connection to
+/// `network.connections.ipv4_only` on (EG-15, D43), binds every connection to
 /// the IPv4 wildcard, so the client connects over IPv4 or not at all.
 ///
 /// Every client sends [`SDK_DEFAULT_USER_AGENT`], requires TLS 1.2 or later

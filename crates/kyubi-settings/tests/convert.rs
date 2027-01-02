@@ -72,7 +72,7 @@ fn every_default_survives_the_round_trip() {
 fn values_keep_their_shape_and_text() {
     let registry = registry();
     let visibility = registry
-        .get("timeline.event_visibility")
+        .get("messages.timeline.event_visibility")
         .expect("registered");
     for value in [
         json!({}),
@@ -92,7 +92,7 @@ fn values_keep_their_shape_and_text() {
         to_core(unstrippable, &json!("maybe")).err(),
         Some(ConvertError::UnknownVariant)
     );
-    let filter = registry.get("log.filter").expect("registered");
+    let filter = registry.get("advanced.logs.filter").expect("registered");
     assert_eq!(
         to_core(filter, &Value::Null).err(),
         Some(ConvertError::Unrepresentable)

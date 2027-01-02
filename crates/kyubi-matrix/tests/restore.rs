@@ -948,7 +948,7 @@ fn apply_rooms(
     *names = list.into_iter().collect();
 }
 
-/// NP-4: with `network.require_tor` on, the account manager neither starts a
+/// NP-4: with `network.tor.required` on, the account manager neither starts a
 /// restored `direct` account nor adds one, each says why, and nothing
 /// reaches the server.
 #[test]
@@ -1172,7 +1172,7 @@ fn a_waiting_account_never_starts_after_a_disconnect_or_a_quit() {
     });
 }
 
-/// D43 and D145: `network.direct.ipv4_only` reaches the client of the
+/// D43 and D145: `network.connections.ipv4_only` reaches the client of the
 /// account it was resolved for and no other. A homeserver that is only on
 /// IPv6 stands for the route outside an IPv4-only VPN: the login into the
 /// profile with the setting on and the restored account with it on never
@@ -1701,7 +1701,7 @@ fn an_added_account_restores_offline_with_its_stored_rooms() {
     });
 }
 
-/// NP-4, B266: `network.require_tor` turned on while a login without Tor
+/// NP-4, B266: `network.tor.required` turned on while a login without Tor
 /// waits for the server ends the login at once: it is refused, no sync
 /// follows, and no account is added.
 #[test]
@@ -1894,7 +1894,7 @@ fn a_restored_account_builds_its_client_with_its_own_threading() {
     });
 }
 
-/// The key pool's record of the `encryption.receive_from` `acct`'s client
+/// The key pool's record of the `security.encryption.receive_from` `acct`'s client
 /// was built with, once its actor has taken its seat, as the step `name`.
 async fn pooled_receive_from(name: &str, pool: &KeyPool, acct: AcctId) -> ReceiveFrom {
     step(name, async {
@@ -1908,8 +1908,8 @@ async fn pooled_receive_from(name: &str, pool: &KeyPool, acct: AcctId) -> Receiv
     .await
 }
 
-/// The restore builds each account with the `encryption.receive_from`
-/// resolved in its own context (TODO.md, "`encryption.receive_from` as a
+/// The restore builds each account with the `security.encryption.receive_from`
+/// resolved in its own context (TODO.md, "`security.encryption.receive_from` as a
 /// registered setting"): an account added while the manager's value, the
 /// window's, is the default restarts `cross-signed` when its own settings
 /// say so. The actor takes its seat in the key pool with the value read
@@ -2018,7 +2018,7 @@ async fn own_device_reads(handle: &ActorHandle, events: &mut Events) -> DeviceRe
 }
 
 /// The person panel says which devices get the keys by the
-/// `encryption.send_to` the account's client was built with, added or
+/// `security.encryption.send_to` the account's client was built with, added or
 /// restored: with `cross-signed-devices`, an account without a
 /// cross-signing identity can send to no device at all, and with
 /// `all-devices` its own one reads.

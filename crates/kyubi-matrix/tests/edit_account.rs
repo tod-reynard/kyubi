@@ -328,7 +328,7 @@ fn a_connection_that_cannot_be_written_leaves_the_account_stopped() {
     });
 }
 
-/// NP-4: `network.require_tor` that comes on while an account is between two
+/// NP-4: `network.tor.required` that comes on while an account is between two
 /// actors is in force before the next one sends anything.
 #[test]
 fn require_tor_reaches_an_account_that_restarts() {

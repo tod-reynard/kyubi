@@ -123,7 +123,7 @@ async fn no_list_says_what_was_missing() {
     assert_eq!(read, Err(NoExits::NoTunnel));
 }
 
-/// Nothing is asked for where the setting, or `network.require_tor`, says no,
+/// Nothing is asked for where the setting, or `network.tor.required`, says no,
 /// and the user's own list has nobody to be asked of.
 #[test]
 fn the_settings_can_forbid_it() {

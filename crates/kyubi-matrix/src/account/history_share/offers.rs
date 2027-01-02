@@ -23,13 +23,16 @@ use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use futures_util::{FutureExt as _, Stream, StreamExt as _};
-use kyubi_core::history_ahead::{AcceptedSpace, RoomOpen, Unasked, UnaskedFacts, taken_unasked};
+use kyubi_core::history_ahead::{
+    AcceptedSpace, Door, RoomOpen, Unasked, UnaskedFacts, taken_unasked,
+};
 use kyubi_core::history_share::{
     ArrivalFacts, BundleAnswer, BundledKey, FetchEnd, FreshFacts, InviteTaken, KnownAs, Offer,
     OfferAction, OfferFacts, OfferInput, OfferPhase, OfferRefusal, Offers, SavedOffer,
     SenderDevice, bundle_keys, download_goes_on,
 };
 use kyubi_core::room_list::Membership;
+use kyubi_core::tasks::put_off;
 use matrix_sdk::Room;
 use matrix_sdk::event_cache::DecryptionRetryRequest;
 use matrix_sdk::ruma::api::auth_scheme::SendAccessToken;
@@ -163,6 +166,8 @@ const fn outcome_name(outcome: &TakeOutcome) -> &'static str {
 pub(in crate::account) struct Waits {
     /// Who asked for it; nobody where it is taken without a question.
     asked: Option<(oneshot::Sender<TakeOutcome>, BusyGuard)>,
+    /// How often the file didn't come before.
+    had: u32,
     /// Lives for as long as the take does.
     _alive: Arc<()>,
 }
@@ -171,6 +176,7 @@ impl Waits {
     pub(in crate::account) fn asked(done: oneshot::Sender<TakeOutcome>, busy: BusyGuard) -> Self {
         Self {
             asked: Some((done, busy)),
+            had: 0,
             _alive: Arc::default(),
         }
     }
@@ -181,6 +187,7 @@ impl Waits {
         let under_way = Arc::downgrade(&alive);
         let waits = Self {
             asked: None,
+            had: 0,
             _alive: alive,
         };
         (waits, under_way)
@@ -230,9 +237,12 @@ pub(in crate::account) enum Note {
         key: u64,
         bundle: u64,
         details: Box<StoredRoomKeyBundleData>,
-        file: Result<Box<RoomKeyBundle>, FetchEnd>,
+        file: Result<Box<RoomKeyBundle>, NotRead>,
         waits: Waits,
     },
+    /// The pause is over after the file of an offer that is taken without a
+    /// question didn't come.
+    Again { key: u64, waits: Waits },
     /// The members of a room were read, or somebody's devices.
     Members,
     /// The user opened a room, or came back to it.
@@ -248,6 +258,20 @@ pub(in crate::account) enum Note {
     Unanswered { space: OwnedRoomId },
     /// A take that nobody asked for could not begin.
     Over,
+}
+
+/// Why a bundle's file was not read.
+pub(in crate::account) struct NotRead {
+    end: FetchEnd,
+    /// Whether another try soon may go better: the connection broke, or the
+    /// homeserver failed. Not where it asked for a pause or took too long.
+    soon: bool,
+}
+
+impl From<FetchEnd> for NotRead {
+    fn from(end: FetchEnd) -> Self {
+        Self { end, soon: false }
+    }
 }
 
 /// One offer as it is written down.
@@ -335,6 +359,14 @@ struct Search {
     rooms: Option<Vec<Room>>,
     /// Whom to look for yet, each once.
     senders: Vec<u64>,
+}
+
+/// What the core said of taking an offer without a question, and of what.
+struct Judged {
+    answer: Unasked,
+    facts: UnaskedFacts,
+    door: Door,
+    accepted: Vec<AcceptedSpace>,
 }
 
 /// The task that keeps an account's offers.
@@ -768,7 +800,39 @@ impl Watch {
                     waits.answer(Err(TakeError::Gone));
                 }
             }
+            Note::Again { key, waits } => self.again(key, waits).await,
         }
+    }
+
+    /// Takes an offer once more whose file didn't come, if it is still one to
+    /// take without a question as things stand now (B1498).
+    async fn again(&mut self, key: u64, waits: Waits) {
+        let offer = self.offers.offers().iter().find(|offer| offer.key == key);
+        // It may be gone, done with, or being fetched since.
+        let Some(offer) = offer.filter(|offer| matches!(offer.phase, OfferPhase::Failed)) else {
+            waits.answer(Err(TakeError::Gone));
+            return;
+        };
+        // As it stood before the file was asked for.
+        let offer = Offer {
+            phase: OfferPhase::Waiting,
+            ..*offer
+        };
+        let room = RoomKey(offer.room);
+        if self.open.contains_key(&room)
+            && let Some((id, sender)) = self.ids(offer.room, offer.sender)
+        {
+            let now = self.facts(&id, &sender).await;
+            if let Some(Judged {
+                answer: Unasked::Take(shown_as),
+                ..
+            }) = self.judge(&offer, now).await
+            {
+                self.ask_for_devices(key, shown_as, waits);
+                return;
+            }
+        }
+        waits.answer(Err(TakeError::ForNow));
     }
 
     fn offer(&self, key: u64) -> Option<(OwnedRoomId, OwnedUserId)> {
@@ -874,12 +938,13 @@ impl Watch {
         &mut self,
         key: u64,
         details: &StoredRoomKeyBundleData,
-        file: Result<Box<RoomKeyBundle>, FetchEnd>,
-        waits: Waits,
+        file: Result<Box<RoomKeyBundle>, NotRead>,
+        mut waits: Waits,
     ) {
+        let soon = file.as_ref().is_err_and(|why| why.soon);
         let imported = match file {
             Ok(bundle) => self.import(details, *bundle).await,
-            Err(end) => Err(end),
+            Err(why) => Err(why.end),
         };
         let (end, outcome) = match imported {
             Ok(sessions) => (FetchEnd::Done, Ok(Taken::Here { sessions })),
@@ -887,7 +952,17 @@ impl Watch {
             Err(end) => (end, Err(TakeError::ForGood)),
         };
         self.ended(key, end);
-        waits.answer(outcome);
+        let pause = put_off(0, None, None, waits.had);
+        if soon && waits.asked.is_none() && pause.again {
+            waits.had += 1;
+            let notify = self.notify.clone();
+            self.start(async move {
+                tokio::time::sleep(Duration::from_millis(pause.until_ms)).await;
+                let _ended = notify.send(Note::Again { key, waits });
+            });
+        } else {
+            waits.answer(outcome);
+        }
     }
 
     /// Imports the keys the core takes of `bundle`, tells everyone who waits
@@ -1184,34 +1259,22 @@ impl Watch {
         });
         let offers: Vec<Offer> = of_room.copied().collect();
         for offer in offers {
-            let Some((id, sender)) = self.ids(offer.room, offer.sender) else {
+            let Some((_, sender)) = self.ids(offer.room, offer.sender) else {
                 continue;
             };
             let Some(fresh) = facts.iter().find(|fresh| fresh.key == offer.key) else {
                 continue;
             };
-            let Some(own) = self.own.own(&id) else {
+            let Some(judged) = self.judge(&offer, fresh.now).await else {
                 return coming;
             };
-            let Some(known) = self.reader.client.get_room(&id) else {
-                return coming;
-            };
-            let key = self.reader.identity_key(&sender).await;
-            let open = match self.visited.get(&room) {
-                Some(next) if offer.key < *next => RoomOpen::After,
-                _ => RoomOpen::Before,
-            };
-            let facts = UnaskedFacts {
-                now: fresh.now,
-                key: key.is_some().then_some(0),
-                joined_ms_ago: Some(own.0),
-                invited_to_room: Some(own.1),
-                open,
-            };
-            let (reader, own) = (&self.reader, &self.own);
-            let mut accepted = own.for_core(&reader.client, &reader.keys, key.as_deref(), 0);
-            let door = door(reader, &known);
-            match taken_unasked(&offer, &facts, &door, &accepted) {
+            let Judged {
+                answer,
+                facts,
+                door,
+                mut accepted,
+            } = judged;
+            match answer {
                 Unasked::Take(shown_as) if !self.unasked.contains_key(&offer.key) => {
                     let (waits, under_way) = Waits::unasked();
                     self.unasked.insert(offer.key, under_way);
@@ -1225,7 +1288,7 @@ impl Watch {
                     // As it is if the inviter turns out to be who sends this.
                     let asked = self.accepting.iter().filter(|(_, by)| *by == sender);
                     accepted.extend(asked.map(|(space, _)| AcceptedSpace {
-                        space: reader.keys.room(space).0,
+                        space: self.reader.keys.room(space).0,
                         by: offer.sender,
                         identity: 0,
                         still_in: true,
@@ -1241,6 +1304,37 @@ impl Watch {
             }
         }
         coming
+    }
+
+    /// What the core says of taking an offer without a question, as things
+    /// stand. `None` where this device didn't join the room.
+    async fn judge(&self, offer: &Offer, now: OfferFacts) -> Option<Judged> {
+        let (id, sender) = self.ids(offer.room, offer.sender)?;
+        let own = self.own.own(&id)?;
+        let reader = &self.reader;
+        let known = reader.client.get_room(&id)?;
+        let key = reader.identity_key(&sender).await;
+        let open = match self.visited.get(&RoomKey(offer.room)) {
+            Some(next) if offer.key < *next => RoomOpen::After,
+            _ => RoomOpen::Before,
+        };
+        let facts = UnaskedFacts {
+            now,
+            key: key.is_some().then_some(0),
+            joined_ms_ago: Some(own.0),
+            invited_to_room: Some(own.1),
+            open,
+        };
+        let accepted = self
+            .own
+            .for_core(&reader.client, &reader.keys, key.as_deref(), 0);
+        let door = door(reader, &known);
+        Some(Judged {
+            answer: taken_unasked(offer, &facts, &door, &accepted),
+            facts,
+            door,
+            accepted,
+        })
     }
 
     /// Whether an offer is being taken without a question.
@@ -1362,7 +1456,7 @@ async fn is_in(rooms: &[Room], user: &UserId) -> bool {
 /// Reads the file of a bundle from the homeserver, for as long as the core
 /// agrees to its length, decrypts it and reads it as a bundle (inventory row
 /// 88).
-async fn read_file(reader: &Reader, file: &EncryptedFile) -> Result<RoomKeyBundle, FetchEnd> {
+async fn read_file(reader: &Reader, file: &EncryptedFile) -> Result<RoomKeyBundle, NotRead> {
     let read = tokio::time::timeout(FILE_WAITS, download(reader, file))
         .await
         .map_err(|_late| FetchEnd::FailedForNow)??;
@@ -1372,10 +1466,10 @@ async fn read_file(reader: &Reader, file: &EncryptedFile) -> Result<RoomKeyBundl
         .map_err(|_malformed| FetchEnd::FailedForGood)?
         .read_to_end(&mut plain)
         .map_err(|_wrong_hash| FetchEnd::FailedForGood)?;
-    serde_json::from_slice(&plain).map_err(|_no_bundle| FetchEnd::FailedForGood)
+    serde_json::from_slice(&plain).map_err(|_no_bundle| FetchEnd::FailedForGood.into())
 }
 
-async fn download(reader: &Reader, file: &EncryptedFile) -> Result<Vec<u8>, FetchEnd> {
+async fn download(reader: &Reader, file: &EncryptedFile) -> Result<Vec<u8>, NotRead> {
     let client = &reader.client;
     let versions: SupportedVersions = client
         .supported_versions()
@@ -1384,7 +1478,7 @@ async fn download(reader: &Reader, file: &EncryptedFile) -> Result<Vec<u8>, Fetc
     let request = get_content::v1::Request::from_uri(&file.url)
         .map_err(|_malformed| FetchEnd::FailedForGood)?;
     if !get_content::v1::Request::PATH_BUILDER.is_supported(&versions) {
-        return Err(FetchEnd::FailedForNow);
+        return Err(FetchEnd::FailedForNow.into());
     }
     let token = client.access_token().ok_or(FetchEnd::FailedForNow)?;
     let token = Zeroizing::new(token);
@@ -1403,11 +1497,15 @@ async fn download(reader: &Reader, file: &EncryptedFile) -> Result<Vec<u8>, Fetc
         .await;
     file.map_err(|why| match why {
         kyubi_net::DownloadError::TooLong | kyubi_net::DownloadError::Status(404 | 410) => {
-            FetchEnd::FailedForGood
+            FetchEnd::FailedForGood.into()
         }
-        kyubi_net::DownloadError::Status(_)
+        kyubi_net::DownloadError::Status(500..)
         | kyubi_net::DownloadError::NotReached
-        | kyubi_net::DownloadError::Failed => FetchEnd::FailedForNow,
+        | kyubi_net::DownloadError::Failed => NotRead {
+            end: FetchEnd::FailedForNow,
+            soon: true,
+        },
+        kyubi_net::DownloadError::Status(_) => FetchEnd::FailedForNow.into(),
     })
 }
 

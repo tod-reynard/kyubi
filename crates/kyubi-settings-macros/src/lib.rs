@@ -20,7 +20,7 @@ use proc_macro::TokenStream;
 /// ```ignore
 /// /// # Read receipts
 /// #[derive(Setting)]
-/// #[setting(group = "privacy.receipts", order = 30)]
+/// #[setting(group = "privacy.activity")]
 /// pub struct Receipts {
 ///     /// Send public read receipts.
 ///     #[setting(max_scope = "room", safe = false, tags = ["privacy"])]

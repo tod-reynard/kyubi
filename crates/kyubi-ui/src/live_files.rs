@@ -8,7 +8,7 @@
 //! them as the store holds them changes nothing, which is what a write of
 //! kyubi's own comes to. What a look finds goes into the settings store,
 //! whose observers act on it as on a change made in the settings view: an
-//! account that `network.require_tor` refuses now is disconnected in the
+//! account that `network.tor.required` refuses now is disconnected in the
 //! same turn. The stage and the workspaces hear of it through [`FilesRead`].
 //!
 //! A file that is gone, empty or cannot be opened may be one that a text
@@ -39,7 +39,7 @@ const NOT_WATCHED: &str = "Some settings files cannot be watched: what you save 
 
 /// The settings read once, when kyubi starts.
 pub(crate) const AT_START: [&str; 4] = [
-    "log.filter",
+    "advanced.logs.filter",
     "network.tor.bridges",
     "network.tor.detect_environment",
     "privacy.timing.startup_delay_max_secs",
@@ -52,10 +52,10 @@ pub(crate) const AT_ACTIVATION: [&str; 2] =
 /// The settings an account's client is built with, beside those that feature
 /// modules name.
 pub(crate) const AT_ACCOUNT_START: [&str; 4] = [
-    "encryption.backup_download",
-    "encryption.receive_from",
-    "encryption.send_to",
-    "network.direct.ipv4_only",
+    "security.encryption.backup_download",
+    "security.encryption.receive_from",
+    "security.encryption.send_to",
+    "network.connections.ipv4_only",
 ];
 
 /// What the last look that found a change has to say, for the window's

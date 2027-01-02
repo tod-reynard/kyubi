@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! The browsers a link can go to (D900, D901): what `kyubi-platform` found
-//! on this computer, with their icons, in the order of `links.browsers`.
+//! on this computer, with their icons, in the order of `general.links.browsers`.
 //!
 //! They are looked for off the interface's thread, when a link or the
 //! settings first need them, and again when the user asks for it, when the
@@ -134,7 +134,7 @@ impl Known {
     }
 }
 
-/// One browser as the user has it: found, in its place of `links.browsers`.
+/// One browser as the user has it: found, in its place of `general.links.browsers`.
 #[derive(Clone)]
 pub(crate) struct Listed {
     /// The core's number for it.
@@ -150,7 +150,7 @@ pub(crate) struct Listed {
 /// One line of the settings' list of browsers.
 #[derive(Clone)]
 pub(crate) struct Arranged {
-    /// Its entry, as `links.browsers` has it or would.
+    /// Its entry, as `general.links.browsers` has it or would.
     pub(crate) entry: LinkBrowser,
     /// Whether the setting has it.
     pub(crate) listed: bool,

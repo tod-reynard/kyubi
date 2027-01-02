@@ -559,7 +559,7 @@ impl Workspace {
             };
             cx.update_global::<SettingsGlobal, _>(|g, _| g.0.set_account(&acct.to_string(), info));
         }
-        // `network.require_tor` speaks up again for the connection it has.
+        // `network.tor.required` speaks up again for the connection it has.
         self.tor_told.remove(&acct);
         self.inbox_is_stale();
         // One that rests has nobody to ask, and the window shows what it

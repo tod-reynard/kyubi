@@ -23,9 +23,9 @@
 //! entry it was on (D824).
 //!
 //! Properties NV-10 to NV-13 (specified 2026-12-25): whether the navigator
-//! shows the open room by itself, with `navigator.follow_open_room` on (D453).
-//! Property NV-14 (specified 2027-01-01): it shows the room again when the focus
-//! comes back to it (D1321).
+//! shows the open room by itself, with `interface.navigator.follow_open_room`
+//! on (D453). Property NV-14 (specified 2027-01-01): it shows the room again
+//! when the focus comes back to it (D1321).
 //! The shell calls [`follow`] in every frame and carries out its answer.
 use vstd::prelude::*;
 
@@ -895,7 +895,7 @@ pub fn came_back(browsing: bool, from: Option<u64>, focused: u64) -> (r: bool)
 /// What the navigator does to show the open room by itself (D453), and the
 /// room to pass as `shown` the next time.
 ///
-/// `on` is `navigator.follow_open_room`. `free` says whether the navigator
+/// `on` is `interface.navigator.follow_open_room`. `free` says whether the navigator
 /// can go to the open room: it is on screen, no text stands in its filter, no
 /// form is open in it, and the room's account has told its spaces and lists
 /// the room. `shown` is the room it was last taken to, and `held` whether a

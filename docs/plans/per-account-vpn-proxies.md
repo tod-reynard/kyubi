@@ -79,7 +79,7 @@ Per-account VPN SOCKS5 exits solve a narrower problem than Tor
   non-anonymous `proxy` policy (`NetworkPolicy::Proxy`, `EG-6`), where
   UDP/calls are already disallowed
   ([D48](../architecture.md#decision-records)), OS revocation fetches
-  are denied, and `network.require_tor = true` rejects it.
+  are denied, and `network.tor.required = true` rejects it.
 
 ## Existing Tor isolation in Kyubi (confirmed)
 
@@ -284,7 +284,7 @@ Following [D15](../architecture.md#decision-records):
     unless the user explicitly selected the gateway.
   - `PP-4` (non-anonymous boundary preserved): `proxy-pool` accounts
     still obey `EG-6` (no UDP/calls per D48, blocked when
-    `network.require_tor = true`).
+    `network.tor.required = true`).
 
 ### 5. UI, actions and dashboard link
 

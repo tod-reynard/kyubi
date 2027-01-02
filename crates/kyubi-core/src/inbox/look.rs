@@ -307,14 +307,14 @@ pub struct LookRoom {
     /// at all. That is so where a rule of the room kind for this room keeps
     /// ordinary messages out and the user has a rule for a sender or of the
     /// underride kind that notifies, which the homeserver asks only after it;
-    /// and where `threads.notify` is `all` and the homeserver leaves replies in
+    /// and where `messages.threads.notify` is `all` and the homeserver leaves replies in
     /// threads out, by such a mode or by MSC4306's rule for the threads not
     /// subscribed to.
     pub homeserver: Option<RoomMode>,
     /// Whether something notifies in it at `Mentions` and `Quiet` that the
     /// homeserver counts and does not highlight, so that `mentions` lacks it: a
     /// message that a rule names without a highlight, as many keywords' rules
-    /// do, or a reply in a thread that `threads.notify` lets through. Says
+    /// do, or a reply in a thread that `messages.threads.notify` lets through. Says
     /// nothing at the other levels.
     pub beyond_mentions: bool,
     /// Whether it is encrypted, or not known not to be.
@@ -1470,7 +1470,7 @@ pub proof fn lemma_ib15_the_levels_in_values()
 /// IB-15, against what the counts are of (D500, NL-3). Of a room's unread
 /// messages `ordinary` notify at `All` alone; `named` at `Mentions` too, without
 /// a highlight, as a keyword's rule may have it or a reply in a thread that
-/// `threads.notify` lets through; `mentions` are highlighted; and `unreported`
+/// `messages.threads.notify` lets through; `mentions` are highlighted; and `unreported`
 /// are counted by the homeserver and notify nowhere here, as a reply in a thread
 /// that the user does not follow. Given that the shell tells the room's mode and
 /// that there may be `named` ones, a count that is trusted is the number of
