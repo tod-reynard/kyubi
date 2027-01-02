@@ -11834,6 +11834,21 @@ Backfilled on 2026-12-19 (issue 2).
   [gpui.md](implementation/gpui.md#testing) says so.
 - **Model**: several.
 
+### 2027-01-01, the shortcut of app-install has no name, real bug
+
+- **Check**: a run of `menu_entry` of `scripts/app-install.py` on
+  `on-ci.yml`, Windows, run 53207155157, and a look at the shortcut's
+  `System.AppUserModel.ID`.
+- **Change under test**: the entry in the menu of the taskbar's icon
+  (D1341).
+- **What failed**: the ID was empty. The run itself passed.
+- **Cause**: PowerShell takes a script on its standard input line by
+  line, and the call after the C# text was never made.
+- **Bug**: B1702.
+- **Follow-up**: the script is given whole. Run 53210211604 reads
+  `Kyubi` from the shortcut and from `Get-StartApps`.
+- **Model**: Claude Opus 5.6.
+
 ### 2027-01-01, opening an inbox entry whose message has no line, bug
 
 - **Check**: the view test

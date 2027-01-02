@@ -90280,3 +90280,53 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   "Not proved".
 - **Notes**: `Debug` of the new types, which goes into `fmt` (D30), is
   not written.
+
+### 2027-01-01, The wish to choose a profile, verified
+
+- **Component and properties**:
+  [225. The wish to choose a profile](verification.md#225-the-wish-to-choose-a-profile),
+  `kyubi-core::choose_profile`: the bodies and the proof of the spec in
+  the entry before this one. Proved: CP-1 to CP-5. Not proved: none.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: the specification, as the entry before this one
+  says. The bodies and the proof, `claude-opus-5-6`, at a
+  reasoning-effort setting of 8, as the verus-prover, a subagent (Claude
+  Code harness, in a cloud container). No escalation to the specifier
+  and no switch of model.
+- **Size**: 44 lines added and 6 removed: the four bodies, with 18 lines
+  of proof blocks in two of them, and three `use` lines. No lemma, no
+  invariant and no specification function was added.
+- **Effort**: one session, on the cloud machine. The first run did not
+  compile (`bytes_eq` was imported from a private module). The second
+  was the first that reached the proofs, and they went through: 17
+  verified, 0 errors on the module, in 5 minutes of wall clock, the
+  build of the crate included. A third run, without two hints, failed in
+  both functions as it should, so both stay: that a link begins like one
+  (`bytes`, for at least one byte), and that the eight bytes are the
+  word (`brought`). The gate, `just verus kyubi-core` with
+  `--no-cheating`: 14,757 verified, 0 errors.
+- **Exec bugs a failed proof exposed**: none.
+- **Second statements**: as in the entry before this one.
+- **Mutants**: planned, not run by the prover (D84). The plan of the
+  entry before this one stands; the specifier's own runs of it, against
+  bodies of its own, rejected all 19.
+- **Second check**: none yet; an open item of `TODO.md`.
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: the verus-auditor, 2027-01-01 (D89), before the
+  proof: no wrong clause. It had four doubts and weak points, about the
+  shell and the comments: a lock that comes before the choice; an
+  unknown `--profile` while a wish waits; when `Locked` ends; and that
+  `--choose-profile` beside `--profile` is refused by what reads the
+  arguments, outside the core. Commit `22cafe8` answers the first three,
+  in the shell, D1340 and three comments of the module, and changes no
+  clause of the spec frozen in `ced559025`. The fourth stays in the
+  shell, as section 225 lists under "Not proved". The prover changed no
+  specification function, `requires` or `ensures`. The owner has not
+  read the clauses of CP-3.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: what section 225 lists under "Not proved".
+- **Notes**: none.

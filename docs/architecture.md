@@ -22746,7 +22746,10 @@ otherwise, and then it says so for every start.
   profile (**proposed**): what was typed there is not thrown away.
 - **While the passphrase is asked for**, the wish waits. Once it is
   given, Kyubi opens at the list, whatever that start was told before,
-  `--profile` included: the wish is the newer one. A lock forgets it.
+  `--profile` included: the wish is the newer one. The same holds while
+  Kyubi is still starting, until the window is made. Only a `--profile`
+  that names no profile still ends that start, as D241 has it, and
+  connects nothing (**proposed**). A lock forgets a wish that waits.
 - **The way in of D711 takes this too.** What a second start may hand
   over is a link or this one word, and nothing else: no name of a
   profile, no setting, no command. The word is no link, and no link is
@@ -22759,7 +22762,13 @@ otherwise, and then it says so for every start.
   Kyubi with `--data-root` takes the option and starts at the list, and
   is refused where that directory is in use.
 - **Started again** by a lock or a move of the keys (D634, D636), Kyubi
-  does not take the option along: it was answered already.
+  takes the option along as long as nobody has chosen a profile from the
+  list: else a lock that comes by itself would connect the profile shown
+  last. Once one was chosen, the option is answered and stays behind. A
+  Kyubi that was asked for the list while no profile was connected does
+  the same. Asked while one is, it comes back to that one. A Kyubi that
+  was quit at the list is another matter: the next ordinary start is one
+  that the person makes, and does what it always does (**proposed**).
 - **`profile::Choose`** is the same wish as an action, for
   `kyubi-ctl do`, a keymap and the Dock's menu.
 

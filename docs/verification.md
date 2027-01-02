@@ -383,7 +383,7 @@ attempt, successful or not, is recorded in
 | 219 | How far the wheel scrolls | `kyubi-core::wheel` | WD-1 to WD-7 | A line is 100/3 pixels times the zoom times the speed, to a 1024th of a pixel, as far up as down; the parts of a glide scroll never more than the whole, and less by at most a unit for each; a turn of a million lines or more is pages, three quarters of the view for each notch, whatever the zoom and the speed, never longer and less than a pixel shorter ([D1310](architecture.md#decision-records)); specified, audited and proved 2027-01-01 |
 | 220 | Where a zoom is saved | `kyubi-core::appearance` | ZW-1 to ZW-6 | A step leads to the next level, which is written into the file of the profile that sets the zoom, and else into the application's; a reset takes the profile's zoom away wherever a profile sets it, and else writes 100 for the application; nothing is written exactly at an end and for a reset that has nothing to do; resets in a row end at 100 ([D1311](architecture.md#decision-records)); specified, audited and proved 2027-01-01 |
 | 221 | Which servers a link names | `kyubi-core::link_servers` | VS-1 to VS-10 | A link names at most three servers that can let somebody in: those of the room's addresses first, then that of its most powerful member and those with the most; one of the user's own only where the room's address is on it, where the user allows it, or alone and after a question; and where it names another, nothing about the user's own changes it ([D1320](architecture.md#decision-records)) |
-| 225 | The wish to choose a profile | `kyubi-core::choose_profile` | CP-1 to CP-5 | What a second start hands over is a link from outside, the one word `profiles`, or nothing that Kyubi takes, and no bytes are both; what is written for either reads back as the same; a start with the wish activates no profile, whatever else it was told, and one without it does what PF-1 says; and a Kyubi that runs opens the profile switcher where it is closed, leaves an open one as it is, and waits while the passphrase is asked for ([D1340](architecture.md#decision-records)); specified 2027-01-01, not proved |
+| 225 | The wish to choose a profile | `kyubi-core::choose_profile` | CP-1 to CP-5 | What a second start hands over is a link from outside, the one word `profiles`, or nothing that Kyubi takes, and no bytes are both; what is written for either reads back as the same; a start with the wish activates no profile, whatever else it was told, and one without it does what PF-1 says; and a Kyubi that runs opens the profile switcher where it is closed, leaves an open one as it is, and waits while the passphrase is asked for ([D1340](architecture.md#decision-records)); specified, audited and proved 2027-01-01 |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -58149,9 +58149,12 @@ under D15 the core makes them: `kyubi-core::choose_profile`. What a link
 is stays component [141](#141-app-links)'s to say, and what an ordinary
 launch does component [92](#92-profiles)'s; neither was changed.
 
-**Status.** Specified on 2027-01-01 (ledger entry "The wish to choose a
-profile, not verified"). The bodies are stubs; not audited and not
-proved.
+**Status.** Specified, audited and proved on 2027-01-01 with no
+assumption (ledger entries "The wish to choose a profile, not verified"
+and "The wish to choose a profile, verified"). The audit (D89) found no
+wrong clause; three comments and the shell changed after it. The
+independent mutants have not run (D84), and the property test is not
+written.
 
 *Sketch (signatures as frozen; each has the clauses below too):*
 
@@ -58185,8 +58188,10 @@ pub fn on_wish(showing: Showing) -> (done: OnWish);
 - **Launch** (`kyubi-ui`'s `stage.rs`) calls `launch_or_ask` in the
   place of `launch_profile`. `asked` is that this start had
   `--choose-profile`, or that the wish waits since the passphrase was
-  asked for. That a `--profile` names no profile is found before any
-  store opens, by `launch_profile` itself (`refuses_launch`).
+  asked for. A lock gives the next start `--choose-profile` as long as
+  nobody has chosen a profile from that list (`Outside::awaits_choice`).
+  That a `--profile` names no profile is found before any store opens,
+  by `launch_profile` itself (`refuses_launch`).
 - **The wish arrives**, from another start or from `profile::Choose`.
   `Showing` is `Locked` while `Outside::window` is none; else `Profile`
   while `Stage::switcher` is none, `List` while that asks which profile
@@ -58244,11 +58249,12 @@ pub fn on_wish(showing: Showing) -> (done: OnWish);
   an argument, and is read letter for letter: another spelling is
   another version's, and is not taken.
 - With the wish, a `flag` that names no profile asks, and does not
-  refuse. Such a start is refused before; a wish that came later is
-  asked about all the same.
+  refuse. The shell never gets there: it refuses such a start before,
+  also one for which a wish waits.
 - `Locked` is the whole time in which the profiles' window is not there
   yet, also the moment before the passphrase window. What that window
-  shows comes from a launch, so the wish counts there.
+  shows comes from a launch, so the wish counts there. The shell asks
+  for it a second time as it makes the window, before anything connects.
 - A window that shows no profile always has its switcher open
   (`Stage::switcher`), so the four cases of `Showing` are all there are.
 - `fills` is told and makes no difference. `profile::OpenSwitcher`
@@ -58266,8 +58272,9 @@ pub fn on_wish(showing: Showing) -> (done: OnWish);
 - That the shell connects nothing on `Ask`, as for component 92, and
   does nothing else on the wish than `on_wish` says.
 - That a wish that waits is handed to the launch as `asked`, that a lock
-  forgets it, and that a Kyubi that starts itself again does not take
-  `--choose-profile` along (D634, D636). The core keeps no state here.
+  forgets it, and that a Kyubi that starts itself again takes
+  `--choose-profile` along until a profile is chosen, and no longer
+  (D634, D636). The core keeps no state here.
 - That only a Kyubi on the platform's own directories hands the wish
   over and takes it: `takes_part` says so (KL-21), and the shell asks
   it.

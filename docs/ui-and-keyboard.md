@@ -1720,6 +1720,15 @@ a profile in the background has an unread mention. Clicking the chip, or
 **profile switcher** under it; the same again, `escape` or a press
 elsewhere closes it.
 
+The menu of Kyubi's icon in the taskbar has the entry "Choose a profile"
+([D1340, D1341](architecture.md#decision-records)). It opens Kyubi at
+the switcher with no profile connected, where a plain start would
+connect the one shown last. While Kyubi runs, it brings the window to
+the front with the switcher open. Windows shows the entry in the icon's
+jump list, and a Linux desktop in the icon's menu in its dock and
+launcher, both also while Kyubi does not run. On macOS the Dock shows it
+only while Kyubi runs. The entry names no profile.
+
 The switcher lists every profile with its colour, its label, how many
 accounts it has and what it is doing: shown, running in the background
 (with its unread count, which only an active profile has), disconnecting
@@ -1734,6 +1743,7 @@ when the choice would show one address to the servers of two profiles
 | Action | Key | What it does |
 |---|---|---|
 | `profile::OpenSwitcher` | `secondary-shift-s`, `space w p`; click the chip | opens the switcher |
+| `profile::Choose` | none; "Choose a profile" in the menu of the taskbar's icon, and the palette | brings the window to the front with the switcher open; one that is open stays so |
 | `profile::Switch {name, disconnect}` | `enter` or click in the switcher | shows the profile, activating it if needed; `disconnect` names the profiles the user agreed to disconnect for it |
 | `profile::Next` / `profile::Previous` | `secondary-shift-pagedown` / `secondary-shift-pageup`, `space w ]` / `space w [` | shows the next or previous active profile; never activates one |
 | `profile::Unload {name}` | `ctrl-d` in the switcher; the cross on the row, and "Disconnect" in the chip's right-click menu | disconnects the profile and closes its stores; asks first while something is still being sent. For a profile that waits: it is not connected any more |

@@ -1035,13 +1035,13 @@ What M6 built is under Done. What is left of the rules in
 
 - [ ] The wish to choose a profile, component 225 (CP-1 to CP-5;
       [verification.md §225](docs/verification.md#225-the-wish-to-choose-a-profile),
-      [D1340](docs/architecture.md#decision-records)). Specified and
-      frozen on 2027-01-01, with stub bodies. Left: the audit
-      ([D89](docs/architecture.md#decision-records)), the bodies and
-      their proof, and the mutants of its ledger entry
-      ([D84](docs/architecture.md#decision-records)). Done when
-      `just verus kyubi-core` passes and every mutant is rejected or
-      explained.
+      [D1340](docs/architecture.md#decision-records)). Specified,
+      audited ([D89](docs/architecture.md#decision-records)) and proved
+      on 2027-01-01; `just verus kyubi-core` passed that day. Left: the
+      mutants planned in its ledger entry, and the pass's own, by an
+      agent that is neither its specifier nor its prover
+      ([D84](docs/architecture.md#decision-records)). Done when every
+      mutant is rejected or explained.
 
 - [ ] The property test of the wish to choose a profile (CP-1 to CP-5,
       component 225), as the row of that name in
@@ -1314,6 +1314,19 @@ What M6 built is under Done. What is left of the rules in
       the question to the front; the choices that D711 and D712 list as
       proposed are the owner's to accept or change. *Done when* each was
       looked at on such a system and is answered here.
+
+- [ ] The entry "Choose a profile" in the icon's menu, what is left
+      ([D1340, D1341](docs/architecture.md#decision-records)).
+      *Problem:* on Wayland a program comes to the front only with an
+      activation token, which the second start gets from the desktop and
+      does not hand over, so a Kyubi that runs opens its list behind
+      other windows there. On macOS the Dock has the entry only while
+      Kyubi runs; else it takes a Dock plug-in in the application
+      bundle, which does not exist yet. And nobody has looked at the
+      menus on a desktop: the tests on Windows read the list that
+      Windows keeps. *Done when* the token goes along with what is
+      handed over, the bundle has the plug-in or a record says why not,
+      and the entry was used on Windows, GNOME and KDE.
 
 - [ ] Links from outside on macOS. The application bundle, which does
       not exist yet, names the schemes there, and the system hands a

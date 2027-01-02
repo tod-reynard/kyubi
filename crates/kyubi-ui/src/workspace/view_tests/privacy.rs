@@ -864,7 +864,7 @@ fn a_missing_passphrase_is_said_once(cx: &mut TestAppContext) {
         cx.set_global(SettingsGlobal(settings));
         cx.set_global(KeysGlobal {
             store: SecretStore::OsKeyring,
-            restart: Rc::new(|_| Ok(())),
+            restart: Rc::new(|_, _| Ok(())),
         });
     });
     let (workspace, _, cx) = window(cx, links(2, false));
@@ -912,7 +912,7 @@ fn a_missing_passphrase_needs_no_account(cx: &mut TestAppContext) {
     cx.update(|cx| {
         cx.set_global(KeysGlobal {
             store: SecretStore::OsKeyring,
-            restart: Rc::new(|_| Ok(())),
+            restart: Rc::new(|_, _| Ok(())),
         });
     });
     let (workspace, _, cx) = window(cx, links(0, false));
@@ -940,7 +940,7 @@ fn a_passphrase_is_no_finding(cx: &mut TestAppContext) {
         cx.update(|_, cx| {
             cx.set_global(KeysGlobal {
                 store,
-                restart: Rc::new(|_| Ok(())),
+                restart: Rc::new(|_, _| Ok(())),
             });
         });
         workspace.update(cx, Workspace::privacy_changed);

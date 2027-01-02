@@ -50,6 +50,16 @@ function Start-Kyubi([string]$what) {
     Fail "$what showed no window"
 }
 
+# The lists that Windows keeps for the menus of icons, where one starts kyubi
+# at the list of profiles (D1341).
+function Get-IconMenu {
+    $lists = Join-Path $env:APPDATA 'Microsoft\Windows\Recent\CustomDestinations'
+    Get-ChildItem $lists -File -ErrorAction SilentlyContinue | Where-Object {
+        [Text.Encoding]::Unicode.GetString([IO.File]::ReadAllBytes($_.FullName)).Contains('--choose-profile') -or
+        [Text.Encoding]::Unicode.GetString([IO.File]::ReadAllBytes($_.FullName), 1, $_.Length - 1).Contains('--choose-profile')
+    }
+}
+
 function Stop-Kyubi {
     Get-Process kyubi, kyubi-decoder, kyubi-tor -ErrorAction SilentlyContinue | Stop-Process -Force
     Start-Sleep 2
@@ -164,6 +174,8 @@ foreach ($file in $kept.Keys) {
 Ok "updated to $((Get-ItemProperty $uninstallKey).DisplayVersion), and the user's data is as it was"
 if (-not $NoWindow) {
     Start-Kyubi 'the new version' | Out-Null
+    Expect (@(Get-IconMenu).Count -eq 1) 'the menu of the icon does not lead to the list of profiles'
+    Ok 'the menu of the icon leads to the list of profiles'
     Stop-Kyubi
 }
 
@@ -189,6 +201,7 @@ Expect ((Invoke-Setup (Join-Path $app 'uninstall.exe') '/S', "_?=$app") -eq 0) '
 foreach ($name in 'Kyubi.Link', 'kyubi') {
     Expect (-not (Test-Path "HKCU:\Software\Classes\$name")) "the removal left the link type $name"
 }
+Expect (@(Get-IconMenu).Count -eq 0) 'the removal left the menu of the icon'
 Expect (-not (Test-Path $capabilities)) 'the removal left what kyubi says of its links'
 Expect ('Kyubi' -notin (Get-Item $programs).Property) 'the removal left kyubi among the programs for links'
 $opens = (Get-Item 'HKCU:\Software\Classes\matrix\shell\open\command').GetValue('')

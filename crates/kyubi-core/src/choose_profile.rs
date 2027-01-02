@@ -18,12 +18,13 @@
 //! [`outside_link`]: crate::outside_link
 //! [`profiles`]: crate::profiles
 use crate::layout::ProfileRef;
-use crate::outside_link::{OutsideLink, OutsideModel};
+use crate::outside_link::{OutsideLink, OutsideModel, from_outside};
 #[cfg(verus_only)]
 use crate::outside_link::{lemma_kl13_what_every_link_is, spec_outside, spec_text, spec_visible};
-use crate::profiles::{Launch, Start, Wanted};
+use crate::profiles::{Launch, Start, Wanted, launch_profile};
 #[cfg(verus_only)]
 use crate::profiles::{lemma_pf1_launch_in_values, spec_launch};
+use crate::settings::bytes_eq;
 use vstd::prelude::*;
 #[cfg(verus_only)]
 use vstd::utf8::{encode_utf8, is_ascii_chars, is_ascii_chars_encode_utf8};
@@ -112,7 +113,21 @@ impl Brought {
             ) == Some(link@),
             1 <= bytes@.len() <= 4096 && spec_visible(bytes@),
     {
-        "".as_bytes()
+        proof {
+            lemma_cp1_the_word();
+        }
+        match self {
+            Brought::Link(link) => {
+                let text = link.text();
+                let bytes = text.as_bytes();
+                proof {
+                    lemma_kl13_what_every_link_is(bytes@);
+                    lemma_cp1_every_link_comes_through(bytes@);
+                }
+                bytes
+            },
+            Brought::Profiles => PROFILES.as_bytes(),
+        }
     }
 }
 
@@ -139,7 +154,22 @@ pub fn brought(given: &[u8]) -> (brings: Option<Brought>)
         brings matches Some(Brought::Link(link)) ==> spec_outside(given@) == Some(link@),
         spec_outside(given@) is Some ==> (brings matches Some(Brought::Link(_))),
 {
-    None
+    proof {
+        lemma_cp1_the_word();
+        if given@.len() > 0 && given@[0] == 0x70 {
+            lemma_cp1_no_link_begins_so(given@);
+        }
+    }
+    if bytes_eq(given, PROFILES.as_bytes()) {
+        Some(Brought::Profiles)
+    } else {
+        proof {
+            assert(given@.len() == 8 && given@[0] == 0x70 && given@[1] == 0x72 && given@[2] == 0x6F
+                && given@[3] == 0x66 && given@[4] == 0x69 && given@[5] == 0x6C && given@[6] == 0x65
+                && given@[7] == 0x73 ==> given@ =~= spec_word());
+        }
+        Some(Brought::Link(from_outside(given)?))
+    }
 }
 
 /// CP-3. What launch does where the wish to choose a profile may be there: with it,
@@ -160,15 +190,16 @@ pub closed spec fn spec_launch_or_ask(
 
 /// Decides which profile launch activates. `asked` says that the person wishes to
 /// choose one: this start was told so (`--choose-profile`), or a later start was while
-/// this one waited for the passphrase. The others are as [`launch_profile`] takes them.
+/// this one waited for the passphrase, or the Kyubi before this one was locked at the
+/// list and nobody had chosen yet. The others are as [`launch_profile`] takes them.
 ///
 /// - CP-3: with the wish the list is shown and nothing is activated, whatever the
 ///   command line named, the setting says and was shown last. Without it the answer is
 ///   [`launch_profile`]'s.
 /// - CP-5: the function has no precondition and never panics.
 ///
-/// A `--profile` that names no profile is refused before this, where the command line
-/// is read, and no wish takes that back.
+/// The shell refuses a start whose `--profile` names no profile before this, as soon as
+/// it can read which there are, and no wish takes that back.
 ///
 /// [`launch_profile`]: crate::profiles::launch_profile
 pub fn launch_or_ask(
@@ -194,7 +225,11 @@ pub fn launch_or_ask(
         },
         launch is Refuse <==> !asked && flag is Unknown,
 {
-    Launch::Refuse
+    if asked {
+        Launch::Ask
+    } else {
+        launch_profile(flag, start, last, default)
+    }
 }
 
 /// What the window shows when the wish comes.
@@ -219,7 +254,8 @@ pub enum Showing {
 /// What is done about the wish to choose a profile.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum OnWish {
-    /// The wish waits for the passphrase. Then it is [`launch_or_ask`]'s `asked`.
+    /// The wish waits for the window. It is [`launch_or_ask`]'s `asked`; one that comes
+    /// once that has decided is asked about here again when the window shows.
     Waits,
     /// The switcher opens, as it does on `profile::OpenSwitcher` while it is closed.
     Opens,
@@ -253,7 +289,11 @@ pub fn on_wish(showing: Showing) -> (done: OnWish)
         done is Opens <==> showing is Profile,
         done is Stays <==> showing is List || showing is Question,
 {
-    OnWish::Waits
+    match showing {
+        Showing::Locked => OnWish::Waits,
+        Showing::Profile => OnWish::Opens,
+        Showing::List { .. } | Showing::Question => OnWish::Stays,
+    }
 }
 
 /// CP-1, CP-2. The bytes of the word's text are the ones that the rule names.

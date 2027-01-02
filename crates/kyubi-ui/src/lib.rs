@@ -109,7 +109,7 @@ use std::rc::Rc;
 use gpui::{App, AppContext, WindowDecorations, WindowHandle, WindowOptions};
 use gpui_component::{Root, TitleBar};
 
-pub use stage::{Stage, take_links};
+pub use stage::{CHOOSE_PROFILE, Stage, take_brought};
 pub use workspace::{ActionAnswer, Workspace, start_mode};
 
 use thiserror as _;
@@ -220,7 +220,10 @@ pub fn open_main_window(
             // its own delay.
             let stage = cx.new(|cx| {
                 let mut stage = Stage::new(read, tracks, window, cx);
-                if let Some(name) = launch {
+                // A wish for the list that came since is in time: nothing has
+                // connected yet (D1340).
+                let asked = stage::launch_wish(cx);
+                if let Some(name) = launch.filter(|_| !asked) {
                     stage.show(&name, window, cx);
                 }
                 stage

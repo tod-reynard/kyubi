@@ -685,11 +685,16 @@ connect only while it is active
 ([D134](architecture.md#decision-records)). At launch (**proposed**,
 D241):
 
-1. `kyubi --profile <name>` on the command line. A name that is no
-   profile is refused before anything starts.
-2. Otherwise `application.start_profile`: `last` (the default), `ask`,
+1. `kyubi --choose-profile` shows the list of profiles with nothing
+   connected, for this start alone
+   ([D1340](architecture.md#decision-records)). The menu of the
+   taskbar's icon starts Kyubi so. Where Kyubi runs already, that one
+   shows its list. It is refused beside `--profile`.
+2. Otherwise `kyubi --profile <name>` on the command line. A name that
+   is no profile is refused before anything starts.
+3. Otherwise `application.start_profile`: `last` (the default), `ask`,
    or a profile's name.
-3. `last` is the profile last shown, kept sealed with the windows'
+4. `last` is the profile last shown, kept sealed with the windows'
    layouts. With no record of one, `default`.
 
 `ask`, a name that is no profile and a last profile that is gone show

@@ -3489,7 +3489,7 @@ any text in it, as often as it likes. What it can reach:
 | Bringing the question up under somebody's typing or clicking | No button is chosen, an answer counts only after a second in which nothing was pressed (KL-16), and an active window keeps its keys |
 | Joining a room or writing to somebody | Asked again, as for a link in a message (LA-10) |
 | Changing a setting | A link names a setting and never a value, and shows it (KL-1) |
-| Sending something else through the way in | It takes one link of the length above, for two seconds, from the same user, and nothing else. It is a socket in a folder that only the user can enter, or a pipe that only the user may open and that refuses other computers |
+| Sending something else through the way in | It takes one link of the length above, or the one word that asks for the list of profiles and connects nothing (D1340, CP-1), for two seconds, from the same user, and nothing else. It is a socket in a folder that only the user can enter, or a pipe that only the user may open and that refuses other computers |
 | Catching the link on its way to the Kyubi that runs | The second start checks that the other end belongs to the same user before it writes |
 | Learning which program opens these links | Both settings are off by default. On, every program of the user can read the entry, and some browsers let a page find out whether a computer opens a scheme. The settings say so |
 

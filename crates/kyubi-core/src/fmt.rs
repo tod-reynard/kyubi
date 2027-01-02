@@ -14138,3 +14138,30 @@ impl fmt::Debug for crate::several_rooms::OwnWrite {
         f.debug_tuple("OwnWrite").field(&self.line()).finish()
     }
 }
+
+// The wish to choose a profile (CP-1 to CP-5). A link prints as above.
+impl fmt::Debug for crate::choose_profile::Brought {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Link(link) => f.debug_tuple("Link").field(link).finish(),
+            Self::Profiles => f.write_str("Profiles"),
+        }
+    }
+}
+
+impl fmt::Debug for crate::choose_profile::Showing {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Locked => f.write_str("Locked"),
+            Self::Profile => f.write_str("Profile"),
+            Self::List { fills } => f.debug_struct("List").field("fills", fills).finish(),
+            Self::Question => f.write_str("Question"),
+        }
+    }
+}
+
+debug_variants!(crate::choose_profile::OnWish {
+    Waits,
+    Opens,
+    Stays
+});
