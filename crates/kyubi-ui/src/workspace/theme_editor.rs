@@ -1334,8 +1334,8 @@ impl Workspace {
         );
         let cleared = self.clear_own_values(&done, cx);
         self.theme_editor.draft = Draft::default();
-        let used =
-            name.is_none() || self.save_look(&[("appearance.theme", Some(&id))], "", window, cx);
+        let used = name.is_none()
+            || self.save_look(&[("appearance.colours.theme", Some(&id))], "", window, cx);
         self.settings_written(window, cx);
         self.redraw_theme(false, window, cx);
         self.status = Some(match name {
@@ -1473,7 +1473,7 @@ impl Workspace {
                 built_in.name
             )
         } else {
-            let mut look = vec![("appearance.theme", Some(KYUBI))];
+            let mut look = vec![("appearance.colours.theme", Some(KYUBI))];
             let taken = wanted.takes().filter(|(_, from)| *from == id);
             look.extend(taken.map(|(taken, _)| (taken.key(), None)));
             self.save_look(&look, "", window, cx);

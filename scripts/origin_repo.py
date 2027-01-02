@@ -8,6 +8,9 @@ Every script, and `just gh`, names origin's instead, through GH_REPO.
 
     uv run --no-project python scripts/origin_repo.py            print it
     uv run --no-project python scripts/origin_repo.py gh <args>  run gh on it
+
+What gh would publish, such as the command that becomes a run's title, goes
+through scripts/privacy_guard.py first (D1402).
 """
 
 from __future__ import annotations
@@ -49,6 +52,9 @@ def main() -> int:
         print(f"origin_repo: {err}", file=sys.stderr)
         return 2
     if len(sys.argv) > 1:
+        if sys.argv[1] == "gh":
+            guard = [sys.executable, "-B", str(ROOT / "scripts" / "privacy_guard.py"), "gh"]
+            return subprocess.run([*guard, *sys.argv[1:]], env=env).returncode
         return subprocess.run(sys.argv[1:], env=env).returncode
     print(env["GH_REPO"])
     return 0

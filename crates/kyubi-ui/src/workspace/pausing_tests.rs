@@ -88,7 +88,7 @@ fn answer_count(sent: &Sent, waiting: usize, cx: &mut VisualTestContext) {
     cx.run_until_parked();
 }
 
-const ON_DEMAND: (&str, &str) = ("accounts.start_mode", "on-demand");
+const ON_DEMAND: (&str, &str) = ("accounts.connection.start_mode", "on-demand");
 
 /// D595: a panel opened, a focus moved into one, and the account chosen are
 /// the user turning to it. A panel that gets the focus because another was
@@ -201,7 +201,7 @@ fn a_pause_says_what_waits_to_be_sent(cx: &mut TestAppContext) {
 fn an_unused_account_pauses_by_itself(cx: &mut TestAppContext) {
     let set = [
         (ON_DEMAND.0, json!(ON_DEMAND.1)),
-        ("accounts.idle_pause_minutes", json!(8)),
+        ("accounts.connection.idle_pause_minutes", json!(8)),
     ];
     let minutes = |n: u64| Duration::from_secs(60 * n);
     let (workspace, [a, b], cx) = two(cx, AccountState::Syncing, &set);
@@ -303,7 +303,7 @@ fn the_navigator_of_an_account_that_rests_offers_to_connect_it(cx: &mut TestAppC
 fn after_a_sleep_an_account_waits_a_time_of_its_own(cx: &mut TestAppContext) {
     let set = [
         (ON_DEMAND.0, json!(ON_DEMAND.1)),
-        ("accounts.idle_pause_minutes", json!(8)),
+        ("accounts.connection.idle_pause_minutes", json!(8)),
     ];
     let (workspace, [a, _], cx) = two(cx, AccountState::Syncing, &set);
     open(&workspace, 0, cx);
@@ -335,7 +335,7 @@ fn after_a_sleep_an_account_waits_a_time_of_its_own(cx: &mut TestAppContext) {
 fn a_recovery_that_ended_holds_no_pause_back(cx: &mut TestAppContext) {
     let set = [
         (ON_DEMAND.0, json!(ON_DEMAND.1)),
-        ("accounts.idle_pause_minutes", json!(8)),
+        ("accounts.connection.idle_pause_minutes", json!(8)),
     ];
     let (workspace, [a, _], cx) = two(cx, AccountState::Syncing, &set);
     workspace.update(cx, |ws, _| ws.recoveries.insert(0, "recovering"));
@@ -362,7 +362,7 @@ fn a_background_task_holds_a_pause_back(cx: &mut TestAppContext) {
 
     let set = [
         (ON_DEMAND.0, json!(ON_DEMAND.1)),
-        ("accounts.idle_pause_minutes", json!(8)),
+        ("accounts.connection.idle_pause_minutes", json!(8)),
     ];
     let (workspace, [a, _], cx) = two(cx, AccountState::Syncing, &set);
     open(&workspace, 0, cx);
@@ -398,7 +398,7 @@ fn a_background_task_holds_a_pause_back(cx: &mut TestAppContext) {
 fn a_rooms_open_text_holds_the_pause_back(cx: &mut TestAppContext) {
     let set = [
         (ON_DEMAND.0, json!(ON_DEMAND.1)),
-        ("accounts.idle_pause_minutes", json!(8)),
+        ("accounts.connection.idle_pause_minutes", json!(8)),
     ];
     let (workspace, [a, _], cx) = two(cx, AccountState::Syncing, &set);
     open(&workspace, 0, cx);

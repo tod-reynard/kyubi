@@ -360,7 +360,7 @@ impl Workspace {
         }
     }
 
-    /// Writes a remembered answer to `composer.long_messages.send_as_file`.
+    /// Writes a remembered answer to `writing.long_messages.send_as_file`.
     /// The message goes out as the user said whether or not this is saved.
     fn keep_long(
         &mut self,

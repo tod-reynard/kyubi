@@ -11,7 +11,7 @@
 //! settings `appearance.from.*` do for the user.
 
 use crate::SettingMeta;
-use crate::groups::{Appearance, AppearanceFonts, AppearanceShape, AppearanceWindow};
+use crate::groups::{AppearanceFonts, AppearanceShape, AppearanceWindow, Icons, Panels};
 use crate::registry::Setting as _;
 
 use super::SchemeKind;
@@ -179,12 +179,12 @@ impl Given {
             "appearance.shape.panel_shadows",
         ),
         given(Part::Shape, "raised", "appearance.shape.raised"),
-        given(Part::Shape, "focus_mark", "appearance.focus_mark"),
+        given(Part::Shape, "focus_mark", "interface.panels.focus_mark"),
         given(Part::Fonts, "interface", "appearance.fonts.interface"),
         given(Part::Fonts, "messages", "appearance.fonts.messages"),
         given(Part::Fonts, "code", "appearance.fonts.code"),
-        given(Part::Icons, "lines", "appearance.icon_stroke"),
-        given(Part::Icons, "emoji", "appearance.emoji"),
+        given(Part::Icons, "lines", "appearance.icons.stroke"),
+        given(Part::Icons, "emoji", "appearance.icons.emoji"),
         given(Part::Window, "effect", "appearance.window.effect"),
         given(Part::Window, "opacity", "appearance.window.opacity"),
         given(
@@ -256,9 +256,10 @@ impl Given {
     #[must_use]
     pub fn setting(&self) -> Option<&'static SettingMeta> {
         [
-            Appearance::GROUP,
             AppearanceShape::GROUP,
+            Panels::GROUP,
             AppearanceFonts::GROUP,
+            Icons::GROUP,
             AppearanceWindow::GROUP,
         ]
         .into_iter()

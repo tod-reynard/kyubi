@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! View tests of `tabs.keep_previews = "when-asked"` (D960): nothing that
+//! View tests of `interface.tabs.keep_previews = "when-asked"` (D960): nothing that
 //! is done in a preview makes it a tab, and nothing written there is lost
 //! by that. Without the setting the rules of D99 hold, which
 //! `open_by_mouse_tests.rs` and `mouse_alone_tests.rs` test. An edit and a
@@ -26,7 +26,7 @@ use crate::views::ViewKind;
 
 /// Has previews become tabs only when that is asked for.
 pub(super) fn only_when_asked(cx: &mut TestAppContext) {
-    let text = r#"{ "tabs": { "keep_previews": "when-asked" } }"#;
+    let text = r#"{ "interface.tabs": { "keep_previews": "when-asked" } }"#;
     let settings = Config::new(&[("default", text)]).load();
     cx.update(|cx| cx.set_global(SettingsGlobal(settings)));
 }

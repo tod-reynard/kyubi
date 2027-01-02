@@ -63,7 +63,7 @@ pub(super) struct TimelineUi {
     /// confirmed acting on it, and the context of the panel it was selected
     /// in (the send-as check's relation, SA-5).
     pub(super) reply_to: Option<ReplyTo>,
-    /// A send that waits for the confirmation `composer.confirm_send` asks
+    /// A send that waits for the confirmation `writing.composer.confirm_send` asks
     /// for (`send_as.rs`).
     pub(super) send_confirm: Option<PendingSend>,
     /// The sends from the panel whose answer has not come (`send_as.rs`).
@@ -268,13 +268,13 @@ pub(super) fn provenance(row: &TimelineRow) -> (Provenance, Option<(AcctId, Room
 pub(crate) enum Dispatched<'a> {
     /// A timeline panel: a module's renderer or the generic fallback, as
     /// the core chooses for the room's resolutions and the resolved
-    /// `timeline.unsupported_events`.
+    /// `messages.timeline.unsupported_events`.
     Chosen {
         /// The frozen modules.
         modules: &'a Modules,
         /// The room's resolutions.
         resolutions: &'a [(ModuleId, Resolution)],
-        /// The resolved `timeline.unsupported_events`.
+        /// The resolved `messages.timeline.unsupported_events`.
         setting: UnsupportedEvents,
     },
     /// A view that draws none of them, such as a thread panel whose
@@ -805,7 +805,7 @@ const UNDECRYPTABLE_TEXT: &str = "Unable to decrypt this message";
 
 /// What an undecryptable row says: why, as matrix-sdk-ui guesses it
 /// (`RowSource::utd`), so a key still to come, a key the sender withheld
-/// and a message the account's own `encryption.receive_from` refused read
+/// and a message the account's own `security.encryption.receive_from` refused read
 /// apart.
 pub(crate) fn undecryptable_text(row: &TimelineRow) -> String {
     use kyubi_matrix::account::rows::Utd;
@@ -826,16 +826,16 @@ pub(crate) fn undecryptable_text(row: &TimelineRow) -> String {
         }
         Some(Utd::WithheldBySender) => "The sender withheld the key, or could not send it",
         Some(Utd::RefusedUnsignedDevice) => {
-            "Not decrypted by this account's trust setting (encryption.receive_from): the sender's device is not signed by its owner"
+            "Not decrypted by this account's trust setting (security.encryption.receive_from): the sender's device is not signed by its owner"
         }
         Some(Utd::RefusedUnknownDevice) => {
-            "Not decrypted by this account's trust setting (encryption.receive_from): the sender's device is not known"
+            "Not decrypted by this account's trust setting (security.encryption.receive_from): the sender's device is not known"
         }
         Some(Utd::RefusedIdentityChanged) => {
-            "Not decrypted by this account's trust setting (encryption.receive_from): the sender's identity changed since it was verified"
+            "Not decrypted by this account's trust setting (security.encryption.receive_from): the sender's identity changed since it was verified"
         }
         Some(Utd::RefusedByTrust) => {
-            "Not decrypted by this account's trust setting (encryption.receive_from): the sender's device does not meet it"
+            "Not decrypted by this account's trust setting (security.encryption.receive_from): the sender's device does not meet it"
         }
         Some(Utd::Malformed) => "Unable to decrypt this message: it is malformed",
     };
@@ -931,7 +931,7 @@ mod tests {
     use super::{UNDECRYPTABLE_TEXT, undecryptable_text};
 
     /// An undecryptable row says why (`RowSource::utd`): every cause reads
-    /// apart, a refusal names `encryption.receive_from`, and a row with no
+    /// apart, a refusal names `security.encryption.receive_from`, and a row with no
     /// cause known says the plain text.
     #[test]
     fn an_undecryptable_row_says_why() {
@@ -987,7 +987,7 @@ mod tests {
                     | Utd::RefusedByTrust
             );
             assert_eq!(
-                text.contains("encryption.receive_from"),
+                text.contains("security.encryption.receive_from"),
                 refused,
                 "{utd:?}: {text}"
             );

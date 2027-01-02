@@ -3,11 +3,11 @@
 
 //! T0 tests of the actor's send-as check (`kyubi_matrix::account::send_as`)
 //! against matrix-sdk's `MatrixMockServer`: what the actor reads of a
-//! command, its account's membership and `composer.confirm_send`, and what
+//! command, its account's membership and `writing.composer.confirm_send`, and what
 //! the core's `send_check` answers (SA-4 to SA-6). The actor's send
 //! functions take the `SendPermit` by value, so a command the check does
 //! not permit has no way to the SDK. Also what a permitted text goes out as
-//! under the room's `composer.markdown` (D180). Every identifier is synthetic.
+//! under the room's `writing.composer.markdown` (D180). Every identifier is synthetic.
 
 use std::collections::HashMap;
 
@@ -54,10 +54,10 @@ async fn rooms() -> Rooms {
     }
 }
 
-/// A settings route that answers `composer.confirm_send` with `value`, or
+/// A settings route that answers `writing.composer.confirm_send` with `value`, or
 /// nothing when it is `None`.
 fn confirm_send(value: Option<&str>) -> RoomSettingsLookups {
-    settings("composer.confirm_send", value.map(|v| json!(v)))
+    settings("writing.composer.confirm_send", value.map(|v| json!(v)))
 }
 
 /// A settings route that answers `key` with `value`, or nothing when it is
@@ -305,7 +305,7 @@ async fn a_confirmed_deletion_confirms_no_send() {
     assert!(matches!(message, Err(SendError::ConfirmSend)));
 }
 
-/// A settings route that cannot resolve `composer.confirm_send` refuses
+/// A settings route that cannot resolve `writing.composer.confirm_send` refuses
 /// the send; an actor with no route at all has no settings store, so the
 /// setting is its default, `never`.
 #[tokio::test(flavor = "multi_thread")]
@@ -351,7 +351,7 @@ async fn content(
     Ok(serde_json::to_value(message).expect("a content serializes"))
 }
 
-/// `composer.markdown` decides, for the room, whether a message is read as
+/// `writing.composer.markdown` decides, for the room, whether a message is read as
 /// Markdown or goes out as typed (D180). An actor with no settings store
 /// takes the default, on. The content names nothing but the text.
 #[tokio::test(flavor = "multi_thread")]
@@ -367,19 +367,25 @@ async fn markdown_follows_the_rooms_setting() {
                            <p><sub>small</sub></p>",
         "m.mentions": {},
     });
-    let on = SendChecks::new(own, Some(settings("composer.markdown", Some(json!(true)))));
+    let on = SendChecks::new(
+        own,
+        Some(settings("writing.composer.markdown", Some(json!(true)))),
+    );
     let default = SendChecks::new(own, None);
     for checks in [on, default] {
         assert_eq!(content(&checks, &r, text).await.expect("sent"), formatted);
     }
-    let off = SendChecks::new(own, Some(settings("composer.markdown", Some(json!(false)))));
+    let off = SendChecks::new(
+        own,
+        Some(settings("writing.composer.markdown", Some(json!(false)))),
+    );
     assert_eq!(
         content(&off, &r, text).await.expect("sent"),
         json!({ "msgtype": "m.text", "body": text, "m.mentions": {} }),
     );
 }
 
-/// A room whose `composer.markdown` cannot be read, or that the account does
+/// A room whose `writing.composer.markdown` cannot be read, or that the account does
 /// not know, sends nothing: a message meant to hide text never goes out with
 /// it in plain sight because a lookup failed. One too long to go out with
 /// its spoilers hidden is refused too.
@@ -388,13 +394,16 @@ async fn a_message_that_cannot_go_out_as_meant_is_refused() {
     let r = rooms().await;
     let own = AcctId::new_random();
     for value in [None, Some(json!("yes"))] {
-        let unread = SendChecks::new(own, Some(settings("composer.markdown", value)));
+        let unread = SendChecks::new(own, Some(settings("writing.composer.markdown", value)));
         assert!(matches!(
             content(&unread, &r, "hello").await,
             Err(SendError::MarkdownUnread)
         ));
     }
-    let on = SendChecks::new(own, Some(settings("composer.markdown", Some(json!(true)))));
+    let on = SendChecks::new(
+        own,
+        Some(settings("writing.composer.markdown", Some(json!(true)))),
+    );
     let unknown = on
         .outgoing(
             &r.client,
@@ -420,8 +429,12 @@ async fn a_message_that_cannot_go_out_as_meant_is_refused() {
 async fn a_command_chooses_the_kind_and_the_reading() {
     let r = rooms().await;
     let own = AcctId::new_random();
-    let [on, off] = [true, false]
-        .map(|value| SendChecks::new(own, Some(settings("composer.markdown", Some(json!(value))))));
+    let [on, off] = [true, false].map(|value| {
+        SendChecks::new(
+            own,
+            Some(settings("writing.composer.markdown", Some(json!(value)))),
+        )
+    });
     let text = "*hi*";
     let sent = async |checks: &SendChecks, sent_as: SentAs, read_as: ReadAs| {
         let draft = DraftText {

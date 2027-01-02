@@ -233,7 +233,7 @@ struct Chosen {
     kept: HashMap<&'static str, &'static str>,
     /// `None`: nobody says.
     max_disk: Option<u64>,
-    /// The rooms whose `search.history` was asked for.
+    /// The rooms whose `messages.search.history` was asked for.
     asked_for: HashSet<String>,
 }
 
@@ -532,10 +532,12 @@ impl Home {
                 match request {
                     RoomRequest::Lookup(lookup) => {
                         let values = lookup.keys.iter().map(|key| match &**key {
-                            "search.history" => Some(json!(locked(&chosen).history)),
                             READ_ONLY => Some(json!(false)),
-                            "search.max_disk" => locked(&chosen).max_disk.map(Value::from),
-                            "search.delete_after" => locked(&chosen).delete_after.map(Value::from),
+                            "messages.search.history" => Some(json!(locked(&chosen).history)),
+                            "messages.search.max_disk" => locked(&chosen).max_disk.map(Value::from),
+                            "messages.search.delete_after" => {
+                                locked(&chosen).delete_after.map(Value::from)
+                            }
                             _ => None,
                         });
                         let _gone = lookup.reply.send(values.collect());
@@ -563,8 +565,8 @@ impl Home {
                             })
                         };
                         let values = lookup.rooms.iter().map(|(id, facts)| match &*lookup.key {
-                            "search.history" => own(id, facts.encrypted),
-                            "search.delete_after" => kept(id),
+                            "messages.search.history" => own(id, facts.encrypted),
+                            "messages.search.delete_after" => kept(id),
                             _ => None,
                         });
                         let _gone = lookup.reply.send(values.collect());

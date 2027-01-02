@@ -29,7 +29,7 @@ use gpui_component::Theme;
 use kyubi_core::appearance::{ZOOM_DEFAULT, ZoomStep};
 use kyubi_core::glide::{Glide, Turn, UNIT, Way, step, turned};
 use kyubi_core::wheel::{in_lines, in_pixels};
-use kyubi_settings::groups::{Appearance, Mouse};
+use kyubi_settings::groups::Mouse;
 
 use super::{PanelKind, Workspace};
 use crate::theme::scaled;
@@ -241,18 +241,18 @@ impl Workspace {
         .size_0()
     }
 
-    /// `appearance.smooth_scrolling` in this window, and whether the system
+    /// `controls.mouse.smooth_scrolling` in this window, and whether the system
     /// asks for less motion.
     pub(super) fn smooth_scrolling(&self, cx: &App) -> (bool, bool) {
         let asked = self
-            .window_settings::<Appearance>(cx)
+            .window_settings::<Mouse>(cx)
             .unwrap_or_default()
             .smooth_scrolling;
         (asked, cx.reduce_motion())
     }
 
     /// How large everything is drawn, by the zoom and whatever else
-    /// makes the text larger, and `mouse.wheel_speed`, both in percent.
+    /// makes the text larger, and `controls.mouse.wheel_speed`, both in percent.
     fn pace(&self, cx: &App) -> (u32, u32) {
         let mouse = self.window_settings::<Mouse>(cx).unwrap_or_default();
         // Pixels for 100 of the design's, which is the percentage.

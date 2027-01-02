@@ -11,7 +11,7 @@
 //! as text by Unicode's presentation rule (UTS #51) as D133 states it, with
 //! D133's rule for reaction keys (Q411, answered 2026-12-21), which face each emoji
 //! cluster takes from
-//! the `appearance.emoji` setting and two facts of the platform, and merges
+//! the `appearance.icons.emoji` setting and two facts of the platform, and merges
 //! consecutive clusters of one face into [`Run`]s of characters. The shell
 //! gives every run whose face is not [`Face::Text`] that face's family.
 //!
@@ -51,7 +51,7 @@ pub enum TextKind {
     ReactionKey,
 }
 
-/// The `appearance.emoji` setting (D133, D212).
+/// The `appearance.icons.emoji` setting (D133, D212).
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum EmojiSetting {
     /// The platform's emoji face, the default.

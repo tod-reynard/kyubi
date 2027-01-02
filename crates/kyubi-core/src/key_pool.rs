@@ -11,7 +11,7 @@
 //! and verification levels, and answers.
 //!
 //! `kyubi-matrix` builds a [`PoolFacts`] from the registry, the actor states
-//! and the resolved `key_pool.enabled`, with [`PoolFacts::new`], which
+//! and the resolved `security.key_pool.enabled`, with [`PoolFacts::new`], which
 //! refuses a list that names an account twice. Each entry of the list is a
 //! [`PoolMember::new`] of what the pool knows of the account's actor (KS-36),
 //! and the setting is [`pool_enabled`] of what reading it gave (KS-34). It
@@ -42,7 +42,7 @@
 //!   decrypting actor takes the permit by value and reads the room and its own
 //!   account from it (KS-21, KS-26);
 //! - [`show_pooled`] whether the requesting account may show the result,
-//!   given both accounts' `encryption.receive_from` and the verification
+//!   given both accounts' `security.encryption.receive_from` and the verification
 //!   state the decrypting account reports (KS-22, KS-23);
 //! - [`needs_confirmation`] before an action on a row: a reply, a quote, a
 //!   reaction, a forward, a pin, an unpin, a report or a deletion (KS-24,
@@ -93,7 +93,7 @@
 //!   account's [`PoolMember`];
 //! - [`rows_kept_at_stop`] which rows stay when an account's actor stops:
 //!   every row of another requester (KS-40);
-//! - [`pool_switch`] what a new read of `key_pool.enabled` does to a
+//! - [`pool_switch`] what a new read of `security.key_pool.enabled` does to a
 //!   profile's pool, and [`turned_on_targets`] which waiting rows are asked
 //!   again when it turns on: those of the profile's accounts (KS-38);
 //! - [`RowAsk::begin`] which accounts one ask goes through, all candidates
@@ -799,7 +799,7 @@ pub closed spec fn spec_row_provenance(own: OwnDecryption, result: PoolResult) -
 }
 
 /// KS-34. Whether the pool is on for a profile, from what reading
-/// `key_pool.enabled` gave: on exactly when the setting was read and its
+/// `security.key_pool.enabled` gave: on exactly when the setting was read and its
 /// resolved value is `true`.
 pub closed spec fn spec_pool_enabled(read: EnabledRead) -> bool {
     read == EnabledRead::Value(true)
@@ -906,7 +906,7 @@ spec fn waited_through(facts: Seq<(OwnDecryption, PoolResult)>, n: int) -> bool 
     forall|j: int| 0 <= j < n ==> spec_row_pending((#[trigger] facts[j]).0, facts[j].1)
 }
 
-/// KS-38. What a new read of `key_pool.enabled` does to a profile's pool:
+/// KS-38. What a new read of `security.key_pool.enabled` does to a profile's pool:
 /// it turns on when it was off and is on now (KS-34), off when it was on and
 /// is off now, and is unchanged otherwise.
 pub closed spec fn spec_pool_switch(before: EnabledRead, after: EnabledRead) -> PoolSwitch {
@@ -1050,7 +1050,7 @@ pub ghost struct PoolModel {
     pub requester: AcctId,
     /// Every registered account.
     pub members: Seq<MemberModel>,
-    /// `key_pool.enabled`, resolved for the requester's profile.
+    /// `security.key_pool.enabled`, resolved for the requester's profile.
     pub enabled: bool,
 }
 
@@ -1058,7 +1058,7 @@ pub ghost struct PoolModel {
 pub ghost struct ProfileFactsModel {
     /// Every registered account.
     pub members: Seq<MemberModel>,
-    /// `key_pool.enabled`, resolved for one profile.
+    /// `security.key_pool.enabled`, resolved for one profile.
     pub enabled: bool,
 }
 
@@ -1237,7 +1237,7 @@ pub enum FactsError {
 }
 
 /// The facts of one question to the pool: the requester, every registered
-/// account, and `key_pool.enabled` as resolved for the requester's profile.
+/// account, and `security.key_pool.enabled` as resolved for the requester's profile.
 /// Only [`PoolFacts::new`] makes one, and only from a list that names no
 /// account twice.
 pub struct PoolFacts {
@@ -1245,7 +1245,7 @@ pub struct PoolFacts {
     requester: AcctId,
     /// Every registered account.
     members: Vec<PoolMember>,
-    /// `key_pool.enabled`, resolved for the requester's profile.
+    /// `security.key_pool.enabled`, resolved for the requester's profile.
     enabled: bool,
 }
 
@@ -1270,7 +1270,7 @@ impl PoolFacts {
 
     /// Checks the facts of one question to the pool: `requester` is the
     /// account that could not decrypt, `members` holds every registered
-    /// account, and `enabled` is `key_pool.enabled` as resolved for the
+    /// account, and `enabled` is `security.key_pool.enabled` as resolved for the
     /// requester's profile.
     ///
     /// The answer is `Ok` exactly when `members` names no account twice, and
@@ -1337,13 +1337,13 @@ impl PoolFacts {
 }
 
 /// The facts of a pool without a requester: every registered account, and
-/// `key_pool.enabled` as resolved for the profile of the account
+/// `security.key_pool.enabled` as resolved for the profile of the account
 /// [`retry_targets`] is asked about. Only [`ProfileFacts::new`] makes one,
 /// and only from a list that names no account twice.
 pub struct ProfileFacts {
     /// Every registered account.
     members: Vec<PoolMember>,
-    /// `key_pool.enabled`, resolved for one profile.
+    /// `security.key_pool.enabled`, resolved for one profile.
     enabled: bool,
 }
 
@@ -1363,7 +1363,7 @@ impl ProfileFacts {
     }
 
     /// Checks the facts of a pool without a requester: `members` holds every
-    /// registered account, and `enabled` is `key_pool.enabled` as resolved
+    /// registered account, and `enabled` is `security.key_pool.enabled` as resolved
     /// for the profile of the account that received keys.
     ///
     /// The answer is `Ok` exactly when `members` names no account twice, and
@@ -1578,7 +1578,7 @@ impl OwnReadPermit {
     }
 }
 
-/// The resolved `encryption.receive_from` of an account: the trust it
+/// The resolved `security.encryption.receive_from` of an account: the trust it
 /// requires of a sender's device before its client returns an event.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum ReceiveFrom {
@@ -1645,7 +1645,7 @@ pub enum Provenance {
     Pooled,
 }
 
-/// The resolved `encryption.backup_download` of an account.
+/// The resolved `security.encryption.backup_download` of an account.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum BackupDownload {
     /// `once`: the whole backup, once.
@@ -2178,7 +2178,7 @@ pub enum RowStanding {
     Waiting,
 }
 
-/// What reading `key_pool.enabled` for a profile gave (KS-34).
+/// What reading `security.key_pool.enabled` for a profile gave (KS-34).
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum EnabledRead {
     /// The read succeeded: the setting's resolved value for the profile,
@@ -2314,7 +2314,7 @@ pub enum AskEnd {
     Exhausted,
 }
 
-/// What a new read of `key_pool.enabled` does to a profile's pool (KS-38).
+/// What a new read of `security.key_pool.enabled` does to a profile's pool (KS-38).
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum PoolSwitch {
     /// The pool is on or off as it was. The coordinator does nothing.
@@ -3122,7 +3122,7 @@ pub fn pool_eligible(reason: UtdReason) -> (r: bool)
 ///
 /// KS-17: the answer holds exactly the candidates, the other accounts of the
 /// requester's profile that are signed in and unlocked. The requester is
-/// never among them, and there is none when `key_pool.enabled` is off or the
+/// never among them, and there is none when `security.key_pool.enabled` is off or the
 /// requester is not listed. KS-18: none is of another profile. KS-19: each
 /// candidate is listed once, ordered by the registry's `order` and then by
 /// `acct-id`. KS-28: no precondition and no panic.
@@ -3285,7 +3285,7 @@ pub fn own_read(f: &PoolFacts, room: RoomId, keys_live: bool) -> (r: Option<OwnR
 
 /// Decides whether the requesting account may show what another account
 /// decrypted. `requester` and `decrypter` are the two accounts' resolved
-/// `encryption.receive_from`, and `level` is the verification state of the
+/// `security.encryption.receive_from`, and `level` is the verification state of the
 /// result as the decrypting account reports it.
 ///
 /// KS-22: the answer is `true` exactly when the decrypter's requirement is at
@@ -3360,7 +3360,7 @@ pub fn needs_confirmation(action: RowAction, row: Provenance) -> (r: bool)
 }
 
 /// Decides how an account downloads its key backup, from its resolved
-/// `encryption.backup_download`. The client builder asks when it builds the
+/// `security.encryption.backup_download`. The client builder asks when it builds the
 /// account's client.
 ///
 /// KS-25: every plan asks for the one-time download, and the own-row fetch is
@@ -3586,7 +3586,7 @@ impl SessionFetch {
 }
 
 /// Decides which waiting rows are asked again when `received_by` receives
-/// `keys`. `f` holds every registered account and `key_pool.enabled` as
+/// `keys`. `f` holds every registered account and `security.key_pool.enabled` as
 /// resolved for `received_by`'s profile. The answer holds places in
 /// `pending`.
 ///
@@ -3669,11 +3669,11 @@ pub fn retry_targets(
 
 /// Decides which waiting rows are asked again of `candidate` when every
 /// waiting row is: when `candidate`'s actor starts, and when its room-key
-/// stream lost batches. When `key_pool.enabled` turns on, the coordinator
+/// stream lost batches. When `security.key_pool.enabled` turns on, the coordinator
 /// asks again the rows [`turned_on_targets`] names instead, each of all its
 /// candidates ([`RowAsk::begin`] without a narrowing), so that one row's
 /// candidates are asked in KS-19's order. `f` holds every registered
-/// account and `key_pool.enabled` as resolved for `candidate`'s profile.
+/// account and `security.key_pool.enabled` as resolved for `candidate`'s profile.
 /// The answer holds places in `pending`.
 ///
 /// KS-31: the answer holds exactly the rows whose requester has `candidate`
@@ -3761,7 +3761,7 @@ pub fn retry_all(f: &ProfileFacts, candidate: AcctId, pending: &[PendingRow]) ->
 /// [`OwnRecord::own`]). The coordinator asks when a result comes back from
 /// `by`, before it records it or keeps its plaintext; for every row with a
 /// result whenever an account stops, the server rejects an account's token,
-/// or `key_pool.enabled` changes (a start adds candidates and drops none),
+/// or `security.key_pool.enabled` changes (a start adds candidates and drops none),
 /// with facts built then ([`ActorRecord::step`] and [`pool_switch`] say
 /// when); and for a row whenever its record changes ([`OwnRecord::key_came`],
 /// [`OwnRecord::shown`], [`OwnRecord::answered`]). On `false` it does not
@@ -4068,7 +4068,7 @@ pub fn row_provenance(own: OwnDecryption, result: PoolResult) -> (provenance: Pr
 }
 
 /// Decides whether the pool is on for a profile, from what reading
-/// `key_pool.enabled` for it gave. The answer is the `enabled` of every
+/// `security.key_pool.enabled` for it gave. The answer is the `enabled` of every
 /// [`PoolFacts`] and [`ProfileFacts`] built for the profile.
 ///
 /// KS-34: the pool is on exactly when the setting was read and its resolved
@@ -4167,7 +4167,7 @@ fn member_in_profile(members: &[PoolMember], acct: AcctId, profile: &str) -> (r:
     false
 }
 
-/// Decides what a new read of `key_pool.enabled` does to a profile's pool:
+/// Decides what a new read of `security.key_pool.enabled` does to a profile's pool:
 /// `before` is what reading the setting gave last, `Unresolved` when nothing
 /// was read yet, and `after` is what it gives now. The coordinator asks for
 /// every read, and does what the answer's variant says.
@@ -4455,7 +4455,7 @@ proof fn lemma_listed_before_follows_the_entries(
 /// the account is not the requester, and the list holds an entry of the
 /// requester and an entry of the account, in the same profile, the account's
 /// signed in and unlocked. So the requester is never a candidate, and there
-/// is none when `key_pool.enabled` is off or the requester is not listed.
+/// is none when `security.key_pool.enabled` is off or the requester is not listed.
 pub proof fn lemma_ks17_candidates_are_the_available_others_of_the_profile(f: PoolModel, c: AcctId)
     ensures
         is_candidate(f, c) <==> f.enabled && c != f.requester && exists|i: int, j: int|
@@ -4582,7 +4582,7 @@ pub proof fn lemma_ks20_fewer_available_never_adds(f: PoolModel, g: PoolModel, c
     assert(pools_with(f.members, f.requester, i, j));
 }
 
-/// KS-20. The four changes: turning `key_pool.enabled` off leaves no
+/// KS-20. The four changes: turning `security.key_pool.enabled` off leaves no
 /// candidate; signing an account out or locking it never adds one; and
 /// neither does moving an account other than the requester to a profile the
 /// requester is not in. In a list that names no account twice, the account
@@ -5991,7 +5991,7 @@ pub proof fn lemma_ks33_cases(m: AskModel)
 {
 }
 
-/// KS-34. Unset means off: the pool is on exactly when `key_pool.enabled`
+/// KS-34. Unset means off: the pool is on exactly when `security.key_pool.enabled`
 /// was read and its resolved value is `true`. A value that was read decides.
 /// A read that failed and a profile nothing has been read for are off, and
 /// then no account is a candidate, whoever asks and whatever the accounts.

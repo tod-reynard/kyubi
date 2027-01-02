@@ -201,7 +201,7 @@ pub enum ViewPress {
 /// Decides how long a message stays in the bar, in milliseconds, or `None`
 /// when no time takes it away. `kind` is what the message says of the action
 /// behind it, `chars` how many characters it has, and `keep` the setting
-/// `appearance.status_bar.keep_messages`.
+/// `interface.status_bar.keep_messages`.
 ///
 /// - BA-1: there is no limit exactly for a failure and with `keep`.
 /// - BA-2: otherwise the time is 60 ms for each character, at least 6 s and
@@ -233,7 +233,7 @@ pub fn message_time(kind: TextKind, chars: u32, keep: bool) -> (time: Option<u32
 }
 
 /// Decides whether the bar is drawn. `shown` is the setting
-/// `appearance.status_bar.shown`, and `message` says whether the bar has a
+/// `interface.status_bar.shown`, and `message` says whether the bar has a
 /// message.
 ///
 /// - BA-3: it is drawn when it is shown, and also when it is hidden while it

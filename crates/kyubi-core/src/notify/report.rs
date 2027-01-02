@@ -741,7 +741,7 @@ pub enum RoomEncryption {
 /// not to be encrypted. An event that came encrypted counts whatever the
 /// room's state says, so a homeserver that leaves the state out does not
 /// change what a notification shows (D503). With
-/// `notifications.show_encrypted_text` off, the notification of an event
+/// `notifications.details.show_encrypted_text` off, the notification of an event
 /// that counts as encrypted carries no message text at any content level
 /// (NT-21). The function has no precondition and never panics.
 pub fn counts_as_encrypted(state: RoomEncryption, came_encrypted: bool) -> (encrypted: bool)
@@ -768,21 +768,21 @@ pub enum Read<T> {
 /// What reading each setting of a notification gave, for the event's
 /// (account, room).
 pub struct NotifyReads {
-    /// `notifications.enabled`.
+    /// `notifications.messages.enabled`.
     pub enabled: Read<bool>,
-    /// `notifications.content`.
+    /// `notifications.details.content`.
     pub content: Read<ContentLevel>,
-    /// `notifications.images`.
+    /// `notifications.details.images`.
     pub images: Read<bool>,
-    /// `notifications.show_account`.
+    /// `notifications.details.show_account`.
     pub show_account: Read<bool>,
-    /// `notifications.from_own_accounts`.
+    /// `notifications.messages.from_own_accounts`.
     pub from_own_accounts: Read<bool>,
-    /// `threads.notify`, which the threads module registers.
+    /// `messages.threads.notify`, which the threads module registers.
     pub threads_notify: Read<ThreadNotify>,
-    /// `notifications.show_encrypted_text` (NT-23).
+    /// `notifications.details.show_encrypted_text` (NT-23).
     pub encrypted_text: Read<bool>,
-    /// `notifications.show_room` (NT-23).
+    /// `notifications.details.show_room` (NT-23).
     pub show_room: Read<bool>,
 }
 
@@ -791,7 +791,7 @@ pub struct NotifyReads {
 pub struct AsRead {
     /// The settings the notification decision takes.
     pub settings: NotifySettings,
-    /// The room's `threads.notify`, for a reply in a thread.
+    /// The room's `messages.threads.notify`, for a reply in a thread.
     pub threads_notify: ThreadNotify,
 }
 
@@ -816,13 +816,13 @@ fn read_or<T>(read: Read<T>, default: T) -> (value: Option<T>)
 /// could not be read. A setting read is taken as read. One that is absent
 /// takes its registered default: notifications enabled, the `generic`
 /// content level, no images, the account label shown, nothing from own
-/// accounts, and `subscribed` for `threads.notify`.
+/// accounts, and `subscribed` for `messages.threads.notify`.
 ///
 /// NT-23: the same holds of the two settings of NT-21 and NT-22. A failed
 /// read of either reports nothing, a value read is used as read, and an
 /// absent one takes its registered default: the text of an encrypted room
-/// shown (`notifications.show_encrypted_text`) and the room not named
-/// (`notifications.show_room`). The function has no precondition and never
+/// shown (`notifications.details.show_encrypted_text`) and the room not named
+/// (`notifications.details.show_room`). The function has no precondition and never
 /// panics.
 pub fn settings_as_read(reads: NotifyReads, do_not_disturb: bool) -> (r: Option<AsRead>)
     ensures
@@ -1775,7 +1775,7 @@ pub proof fn lemma_nt14_an_invite_is_not_reported(synced: bool, state: ListState
 /// NT-11. A room whose encryption state is not known is read as an
 /// encrypted room, and an event that came encrypted counts in every room.
 /// The notification of an event that counts as encrypted carries the fixed text at every
-/// content level unless the context's `notifications.show_encrypted_text`
+/// content level unless the context's `notifications.details.show_encrypted_text`
 /// is on (NT-21). Until 2026-12-12 the lemma was
 /// `lemma_nt11_an_unknown_room_shows_no_text`, and held without the setting.
 pub proof fn lemma_nt11_an_unknown_room_counts_as_encrypted(

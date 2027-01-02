@@ -21,7 +21,7 @@
 //! is `kyubi_core::thread_rules`' (TH-1 to TH-12), which `kyubi-ui` asks.
 //!
 //! The account's client is built with threading support, and with
-//! subscriptions when `threads.subscriptions` is on; a change takes effect
+//! subscriptions when `messages.threads.subscriptions` is on; a change takes effect
 //! at the account's next start (`kyubi_matrix::account::Threading`). The module's
 //! account hook carries the module's account-level resolution to the actor,
 //! which then hides thread replies in the room timelines it opens.
@@ -62,7 +62,7 @@ pub const ID: ModuleId = ModuleId::new("threads");
 #[derive(Clone, Copy, Debug)]
 pub struct Threads;
 
-/// Where a thread opens (`threads.open_in`).
+/// Where a thread opens (`messages.threads.open_in`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum OpenIn {
@@ -74,7 +74,7 @@ pub enum OpenIn {
     Tab,
 }
 
-/// Which thread replies may notify (`threads.notify`), as the core's
+/// Which thread replies may notify (`messages.threads.notify`), as the core's
 /// `ThreadNotify` reads it (TH-8).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
@@ -103,7 +103,7 @@ impl Notify {
 /// How threads open, whether thread subscriptions are used, and which
 /// thread replies notify.
 #[derive(Setting, Debug, Clone, PartialEq, Eq)]
-#[setting(group = "threads", order = 2100, feature = "threads")]
+#[setting(group = "messages.threads", feature = "threads")]
 pub struct ThreadSettings {
     /// # Where threads open
     /// Where a thread opens: `split` beside its room, in the split that is
@@ -504,7 +504,7 @@ impl FeatureModule for Threads {
     fn start_settings(&self) -> &'static [&'static str] {
         // `kyubi_matrix::account::Threading` is read from it when the
         // account's client is built.
-        &["threads.subscriptions"]
+        &["messages.threads.subscriptions"]
     }
 
     fn account_hooks(&self) -> Option<&dyn AccountHooks> {

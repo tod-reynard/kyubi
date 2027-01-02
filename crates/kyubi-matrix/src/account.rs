@@ -159,7 +159,7 @@ use self::message_index::MessageIndex;
 pub use self::runtime::{of_this_thread, this_thread_is_of};
 use crate::storage::{AcctId, NetworkPolicy, StoreKey, StoredSession};
 
-/// What the core is told of `network.default_policy` when it admits an
+/// What the core is told of `network.connections.default_policy` when it admits an
 /// account: the setting only preselects a connection in the form for a new
 /// account ([`advice::Offer`]), and no permit depends on it.
 pub const DEFAULT_POLICY_DEFAULT: kyubi_core::egress::NetworkPolicy =
@@ -228,31 +228,31 @@ pub struct ClientSpec<'a> {
     /// the helper's port once it is ready. A `tor` account without one
     /// builds no client (D6).
     pub tor: Option<&'a TorLease>,
-    /// The resolved `network.direct.ipv4_only` (D43): an input of the core's
+    /// The resolved `network.connections.ipv4_only` (D43): an input of the core's
     /// egress decision, which then binds a `direct` client to IPv4 (EG-15).
     pub ipv4_only: bool,
-    /// The resolved `network.require_tor`: while it is on, the core refuses
+    /// The resolved `network.tor.required`: while it is on, the core refuses
     /// a `direct` or `proxy` account (NP-4, EG-7), before any request.
     pub require_tor: bool,
     /// The resolved `network.tor.detect_environment` of the application
     /// scope: `policy_check` reads the system in force from it and `env`,
     /// and a plain system while it is off (NP-9).
     pub detect_environment: bool,
-    /// The resolved `network.key_exchange` (D720): the key exchange the
+    /// The resolved `network.connections.key_exchange` (D720): the key exchange the
     /// client's TLS handshakes offer first, from the first request of a
     /// login on.
     pub key_exchange: KeyExchange,
-    /// The resolved `encryption.backup_download`, read when the client is
+    /// The resolved `security.encryption.backup_download`, read when the client is
     /// built: the SDK fixes its backup download strategy then.
     pub backup_download: BackupDownload,
-    /// The resolved `encryption.receive_from`, read when the client is
+    /// The resolved `security.encryption.receive_from`, read when the client is
     /// built: the SDK fixes its decryption settings then. The key pool reads
     /// the value the client was built with (KS-22).
     pub receive_from: ReceiveFrom,
-    /// The resolved `encryption.send_to`, read when the client is built:
+    /// The resolved `security.encryption.send_to`, read when the client is built:
     /// the SDK fixes its room-key recipient strategy then.
     pub send_to: SendTo,
-    /// Whether threads are compiled in, and `threads.subscriptions`, read when
+    /// Whether threads are compiled in, and `messages.threads.subscriptions`, read when
     /// the client is built: the SDK fixes its threading support then, so a change
     /// applies at the account's next start
     /// ([features-and-mscs.md](../../docs/features-and-mscs.md#threads)).
@@ -289,7 +289,7 @@ pub enum Threading {
     Off,
     /// `ThreadingSupport::Enabled`: per-thread receipts and unread counts.
     On {
-        /// `threads.subscriptions`: take MSC4306 thread subscriptions and
+        /// `messages.threads.subscriptions`: take MSC4306 thread subscriptions and
         /// the MSC4308 sliding-sync extension into account. The SDK still
         /// uses them only where the server advertises `org.matrix.msc4306`.
         subscriptions: bool,
@@ -307,7 +307,7 @@ impl Threading {
     }
 }
 
-/// `encryption.receive_from`
+/// `security.encryption.receive_from`
 /// ([accounts-and-crypto.md](../../docs/accounts-and-crypto.md#strict-trust-for-pooled-results-q10)):
 /// the trust the account requires of a sender's device before its client
 /// returns a decrypted event (MSC4153). The app resolves the setting in
@@ -350,7 +350,7 @@ impl ReceiveFrom {
     }
 }
 
-/// `encryption.send_to`
+/// `security.encryption.send_to`
 /// ([accounts-and-crypto.md](../../docs/accounts-and-crypto.md#excluding-insecure-devices-msc4153)):
 /// which devices the account shares its room keys with when it sends
 /// (MSC4153). The app resolves the setting in each account's own context
@@ -358,7 +358,7 @@ impl ReceiveFrom {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[expect(
     clippy::enum_variant_names,
-    reason = "each variant is the value `encryption.send_to` names, ending in devices"
+    reason = "each variant is the value `security.encryption.send_to` names, ending in devices"
 )]
 pub enum SendTo {
     /// `verified-devices`: devices the account trusts, by verification or
@@ -384,7 +384,7 @@ impl SendTo {
     }
 }
 
-/// `encryption.backup_download`
+/// `security.encryption.backup_download`
 /// ([accounts-and-crypto.md](../../docs/accounts-and-crypto.md#backups-and-their-download)):
 /// when the account downloads room keys from its key backup. The setting's
 /// own type lives in `kyubi-settings`; the caller converts it.
@@ -526,7 +526,7 @@ struct Admitted {
 }
 
 /// Whether an account that runs under `policy` may go on once
-/// `network.require_tor` resolves to `require_tor` for it: the core's
+/// `network.tor.required` resolves to `require_tor` for it: the core's
 /// answer for its homeserver, the one destination no account does without
 /// (EG-7, which agrees with NP-4).
 #[must_use]
@@ -769,7 +769,7 @@ async fn build_client_telling(
         .sliding_sync_version_builder(version_builder)
         .handle_refresh_tokens()
         // Every account gets a cross-signing identity and a key backup, and
-        // downloads backed-up keys as `encryption.backup_download` says
+        // downloads backed-up keys as `security.encryption.backup_download` says
         // (accounts-and-crypto.md, Settings fixed when the Client is built).
         // The onboarding client makes neither by itself: the SDK would start
         // on them as the login is answered, before `login_password` has seen
@@ -779,14 +779,14 @@ async fn build_client_telling(
             auto_enable_backups: matches!(spec.stage, Stage::Account),
             backup_download_strategy: spec.backup_download.strategy(),
         })
-        // MSC4153: the account's `encryption.send_to` and
-        // `encryption.receive_from` (matrix-sdk.md, Building a Client; D135).
+        // MSC4153: the account's `security.encryption.send_to` and
+        // `security.encryption.receive_from` (matrix-sdk.md, Building a Client; D135).
         .with_room_key_recipient_strategy(spec.send_to.strategy())
         .with_decryption_settings(DecryptionSettings {
             sender_device_trust_requirement: spec.receive_from.requirement(),
         })
         .with_enable_share_history_on_invite(true)
-        // `threads.subscriptions` at account start.
+        // `messages.threads.subscriptions` at account start.
         .with_threading_support(spec.threading.support())
         // The SDK's default today, said here because the navigator's latest
         // messages rest on it (D175): with it on, every synced room without

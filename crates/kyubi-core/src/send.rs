@@ -23,20 +23,20 @@
 //!   reaction only when the command names the actor's own account, that
 //!   account has joined the room, a relation's target event is of the same
 //!   (account, room), and no confirmation is due under
-//!   `composer.confirm_send`. The actor's send path takes the [`SendPermit`]
+//!   `writing.composer.confirm_send`. The actor's send path takes the [`SendPermit`]
 //!   by value.
 //!
 //! What surrounds the two checks in an account's actor is decided here
 //! too:
 //!
 //! - [`SendSession`] keeps whether the session has confirmed a send, asks
-//!   [`send_check`] with what reading `composer.confirm_send` gave
+//!   [`send_check`] with what reading `writing.composer.confirm_send` gave
 //!   ([`ConfirmRead`]), and refuses a send whose setting could not be read;
-//! - [`receipt_goes`] says, from what reading `privacy.receipts.send` gave
+//! - [`receipt_goes`] says, from what reading `privacy.activity.read_receipts` gave
 //!   ([`ReceiptRead`]) and what the read-only gate answered
 //!   ([`crate::wrong_account::act_check`]), whether a read receipt is public,
 //!   private or not sent at all (D522), and [`typing_step`], from what reading
-//!   `privacy.typing.send` gave ([`PrivacyRead`]), which typing notice is
+//!   `privacy.activity.typing_notices` gave ([`PrivacyRead`]), which typing notice is
 //!   ended and turned on. A setting that could not be read sends no receipt
 //!   and no typing notice.
 //!
@@ -112,7 +112,7 @@ pub closed spec fn spec_same_context(cmd: SendFacts) -> bool {
     }
 }
 
-/// SA-6. Whether `composer.confirm_send` asks for a confirmation: always
+/// SA-6. Whether `writing.composer.confirm_send` asks for a confirmation: always
 /// under `always`, before the session's first confirmation under
 /// `first-in-session`, never under `never`.
 pub closed spec fn spec_confirmation_due(
@@ -169,12 +169,12 @@ pub closed spec fn spec_send_permitted(issued: SendIssue, permit: SendContext) -
 
 /// SA-9. Whether a boolean privacy setting counts as on: only when it was
 /// read and its value is `true`. A read that failed and an actor without
-/// settings give `false`, the safe end of `privacy.typing.send`.
+/// settings give `false`, the safe end of `privacy.activity.typing_notices`.
 pub closed spec fn spec_privacy_on(read: PrivacyRead) -> bool {
     read == PrivacyRead::Value(true)
 }
 
-/// SA-9, D522. The most that `privacy.receipts.send` lets a read receipt do,
+/// SA-9, D522. The most that `privacy.activity.read_receipts` lets a read receipt do,
 /// from what reading it gave. A setting that could not be read, or that an
 /// actor has no route to read, counts as `none`, its safest value.
 pub closed spec fn spec_receipt_asked(read: ReceiptRead) -> ReceiptGoes {
@@ -223,7 +223,7 @@ pub closed spec fn spec_receipt_goes(read: ReceiptRead, act: ActAnswer) -> Recei
 
 /// SA-10. What a typing permit does to the account's typing notice, which
 /// is on in the room `on` or nowhere. A notice is turned on only under a
-/// typing permit while `privacy.typing.send` counts as on (SA-9). The
+/// typing permit while `privacy.activity.typing_notices` counts as on (SA-9). The
 /// notice that is on is ended unless it is the one turned on again: it is
 /// in another room, or typing notices are not allowed.
 pub closed spec fn spec_typing_step(
@@ -345,7 +345,7 @@ pub closed spec fn spec_first_refusal(cmd: SendFacts, actor: AcctId, joined: boo
     }
 }
 
-/// SA-11. The `composer.confirm_send` the check goes by, from what reading
+/// SA-11. The `writing.composer.confirm_send` the check goes by, from what reading
 /// the setting gave: the value read; `never`, the default the setting is
 /// registered with, for an actor that has no settings at all; and none
 /// when the read failed.
@@ -358,7 +358,7 @@ pub closed spec fn spec_confirm_of(read: ConfirmRead) -> Option<ConfirmSend> {
 }
 
 /// SA-11. The send-as check of a session, over what reading
-/// `composer.confirm_send` gave. With a value to go by it is SA-4 to SA-6.
+/// `writing.composer.confirm_send` gave. With a value to go by it is SA-4 to SA-6.
 /// When the read failed, a command the check refuses anyway keeps that
 /// refusal, and every other command is refused because the setting is
 /// unread.
@@ -693,7 +693,7 @@ pub struct SendFacts {
     pub confirmed_for: Option<AcctId>,
 }
 
-/// The resolved `composer.confirm_send`.
+/// The resolved `writing.composer.confirm_send`.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum ConfirmSend {
     /// `never`: no confirmation.
@@ -713,13 +713,13 @@ pub enum Refusal {
     NotJoined,
     /// The relation's target event is of another context.
     CrossContext,
-    /// `composer.confirm_send` could not be read for the room, so whether
+    /// `writing.composer.confirm_send` could not be read for the room, so whether
     /// the send needs a confirmation is not known. Only [`SendSession`]
     /// gives this reason.
     SettingUnread,
 }
 
-/// What reading `composer.confirm_send` for a command's room gave.
+/// What reading `writing.composer.confirm_send` for a command's room gave.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum ConfirmRead {
     /// The read succeeded: the setting's resolved value.
@@ -733,7 +733,7 @@ pub enum ConfirmRead {
 }
 
 /// What reading a boolean privacy setting for a room gave:
-/// `privacy.typing.send`, or `composer.read_only` for
+/// `privacy.activity.typing_notices`, or `writing.composer.read_only` for
 /// [`crate::wrong_account::act_check`].
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum PrivacyRead {
@@ -747,7 +747,7 @@ pub enum PrivacyRead {
     Absent,
 }
 
-/// The values of `privacy.receipts.send`, from the safest to the least safe
+/// The values of `privacy.activity.read_receipts`, from the safest to the least safe
 /// (D522).
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum ReceiptSetting {
@@ -760,7 +760,7 @@ pub enum ReceiptSetting {
     Public,
 }
 
-/// What reading `privacy.receipts.send` for a receipt's room or thread gave.
+/// What reading `privacy.activity.read_receipts` for a receipt's room or thread gave.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum ReceiptRead {
     /// The read succeeded: the setting's resolved value.
@@ -867,7 +867,7 @@ pub struct TypingStep {
     pub start: bool,
 }
 
-/// Whether a session has confirmed a send, for `composer.confirm_send =
+/// Whether a session has confirmed a send, for `writing.composer.confirm_send =
 /// first-in-session` (SA-6, SA-12). Its field is private: a session starts
 /// from [`SendSession::unconfirmed`], and only a check that permits a
 /// confirmed command changes it.
@@ -902,7 +902,7 @@ pub ghost struct SendIssue {
     pub actor: AcctId,
     /// Whether that account had joined the room.
     pub joined: bool,
-    /// The resolved `composer.confirm_send`.
+    /// The resolved `writing.composer.confirm_send`.
     pub confirm: ConfirmSend,
     /// Whether the session had confirmed a send already.
     pub confirmed_this_session: bool,
@@ -1115,7 +1115,7 @@ pub fn typing_end(on: Option<u64>, stop: TypingStop, actor: AcctId) -> (end: Typ
 /// Decides whether an account's actor may send a command: a message, or a
 /// reply, quote, edit or reaction with the context of its target event.
 /// `actor` is the actor's own account, `joined` whether that account has
-/// joined the command's room, `confirm` the resolved `composer.confirm_send`
+/// joined the command's room, `confirm` the resolved `writing.composer.confirm_send`
 /// and `confirmed_this_session` whether the session has confirmed a send
 /// already.
 ///
@@ -1240,7 +1240,7 @@ impl SendSession {
     }
 
     /// Decides whether the session's actor may send a command, as
-    /// [`send_check`] does, from what reading `composer.confirm_send` for
+    /// [`send_check`] does, from what reading `writing.composer.confirm_send` for
     /// the command's room gave, and notes a confirmation.
     ///
     /// - SA-11: with a value read, the answer is [`send_check`]'s for that
@@ -1481,7 +1481,7 @@ impl ReceiptWatch {
 }
 
 /// Decides where a read receipt goes, from what reading
-/// `privacy.receipts.send` for its room or thread gave, and from what
+/// `privacy.activity.read_receipts` for its room or thread gave, and from what
 /// [`crate::wrong_account::act_check`] answered there for
 /// [`crate::wrong_account::Act::ReadReceipt`].
 ///
@@ -1519,7 +1519,7 @@ pub fn receipt_goes(read: ReceiptRead, act: ActAnswer) -> (goes: ReceiptGoes)
 
 /// Decides what a typing permit does to the account's typing notice. `on`
 /// is the room the notice is on in, as an interned key, or none; `read` is
-/// what reading `privacy.typing.send` for the permit's room gave.
+/// what reading `privacy.activity.typing_notices` for the permit's room gave.
 ///
 /// - SA-10: a notice is turned on exactly when the permit is a typing
 ///   permit and the setting was read and is `true` (SA-9), and then in the
@@ -2020,7 +2020,7 @@ pub proof fn lemma_sa10_typing_follows_the_permit(
 {
 }
 
-/// SA-11. An unread `composer.confirm_send`: when the read failed the
+/// SA-11. An unread `writing.composer.confirm_send`: when the read failed the
 /// session's check permits nothing and asks for no confirmation, and its
 /// reason is the check's own refusal where there is one. With a value it is
 /// the send-as check, and an actor without settings goes by `never`.

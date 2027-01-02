@@ -3,7 +3,7 @@
 
 //! The colours a window is drawn in. Whether the light or the dark scheme
 //! of the theme applies is the core's answer (AP-1), and
-//! `appearance.contrast` says which of its two (D400). The themes
+//! `appearance.colours.contrast` says which of its two (D400). The themes
 //! themselves, Kyubi's own among them, are files that [`library`] reads
 //! (D880; [ui-and-keyboard.md](../../docs/ui-and-keyboard.md#theme-files-and-tokens)).
 
@@ -62,7 +62,7 @@ pub const fn scaled(pixels: f32) -> Rems {
 }
 
 /// How wide a page of settings or of facts in a panel gets
-/// (`appearance.page_width`, D1260): as wide as the panel, or no wider than
+/// (`interface.panels.page_width`, D1260): as wide as the panel, or no wider than
 /// the user said, in design pixels.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct PageWidth(pub Option<u32>);
@@ -145,8 +145,16 @@ impl Look {
 /// What a profile's settings say about how its window looks.
 #[derive(Default)]
 pub(crate) struct Wanted {
-    /// `appearance.*`.
+    /// `appearance.colours.*`.
     pub(crate) appearance: groups::Appearance,
+    /// `appearance.size.*`.
+    pub(crate) size: groups::InterfaceSize,
+    /// `appearance.icons.*`.
+    pub(crate) icons: groups::Icons,
+    /// `appearance.identity_colours.*`.
+    pub(crate) identity_colours: groups::IdentityColours,
+    /// `interface.panels.*`.
+    pub(crate) panels: groups::Panels,
     /// `appearance.from.*`.
     from: groups::AppearanceFrom,
     /// `appearance.custom.*`.
@@ -185,6 +193,10 @@ impl Wanted {
         };
         Self {
             appearance: changed(&stack, draft),
+            size: stack.group().unwrap_or_default(),
+            icons: stack.group().unwrap_or_default(),
+            identity_colours: stack.group().unwrap_or_default(),
+            panels: stack.group().unwrap_or_default(),
             from: stack.group().unwrap_or_default(),
             custom: stack.group().unwrap_or_default(),
             shape: changed(&stack, draft),
@@ -282,7 +294,7 @@ impl Wanted {
             .map_or_else(library::library, |s| library::of_config(s.0.config_dir()));
         let wish = self.wish();
         let (colours, faults) = library.colours(&wish, look);
-        let growing = match self.appearance.expand_palette {
+        let growing = match self.identity_colours.expand_palette {
             true if moving => Growing::Later,
             expand => expand.into(),
         };
@@ -429,7 +441,7 @@ pub struct Tokens {
     pub hint_label_text: Hsla,
     /// The identity palette (D116, D117): the theme's anchors, grown from
     /// them by the core when the theme allows it and the user's
-    /// `appearance.expand_palette` is on. [`Tokens::hashed`] picks one of its
+    /// `appearance.identity_colours.expand_palette` is on. [`Tokens::hashed`] picks one of its
     /// colours by a seed, for everything that names a person, a room or a
     /// space.
     pub identity: Arc<IdentityPalette>,
@@ -466,7 +478,7 @@ pub struct IdentityPalette {
 
 impl Tokens {
     /// The tokens of Kyubi's own theme in `look`, with its identity palette
-    /// grown (`appearance.expand_palette`'s default).
+    /// grown (`appearance.identity_colours.expand_palette`'s default).
     pub fn for_look(look: impl Into<Look>) -> Self {
         Self::with_expansion(look, true)
     }
