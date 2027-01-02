@@ -479,14 +479,14 @@ impl Workspace {
             .is_some_and(|ui| ui.ticks.ticks.any())
     }
 
-    /// The box in the margin of message `row`, `label`, of `at`, beside the line whose middle is `line` below the row's top.
+    /// The box in the margin of message `row`, `label`, of `at`, in the
+    /// middle of the message (D1401).
     pub(super) fn message_tick(
         &self,
         at: MessagesAt,
         row: u64,
         group: gpui::SharedString,
         label: &str,
-        line: f32,
     ) -> AnyElement {
         let panel = at.panel.raw();
         self.row_tick(RowTick {
@@ -500,7 +500,7 @@ impl Workspace {
             draw: Box::new(actions::MarkTo { row }),
             place: TickPlace {
                 width: MESSAGE_MARGIN,
-                line: Some(line),
+                in_sight: true,
             },
         })
     }

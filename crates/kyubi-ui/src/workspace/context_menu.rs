@@ -613,13 +613,15 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Closes an open menu or quiet dialog for the one that takes its place:
+    /// Closes an open menu or dialog of the window for the one that takes its place:
     /// the focus is to come back to where it was before either.
     pub(super) fn leave_overlay(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let menu = self.menu.take().and_then(|m| m.read(cx).back.clone());
         let dialog = self.quiet.dialog.take();
         let dialog = dialog.and_then(|d| d.read(cx).back());
-        if let Some(back) = menu.or(dialog) {
+        let reports = self.freeze_reports.take();
+        let reports = reports.and_then(|r| r.read(cx).back());
+        if let Some(back) = menu.or(dialog).or(reports) {
             window.focus(&back, cx);
         }
     }
@@ -2219,6 +2221,8 @@ impl Workspace {
             "Log as this run started",
             log::ResetSessionFilter,
         );
+        items.line();
+        items.on_chosen("reports", "Freezes and crashes", log::OpenReports);
     }
 
     /// The entry that reports a room to the account's homeserver, where the

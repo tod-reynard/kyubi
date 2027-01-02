@@ -11,7 +11,7 @@
 //! during one run, so that records about it can still be told together.
 //! kyubi's own events hold no such value.
 //!
-//! The names and texts were read in matrix-sdk 0.20.1 and its crates. The
+//! The names and texts were read in matrix-sdk 0.21.0 and its crates. The
 //! names are matched by what they contain, since an update may bring more of
 //! them; the texts are compared as [`super::harmless`] compares its own.
 
@@ -24,13 +24,21 @@ fn is_of_devices(field: &str) -> bool {
         && (["device", "curve25519", "ed25519", "session_id"]
             .iter()
             .any(|part| field.contains(part))
+            || field == "session"
             || field.ends_with("_key")
             || field.ends_with("_keys"))
 }
 
+/// A field of one of these names holds a list in which every device and every
+/// encryption session is a string of its own, beside something worth keeping:
+/// whose device it is, or what went wrong with the session.
+fn is_list_of_devices(field: &str) -> bool {
+    field.ends_with("devices_by_user") || field == "sessions" || field.ends_with("_by_olm_session")
+}
+
 /// The records whose text itself names a device or a key: the module, and the
 /// text up to it.
-const TEXTS: [(&str, &str); 6] = [
+const TEXTS: [(&str, &str); 9] = [
     // `verification/sas/helpers.rs`
     ("matrix_sdk_crypto::verification::sas::helpers", "Key ID "),
     // `verification/mod.rs`
@@ -57,7 +65,26 @@ const TEXTS: [(&str, &str); 6] = [
         "matrix_sdk_crypto::session_manager::sessions",
         "Tried to create an Olm session for ",
     ),
+    // `olm/account.rs`, an error that holds two identity keys
+    (
+        "matrix_sdk_crypto::olm::account",
+        "Failed to create a new Olm session from a pre-key message: ",
+    ),
+    // matrix-sdk's `encryption/backups/mod.rs`
+    (
+        "matrix_sdk::encryption::backups",
+        "Couldn't deserialize a room key we downloaded from backups, session ID: ",
+    ),
+    (
+        "matrix_sdk::encryption::backups",
+        "Couldn't decrypt a room key we downloaded from backups, session ID: ",
+    ),
 ];
+
+/// The errors of a module that name a device or its keys, beside a text that
+/// says what failed: `error` of `session_manager/sessions.rs` ("Error creating
+/// Olm session", `SessionCreationError`).
+const ERRORS: [&str; 1] = ["matrix_sdk_crypto::session_manager::sessions"];
 
 /// `value` as the record may keep it, if `field` of the library's module
 /// `target` holds a device: every device in it replaced by `tag`'s answer.
@@ -75,14 +102,17 @@ pub(super) fn without(
             .find_map(|(_, start)| Some((start, value.strip_prefix(start)?)))
             .map(|(start, rest)| format!("{start}{}", tag(rest)));
     }
-    if !is_of_devices(field) {
-        return None;
-    }
-    // A map from people to their devices keeps the people, for the redactor.
-    if field.ends_with("devices_by_user") {
+    // The people in it stay, for the redactor.
+    if is_list_of_devices(field) {
         return Some(quoted(value, tag));
     }
-    Some(tag(value))
+    if field == "error" && ERRORS.contains(&target) {
+        // What kind it is stays: the name that Rust begins an error with.
+        let end = value.find(|c: char| !c.is_ascii_alphanumeric());
+        let (kind, rest) = value.split_at(end.unwrap_or(value.len()));
+        return Some(format!("{kind}{}", tag(rest)));
+    }
+    is_of_devices(field).then(|| tag(value))
 }
 
 /// `value`, a `Debug` text, with every quoted string in it that is no user ID
@@ -139,6 +169,21 @@ mod tests {
         );
     }
 
+    /// B1826: what went wrong with each session stays, and the session goes.
+    #[test]
+    fn an_olm_session_goes_and_its_error_stays() {
+        let given = r#"[("QZone", MissingMessageKey(2)), ("QZ+two", InvalidMAC(MacError))]"#;
+        assert_eq!(
+            without("m", "errors_by_olm_session", given, tag).as_deref(),
+            Some("[(<device::5>, MissingMessageKey(2)), (<device::6>, InvalidMAC(MacError))]")
+        );
+        let given = r#"{"@a:hs.example.org": {"QZDEVICE": SessionInfo { session_id: "QZone" }}}"#;
+        assert_eq!(
+            without("m", "sessions", given, tag).as_deref(),
+            Some("{\"@a:hs.example.org\": {<device::8>: SessionInfo { session_id: <device::5> }}}")
+        );
+    }
+
     #[test]
     fn a_device_is_told_by_its_field_or_the_text_before_it() {
         for field in [
@@ -149,6 +194,7 @@ mod tests {
             "sender_key",
             "identity_keys",
             "session_id",
+            "session",
         ] {
             assert_eq!(
                 without("m", field, "\"QZDEVICE\"", tag).as_deref(),
@@ -166,5 +212,9 @@ mod tests {
             Some("Key ID <device::29>")
         );
         assert_eq!(without("elsewhere", "message", &text, tag), None);
+        let error = "OneTimeKeyMissing(\"@a:hs.example.org\", \"QZDEVICE\")";
+        let kept = without(ERRORS[0], "error", error, tag).expect("of a device");
+        assert!(kept.starts_with("OneTimeKeyMissing<device::"), "{kept}");
+        assert!(!kept.contains("QZDEVICE"), "{kept}");
     }
 }

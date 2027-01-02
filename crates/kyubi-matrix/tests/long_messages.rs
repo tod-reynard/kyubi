@@ -498,7 +498,8 @@ async fn several_rooms_are_asked_what_each_room_is() {
             name,
             [0; 32],
             Prepared::text("a note".to_owned(), TextType::Plain),
-        ),
+        )
+        .into(),
         name: NameMode::Original,
         confirmed: Vec::new(),
     };

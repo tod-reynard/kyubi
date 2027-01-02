@@ -356,6 +356,54 @@ impl Shown<'_> {
     }
 }
 
+/// D1401: a message's box stands in the middle of the message, of one line
+/// or several, with a head or without, in the usual look and on cards. Where
+/// that is out of sight, as in a message higher than the panel, it stands at
+/// the nearest place where it is seen whole.
+#[gpui::test]
+fn a_messages_box_is_in_its_middle(cx: &mut TestAppContext) {
+    use super::super::stage_tests::Config;
+    use crate::settings::SettingsGlobal;
+
+    for cards in [false, true] {
+        let config = Config::new(&[]);
+        let look = format!(r#"{{ "appearance.shape.message_cards": {cards} }}"#);
+        config.write("settings.jsonc", &look);
+        let settings = config.load();
+        cx.update(|cx| cx.set_global(SettingsGlobal(settings)));
+        let long = |key: u64, lines: usize| {
+            let body = vec!["line"; lines].join("<br>");
+            html_row(key, "line", &format!("<p>{body}</p>"))
+        };
+        let mut w = Shown::new(cx, vec![long(1, 120), text(2), long(3, 6), text(4)]);
+        w.workspace.update_in(w.cx, Workspace::apply_appearance);
+        w.keys("x");
+        let (panel, mut whole) = (w.panel, 0);
+        let list = bounds(w.cx, &format!("rows-{panel}"));
+        for row in 1..=4 {
+            let frame = bounds(w.cx, &format!("row-{panel}-{row}-frame"));
+            let id = format!("{}.tick.box", w.id(row));
+            let square = bounds(w.cx, &id);
+            let case = format!("cards {cards}, row {row}: {square:?} in {frame:?}, {list:?}");
+            assert!(square.top() >= list.top(), "{case}: in sight");
+            assert!(square.bottom() <= list.bottom(), "{case}: in sight");
+            assert!(square.top() >= frame.top(), "{case}: beside its message");
+            assert!(
+                square.bottom() <= frame.bottom(),
+                "{case}: beside its message"
+            );
+            let off = f32::from(square.center().y - frame.center().y).abs();
+            if row == 1 {
+                assert!(off > 100., "{case}: its middle is out of sight");
+            } else {
+                assert!(off <= 1., "{case}: in the middle");
+                whole += 1;
+            }
+        }
+        assert_eq!(whole, 3);
+    }
+}
+
 /// The keys alone: `x` ticks, `shift` with a step takes in the next, one key
 /// ticks all, `y` copies what is ticked and `escape` takes the ticks off
 /// before it does anything else.
