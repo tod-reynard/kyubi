@@ -7383,6 +7383,7 @@ impl Workspace {
             }
             kyubi_matrix::account::actor::AccountEvent::History(now) => {
                 this.search_history_event(index, now.stands, cx);
+                this.history_heard(index, now, cx);
                 None
             }
             kyubi_matrix::account::actor::AccountEvent::RoomInfo(event) => {

@@ -18928,6 +18928,79 @@ found is answered under I or V, which would have come before it.
 - **Fixed by**: this entry's commit: levels that could not be read count
   as a list that is missing.
 
+### B1441. 2027-01-01, a pause or a cancel of the fetching is lost when the account stops during a request
+
+- **Found by**: the `shell-reviewer`, in the review of the row in Tasks
+  (D685).
+- **Where**: `kyubi-matrix`'s `account/history.rs` (`History::stop`) and
+  `account/actor.rs` (`serve`), unverified shell.
+- **What goes wrong**: the task that fetches looks at no command while
+  it waits for an answer, which can take two minutes. An account that
+  stopped in that time, as when Kyubi quits, threw the command away. The
+  next start went on fetching although the view had said "Paused".
+- **Since**: D893.
+- **Would have caught it first**: a stop of the actor after every
+  command, with a request on its way, and a look at whether the next run
+  goes by the command.
+- **Regression test**: `what_the_user_asked_for_last_outlives_a_stop`.
+- **Fixed by**: this entry's commit: the end of the task takes in the
+  commands that came, and keeps what they ask for.
+
+### B1442. 2027-01-01, what a cancel gave up is listed as being fetched
+
+- **Found by**: the `shell-reviewer`, in the same review.
+- **Where**: `kyubi-matrix`'s `account/history.rs` (`next`) and
+  `kyubi-ui`'s `workspace/tasks/fetching.rs`, unverified shell.
+- **What goes wrong**: where the setting that a cancel writes does not
+  take effect, the account holds to the cancel by itself, and still told
+  the view of every room with something missing. At the next start a
+  task was listed that never moved, and "Go on with all" after "Pause
+  all" took the cancel back. Where a policy or the command line held the
+  setting, the status line said nothing of it.
+- **Since**: D893 for what the account says; the task never landed so.
+- **Would have caught it first**: a run of the account and the view
+  together over every way a setting can be held, judged by "nothing is
+  listed that sends nothing".
+- **Regression test**: `what_the_user_asked_for_last_outlives_a_stop`
+  and `a_cancel_is_said_where_the_setting_is_held`.
+- **Fixed by**: this entry's commit: an account that holds to a cancel
+  names no room, and the view begins no task where all is done.
+
+### B1443. 2027-01-01, an account fetches old messages without a task in the list
+
+- **Found by**: the `shell-reviewer`, in the same review.
+- **Where**: `kyubi-ui`'s `workspace/tasks/fetching.rs`, unverified
+  shell.
+- **What goes wrong**: two ways. After a cancel the view waited for the
+  account to say that it was done, which it never says where another
+  depth was chosen at once. And a room that was finished in a task and
+  had more to fetch again was forgotten when that task ended. Either way
+  nothing could be paused or cancelled.
+- **Since**: never landed.
+- **Would have caught it first**: a random walk of the account's words
+  and the user's presses, judged by "an account that says it fetches has
+  a task".
+- **Regression test**: `a_cancel_keeps_what_arrives_only`,
+  `a_finished_room_comes_again_in_the_next_task` and
+  `every_room_is_told_again_after_a_cancel`.
+- **Fixed by**: this entry's commit: the account says how many cancels
+  it has heard of and then names every room again, and such a room is
+  kept for the next task.
+
+### B1444. 2027-01-01, a paused fetch is read out as ended when its account stops
+
+- **Found by**: the `shell-reviewer`, in the same review.
+- **Where**: `kyubi-ui`'s `workspace/tasks.rs` (`actor_gone`),
+  unverified shell.
+- **What goes wrong**: every paused task of the account was cut off, and
+  said so to a screen reader, before the fetch was taken off the list,
+  of which nothing is to be said (D683).
+- **Since**: never landed.
+- **Would have caught it first**: a check over every kind of task, going
+  on and paused, of what is read out when its account stops.
+- **Regression test**: `it_leaves_with_its_account`.
+- **Fixed by**: this entry's commit: the fetch leaves the list first.
+
 ### B1450. 2027-01-01, the question about a paste is not drawn on the page of an invitation
 
 - **Found by**: the `shell-reviewer`, before the repairs of B476 landed.

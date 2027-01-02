@@ -1196,6 +1196,67 @@ async fn a_pause_holds_over_a_restart() {
     run.stop().await;
 }
 
+/// A pause and a cancel hold in the next run although the account stops before
+/// the request that is on its way has its answer. Nothing is said to be still
+/// fetched after the cancel, whose setting is not saved here.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_the_user_asked_for_last_outlives_a_stop() {
+    for (command, stands) in [
+        (HistoryCommand::Pause, HistoryStands::Paused),
+        (HistoryCommand::Cancel, HistoryStands::Done),
+    ] {
+        let home = Home::new("everything").await;
+        home.room(TEA, 250);
+        home.sync(&[(TEA, 5, true)]);
+        home.change(TEA, |room| room.slow = true);
+        let mut run = home.start().await;
+        home.asked_for(1).await;
+        run.until(HistoryStands::Fetches).await;
+        run.say(Command::History(command));
+        run.stop().await;
+        let mut run = home.start().await;
+        run.until(stands).await;
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        assert_eq!(home.asked(), [page(TEA, 245)], "{command:?}");
+        run.find("tea").await;
+        let more = |how: &RoomHistory| matches!(how, RoomHistory::Since(_));
+        let paused = command == HistoryCommand::Pause;
+        assert_eq!(run.rooms.values().any(more), paused, "{command:?}");
+        run.stop().await;
+    }
+}
+
+/// Where another depth is chosen before the account has heard of a cancel, the
+/// first it says after that names every room that is fetched again, though
+/// nothing of it changed.
+#[tokio::test(flavor = "multi_thread")]
+async fn every_room_is_told_again_after_a_cancel() {
+    let home = Home::new("everything").await;
+    home.room(TEA, 250);
+    home.sync(&[(TEA, 5, true)]);
+    home.change(TEA, |room| room.slow = true);
+    let mut run = home.start().await;
+    home.asked_for(1).await;
+    run.until(HistoryStands::Fetches).await;
+    // It is read once the account hears of the cancel, and not before.
+    locked(&home.chosen).history = "5-years";
+    run.say(Command::History(HistoryCommand::Cancel));
+    let heard = loop {
+        if let AccountEvent::History(now) = run.next().await
+            && now.cancels == 1
+        {
+            break now;
+        }
+    };
+    assert_eq!(heard.stands, HistoryStands::Fetches);
+    assert!(
+        matches!(heard.rooms[..], [(_, RoomHistory::Since(_))]),
+        "{heard:?}"
+    );
+    run.found("tea", 250).await;
+    run.stop().await;
+}
+
 /// After a cancel nothing old is fetched, in the next run either, but what a
 /// cut sync leaves out then is. Chosen anew, all of it is wanted again.
 #[tokio::test(flavor = "multi_thread")]

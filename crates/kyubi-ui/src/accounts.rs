@@ -1170,6 +1170,7 @@ impl AccountModel {
             | AccountEvent::Answered(_)
             // And a search's results and what a room is to their views.
             | AccountEvent::Search(_)
+            // And where the fetching of old messages stands to its task.
             | AccountEvent::History(_)
             | AccountEvent::RoomInfo(_)
             | AccountEvent::Person(_)
