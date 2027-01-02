@@ -70,6 +70,7 @@ fn made_up(scale: &Scale, account: u64) -> NetworkMapSnapshot {
             shared_id: 10_000 + space,
             name: format!("Space {space}"),
             colour_seed: space * 131,
+            avatar: None,
             is_space: true,
             is_direct: false,
             encrypted: false,
@@ -108,6 +109,7 @@ fn made_up(scale: &Scale, account: u64) -> NetworkMapSnapshot {
             shared_id,
             name: format!("Room {room}"),
             colour_seed: room * 313,
+            avatar: None,
             is_space: false,
             is_direct: false,
             encrypted: room % 2 == 0,
@@ -131,6 +133,7 @@ fn made_up(scale: &Scale, account: u64) -> NetworkMapSnapshot {
             shared_id,
             name: format!("Person number {shared_id}").into(),
             colour_seed: shared_id * 977,
+            avatar: None,
         })
         .collect();
     NetworkMapSnapshot {
@@ -138,6 +141,7 @@ fn made_up(scale: &Scale, account: u64) -> NetworkMapSnapshot {
         rooms,
         people,
         memberships,
+        talk: vec![],
         activity_partial: false,
     }
 }

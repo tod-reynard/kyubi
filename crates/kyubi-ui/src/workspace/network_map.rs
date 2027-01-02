@@ -21,9 +21,11 @@ pub mod actions;
 mod building;
 mod draw;
 mod filter;
+mod look;
 mod numbers;
 mod paint;
 mod reading;
+mod regions;
 mod show;
 mod shown;
 pub(super) mod sim;
@@ -41,6 +43,7 @@ use gpui::{
 use kyubi_core::account_state::sync_phase;
 use kyubi_core::gate::SyncPhase;
 use kyubi_core::layout::OpenKind;
+use kyubi_core::map_view::{Spot, Way, nearest_towards};
 use kyubi_core::network_map::{
     AccountObs, ActivityWindow, Filter, GraphNode, LabelMode, NetworkGraph, NodeKind, NodeRef,
     OpenDecision, RoomObs, SizeMode, SpaceEdgeKind, StepDir, cycle_label_mode, next_size_mode,
@@ -63,7 +66,7 @@ use tokio::sync::{mpsc, oneshot, watch};
 use self::building::{Built, Parts};
 use self::paint::NetworkMapCanvas;
 use self::reading::AccountReading;
-use self::sim::{Camera, ForceConfig, MAX_PULSES, Pulse, Ripple, Simulation};
+use self::sim::{Camera, ForceConfig, MAX_PULSES, Pulse, Ripple, Simulation, Sizes};
 use super::Workspace;
 use super::tasks::{About, What};
 use crate::accounts::Reader;
@@ -106,12 +109,15 @@ pub(super) struct RoomMeta {
     pub(super) members_synced_by: HashSet<usize>,
     /// Per-account `RoomKey` so opening as account `idx` opens that actor's timeline.
     pub(super) keys: HashMap<usize, RoomKey>,
+    /// Its picture, from the first account that knows of one.
+    picture: Option<look::Pictured>,
 }
 
 /// UI metadata for a merged person node.
 pub(super) struct PersonMeta {
     pub(super) name: Arc<str>,
     pub(super) colour_seed: u64,
+    picture: Option<look::Pictured>,
 }
 
 /// UI metadata for an own active-profile account node.
@@ -201,6 +207,16 @@ pub struct NetworkMapSnap {
     pub hidden: usize,
     /// Direct chats as `lines`, as `rooms`, or `hidden`.
     pub direct_chats: &'static str,
+    /// Whether replies and mentions are lines between people.
+    pub talk_lines: bool,
+    /// Whether every node is a circle.
+    pub circles: bool,
+    /// Whether a node's colour says what it is.
+    pub type_colours: bool,
+    /// Whether nodes show their pictures.
+    pub pictures: bool,
+    /// Whether a space's size counts the members of its rooms.
+    pub space_rooms: bool,
     /// 1-based filtered account, or `None` for all accounts.
     pub account_filter: Option<usize>,
     /// `dual`, `members`, or `activity`.
@@ -257,6 +273,8 @@ pub(super) struct NetworkMapUi {
     pub(super) max_lines: usize,
     /// What the user chose to see and to hide.
     choice: filter::Choice,
+    /// How the nodes look.
+    look: look::Look,
 
     /// Last collected per-account local snapshots (keyed by 0-based account index)
     /// tagged with the [`ActivityWindow`] whose cutoff produced their counts.
@@ -267,10 +285,12 @@ pub(super) struct NetworkMapUi {
     lines_between: Vec<filter::PeopleLine>,
     /// The direct chats that are such lines, by room.
     chats: BTreeMap<u64, filter::Chat>,
+    /// The members each space's size counts.
+    space_sizes: HashMap<u64, u64>,
     /// Precomputed `room_id -> NodeKind` (Room vs. Space) for `O(1)` painting.
     pub(super) room_kinds: HashMap<u64, NodeKind>,
     /// Precomputed canonical space hull member lists for `O(1)` painting.
-    pub(super) canonical_hulls: Vec<(u64, Vec<NodeRef>)>,
+    pub(super) outlines: Vec<(u64, Vec<NodeRef>)>,
     /// What the nodes were last drawn in.
     colours: RefCell<NodeColours>,
     /// Total distinct non-own people observed across visible rooms before
@@ -337,6 +357,15 @@ pub(super) struct NetworkMapUi {
 }
 
 impl NetworkMapUi {
+    /// Takes over how large each node is now.
+    fn resize(&mut self) {
+        let sizes = Sizes {
+            mode: self.size_mode,
+            spaces: &self.space_sizes,
+        };
+        self.sim.update_radii(&self.graph, &sizes);
+    }
+
     /// Gives back everything the map only needs while it is shown: the graph,
     /// names, each account's answer, the layout and the canvas. Kept are the
     /// user's choices, the view and where the nodes were, so that it opens as
@@ -358,6 +387,7 @@ impl NetworkMapUi {
             max_people_total: old.max_people_total,
             max_lines: old.max_lines,
             choice: old.choice,
+            look: old.look,
             settings: old.settings,
             // An answer that is on its way is still waited for.
             reads: old.reads,
@@ -398,7 +428,7 @@ impl NetworkMapUi {
             || !self.room_meta.is_empty()
             || !self.person_meta.is_empty()
             || !self.account_meta.is_empty()
-            || !self.canonical_hulls.is_empty()
+            || !self.outlines.is_empty()
             || !self.lines_between.is_empty()
             || !self.chats.is_empty()
             || !self.room_kinds.is_empty()
@@ -472,7 +502,12 @@ impl Default for NetworkMapUi {
             lines_between: Vec::new(),
             chats: BTreeMap::new(),
             room_kinds: HashMap::new(),
-            canonical_hulls: Vec::new(),
+            outlines: Vec::new(),
+            space_sizes: HashMap::new(),
+            look: look::Look {
+                pictures: true,
+                ..look::Look::default()
+            },
             colours: RefCell::default(),
             observed_people: 0,
             room_meta: HashMap::new(),
@@ -522,7 +557,8 @@ impl Default for NetworkMapUi {
 
 /// Registers every `network_map::*` action handler on the workspace root (D25).
 pub(super) fn on_actions<E: InteractiveElement>(root: E, cx: &Context<'_, Workspace>) -> E {
-    shown::on_actions(show::on_actions(numbers::on_actions(root, cx), cx), cx)
+    let root = look::on_actions(numbers::on_actions(root, cx), cx);
+    shown::on_actions(show::on_actions(root, cx), cx)
         .on_action(cx.listener(|this, _: &actions::Open, w, cx| this.open_network_map(w, cx)))
         .on_action(cx.listener(|this, _: &actions::Toggle, w, cx| this.toggle_network_map(w, cx)))
         .on_action(cx.listener(|this, _: &actions::StepNext, _, cx| {
@@ -571,17 +607,13 @@ pub(super) fn on_actions<E: InteractiveElement>(root: E, cx: &Context<'_, Worksp
         }))
         .on_action(cx.listener(|this, a: &actions::SetSizeMode, _, cx| {
             this.network_map.size_mode = a.mode.into_core();
-            this.network_map
-                .sim
-                .update_radii(&this.network_map.graph, this.network_map.size_mode);
+            this.network_map.resize();
             this.settle_or_animate_network(cx);
             this.network_map_acted(cx);
         }))
         .on_action(cx.listener(|this, _: &actions::NextSizeMode, _, cx| {
             this.network_map.size_mode = next_size_mode(this.network_map.size_mode);
-            this.network_map
-                .sim
-                .update_radii(&this.network_map.graph, this.network_map.size_mode);
+            this.network_map.resize();
             this.settle_or_animate_network(cx);
             this.network_map_acted(cx);
         }))
@@ -596,7 +628,6 @@ pub(super) fn on_actions<E: InteractiveElement>(root: E, cx: &Context<'_, Worksp
         }))
         .on_action(cx.listener(|this, _: &actions::ToggleHierarchy, _, cx| {
             this.network_map.show_hierarchy = !this.network_map.show_hierarchy;
-            this.rebuild_network_map_graph(cx);
             this.network_map_acted(cx);
         }))
         .on_action(cx.listener(|this, _: &actions::ToggleHulls, _, cx| {
@@ -665,6 +696,9 @@ pub(super) fn on_actions<E: InteractiveElement>(root: E, cx: &Context<'_, Worksp
             this.settle_or_animate_network(cx);
             this.network_map.followed = None;
             this.network_map_acted(cx);
+        }))
+        .on_action(cx.listener(|this, a: &actions::StepTowards, _, cx| {
+            this.step_network_towards(a.direction, cx);
         }))
         .on_action(cx.listener(|this, a: &actions::Pan, _, cx| {
             this.pan_network_map(a.direction, cx);
@@ -1452,6 +1486,9 @@ impl Workspace {
         if was.is_none_or(|was| was.direct_chats != now.direct_chats) {
             map.choice.directs = shown::directs_of(now.direct_chats);
         }
+        if was.is_none_or(|was| was.talk_lines != now.talk_lines) {
+            map.choice.talk = now.talk_lines;
+        }
         if was.is_none_or(|was| was.labels != now.labels) {
             map.labels = match now.labels {
                 NetworkMapLabels::Auto => LabelMode::Auto,
@@ -1459,6 +1496,8 @@ impl Workspace {
                 NetworkMapLabels::None => LabelMode::None,
             };
         }
+        map.look.follow(&now, was);
+        map.colours.take();
         if was.is_none_or(|was| was.live_signals != now.live_signals) {
             map.live_signals = now.live_signals;
         }
@@ -1616,7 +1655,9 @@ impl Workspace {
                 .account_filter
                 .map(|i| u64::try_from(i).unwrap_or(u64::MAX)),
             window: self.network_map.window,
-            show_hierarchy: self.network_map.show_hierarchy,
+            // What lies in which space is known whether or not it is drawn:
+            // it holds a space's rooms together, and the outlines go by it.
+            show_hierarchy: true,
             show_people: self.network_map.show_people,
             max_people_per_room: self.network_map.max_people_per_room,
             max_people_total: self.network_map.max_people_total,
@@ -1630,6 +1671,7 @@ impl Workspace {
             room_meta,
             filter,
             choice: self.network_map.choice.clone(),
+            space_rooms: self.network_map.look.space_rooms,
             whole,
         };
         if parts.is_small() {
@@ -1675,8 +1717,9 @@ impl Workspace {
         self.network_map.graph = built.graph;
         self.network_map.lines_between = built.lines;
         self.network_map.chats = built.chats;
+        self.network_map.space_sizes = built.space_sizes;
         self.network_map.room_kinds = built.room_kinds;
-        self.network_map.canonical_hulls = built.canonical_hulls;
+        self.network_map.outlines = built.outlines;
         self.network_map.colours.take();
         self.network_map.observed_people = built.observed_people;
         self.network_map.room_meta = built.room_meta;
@@ -1684,12 +1727,13 @@ impl Workspace {
         self.network_map.account_meta = account_meta;
         self.network_map.activity_partial = activity_partial;
 
-        self.network_map.sim.take_graph(
-            &self.network_map.graph,
-            built.wiring,
-            self.network_map.size_mode,
-            built.whole,
-        );
+        let map = &mut self.network_map;
+        let sizes = Sizes {
+            mode: map.size_mode,
+            spaces: &map.space_sizes,
+        };
+        map.sim
+            .take_graph(&map.graph, built.wiring, &sizes, built.whole);
         self.fit_network_map_once();
         self.ensure_network_anim(cx);
         self.notify_network_canvas(cx);
@@ -1980,6 +2024,44 @@ impl Workspace {
         self.select_network_node(next, true, cx);
     }
 
+    /// Selects the nearest node that lies that way from the selected one
+    /// (MV-9), or from the middle of the view. With none selected and none that
+    /// way it is the first of all.
+    fn step_network_towards(
+        &mut self,
+        direction: actions::DirectionArg,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let way = match direction {
+            actions::DirectionArg::Left => Way::Left,
+            actions::DirectionArg::Right => Way::Right,
+            actions::DirectionArg::Up => Way::Up,
+            actions::DirectionArg::Down => Way::Down,
+        };
+        let map = &self.network_map;
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "the map reaches some thousand pixels, and a cast saturates"
+        )]
+        let spot = |(x, y): (f32, f32)| Spot {
+            x: x.round() as i32,
+            y: y.round() as i32,
+        };
+        let selected = map.selected.and_then(|node| map.sim.pos_of(node));
+        let from = selected.unwrap_or_else(|| {
+            let (w, h) = self.network_canvas_dims();
+            map.camera.screen_to_world(w / 2.0, h / 2.0)
+        });
+        let nodes = &map.sim.nodes;
+        let spots: Vec<Spot> = nodes.iter().map(|node| spot((node.x, node.y))).collect();
+        let next = nearest_towards(&spots, spot(from), way).and_then(|at| nodes.get(at));
+        match next.map(|node| node.key) {
+            Some(next) => self.select_network_node(Some(next), true, cx),
+            None if selected.is_none() => self.step_network_selection(StepDir::Next, cx),
+            None => {}
+        }
+    }
+
     /// Selects `target`, opens the inspector if `open_inspector` is true, and
     /// gently pans the camera if the node lies off-screen.
     pub(super) fn select_network_node(
@@ -2222,7 +2304,13 @@ impl Workspace {
                 text: self.tokens.text,
                 nodes: nodes
                     .iter()
-                    .map(|node| self.tokens.hashed(self.node_colour_seed(node.key)))
+                    .map(|node| {
+                        if self.network_map.look.by_type {
+                            look::type_colour(&self.tokens, node.key.kind)
+                        } else {
+                            self.tokens.hashed(self.node_colour_seed(node.key))
+                        }
+                    })
                     .collect(),
             };
         }
@@ -2271,12 +2359,18 @@ impl Workspace {
                 NodeKind::Account => accounts += 1,
             }
         }
-        let canonical_edges = g
-            .space_edges
-            .iter()
-            .filter(|e| e.kind == SpaceEdgeKind::Canonical)
-            .count();
-        let listed_edges = g.space_edges.len().saturating_sub(canonical_edges);
+        // The lines that are drawn: the outlines need them also while they
+        // aren't.
+        let drawn = |kind| {
+            let lines = g.space_edges.iter().filter(|e| e.kind == kind);
+            if self.network_map.show_hierarchy {
+                lines.count()
+            } else {
+                0
+            }
+        };
+        let canonical_edges = drawn(SpaceEdgeKind::Canonical);
+        let listed_edges = drawn(SpaceEdgeKind::Listed);
 
         let selected = self.network_map.selected.and_then(|sel| {
             let n = g
@@ -2304,6 +2398,11 @@ impl Workspace {
             connections: self.network_map.choice.steps,
             hidden: self.network_map.choice.hidden.len(),
             direct_chats: shown::directs_name(self.network_map.choice.directs),
+            talk_lines: self.network_map.choice.talk,
+            circles: self.network_map.look.circles,
+            type_colours: self.network_map.look.by_type,
+            pictures: self.network_map.look.pictures,
+            space_rooms: self.network_map.look.space_rooms,
             account_filter: self.network_map.account_filter.map(|i| i + 1),
             size_mode: size_mode_name(self.network_map.size_mode),
             window: window_name(self.network_map.window),

@@ -1582,6 +1582,11 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             connections,
             hidden,
             direct_chats,
+            talk_lines,
+            circles,
+            type_colours,
+            pictures,
+            space_rooms,
             account_filter,
             size_mode,
             window,
@@ -1611,6 +1616,11 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                 .attr("connections", connections.to_string())
                 .attr("hidden", hidden.to_string())
                 .attr("direct_chats", direct_chats.clone())
+                .attr("talk_lines", talk_lines)
+                .attr("circles", circles)
+                .attr("type_colours", type_colours)
+                .attr("pictures", pictures)
+                .attr("space_rooms", space_rooms)
                 .attr_opt("account_filter", account_filter.clone())
                 .attr("size_mode", size_mode.clone())
                 .attr("window", window.clone())

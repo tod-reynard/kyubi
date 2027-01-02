@@ -5,7 +5,7 @@
 //! people, and how large a space is with its rooms.
 //!
 //! Component 216 of [verification.md](../../../docs/verification.md),
-//! properties MV-1 to MV-5. Nodes are numbers from 0, as the shell lists them.
+//! properties MV-1 to MV-9. Nodes are numbers from 0, as the shell lists them.
 //! [`network_map`](crate::network_map) decides which nodes and edges there are.
 //!
 //! - [`reached`]: the nodes within some steps of the chosen ones;
@@ -16,7 +16,9 @@
 //!   left out;
 //! - [`marks_after`]: what is chosen and hidden after the user picked a node;
 //! - [`size_with`]: the members of a space and of what is in it;
-//! - [`busiest`]: which of several direct chats with a person opens.
+//! - [`busiest`]: which of several direct chats with a person opens;
+//! - [`is_to_people`]: whether a message that mentions people speaks to them;
+//! - [`nearest_towards`]: the node an arrow key goes to.
 #![expect(
     clippy::semicolon_if_nothing_returned,
     reason = "a `proof` block that ends a unit branch is an expression to clippy, and verusfmt puts the semicolon clippy asks for on a line of its own"
@@ -1016,6 +1018,206 @@ pub proof fn lemma_mv3_in_values(merged: Seq<Tie>)
     assert(two >= 1 ==> merged[two - 1].a >= 0);
     assert(merged[merged.len() - 1].a >= 0);
     assert(one == 0 && two == 1);
+}
+
+/// A way to go on the map.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Way {
+    /// Towards greater `x`.
+    Right,
+    /// Towards smaller `x`.
+    Left,
+    /// Towards greater `y`.
+    Down,
+    /// Towards smaller `y`.
+    Up,
+}
+
+/// Where a node is drawn, in whole pixels.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Spot {
+    /// From left to right.
+    pub x: i32,
+    /// From top to bottom.
+    pub y: i32,
+}
+
+/// How far `to` is from `from` along `way`.
+pub open spec fn spec_ahead(from: Spot, to: Spot, way: Way) -> int {
+    match way {
+        Way::Right => to.x - from.x,
+        Way::Left => from.x - to.x,
+        Way::Down => to.y - from.y,
+        Way::Up => from.y - to.y,
+    }
+}
+
+/// How far `to` is to the side of who goes from `from` along `way`.
+pub open spec fn spec_aside(from: Spot, to: Spot, way: Way) -> int {
+    let by = match way {
+        Way::Right | Way::Left => to.y - from.y,
+        Way::Down | Way::Up => to.x - from.x,
+    };
+    if by < 0 {
+        -by
+    } else {
+        by
+    }
+}
+
+/// MV-9. `to` lies that way: ahead, and no further to the side than ahead.
+pub open spec fn spec_lies(from: Spot, to: Spot, way: Way) -> bool {
+    spec_ahead(from, to, way) > 0 && spec_aside(from, to, way) <= spec_ahead(from, to, way)
+}
+
+/// How far `to` seems: what is to the side counts twice, so that a key goes
+/// straight on where it can.
+pub open spec fn spec_far(from: Spot, to: Spot, way: Way) -> int {
+    spec_ahead(from, to, way) + 2 * spec_aside(from, to, way)
+}
+
+/// How far `to` seems from `from` along `way`, or nothing if it lies another
+/// way.
+fn far(from: Spot, to: Spot, way: Way) -> (r: Option<i64>)
+    ensures
+        r is Some <==> spec_lies(from, to, way),
+        r matches Some(far) ==> far == spec_far(from, to, way),
+{
+    let (right, down) = (to.x as i64 - from.x as i64, to.y as i64 - from.y as i64);
+    let (ahead, by) = match way {
+        Way::Right => (right, down),
+        Way::Left => (-right, down),
+        Way::Down => (down, right),
+        Way::Up => (-down, right),
+    };
+    let aside = if by < 0 {
+        -by
+    } else {
+        by
+    };
+    if ahead > 0 && aside <= ahead {
+        Some(ahead + 2 * aside)
+    } else {
+        None
+    }
+}
+
+/// MV-9. The nearest of `spots` that lies `way` from `from`, and of several as
+/// near the first.
+pub fn nearest_towards(spots: &[Spot], from: Spot, way: Way) -> (r: Option<usize>)
+    ensures
+        r is None <==> forall|i: int|
+            0 <= i < spots.len() ==> !spec_lies(from, #[trigger] spots[i], way),
+        r matches Some(at) ==> {
+            &&& at < spots.len()
+            &&& spec_lies(from, spots[at as int], way)
+            &&& forall|i: int|
+                0 <= i < spots.len() && spec_lies(from, #[trigger] spots[i], way) ==> spec_far(
+                    from,
+                    spots[at as int],
+                    way,
+                ) <= spec_far(from, spots[i], way)
+            &&& forall|i: int|
+                0 <= i < at && spec_lies(from, #[trigger] spots[i], way) ==> spec_far(
+                    from,
+                    spots[at as int],
+                    way,
+                ) < spec_far(from, spots[i], way)
+        },
+{
+    let mut best: Option<(usize, i64)> = None;
+    let mut at = 0;
+    while at < spots.len()
+        invariant
+            at <= spots.len(),
+            best is None ==> forall|i: int|
+                0 <= i < at ==> !spec_lies(from, #[trigger] spots[i], way),
+            best matches Some((b, far)) ==> {
+                &&& b < at
+                &&& spec_lies(from, spots[b as int], way)
+                &&& far == spec_far(from, spots[b as int], way)
+                &&& forall|i: int|
+                    0 <= i < at && spec_lies(from, #[trigger] spots[i], way) ==> far <= spec_far(
+                        from,
+                        spots[i],
+                        way,
+                    )
+                &&& forall|i: int|
+                    0 <= i < b && spec_lies(from, #[trigger] spots[i], way) ==> far < spec_far(
+                        from,
+                        spots[i],
+                        way,
+                    )
+            },
+        decreases spots.len() - at,
+    {
+        if let Some(new) = far(from, spots[at], way) {
+            best =
+            match best {
+                Some((b, old)) if old <= new => Some((b, old)),
+                _ => Some((at, new)),
+            };
+        }
+        at += 1;
+    }
+    match best {
+        Some((at, _)) => Some(at),
+        None => None,
+    }
+}
+
+/// MV-9. Every other place lies some way, so that the arrows lead from any node
+/// towards any other.
+pub proof fn lemma_mv9_every_place_lies_some_way(from: Spot, to: Spot)
+    requires
+        from != to,
+    ensures
+        exists|way: Way| spec_lies(from, to, way),
+{
+    let (x, y) = (to.x - from.x, to.y - from.y);
+    assert(x != 0 || y != 0);
+    if x > 0 && -x <= y <= x {
+        assert(spec_lies(from, to, Way::Right));
+    } else if x < 0 && x <= y <= -x {
+        assert(spec_lies(from, to, Way::Left));
+    } else if y > 0 {
+        assert(spec_lies(from, to, Way::Down));
+    } else {
+        assert(spec_lies(from, to, Way::Up));
+    }
+}
+
+/// MV-9 in values: straight on rather than a little nearer and aside; what is
+/// more aside than ahead lies another way.
+pub proof fn lemma_mv9_in_values()
+    ensures
+        ({
+            let (o, far, near) = (
+                Spot { x: 0, y: 0 },
+                Spot { x: 50, y: 5 },
+                Spot { x: 30, y: (-20) as i32 },
+            );
+            &&& spec_lies(o, far, Way::Right) && spec_lies(o, near, Way::Right)
+            &&& spec_far(o, far, Way::Right) == 60 && spec_far(o, near, Way::Right) == 70
+            &&& !spec_lies(o, far, Way::Down) && !spec_lies(o, near, Way::Up)
+            &&& spec_lies(o, Spot { x: (-3) as i32, y: (-40) as i32 }, Way::Up)
+            &&& !spec_lies(o, Spot { x: (-3) as i32, y: (-40) as i32 }, Way::Left)
+            &&& !spec_lies(o, o, Way::Left)
+        }),
+{
+}
+
+/// Of more people than this a mention is to a crowd.
+pub const MENTIONED: usize = 8;
+
+/// MV-8. Whether a message that mentions so many people speaks to each of them.
+/// One that calls a crowd together does not: it would tie everybody in it to its
+/// sender.
+pub fn is_to_people(mentioned: usize) -> (r: bool)
+    ensures
+        r <==> mentioned <= 8,
+{
+    mentioned <= MENTIONED
 }
 
 /// MV-4. What `parts` hold together.

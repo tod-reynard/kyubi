@@ -11806,3 +11806,22 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the colour has a name of its own where the line is
   drawn.
 - **Model**: Claude Opus 5.6 in a Claude project.
+
+### 2027-01-02, three tests on the map's looks and arrow keys, slip
+
+- **Check**: `a_faded_element_asks_the_theme` (unit),
+  `an_action_not_offered_is_reached_otherwise` (palette) and
+  `graph_edges_dual_modes_and_account_filtering` (view) in `kyubi-ui`,
+  in a cloud container, among 204 tests chosen for the change.
+- **Change under test**: looks of nodes, replies and mentions as lines,
+  arrow keys on the network map (D1294 to D1296).
+- **What failed**: a colour named `ground` was taken for an element
+  again; `StepNext` and `StepPrev` lost their Standard keys to the
+  arrows and were on no list of actions without one; the last expected
+  arrows of spaces counted while arrows are switched off.
+- **Cause**: as in the entry above; the keys moved and the list did not;
+  the snapshot now counts only what is drawn.
+- **Bug**: none.
+- **Follow-up**: another name for the colour, the two actions on the
+  list, and the test's numbers, all in the commit of the change.
+- **Model**: Claude Opus 5.6 in a Claude project.

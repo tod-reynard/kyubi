@@ -89410,6 +89410,62 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   MV-6 and MV-7 now, and MV-5 prefers the chat of two. Left open: a
   chosen person still falls to the people limits (`TODO.md`).
 
+### 2027-01-02, Whom a mention is to (MV-8), verified
+
+- **Component and properties**:
+  [component 216](verification.md#216-what-of-the-network-map-is-shown),
+  MV-8.
+
+- **Kind**: core (`kyubi-core::map_view`).
+
+- **Versions**: Verus 0.2026.11.22.1ce6a59, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+
+- **Model and effort**: `claude-opus-5-6` in Claude Code, for the
+  specification and the body: one comparison with a number.
+
+- **Effort**: went through at once; the file under two more seeds.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Mutants**: 3, all rejected: a limit one lower, one higher, and a
+  strict comparison.
+
+- **Second check**: the index's test `a_call_to_everybody_is_to_nobody`
+  has a message on either side of the limit.
+
+- **Human help**: none.
+
+### 2027-01-02, Where an arrow key goes on the map (MV-9), verified
+
+- **Component and properties**:
+  [component 216](verification.md#216-what-of-the-network-map-is-shown),
+  MV-9.
+
+- **Kind**: core (`kyubi-core::map_view`).
+
+- **Versions**: Verus 0.2026.11.22.1ce6a59, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+
+- **Model and effort**: `claude-opus-5-6` in Claude Code, for the
+  specification and the proof.
+
+- **Effort**: one pass. The first try failed on the types of negative
+  numbers in `lemma_mv9_in_values` alone. The file goes through under
+  two more seeds.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Mutants**: 10, all rejected. Slips: the last of equal nodes; what is
+  aside counted once; nodes of every way; the node itself; up as down; a
+  distance aside below 0; the farthest. Misreadings in body and
+  specification: a narrower cone, which leaves nodes out of reach; what
+  is aside counted once; up and down swapped.
+
+- **Second check**: the view test `arrows_go_to_the_nearest_node`.
+
+- **Human help**: none.
+
 ### 2027-01-01, One run at a time, verified
 
 - **Component and properties**:

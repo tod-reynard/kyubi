@@ -3206,6 +3206,26 @@ expression: schema
                 "description": "Direct chats as `lines`, as `rooms`, or `hidden`.",
                 "type": "string"
               },
+              "talk_lines": {
+                "description": "Whether replies and mentions are lines between people.",
+                "type": "boolean"
+              },
+              "circles": {
+                "description": "Whether every node is a circle.",
+                "type": "boolean"
+              },
+              "type_colours": {
+                "description": "Whether a node's colour says what it is.",
+                "type": "boolean"
+              },
+              "pictures": {
+                "description": "Whether nodes show their pictures.",
+                "type": "boolean"
+              },
+              "space_rooms": {
+                "description": "Whether a space's size counts the members of its rooms.",
+                "type": "boolean"
+              },
               "account_filter": {
                 "description": "Filtered account (`acct:<n>`), or `None` for all accounts.",
                 "type": [
@@ -3303,6 +3323,11 @@ expression: schema
               "connections",
               "hidden",
               "direct_chats",
+              "talk_lines",
+              "circles",
+              "type_colours",
+              "pictures",
+              "space_rooms",
               "size_mode",
               "window",
               "labels",

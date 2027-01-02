@@ -312,6 +312,46 @@ fn the_view_moves_without_grabbing_a_node(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn arrows_go_to_the_nearest_node(cx: &mut TestAppContext) {
+    let (ws, cx) = controls(cx);
+    cx.dispatch_action(ToggleControls);
+    let mut from = node(&ws, cx);
+    let mut been = std::collections::HashSet::new();
+    for _ in 0..4 {
+        let mut led_on = false;
+        for (key, x, y) in [
+            ("right", 1., 0.),
+            ("down", 0., 1.),
+            ("left", -1., 0.),
+            ("k", 0., -1.),
+        ] {
+            let before = map_snap(&ws, cx).selected.expect("selected").id;
+            cx.simulate_keystrokes(key);
+            cx.run_until_parked();
+            let now = map_snap(&ws, cx).selected.expect("selected").id;
+            let to = cx.update(|_, cx| ws.read(cx).network_node_place().expect("a node"));
+            if now == before {
+                continue;
+            }
+            led_on = true;
+            been.insert(now);
+            let (right, down) = (f32::from(to.x - from.x), f32::from(to.y - from.y));
+            let ahead = right * x + down * y;
+            let aside = (right * y).abs() + (down * x).abs();
+            assert!(ahead > 0. && aside <= ahead + 2., "{key}: {ahead} {aside}");
+            from = to;
+        }
+        assert!(led_on, "no arrow leads on from a node");
+    }
+    assert!(been.len() > 1);
+    // With nothing selected a key selects something.
+    cx.simulate_keystrokes("escape");
+    assert!(map_snap(&ws, cx).selected.is_none());
+    cx.simulate_keystrokes("up");
+    assert!(map_snap(&ws, cx).selected.is_some());
+}
+
+#[gpui::test]
 fn a_space_and_a_person_are_shown_in_the_map(cx: &mut TestAppContext) {
     let (ws, _logs, cx) = setup_two_accounts(cx);
     cx.dispatch_action(Open);

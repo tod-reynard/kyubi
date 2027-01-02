@@ -1720,6 +1720,16 @@ pub enum PanelModel {
         hidden: usize,
         /// Direct chats as `lines`, as `rooms`, or `hidden`.
         direct_chats: String,
+        /// Whether replies and mentions are lines between people.
+        talk_lines: bool,
+        /// Whether every node is a circle.
+        circles: bool,
+        /// Whether a node's colour says what it is.
+        type_colours: bool,
+        /// Whether nodes show their pictures.
+        pictures: bool,
+        /// Whether a space's size counts the members of its rooms.
+        space_rooms: bool,
         /// Filtered account (`acct:<n>`), or `None` for all accounts.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         account_filter: Option<String>,

@@ -15,16 +15,18 @@ use std::fmt;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use matrix_sdk::event_handler::EventHandlerDropGuard;
+use matrix_sdk::room::RoomMember;
 use matrix_sdk::ruma::events::room::member::{MembershipState, SyncRoomMemberEvent};
-use matrix_sdk::ruma::{OwnedRoomId, OwnedUserId, RoomId, UserId};
+use matrix_sdk::ruma::{OwnedMxcUri, OwnedRoomId, OwnedUserId, RoomId, UserId};
 use matrix_sdk::{Client, Room, RoomMemberships};
 use matrix_sdk_base::RoomMembersUpdate;
 use tokio::sync::broadcast;
 use tokio::sync::broadcast::error::TryRecvError;
 
 use super::NetworkPersonInfo;
-use crate::account::avatars;
+use crate::account::avatars::AvatarKey;
 use crate::account::notify::ProfileIds;
+use crate::account::rows::Keys;
 
 /// More changed members than this, and the room is read whole again.
 const ONE_BY_ONE: usize = 64;
@@ -53,6 +55,7 @@ struct KnownRoom {
 
 struct KnownPerson {
     name: Arc<str>,
+    avatar: Option<AvatarKey>,
     /// Whether `name` is one they chose, and not made of their user ID.
     chosen: bool,
     colour_seed: u64,
@@ -66,6 +69,26 @@ impl fmt::Debug for Known {
             .finish_non_exhaustive()
     }
 }
+
+/// What a member last said of themselves in a room.
+#[derive(Default)]
+pub(super) struct Profile {
+    name: Option<String>,
+    avatar: Option<OwnedMxcUri>,
+}
+
+impl Profile {
+    fn of(member: &RoomMember) -> Self {
+        Self {
+            name: member.display_name().map(ToOwned::to_owned),
+            avatar: member.avatar_url().map(ToOwned::to_owned),
+        }
+    }
+}
+
+/// Where people get their profile-wide numbers, and their avatars the
+/// account's.
+pub(super) type Names<'a> = (&'a ProfileIds, &'a Keys);
 
 /// What has to be read of a room.
 #[derive(Debug, PartialEq, Eq)]
@@ -134,7 +157,7 @@ impl Known {
         &mut self,
         client: &Client,
         room: &Room,
-        ids: &ProfileIds,
+        names: Names<'_>,
     ) -> &[u64] {
         let heard = self
             .heard
@@ -149,17 +172,17 @@ impl Known {
         match stale {
             Stale::Some(changed) => {
                 for user in changed {
-                    self.read_one(room, &user, ids).await;
+                    self.read_one(room, &user, names).await;
                 }
             }
-            Stale::All => self.read_all(client, room, ids).await,
+            Stale::All => self.read_all(client, room, names).await,
         }
         self.rooms
             .get(room.room_id())
             .map_or(&[], |known| known.joined.as_slice())
     }
 
-    async fn read_all(&mut self, client: &Client, room: &Room, ids: &ProfileIds) {
+    async fn read_all(&mut self, client: &Client, room: &Room, names: Names<'_>) {
         // From here on, so that a change during the reading is heard of.
         let updates = room.room_member_updates_sender.subscribe();
         // What can't be read is tried again the next time.
@@ -169,8 +192,8 @@ impl Known {
         };
         let again = self.rooms.contains_key(room.room_id());
         let mut joined = Vec::with_capacity(members.len());
-        for (user, name) in members {
-            joined.push(self.meet(&user, name.as_deref(), again, ids));
+        for (user, profile) in members {
+            joined.push(self.meet(&user, Some(&profile), again, names));
         }
         joined.sort_unstable();
         joined.dedup();
@@ -178,7 +201,7 @@ impl Known {
             .insert(room.room_id().to_owned(), KnownRoom { updates, joined });
     }
 
-    async fn read_one(&mut self, room: &Room, user: &UserId, ids: &ProfileIds) {
+    async fn read_one(&mut self, room: &Room, user: &UserId, names: Names<'_>) {
         let Ok(member) = room.get_member_no_sync(user).await else {
             // Everybody is read again, rather than one missed.
             self.rooms.remove(room.room_id());
@@ -186,8 +209,8 @@ impl Known {
         };
         let member = member.filter(|member| *member.membership() == MembershipState::Join);
         let id = match &member {
-            Some(member) => self.meet(user, member.display_name(), true, ids),
-            None => ids.user(user),
+            Some(member) => self.meet(user, Some(&Profile::of(member)), true, names),
+            None => names.0.user(user),
         };
         let Some(known) = self.rooms.get_mut(room.room_id()) else {
             return;
@@ -201,24 +224,31 @@ impl Known {
         }
     }
 
-    /// The number of `user`, who goes by `name` in one of the rooms. People
-    /// can have a name for each room. The map shows the one that was met
-    /// first, and a `newer` one in its place.
+    /// The number of `user`, who goes by `profile` in one of the rooms. People
+    /// can have a name and a picture for each room. The map shows those that
+    /// were met first, and `newer` ones in their place.
     pub(super) fn meet(
         &mut self,
         user: &UserId,
-        name: Option<&str>,
+        profile: Option<&Profile>,
         newer: bool,
-        ids: &ProfileIds,
+        (ids, keys): Names<'_>,
     ) -> u64 {
         let id = ids.user(user);
+        let name = profile.and_then(|profile| profile.name.as_deref());
         let name = name.map(str::trim).filter(|text| !text.is_empty());
+        let avatar = profile.and_then(|profile| profile.avatar.as_deref());
+        let face = |avatar| keys.user_face(user, avatar);
         let person = self.people.entry(id).or_insert_with(|| KnownPerson {
             // Never the whole user ID, which names a server.
             name: Arc::from(name.unwrap_or_else(|| user.localpart())),
             chosen: name.is_some(),
-            colour_seed: avatars::seed(user.as_str()),
+            colour_seed: face(None).seed,
+            avatar: face(avatar).avatar,
         });
+        if profile.is_some() && (newer || person.avatar.is_none()) {
+            person.avatar = face(avatar).avatar;
+        }
         if let Some(name) = name
             && (newer || !person.chosen)
             && *person.name != *name
@@ -242,17 +272,16 @@ impl Known {
                     shared_id,
                     name: Arc::clone(&person.name),
                     colour_seed: person.colour_seed,
+                    avatar: person.avatar,
                 })
             })
             .collect()
     }
 }
 
-/// The joined members of `room` in the local store, with the names they chose.
-async fn joined_members(
-    client: &Client,
-    room: &Room,
-) -> Option<Vec<(OwnedUserId, Option<String>)>> {
+/// The joined members of `room` in the local store, with what they said of
+/// themselves.
+async fn joined_members(client: &Client, room: &Room) -> Option<Vec<(OwnedUserId, Profile)>> {
     let store = client.state_store();
     let users = store
         .get_user_ids(room.room_id(), RoomMemberships::JOIN)
@@ -263,24 +292,23 @@ async fn joined_members(
     // and who else has their name besides, and takes twice as long to read.
     let mut profiles = store.get_profiles(room.room_id(), &users).await.ok()?;
     if profiles.len() == users.len() {
-        let names: Vec<Option<String>> = users
+        let said: Vec<Profile> = users
             .iter()
             .map(|user| {
-                profiles
-                    .remove(&**user)
-                    .and_then(|profile| profile.content.displayname.clone())
+                let profile = profiles.remove(&**user);
+                profile.map_or_default(|profile| Profile {
+                    name: profile.content.displayname,
+                    avatar: profile.content.avatar_url,
+                })
             })
             .collect();
-        return Some(users.into_iter().zip(names).collect());
+        return Some(users.into_iter().zip(said).collect());
     }
     let members = room.members_no_sync(RoomMemberships::JOIN).await.ok()?;
     Some(
         members
             .into_iter()
-            .map(|member| {
-                let name = member.display_name().map(ToOwned::to_owned);
-                (member.user_id().to_owned(), name)
-            })
+            .map(|member| (member.user_id().to_owned(), Profile::of(&member)))
             .collect(),
     )
 }

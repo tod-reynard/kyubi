@@ -21,8 +21,9 @@ use kyubi_settings::groups::NetworkMapDirectChats;
 
 use super::actions::{
     ClearFilter, DirectsArg, FilterNode, HideNode, NextDirects, NodeArg, SetDirects, ShowHidden,
+    ToggleTalk,
 };
-use super::filter::{Choice, USUAL_STEPS};
+use super::filter::{Choice, PeopleLine, USUAL_STEPS};
 use super::node_kind_name;
 use crate::accounts::Reader;
 use crate::assets::{Icon, icon};
@@ -80,8 +81,13 @@ pub(super) fn on_actions<E: InteractiveElement>(root: E, cx: &Context<'_, Worksp
         let choice = &mut this.network_map.choice;
         *choice = Choice {
             directs: choice.directs,
+            talk: choice.talk,
             ..Choice::default()
         };
+        this.map_choice_changed(cx);
+    }))
+    .on_action(cx.listener(|this, _: &ToggleTalk, _, cx| {
+        this.network_map.choice.talk ^= true;
         this.map_choice_changed(cx);
     }))
     .on_action(cx.listener(|this, a: &SetDirects, _, cx| {
@@ -297,18 +303,18 @@ impl Workspace {
             .into_any_element()
     }
 
-    /// Those with whom `node`, a person or an own account, has a direct chat
-    /// that is drawn as a line, with the messages of both, the busiest first.
-    pub(super) fn direct_partners(&self, node: NodeRef) -> Vec<(NodeRef, u64)> {
+    /// Those to whom a line goes from `node`, a person or an own account, the
+    /// busiest first.
+    pub(super) fn partners(&self, node: NodeRef) -> Vec<(NodeRef, PeopleLine)> {
         let lines = self.network_map.lines_between.iter();
         let mut partners: Vec<_> = lines
             .filter_map(|line| match line.ends {
-                [a, b] if a == node => Some((b, line.weight)),
-                [a, b] if b == node => Some((a, line.weight)),
+                [a, b] if a == node => Some((b, *line)),
+                [a, b] if b == node => Some((a, *line)),
                 _ => None,
             })
             .collect();
-        partners.sort_by_key(|(_, weight)| std::cmp::Reverse(*weight));
+        partners.sort_by_key(|(_, line)| std::cmp::Reverse(line.weight));
         partners
     }
 

@@ -332,6 +332,15 @@ pub enum DirectionArg {
     Down,
 }
 
+/// Select the nearest node that lies this way from the selected one, or from the
+/// middle of the view.
+#[derive(Clone, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+#[action(namespace = network_map)]
+pub struct StepTowards {
+    /// Which way.
+    pub direction: DirectionArg,
+}
+
 /// Move the view over the map, as a scroll bar does: to the right shows what
 /// is further right.
 #[derive(Clone, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
@@ -384,10 +393,20 @@ gpui::actions!(
         TogglePin,
         /// Show or hide directed space hierarchy arcs.
         ToggleHierarchy,
-        /// Show or hide soft convex hulls around canonical space members.
+        /// Show or hide the outline of each space around what is in it.
         ToggleHulls,
+        /// Draw every node as a circle, or each type in its own shape.
+        ToggleCircles,
+        /// Colour nodes by their type, or each in its own colour.
+        ToggleTypeColours,
+        /// Show or hide the pictures of people, rooms and spaces.
+        TogglePictures,
+        /// Count the members of a space's rooms in its size, or not.
+        ToggleSpaceRooms,
         /// Show or hide locally observed people nodes.
         TogglePeople,
+        /// Draw replies and mentions as lines between people, or not.
+        ToggleTalk,
         /// Turn direct chats from lines into rooms, and then off.
         NextDirects,
         /// Show the hidden nodes again.

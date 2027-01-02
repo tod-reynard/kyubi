@@ -30,6 +30,8 @@ pub(super) struct Choice {
     /// How many connections from a chosen node count.
     pub steps: u32,
     pub directs: Directs,
+    /// Whether replies and mentions are lines between people.
+    pub talk: bool,
 }
 
 /// How many connections count unless the user says otherwise.
@@ -42,6 +44,7 @@ impl Default for Choice {
             hidden: Vec::new(),
             steps: USUAL_STEPS,
             directs: Directs::Lines,
+            talk: true,
         }
     }
 }
@@ -90,8 +93,20 @@ pub(super) struct Drawn {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) struct PeopleLine {
     pub ends: [NodeRef; 2],
-    /// Messages in the direct chats of both, at least one.
+    /// Messages in the direct chats of both, and from either to the other
+    /// elsewhere; at least one.
     pub weight: u64,
+    /// Whether they have a direct chat.
+    pub chat: bool,
+}
+
+/// Two people, or an own account and a person, who answered or mentioned each
+/// other in a room.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) struct Spoken {
+    pub room: u64,
+    pub ends: [NodeRef; 2],
+    pub messages: u64,
 }
 
 /// All that the accounts know, as the map reads it.
@@ -101,6 +116,8 @@ pub(super) struct Observed {
     pub people: Vec<PersonObs>,
     /// The rooms that are direct chats.
     pub directs: HashSet<u64>,
+    /// Who spoke with whom, each two once for a room.
+    pub talk: Vec<Spoken>,
 }
 
 /// The nodes as the core counts them. A room and a space are one kind here:
@@ -192,6 +209,21 @@ pub(super) fn graph_of(seen: &mut Observed, filter: &Filter, choice: &Choice) ->
         .map(|(room, (_, people))| (room, people))
         .collect();
 
+    // What is said in a direct chat is its line's already.
+    let hidden = &choice.hidden;
+    seen.talk.retain(|said| {
+        let room = |kind| {
+            hidden.contains(&NodeRef {
+                kind,
+                id: said.room,
+            })
+        };
+        choice.talk
+            && filter.show_people
+            && !seen.directs.contains(&said.room)
+            && !room(NodeKind::Room)
+            && !room(NodeKind::Space)
+    });
     let shown = narrow(seen, filter, choice, &own, &chats);
     let mut graph = build_graph(&seen.accounts, &seen.rooms, &seen.people, filter);
     if let Some((numbers, shown)) = shown {
@@ -203,7 +235,7 @@ pub(super) fn graph_of(seen: &mut Observed, filter: &Filter, choice: &Choice) ->
             .member_edges
             .retain(|edge| !gone(edge.member_kind, edge.member));
     }
-    draw_lines(graph, &chats, &choice.hidden)
+    draw_lines(graph, &chats, &seen.talk, &choice.hidden)
 }
 
 /// Takes out of `seen` what `choice` doesn't show, and says which nodes are
@@ -279,6 +311,13 @@ fn narrow(
             numbers.get(Side::Place, person.room),
         );
     }
+    for said in &seen.talk {
+        let [a, b] = said.ends;
+        link(
+            numbers.get(side(a.kind), a.id),
+            numbers.get(side(b.kind), b.id),
+        );
+    }
     // A chat that is a line connects its people to each other, and where it is
     // chosen itself it leads to them.
     for (chat, people) in chats {
@@ -351,9 +390,10 @@ fn narrow(
 fn draw_lines(
     mut graph: NetworkGraph,
     chats: &BTreeMap<u64, Vec<NodeRef>>,
+    talk: &[Spoken],
     hidden: &[NodeRef],
 ) -> Drawn {
-    if chats.is_empty() {
+    if chats.is_empty() && talk.is_empty() {
         return Drawn {
             graph,
             lines: Vec::new(),
@@ -398,6 +438,18 @@ fn draw_lines(
         };
         drawn.insert(room.id, chat);
     }
+    let chatting: HashSet<(u32, u32)> = merged_ties(&ties)
+        .iter()
+        .map(|tie| (tie.a, tie.b))
+        .collect();
+    ties.extend(talk.iter().filter_map(|said| {
+        let [a, b] = said.ends.map(|end| at.get(&(side(end.kind), end.id)));
+        Some(Tie {
+            a: *a?,
+            b: *b?,
+            weight: said.messages,
+        })
+    }));
     let node = |at: u32| {
         let node = graph.nodes.get(usize::try_from(at).ok()?)?;
         Some(NodeRef {
@@ -411,6 +463,7 @@ fn draw_lines(
             Some(PeopleLine {
                 ends: [node(tie.a)?, node(tie.b)?],
                 weight: tie.weight,
+                chat: chatting.contains(&(tie.a, tie.b)),
             })
         })
         .collect();
@@ -482,6 +535,7 @@ mod tests {
                 person(0, 900, 13),
             ],
             directs: HashSet::from([13, 14]),
+            talk: Vec::new(),
         }
     }
 
@@ -521,6 +575,7 @@ mod tests {
             hidden: Vec::new(),
             steps: 1,
             directs,
+            talk: true,
         }
     }
 
@@ -543,6 +598,7 @@ mod tests {
         let line = PeopleLine {
             ends: [node(Account, 0), node(Person, 501)],
             weight: 7,
+            chat: true,
         };
         assert_eq!(lines, [line]);
 
@@ -552,6 +608,52 @@ mod tests {
         let (nodes, lines) = shown(&all(Directs::Hidden));
         assert!(!nodes.contains(&(Room, 13)) && !nodes.contains(&(Room, 14)));
         assert!(nodes.contains(&(Person, 501)) && lines.is_empty());
+    }
+
+    #[test]
+    fn who_answers_somebody_is_tied_to_them() {
+        let spoke = |room, ends, messages| Spoken {
+            room,
+            ends,
+            messages,
+        };
+        let (me, near, far) = (node(Account, 0), node(Person, 501), node(Person, 502));
+        let lines = |talk: Vec<Spoken>, choice: &Choice| {
+            shown_of(Observed { talk, ..seen() }, &usual(), choice).1
+        };
+        let usual = all(Directs::Lines);
+        let chat = PeopleLine {
+            ends: [me, near],
+            weight: 7,
+            chat: true,
+        };
+        let talk = || {
+            vec![
+                spoke(11, [me, near], 2),
+                spoke(12, [near, far], 3),
+                // What is said in a direct chat is counted there.
+                spoke(13, [me, near], 40),
+            ]
+        };
+        let nearer = PeopleLine { weight: 9, ..chat };
+        let other = PeopleLine {
+            ends: [near, far],
+            weight: 3,
+            chat: false,
+        };
+        assert_eq!(lines(talk(), &usual), [nearer, other]);
+        // Without the lines for it, the chat's is as if nothing was said.
+        let quiet = Choice {
+            talk: false,
+            ..usual.clone()
+        };
+        assert_eq!(lines(talk(), &quiet), [chat]);
+        // Nobody is tied to somebody who isn't shown.
+        let without = Choice {
+            hidden: vec![far],
+            ..usual
+        };
+        assert_eq!(lines(talk(), &without), [nearer]);
     }
 
     #[test]

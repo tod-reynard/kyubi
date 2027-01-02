@@ -18,7 +18,7 @@ use kyubi_matrix::account::actor::{AccountHandle, AccountState, ActorGone, Comma
 use kyubi_matrix::account::avatars::Face;
 use kyubi_matrix::account::network_map::{
     NetworkMapSnapshot, NetworkMembersSyncProgress, NetworkMembership, NetworkPersonInfo,
-    NetworkPulse, NetworkRoomInfo,
+    NetworkPulse, NetworkRoomInfo, NetworkTalk,
 };
 use kyubi_matrix::account::rows::{Membership, RoomEntry, RoomKey, UserKey};
 use kyubi_matrix::key_pool::{FAN_OUT_MAX_GAP_MS, FAN_OUT_MIN_GAP_MS};
@@ -41,6 +41,9 @@ use crate::settings::SettingsGlobal;
 use crate::snapshot::ModelSnap;
 use crate::views::ViewKind;
 
+/// The map drawn to picture files.
+#[cfg(target_os = "linux")]
+mod pictures;
 /// Time and memory on a large made-up profile.
 mod scale;
 
@@ -135,6 +138,7 @@ fn snap_for_acct_1() -> NetworkMapSnapshot {
                 shared_id: 10,
                 name: "Matrix Core".to_owned(),
                 colour_seed: 1010,
+                avatar: None,
                 is_space: true,
                 is_direct: false,
                 encrypted: false,
@@ -151,6 +155,7 @@ fn snap_for_acct_1() -> NetworkMapSnapshot {
                 shared_id: 11,
                 name: "Security Audits".to_owned(),
                 colour_seed: 1011,
+                avatar: None,
                 is_space: true,
                 is_direct: false,
                 encrypted: false,
@@ -167,6 +172,7 @@ fn snap_for_acct_1() -> NetworkMapSnapshot {
                 shared_id: 101,
                 name: "Tor Harness".to_owned(),
                 colour_seed: 2101,
+                avatar: None,
                 is_space: false,
                 is_direct: false,
                 encrypted: true,
@@ -184,6 +190,7 @@ fn snap_for_acct_1() -> NetworkMapSnapshot {
                 shared_id: 102,
                 name: "Announcements".to_owned(),
                 colour_seed: 2102,
+                avatar: None,
                 is_space: false,
                 is_direct: false,
                 encrypted: false,
@@ -201,11 +208,13 @@ fn snap_for_acct_1() -> NetworkMapSnapshot {
                 shared_id: 501,
                 name: "Alice".into(),
                 colour_seed: 5501,
+                avatar: None,
             },
             NetworkPersonInfo {
                 shared_id: 502,
                 name: "Bob".into(),
                 colour_seed: 5502,
+                avatar: None,
             },
         ],
         memberships: vec![
@@ -220,6 +229,7 @@ fn snap_for_acct_1() -> NetworkMapSnapshot {
                 msgs_in_window: 3,
             },
         ],
+        talk: vec![],
         activity_partial: false,
     }
 }
@@ -232,6 +242,7 @@ fn snap_for_acct_2() -> NetworkMapSnapshot {
             shared_id: 101, // Same shared Matrix room as acct 1!
             name: "Tor Harness".to_owned(),
             colour_seed: 2101,
+            avatar: None,
             is_space: false,
             is_direct: false,
             encrypted: true,
@@ -247,12 +258,14 @@ fn snap_for_acct_2() -> NetworkMapSnapshot {
             shared_id: 501,
             name: "Alice".into(),
             colour_seed: 5501,
+            avatar: None,
         }],
         memberships: vec![NetworkMembership {
             person: 501,
             room: 101,
             msgs_in_window: 10,
         }],
+        talk: vec![],
         activity_partial: true,
     }
 }
@@ -267,6 +280,7 @@ pub(super) fn add_direct_chats(logs: &[Log]) {
             shared_id: room,
             name: "Alice".to_owned(),
             colour_seed: 5501,
+            avatar: None,
             is_space: false,
             is_direct: true,
             encrypted: true,

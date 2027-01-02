@@ -18950,3 +18950,20 @@ found is answered under I or V, which would have come before it.
 - **Regression test**: `no_room_goes_missing`, which is that check, and
   the three tests before it.
 - **Fixed by**: this entry's commit (D1291).
+
+### B1653. 2027-01-02, nodes of the network map lie over each other
+
+- **Found by**: the owner, in the installed build on Windows.
+- **Where**: `kyubi_ui::workspace::network_map::layout`, unverified
+  shell.
+- **What goes wrong**: a step of the layout undoes only a part of an
+  overlap, and what pulls two nodes together undoes that part again. In
+  a crowd some rooms stay over each other once the map is at rest. A
+  room was also taken to be a circle as wide as its square, so that two
+  corners could overlap.
+- **Since**: the map was built.
+- **Would have caught it first**: a check over random maps that no two
+  nodes overlap once the map is at rest.
+- **Regression test**: `a_crowd_pulled_together_lies_bare`, which is
+  that check for one crowd.
+- **Fixed by**: this entry's commit (D1292).

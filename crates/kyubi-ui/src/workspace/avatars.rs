@@ -401,7 +401,7 @@ impl Workspace {
     }
 
     /// Account `account`'s own image, which is asked for.
-    fn account_image(&self, account: usize) -> Option<Rc<Picture>> {
+    pub(super) fn account_image(&self, account: usize) -> Option<Rc<Picture>> {
         let profile = self.accounts.get(account)?.own_profile.as_ref()?;
         self.face_image(account, None, profile.face)
     }
@@ -488,6 +488,11 @@ impl Workspace {
             .map(initials)
             .filter(|letters| !letters.is_empty());
         named.unwrap_or_else(|| (account + 1).to_string())
+    }
+
+    /// The image `want` names of `account`, or none, having asked for it.
+    pub(super) fn avatar_image(&self, account: usize, want: AvatarWant) -> Option<Rc<Picture>> {
+        self.avatars.image(account, want)
     }
 
     fn face_image(&self, account: usize, room: Option<RoomKey>, face: Face) -> Option<Rc<Picture>> {

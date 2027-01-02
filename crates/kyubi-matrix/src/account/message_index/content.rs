@@ -64,6 +64,10 @@ pub(super) struct Says {
     /// The text on one line, and what else there is; `None` for an edit
     /// whose new content cannot be read.
     pub content: Option<(String, Option<Has>)>,
+    /// The event it answers.
+    pub answers: Option<OwnedEventId>,
+    /// Whom it mentions.
+    pub mentions: Vec<OwnedUserId>,
 }
 
 /// An event that could not be decrypted, as it came.
@@ -228,8 +232,11 @@ fn says(event: &TimelineEvent, parsed: &AnySyncMessageLikeEvent, encrypted: bool
         Read::Message(content) => (None, Some(content)),
         Read::Edit { target, content } => (Some(target), content),
     };
+    let (answers, mentions) = to_whom(parsed);
     Some(Says {
         edits,
+        answers,
+        mentions,
         sender: event.sender()?,
         time: event
             .timestamp_raw()
@@ -242,6 +249,23 @@ fn says(event: &TimelineEvent, parsed: &AnySyncMessageLikeEvent, encrypted: bool
         encrypted,
         content: content.map(|content| (content.text(), content.has)),
     })
+}
+
+/// The message that `event` answers, and whom it mentions. A message in a
+/// thread names one that it doesn't answer, for clients that know no threads.
+fn to_whom(event: &AnySyncMessageLikeEvent) -> (Option<OwnedEventId>, Vec<OwnedUserId>) {
+    let Some(AnyMessageLikeEventContent::RoomMessage(message)) = event.original_content() else {
+        return (None, Vec::new());
+    };
+    let answers = match message.relates_to {
+        Some(Relation::Reply(reply)) => Some(reply.in_reply_to.event_id),
+        Some(Relation::Thread(thread)) if !thread.is_falling_back => {
+            thread.in_reply_to.map(|answered| answered.event_id)
+        }
+        _ => None,
+    };
+    let mentions = message.mentions.map(|named| named.user_ids);
+    (answers, mentions.into_iter().flatten().collect())
 }
 
 /// What a message says and has: the parts of its text, and its kind.

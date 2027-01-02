@@ -91,6 +91,8 @@ impl Event {
     fn entry(&self, event: u8, seen: Seen) -> Entry {
         let says = matches!(seen, Seen::Read).then(|| Says {
             edits: self.edits.map(event_id),
+            answers: None,
+            mentions: Vec::new(),
             sender: person(self.sender),
             time: self.time,
             kind: self.kind,

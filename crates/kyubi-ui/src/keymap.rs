@@ -2442,11 +2442,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             vim("space o g", network_map::Open, WS),
             vim("space g r", network_map::ShowRoom::default(), WS),
             vim("space g p", network_map::ShowPerson, WS),
-            all("down", network_map::StepNext, IN),
-            bare("j", network_map::StepNext, IN),
             bare("n", network_map::StepNext, IN),
-            all("up", network_map::StepPrev, IN),
-            bare("k", network_map::StepPrev, IN),
             bare("p", network_map::StepPrev, IN),
             all("pagedown", network_map::StepSpaceNext, IN),
             bare("]", network_map::StepSpaceNext, IN),
@@ -2457,7 +2453,12 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare("h", network_map::ToggleHierarchy, IN_PLAIN),
             bare("u", network_map::ToggleHulls, IN_PLAIN),
             bare("m", network_map::NextSizeMode, IN_PLAIN),
+            bare("b", network_map::ToggleCircles, IN_PLAIN),
+            bare("y", network_map::ToggleTypeColours, IN_PLAIN),
+            bare("a", network_map::TogglePictures, IN_PLAIN),
+            bare("e", network_map::ToggleSpaceRooms, IN_PLAIN),
             bare("d", network_map::NextDirects, IN_PLAIN),
+            bare("t", network_map::ToggleTalk, IN_PLAIN),
             bare("o", network_map::FilterNode::default(), IN_PLAIN),
             bare("x", network_map::HideNode::default(), NODES),
             bare("shift-x", network_map::ShowHidden, IN_PLAIN),
@@ -2511,6 +2512,14 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             ];
             for (key, direction) in ways {
                 rows.push(all(key, network_map::Pan { direction }, IN));
+            }
+            let ways = [("left", Left), ("right", Right), ("up", Up), ("down", Down)];
+            for (key, direction) in ways {
+                rows.push(all(key, network_map::StepTowards { direction }, IN));
+            }
+            // Left and right have arrows alone: `h` and `l` are taken.
+            for (key, direction) in [("j", Down), ("k", Up)] {
+                rows.push(bare(key, network_map::StepTowards { direction }, IN));
             }
         }
         for (key, account) in DIGITS.into_iter().zip(1..) {

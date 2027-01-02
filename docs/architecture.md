@@ -21546,6 +21546,42 @@ lines between people. It answers the fourth question of
 Reason: a room with two people in it says nothing that a line doesn't,
 and takes the place of a node and two lines.
 
+### D1292. The outlines of spaces are a Venn diagram, no node lies over another, and people are near the rooms they write in (accepted; the numbers are proposed)
+
+The owner on 2027-01-01: outlines also where no lines to subspaces are
+shown, overlapping only around rooms that are in both spaces; rooms lie
+over each other; people are to be pulled more strongly to the rooms they
+are more active in.
+
+- **A space's outline holds what is nearest to its rooms.** Every point
+  of the map within 46 px of a room belongs to the room it is nearest
+  to, and a space's outline goes around the points of the rooms in it.
+  So two outlines overlap exactly at the rooms that both hold, and none
+  reaches over a room that isn't in its space. Where rooms of other
+  spaces lie between those of a space, its outline is of several parts.
+- **A space holds all that is below it**: the rooms and spaces it lists
+  or that name it as their parent, and what those hold in turn. That
+  takes the place of D1070's direct canonical children, and
+  `canonical_hull_members` (NM-11) has no caller any more.
+- **Outlines don't depend on the lines.** `h` turns the lines between
+  spaces and rooms off and on, `u` the outlines. Neither makes the map
+  anew.
+- **A room follows its space** more than the people in it, so that the
+  rooms of a space stay together.
+- **No node over another.** After each round of the layout the nodes
+  that still overlap are parted, until none do once the map is at rest.
+  A node the user holds or has pinned stays, and the others give way.
+- **People by activity.** The line of a person to the room they write in
+  most is the shortest and strongest, and the others are longer and
+  weaker by the share of what they write there. Who wrote nothing is as
+  near to each of their rooms.
+
+Considered: a smooth field around each room (metaballs), which looks
+softer, but lets outlines of two spaces overlap where no room is shared.
+
+Reason: a convex outline around a space's rooms covers rooms that aren't
+in it, and an overlap then says nothing.
+
 ### D1293. The map's numbers are typed, dragged or stepped, and the map is moved without touching a node (accepted; the choices listed as proposed are proposed)
 
 The owner on 2027-01-01, after using the map's controls: numbers can't
@@ -21593,6 +21629,74 @@ held.
 
 Reason: the map is set by eye. That takes a control that goes through
 all values quickly, and one that takes an exact number.
+
+### D1294. How the map's nodes look can be chosen (accepted; the defaults are proposed)
+
+The owner on 2027-01-01: pictures on the nodes, people sized by
+activity, spaces by members, optionally with those of their rooms, and
+other ways to draw the nodes, such as circles for everything with a
+colour for the kind and not for who it is.
+
+- **`network_map.node_shape`** is `type` (a hexagon for a space, a
+  square for a room, a circle for a person) or `circle`.
+- **`network_map.node_colour`** is `own` (each node its own colour, as
+  everywhere in Kyubi) or `type` (one for spaces, one for rooms, one for
+  people, one for own accounts). An outline keeps its space's own colour
+  in both.
+- **`network_map.pictures`** draws the picture of a room, a space or a
+  person on its node where that is large enough. Only pictures the
+  account already has are drawn: the map asks no server for any.
+- **Sizes.** A person is larger the more they wrote in the chosen time.
+  A space is as large as it has members; with
+  `network_map.count_space_rooms` those of the rooms in it count too,
+  each room in full (MV-4).
+- Each has a switch in the controls and a key: `b` circles, `y` colours,
+  `a` pictures, `e` the members of a space's rooms.
+
+Reason: whether one reads a map by kind or by who is who is the reader's
+choice, and depends on how many nodes there are.
+
+### D1295. Replies and mentions are lines between people (accepted; the choices listed as proposed are proposed)
+
+The owner on 2027-01-01 asked to consider it.
+
+- **Who answers or mentions somebody is tied to them**, by a line that
+  is wider for more messages. An answer that also mentions whom it
+  answers, as most do, is one message. A message in a thread answers
+  only what it says it answers. Two people who also have a direct chat
+  keep one line, and one without is fainter.
+- **A message that mentions more than eight people is to nobody**
+  (**proposed**; `is_to_people`, MV-8), and one that mentions the whole
+  room neither.
+- **It is read from the local message index** (D890), which keeps for
+  each message whom it mentions and what it answers. Both are deleted
+  with the message. An index made before this is given them when it is
+  opened, and its rooms are read once more from what is stored here. No
+  server is asked. Without the index there are no such lines.
+- **`network_map.talk_lines`**, on by default, and `t` turn them off.
+  Two people are tied only while both are shown.
+
+Reason: who is in a room together says little; who speaks with whom is
+what a map of people is for.
+
+### D1296. Arrow keys go to the nearest node of the map (accepted)
+
+2027-01-02. The arrows stepped through the nodes in the order of their
+internal numbers, which has nothing to do with where they are drawn.
+
+- **An arrow, `j` or `k` selects the nearest node that lies that way**
+  from the selected one: ahead, and no further to the side than ahead.
+  What is to the side counts twice, so that a key goes straight on where
+  it can. Every other node lies some way, so none is out of reach of all
+  four keys (`kyubi-core::map_view`, MV-9).
+- With nothing selected the way begins in the middle of the view.
+- `n` and `p` still step through all nodes, and `[` and `]` through the
+  spaces.
+- The details of a node list its people and rooms by messages, the
+  busiest first, and say how many.
+
+Reason: who uses the keyboard looks at the same picture as who uses the
+mouse (D200).
 
 ### D1090. Kyubi reads encrypted room state itself, in every room that says it has it (accepted; the choices listed as proposed are proposed)
 
