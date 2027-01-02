@@ -123,7 +123,7 @@ All crates live under `crates/` in one Cargo workspace, except
 | Crate | Kind | Holds | Depends on |
 |---|---|---|---|
 | `kyubi` | bin | Startup, argument parsing, wiring, the tokio runtime, the window; the `kyubi config check\|schema\|defaults\|path\|get\|edit\|convert` subcommands | everything below, `gpui_platform` |
-| `kyubi-ui` | lib | GPUI views: the workspace (tiling), panels, room list, timeline, composer, command palette, which-key overlay, settings editor, themes, the keymap loader; also the views that feature modules enable but that need its components (thread panel, thread list, space browser) | `kyubi-core`, `kyubi-settings`, `kyubi-matrix`, `kyubi-media` (pictures resized for drawing, D143), `kyubi-platform` (the browsers links open in, D901), `kyubi-decoder` (a module's thumbnails, a theme's pictures and fonts), `kyubi-fonts` (the name of a cleaned font), `kyubi-feature-api`, `url`, `gpui`, `gpui-component`, `gpui-base` |
+| `kyubi-ui` | lib | GPUI views: the workspace (tiling), panels, room list, timeline, composer, command palette, which-key overlay, settings editor, themes, the keymap loader; also the views that feature modules enable but that need its components (thread panel, thread list, space browser) | `kyubi-core`, `kyubi-settings`, `kyubi-matrix`, `kyubi-media` (pictures resized for drawing, D143), `kyubi-platform` (the browsers links open in, D901), `kyubi-decoder` (a module's thumbnails, a theme's pictures and fonts), `kyubi-fonts` (the name of a cleaned font), `kyubi-spelling`, `kyubi-feature-api`, `url`, `gpui`, `gpui-component`, `gpui-base` |
 | `kyubi-feature-api` | lib | The `FeatureModule` trait, `Gate`, the renderer, action, keybinding and settings registries, and the widget-kit trait that `kyubi-ui` implements for module renderers | `kyubi-core`, `kyubi-settings`, `kyubi-matrix`, `ruma` types, `gpui`, `schemars`, `serde`, `serde_json`, `thiserror`, `inventory` |
 | `kyubi-feature-*` | lib | One feature or MSC each: `threads`, `spaces`, `polls`, `bots`, ... | `kyubi-feature-api`, `kyubi-matrix`, and `gpui` directly (its macros expand to literal `gpui::` paths); `kyubi-settings` for a module with settings of its own under its `<id>.` prefix (`#[derive(Setting)]` expands to `::kyubi_settings` paths) |
 | `kyubi-matrix` | lib, Verus `verify = true` for a verified island | Account actors, one `matrix_sdk::Client` each; sync, room list, timelines and send queue streamed to the UI as kyubi-owned rows; attachment uploads, each under the core's `AttachmentPermit` after `kyubi-media`'s processing step; the key pool's local decryption requests (D46); device naming; settings-sync account data and its encryption; keyring access | `kyubi-core`, `kyubi-net`, `kyubi-media`, `kyubi-decoder` (every received picture), `kyubi-player` (what a file that plays while it loads is read by), `kyubi-platform` (the host and OS user names, and `WakeCause` for the wakes of D111), `kyubi-sqlite` (D630), `matrix-sdk`, `matrix-sdk-ui`, `matrix-sdk-base` (for crypto settings types it does not re-export), tokio, `keyring-core` and the platform store crates |
@@ -134,6 +134,7 @@ All crates live under `crates/` in one Cargo workspace, except
 | `kyubi-sound` | lib | The system's sound output for what plays (D853): asks a `kyubi_player::Feed` for samples and says how far ahead of the ear they are | `kyubi-player`, `pulseaudio` (Linux), `cpal` (Windows, macOS) |
 | `kyubi-player` | lib and bin | The program that plays one received video or sound in a confined process and hands its pictures and sound over (D851), or decodes one HEIC or AVIF picture there (D856), with FFmpeg's libraries behind a small C file, and kyubi's side of it: starting it, giving it the bytes it asks for and checking what it answers, by `kyubi_core::playing`'s decisions | `kyubi-core`, `kyubi-decoder` (the process and its pipes), `image` (pixels), `kyubi-platform`, FFmpeg, dav1d and zlib (built by `scripts/ffmpeg.py`), `cc` (build) |
 | `kyubi-fonts` | lib | Cleaning a font file of somebody else's before the system reads it (D1005): which tables are kept, no program in any glyph, a name that Kyubi gave; and the check of the result, which runs in Kyubi's own process | `fontsan`, `write-fonts` |
+| `kyubi-spelling` | lib | Spelling dictionaries (D1382, D1383): which there are, among those in the program, the user's own and the system's; reading one; what it says of a word and which others it suggests; and what kind each character of a draft is | `kyubi-core`, `spellbook`, `brotli-decompressor`, `encoding_rs`, `sys-locale` |
 | `kyubi-settings-macros` | proc-macro | `#[derive(Setting)]`: the all-`Option` content twin, schema keywords, `inventory` registration | `syn`, `quote` |
 | `kyubi-core` | lib, Verus `verify = true` | The layout tree; the settings resolver with space-chain selection and condition-block ordering; gate evaluation; the key-pool policy; Matrix identifier and URI parsers; the device-name generator and typed-name checker; the log redactor's span finder (the logging layer computes the keyed tags it inserts); and every other decision D15 places here | `vstd` only |
 | `kyubi-platform` | lib | Every `unsafe` operating-system call outside `kyubi-ui`'s window-handle and clipboard calls (D35): owner-only directory ACLs and their check on Windows, `WerAddExcludedApplication`, opening a text file in the user's editor (D532), `prctl(PR_SET_DUMPABLE, 0)` for `kyubi-tor` on Linux, starting a child process with an explicit inherited-handle list, starting the decoding process, confining it and trying what it can still reach (D850), reading the host name and the OS user name, the resume and network-change notifications that wake the accounts (D111), the hardening of a process (D632), the folders' owners and rights (D633), the locked memory of keys (D639), the system's notices of a locked screen and of sleep (D636), and the badge and the flash of the taskbar button and the Dock icon (D832); finding and starting the computer's browsers (D901). `kyubi-tor` uses it too, by path | `windows` (Windows), `libc` (Unix), `objc2-*` (macOS), `zeroize` |
@@ -24768,7 +24769,13 @@ was "configurable, with the private choice as the default".
   MB while it is in use; a word is checked in 1 to 50 µs; suggestions
   take 1 to 250 ms a word, and longer for a word of 30 letters, for
   which none are looked for. Dictionaries are loaded when a composer
-  first needs them.
+  first needs them. A word of more than 80 characters is not looked up
+  and not marked: in a language that joins words the time doubles with
+  each part (B1757).
+- **When the library fails.** `spellbook` reads files of others and can
+  panic over one. That dictionary then counts as one that can't be read,
+  and the menu says so; two rules it is known to fail over are left out
+  before it reads a file (B1756, upstream wait `spellbook-compounds`).
 - **Rejected:** Hunspell or Nuspell in C++ (a native library that reads
   files of others), `zspell` (no suggestions), `symspell` (a list of
   words without grammar, which fails for German or Polish), Harper
@@ -24791,7 +24798,13 @@ handed to a program that Kyubi knows nothing of.
 - **The user's own**: `<config>/dictionaries/<tag>.aff` and `.dic`. One
   there goes before one that ships.
 - **The system's**, on Linux: `/usr/share/hunspell` and
-  `/usr/share/myspell`, after both.
+  `/usr/share/myspell`, after both. Of the 99 dictionaries in
+  LibreOffice's collection 91 can be read (tested 2027-01-02), Hungarian
+  among them. Bengali, Breton, Danish, Mongolian, Nepali, Tamil, Turkish
+  and Uruguay's Spanish cannot, and the menu says so where one is set.
+- **When they are looked for**: once a composer has a word to check, and
+  again after a setting changed. A file that was replaced under its old
+  name is read at the next start.
 - **Nothing is downloaded**, with or without a question. Who wants
   another language puts two files in a folder. A download would be a new
   host for the egress inventory (D16) and would tell it which languages
@@ -24832,7 +24845,9 @@ A list of somebody's own words has the names of people and places in it.
 
 - It stands in the profile's entry of `session/windows.enc`, sealed
   under the state key (D32) and renamed and deleted with the profile
-  (D243, D244). It is in no settings file, no log and no snapshot.
+  (D243, D244). It is in no settings file, no log and no snapshot. Where
+  that file could not be read and nothing is saved in this run, adding a
+  word says that it is kept only until Kyubi closes.
 - It is the profile's and not the account's or the room's: a word added
   while writing as one account is accepted for another of the same
   profile, which no homeserver can notice. Another profile does not know
@@ -24840,9 +24855,9 @@ A list of somebody's own words has the names of people and places in it.
 - A word that was added in small letters is accepted with a capital at
   its start too; one with a capital is accepted as it is.
 - "Your dictionary" lists the words, one a line, to add and to take
-  away.
-- The words that were checked are kept in memory until Kyubi ends or
-  another 4,000 have come, never on disk.
+  away. A word added from a draft while the list is open stays.
+- What the dictionaries said of a word is kept in memory for as long as
+  a composer holds the word, never on disk.
 
 ### D1386. Suggestions are in the menu of the word (accepted as a feature; the choices listed as proposed are proposed)
 
@@ -24862,6 +24877,14 @@ A list of somebody's own words has the names of people and places in it.
 - A suggestion replaces the word only if it still stands where it stood,
   as one step to undo.
 - For a language that is set and has no dictionary, the menu says so.
+- The menu opens once its suggestions are known, so that no entry moves
+  under the pointer. They are looked up away from the window's thread.
+  Once the keys, the caret or the draft have moved on meanwhile, it does
+  not open.
+- gpui-base's text fields have a spell checker of their own (release
+  1.0.0). It asks its dictionary on the window's thread while it draws,
+  decides itself which word is meant, and its action carries the word,
+  so Kyubi draws its marks as decorations instead.
 
 ### D1400. A message's readers stand at its end, on its last line (accepted; the choices listed as proposed are proposed)
 

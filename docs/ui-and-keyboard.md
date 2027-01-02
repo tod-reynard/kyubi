@@ -4473,6 +4473,9 @@ answered by a test on 2026-12-14;
 | `secondary-l` | `Composer` | open the dialog that drafts a poll, or close it and keep the draft (`composer::TogglePoll`, D1050); in a room, where polls are offered |
 | `secondary-v` | `Input` (gpui-base default) | paste; in a composer, formatted text [as Markdown](#pasting-into-the-composer) |
 | `secondary-shift-v` | `Input` | paste as plain text (`composer::PastePlain`, D1331); in every text input |
+| `secondary-.` | `Composer` | the menu of the [misspelled word](#spelling) at the caret, or else of the last one before it, or else of the next (`composer::SuggestSpelling`, D1386); `z =` too in Vim's Normal mode |
+| `f7` / `shift-f7` | `Composer` | the next / previous misspelled word, around the end (`composer::NextMisspelling`, `PreviousMisspelling`); `] s` and `[ s` too in Vim's Normal mode |
+| `z g` | `Composer`, in Vim's Normal mode | add the word that `z =` is of to your dictionary (`composer::AddToDictionary`) |
 | `alt-o` (`ctrl-alt-o` on macOS) | `Composer` | go to the message that the reply answers (`composer::GoToReplied`, [D1251](architecture.md#decision-records)) |
 | `alt-i` (`ctrl-alt-i` on macOS) | `Composer` | have the reply notify the person it answers, or not (`composer::ToggleReplyBell`, [D695](architecture.md#decision-records)) |
 | `secondary-shift-a` | `Composer` | send as (`composer::SwitchAccount`): replace this panel, in place, with the same room seen through the next local account that has joined it, or focus that account's panel if one is open ([accounts-and-crypto.md](accounts-and-crypto.md#choosing-send-as)); the layout edit is `replace_context` |
@@ -4483,6 +4486,16 @@ answered by a test on 2026-12-14;
 `escape` and `k`, and in `standard` `up` and `f6`. That keeps the
 composer from being a keyboard trap (WCAG 2.2 SC 2.1.2,
 <https://www.w3.org/TR/WCAG22/#no-keyboard-trap>).
+
+#### Dictionary
+
+Your dictionary, open above a composer ([Spelling](#spelling)).
+
+| Keys | Predicate | Action |
+|---|---|---|
+| `enter` | `Dictionary > Input` | the next line, for another word |
+| `secondary-enter` | `Dictionary > Input` | save the words (`dictionary::Save`) |
+| `escape` | `Dictionary > Input` | close it and keep the words it had (`dictionary::Close`) |
 
 #### ThreadPanel
 
@@ -6051,6 +6064,38 @@ mouse must reach by itself, is in
 | Double-click a room in the list | `shift-enter` in the navigator or the quick switcher |
 | Click an entry of the quick switcher, with `shift`, `secondary` or both | `enter` with the same modifiers |
 
+### Spelling
+
+**Decided** ([D1382 to D1386](architecture.md#decision-records)), built
+on 2027-01-02 (`kyubi-ui` `workspace/spelling.rs`, `own_words.rs`).
+
+A misspelled word in a composer has a wave under it, in the colour of
+what is wrong. The word being typed has none until the caret leaves its
+end. Names that were mentioned, links, code, markup, commands, and what
+looks like a name of a program, a file or a number have none
+([verification.md §233](verification.md#233-spell-checking)).
+
+- **With the mouse**, a right click on the word opens the composer's
+  menu with up to five words first. A click on one replaces the word,
+  which `secondary-z` takes back in one step. "Add to your dictionary"
+  is below them.
+- **With the keys**, `f7` goes from one to the next and `secondary-.`
+  opens the same menu, where `enter` takes the first word. The word that
+  the menu is of has a background while it is open.
+- **"Your dictionary…"** is in the same menu, and in the palette as
+  "Open your dictionary". It lists the words you added, one a line, to
+  change as any text. A word added in small letters is right at the
+  start of a sentence too. The words are the profile's and are saved
+  sealed (D1385).
+- **Languages** are a setting, down to a room
+  ([configuration.md](configuration.md)): with two set, a word is right
+  if either has it, and their suggestions take turns. A language without
+  a dictionary is named in the menu.
+- **Nothing that is written leaves the computer**, and the system's own
+  checker is not asked. Words are looked up away from the window's
+  thread, so typing never waits; a word is marked a moment after it is
+  typed.
+
 ### Context menus
 
 **Decided** ([D161](architecture.md#decision-records)), built on
@@ -6082,7 +6127,7 @@ names the subject by its per-process key and `at` a place in the window.
 | A task, or one of its steps | show or hide the steps, or open the room; pause, go on, try again, cancel, take off the list |
 | The status bar | hide or show the keys, the log button, the tasks button, the accounts; keep messages; hide the bar |
 | A member | show profile, show it to the right; open direct chat, verify |
-| The composer of a room or a thread | insert an emoji, attach a file, create a poll (in a room), send to several rooms |
+| The composer of a room or a thread | on a [misspelled word](#spelling), up to five words to put in its place, add to your dictionary, your dictionary; insert an emoji, attach a file, create a poll (in a room), send to several rooms |
 | The log, by a right click on a record or its "More" button (built 2026-12-23) | on a record: copy, copy redacted, show or hide its fields; by the button: follow the newest record or stop; both: select all; show errors only, warnings and errors, info, debug or every level; only the account used last; change what is logged, log as this run started |
 | A row of the account manager | what its account has on the rail |
 | Kyubi as a whole, by the mark in the window bar (D810; a click opens it too) | search the rooms of the focused account; new tab, reopen closed tab; do not disturb; zoom in, out, reset; layouts, reset the layout; inbox, accounts, settings, log, show the status bar while it is hidden; protect Kyubi with a passphrase, or lock it (D991); quit |

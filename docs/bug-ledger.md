@@ -61,7 +61,7 @@ found is answered under I or V, which would have come before it.
 
 | Family | Generates | Judges by | Entries | Exists |
 |---|---|---|---|---|
-| W. Workspace walk | random sequences of actions, keys, pointer moves and window resizes over a fixture workspace, with background events (records, list reorders, an account removed) between any two steps, a draw and a key dispatch among them, and any fallible dependency or OS call failing at any call | the frame drawn equals the frame a forced full redraw draws; what is drawn agrees with each panel's `Snapshot`; the entry a panel says it has selected is drawn inside its panel; every state kept per panel names a live panel; the focused element is drawn and takes keys; a key or press acts on the entry last drawn selected, and on nothing that is not drawn; what the UI claims (snapshot, settings, status line) is what is running; state tied to a selection refers to what is selected; save then restore gives the same workspace; no region draws a frame with nothing drawn in it; an entry the palette offers changes the snapshot, asks an account or says something | 300: B3, B5, B8, B9, B10, B12, B13, B14, B15, B38, B60, B62, B66, B67, B68, B69, B70, B72, B73, B75, B76, B77, B78, B79, B84, B87, B99, B100, B115, B117, B124, B125, B128, B155, B156, B160, B161, B162, B163, B175, B176, B180, B181, B187, B188, B189, B190, B191, B192, B194, B196, B198, B199, B201, B202, B203, B204, B205, B209, B210, B213, B218, B219, B221, B223, B225, B228, B229, B230, B233, B235, B236, B237, B239, B241, B242, B243, B246, B247, B266, B273, B277, B278, B280, B281, B282, B301, B303, B304, B310, B311, B312, B313, B314, B315, B322, B323, B324, B325, B330, B332, B344, B345, B346, B347, B349, B351, B352, B358, B359, B381, B382, B385, B391, B394, B396, B401, B402, B406, B408, B420, B421, B422, B423, B424, B425, B426, B431, B432, B433, B434, B435, B436, B440, B441, B442, B443, B462, B463, B464, B466, B467, B468, B469, B471, B479, B480, B481, B491, B493, B497, B498, B499, B504, B513, B530, B541, B542, B544, B545, B560, B561, B563, B565, B567, B568, B584, B587, B589, B590, B591, B593, B594, B596, B598, B599, B610, B615, B616, B622, B625, B626, B650, B652, B654, B672, B698, B699, B710, B711, B715, B720, B721, B722, B723, B726, B742, B746, B748, B757, B761, B762, B763, B764, B780, B782, B801, B820, B821, B868, B920, B924, B930, B931, B934, B935, B936, B958, B961, B962, B963, B964, B965, B990, B991, B992, B1010, B1016, B1018, B1019, B1020, B1021, B1022, B1024, B1025, B1027, B1028, B1029, B1040, B1060, B1061, B1062, B1063, B1064, B1065, B1067, B1071, B1073, B1100, B1116, B1134, B1135, B1152, B1161, B1162, B1164, B1165, B1166, B1167, B1169, B1181, B1205, B1208, B1209, B1210, B1211, B1212, B1215, B1216, B1218, B1246, B1251, B1269, B1272, B1299, B1345, B1412, B1413, B1420, B1421, B1470, B1500, B1620, B1621, B1622, B1623, B1624, B1625, B1626, B1627, B1628, B1630, B1632, B1633, B1636, B1637, B1666, B1667, B1668, B1852 | yes, since 2026-12-19: `kyubi-ui`'s `workspace/walk_tests.rs`, layer 5 of [testing-and-automation.md](testing-and-automation.md#5-property-and-model-based-tests), in every `kyubi-ui` run; `TODO.md`, "A random walk of the workspace", names the steps and rules it does not yet take; the palette's rule is judged by `workspace/palette_tests.rs` instead, over every entry from ten places |
+| W. Workspace walk | random sequences of actions, keys, pointer moves and window resizes over a fixture workspace, with background events (records, list reorders, an account removed) between any two steps, a draw and a key dispatch among them, and any fallible dependency or OS call failing at any call | the frame drawn equals the frame a forced full redraw draws; what is drawn agrees with each panel's `Snapshot`; the entry a panel says it has selected is drawn inside its panel; every state kept per panel names a live panel; the focused element is drawn and takes keys; a key or press acts on the entry last drawn selected, and on nothing that is not drawn; what the UI claims (snapshot, settings, status line) is what is running; state tied to a selection refers to what is selected; save then restore gives the same workspace; no region draws a frame with nothing drawn in it; an entry the palette offers changes the snapshot, asks an account or says something | 303: B3, B5, B8, B9, B10, B12, B13, B14, B15, B38, B60, B62, B66, B67, B68, B69, B70, B72, B73, B75, B76, B77, B78, B79, B84, B87, B99, B100, B115, B117, B124, B125, B128, B155, B156, B160, B161, B162, B163, B175, B176, B180, B181, B187, B188, B189, B190, B191, B192, B194, B196, B198, B199, B201, B202, B203, B204, B205, B209, B210, B213, B218, B219, B221, B223, B225, B228, B229, B230, B233, B235, B236, B237, B239, B241, B242, B243, B246, B247, B266, B273, B277, B278, B280, B281, B282, B301, B303, B304, B310, B311, B312, B313, B314, B315, B322, B323, B324, B325, B330, B332, B344, B345, B346, B347, B349, B351, B352, B358, B359, B381, B382, B385, B391, B394, B396, B401, B402, B406, B408, B420, B421, B422, B423, B424, B425, B426, B431, B432, B433, B434, B435, B436, B440, B441, B442, B443, B462, B463, B464, B466, B467, B468, B469, B471, B479, B480, B481, B491, B493, B497, B498, B499, B504, B513, B530, B541, B542, B544, B545, B560, B561, B563, B565, B567, B568, B584, B587, B589, B590, B591, B593, B594, B596, B598, B599, B610, B615, B616, B622, B625, B626, B650, B652, B654, B672, B698, B699, B710, B711, B715, B720, B721, B722, B723, B726, B742, B746, B748, B757, B761, B762, B763, B764, B780, B782, B801, B820, B821, B868, B920, B924, B930, B931, B934, B935, B936, B958, B961, B962, B963, B964, B965, B990, B991, B992, B1010, B1016, B1018, B1019, B1020, B1021, B1022, B1024, B1025, B1027, B1028, B1029, B1040, B1060, B1061, B1062, B1063, B1064, B1065, B1067, B1071, B1073, B1100, B1116, B1134, B1135, B1152, B1161, B1162, B1164, B1165, B1166, B1167, B1169, B1181, B1205, B1208, B1209, B1210, B1211, B1212, B1215, B1216, B1218, B1246, B1251, B1269, B1272, B1299, B1345, B1412, B1413, B1420, B1421, B1470, B1500, B1620, B1621, B1622, B1623, B1624, B1625, B1626, B1627, B1628, B1630, B1632, B1633, B1636, B1637, B1666, B1667, B1668, B1758, B1759, B1835, B1852 | yes, since 2026-12-19: `kyubi-ui`'s `workspace/walk_tests.rs`, layer 5 of [testing-and-automation.md](testing-and-automation.md#5-property-and-model-based-tests), in every `kyubi-ui` run; `TODO.md`, "A random walk of the workspace", names the steps and rules it does not yet take; the palette's rule is judged by `workspace/palette_tests.rs` instead, over every entry from ten places |
 | I. Independent tests | random inputs to a verified component, made as its callers make them and through the real library where one is involved (ruma's encoders, GPUI's keymap, matrix-sdk-ui's timeline), written by neither Verus role (D77) | an oracle written from the design, not from the spec: no byte of a planted identifier survives redaction; the library's own answer agrees with the component's; the design's sentences hold after every step | 94: B18, B19, B20, B27, B28, B29, B30, B31, B32, B33, B34, B35, B36, B37, B42, B43, B46, B47, B50, B57, B61, B63, B64, B96, B97, B150, B151, B152, B209, B231, B255, B260, B261, B263, B264, B265, B267, B268, B270, B272, B274, B275, B290, B353, B388, B403, B404, B409, B430, B476, B477, B478, B502, B505, B512, B713, B724, B727, B740, B747, B951, B1011, B1017, B1068, B1091, B1092, B1156, B1270, B1271, B1273, B1274, B1275, B1276, B1278, B1279, B1305, B1306, B1308, B1309, B1310, B1311, B1450, B1451, B1600, B1601, B1602, B1660, B1661, B1662, B1751, B1752, B1753, B1763, B1766 | in part: `conflict_tests` for the keymap's conflict findings since 2026-12-19, and `announce_tests.rs` with hand-built diffs; the rest are planned per component in [verification.md](verification.md#property-tests-in-the-shell) and `TODO.md` |
 | N. Faulty network | random faults on each account's connection at the harness relay (cuts, stalls, resets, redirects, bodies cut short, 5xx) for random spans, while the accounts send messages of random lengths | once the faults stop, every account syncs again within its bound, and every message sent meanwhile goes out once; the state shown names the fault's class; a request refused for good is named in the room it holds back | 46: B2, B4, B39, B182, B206, B207, B208, B222, B250, B252, B253, B254, B331, B458, B511, B546, B592, B670, B694, B741, B744, B954, B1066, B1112, B1117, B1151, B1185, B1260, B1261, B1262, B1263, B1264, B1267, B1268, B1290, B1294, B1295, B1317, B1337, B1339, B1340, B1498, B1634, B1635, B1850, B1851 | in part: `Relay::cut` on a fixed schedule since B2's fix; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
 | P. Randomised peers | end-to-end scenarios whose peer actions (key rotations, new devices, messages, requests) come in a random order, the seed logged | everything a peer sends kyubi is shown, and every peer stands at the last message they read | 17: B1, B91, B251, B457, B759, B1000, B1113, B1118, B1231, B1232, B1235, B1236, B1237, B1280, B1291, B1292, B1490 | no; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
@@ -70,7 +70,7 @@ found is answered under I or V, which would have come before it.
 | S. Idle soak | an hour of an idle app with fixture accounts on each OS | rate budgets on log events (wakes, restarts, requests a minute) | 11: B11, B725, B781, B784, B788, B1013, B1014, B1110, B1640, B1825, B1827 | no; `TODO.md`, "An idle soak with rate budgets" |
 | Q. Clean machines | the packages and the installed app, each installed, started, updated over an older version and removed on machines that never built or ran kyubi: old and new releases of several systems | it starts and shows its window, its helper answers, what the system's menu shows is complete, the user's files stay byte for byte, and nothing of the program is left behind | 9: B810, B811, B812, B813, B814, B932, B966, B1300, B1702 | yes for the packages, but for an update under a running app, since 2026-12-23: `packages.yml`, with `packaging/linux/try.sh` and `packaging/windows/try.ps1` |
 | T. Account timing | runs of two or more accounts in more than one profile, under random user actions that reach several accounts (settings changes, undecryptable rows, paging keys, drags that span frames) while the shell is busy, on a virtual clock | D11's budget, read from each account's request instants: no two accounts' requests that one action caused are closer than the least gap | 19: B52, B53, B54, B55, B193, B195, B383, B384, B472, B473, B681, B682, B685, B865, B1015, B1314, B1336, B1452, B1454 | no; `TODO.md`, "Account timing under D11's budget" |
-| F. Fuzzers | fuzzed input to parsers and boundaries | no panic; round trips; an invariant of the output (masked text stays masked, an empty result says so) | 32: B17, B21, B22, B23, B59, B74, B140, B200, B234, B276, B392, B514, B516, B531, B570, B573, B580, B581, B620, B688, B1119, B1213, B1220, B1277, B1307, B1312, B1410, B1629, B1681, B1682, B1870, B1871 | yes, nightly (`fuzz.yml`), judging no panic, round trips and limits only |
+| F. Fuzzers | fuzzed input to parsers and boundaries | no panic; round trips; an invariant of the output (masked text stays masked, an empty result says so) | 34: B17, B21, B22, B23, B59, B74, B140, B200, B234, B276, B392, B514, B516, B531, B570, B573, B580, B581, B620, B688, B1119, B1213, B1220, B1277, B1307, B1312, B1410, B1629, B1681, B1682, B1756, B1757, B1870, B1871 | yes, nightly (`fuzz.yml`), judging no panic, round trips and limits only |
 | O. Every OS | the same tests on each OS | two outputs that describe one thing agree (the accessibility tree's key and the automation endpoint's); a name kyubi asks the platform for (a face's family) resolves there | 12: B16, B93, B126, B269, B350, B1051, B1540, B1541, B1542, B1543, B1544, B1581 | nightly only on macOS |
 | V. Second statements | each rule stated a second time from the design in another form: the design's worked examples and sentences in values, cases at its corners, relational properties (a set in another order is the same set) (D77) | Verus proves each against the frozen spec | 5: B24, B25, B26, B551, B653 | yes, for properties specified or changed since 2026-12-12 (D77); older properties have them where a change touched them |
 | A. Spec audit | nothing run: an agent that did not write the spec reads the design, then the frozen spec and the source of the libraries it relies on (D89) | each case the spec permits that the design rules out | 14: B40, B41, B44, B45, B48, B142, B271, B326, B482, B760, B1214, B1411, B1683, B1701 | yes, at every freeze since 2026-12-16; the one-time audit of 2026-12-16 ran it late over specs proved before |
@@ -19898,8 +19898,9 @@ found is answered under I or V, which would have come before it.
 - **Regression test**: `readers::every_setting_is_read_by_something` in
   `kyubi-settings`, which is that check, with what is not built yet on a
   list.
-- **Fixed by**: D1193 for the send key. Spell checking is being built.
-  This entry's commit takes `mark_messages` out of the editor.
+- **Fixed by**: D1193 for the send key, and D1382 to D1386 for the
+  languages. This entry's commit takes `mark_messages` out of the
+  editor.
 
 ### B1553. 2027-01-02, two more settings in the editor change nothing, and two that do are said not to
 
@@ -21438,6 +21439,102 @@ found is answered under I or V, which would have come before it.
 - **Regression test**: `a_chat_it_was_put_out_of_is_drawn_as_a_room`.
 - **Fixed by**: this feature's commit (D1380).
 
+### B1755. 2027-01-02, a package leaves out the notice of the lists of networks it holds
+
+- **Found by**: an agent reading code, while adding dictionaries whose
+  licences ask for the same.
+- **Where**: `scripts/third_party.py`, which writes the licences that go
+  with a package.
+- **What goes wrong**: it listed only the files of others below
+  `crates/kyubi-ui/assets/`, so the MIT notice of the lists of networks
+  that sell a VPN or hosting, compiled in from `kyubi-matrix`, was in no
+  package. No package was published.
+- **Since**: D980, which added the tables.
+- **Would have caught it first**: a check that every annotation of
+  `REUSE.toml` for a file below a shipped crate that is not Kyubi's own
+  is in the written list.
+- **Regression test**: none; the script's output lists them now.
+- **Fixed by**: this entry's commit: the script goes over the folders in
+  `BUNDLES`.
+
+### B1756. 2027-01-02, a word in Hungarian ends Kyubi
+
+- **Found by**: the shell-reviewer, in the change that adds spell
+  checking, before it landed.
+- **Where**: `spellbook` 0.4.2 (a dependency), as `kyubi-spelling` used
+  it.
+- **What goes wrong**: LibreOffice's Hungarian dictionary counts the
+  syllables of a word that is joined from others. The library adds a
+  negative number as a positive one, which overflows and panics in the
+  background task, and the task that waits for it ended Kyubi, again at
+  the next start if the draft was kept. A dictionary with
+  `SIMPLIFIEDTRIPLE` and `COMPOUNDMIN 1` filled the stack. And the same
+  dictionary's flags, one byte each, were all read as the same one, so
+  that wrong words passed as right.
+- **Since**: this change.
+- **Would have caught it first**: a fuzzer
+  ([F](#checks-the-entries-call-for)) over dictionary files and words,
+  judged by no panic; and every dictionary of LibreOffice's collection
+  over its own words and joined ones, judged by another reader of the
+  same files. Neither exists.
+- **Regression test**: `what_the_library_fails_over_is_left_out`,
+  `a_flag_is_a_byte_where_no_line_says_otherwise` and
+  `a_panic_is_an_answer`.
+- **Fixed by**: this entry's commit: the rules are left out, a panic
+  fails that dictionary alone, and the flags are kept apart.
+
+### B1757. 2027-01-02, one long word stops spell checking for the run
+
+- **Found by**: the shell-reviewer, in the same change.
+- **Where**: `kyubi_spelling::Dictionary::hear`, unverified shell.
+- **What goes wrong**: every way to divide a word into words is tried in
+  German, Dutch or Swedish. For 350 letters of `freizeit` over and over
+  that takes days, in which no other word is looked up and the menu of a
+  marked word doesn't open.
+- **Since**: this change.
+- **Would have caught it first**: the property test over whatever is
+  typed ([F](#checks-the-entries-call-for)), had it made words longer
+  than 40 letters from words of the language, judged by a time limit. It
+  makes them now.
+- **Regression test**: `a_long_word_is_answered_at_once`.
+- **Fixed by**: this entry's commit: a word of more than 80 characters
+  is not looked up.
+
+### B1758. 2027-01-02, a word added to the dictionary is lost when the open list is saved
+
+- **Found by**: the shell-reviewer, in the same change.
+- **Where**: `kyubi-ui`'s `workspace/own_words.rs` and `spelling.rs`,
+  unverified shell.
+- **What goes wrong**: the list of the user's words was saved as it
+  stood in the dialog, without what was added from a draft since it
+  opened. And where nothing is saved in a run, because the file could
+  not be read, a word was said to be added all the same.
+- **Since**: this change.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)), with these actions among its
+  steps and judged by "what the UI claims is what is running": a word
+  said to be added is there until it is taken away.
+- **Regression test**: `a_word_added_beside_the_open_list_stays`.
+- **Fixed by**: this entry's commit.
+
+### B1759. 2027-01-02, a menu that waited for suggestions takes the keys of the palette
+
+- **Found by**: the shell-reviewer, in the same change.
+- **Where**: `kyubi-ui`'s `workspace/spelling.rs`, unverified shell.
+- **What goes wrong**: suggestions take up to a quarter of a second. Who
+  opened the palette or moved the caret meanwhile got the menu on top,
+  and `enter` put a suggestion into the draft. In a panel without the
+  keys the menu never opened, and the word's background could stay after
+  the menu closed.
+- **Since**: this change.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) with answers that arrive between
+  any two steps, judged by "a key acts on what was last drawn". It lets
+  every answer arrive first.
+- **Regression test**: `a_late_menu_takes_no_keys` and
+  `the_menu_of_another_panels_composer_opens`.
+- **Fixed by**: this entry's commit.
+
 ### B1760. 2027-01-02, a login under way loses its hold on a VPN exit
 
 - **Found by**: the `shell-reviewer`, before the feature landed.
@@ -21656,6 +21753,23 @@ found is answered under I or V, which would have come before it.
 - **Regression test**:
   `a_key_that_came_unheard_is_found_at_the_next_start`.
 - **Fixed by**: this entry's commit (D1432).
+
+### B1835. 2027-01-02, a search opened from an open menu leaves nothing with the keys
+
+- **Found by**: the random walk of the workspace, in the change that
+  adds spell checking, whose new actions gave it another walk.
+- **Where**: `kyubi-ui`'s `workspace/search.rs`, unverified shell.
+- **What goes wrong**: a search asked for while the menu of a search
+  panel is open moved the keys to its field and left the menu open. Once
+  the account was removed, and the panel with it, the keys went to
+  nothing. B1351 was the same with the palette and the list of layouts.
+- **Since**: not looked for; the steps use nothing of this change.
+- **Would have caught it first**: the walk
+  ([W](#checks-the-entries-call-for)) with more seeds than the one that
+  CI runs.
+- **Regression test**: `kyubi-ui`'s
+  `walk_tests::a_search_closes_the_menu_it_was_opened_over`.
+- **Fixed by**: this entry's commit: a search closes an open menu first.
 
 ### B1870. 2027-01-02, a video goes in slow motion once its sound has ended
 

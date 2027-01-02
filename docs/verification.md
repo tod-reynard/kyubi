@@ -415,7 +415,7 @@ attempt, successful or not, is recorded in
 | 227 | What the picture of a Tor circuit says | `kyubi-core::tor_circuit` | TR-1 to TR-10 | A circuit is drawn from this computer to the homeserver with each of its hops once and in order, an onion homeserver has a meeting relay and no exit, and a list of hops that no circuit has gives no picture; an account's page shows circuits only under kyubi's own Tor, while the account can be connected, and only from an answer about the very actor it has now that is at most ten seconds old, so that after "New Tor circuit" the old one is never shown as the new; the helper is asked only for a page that is watched and shows what it answers, three seconds after the last question or ten after one without an answer, so that a lost answer does not end the asking ([D1350](architecture.md#decision-records)); specified, audited, amended and proved 2027-01-01 |
 | 229 | An account's line | `kyubi-core::task_line` | TQ-1 to TQ-10 | What the user waits for on screen is under way at once and is counted against nothing; of an account's commands and of what goes on behind no more than the line's width is under way together; a command goes before what goes on behind, and of one rank the one that stood first, so two commands take turns step by step; what goes on behind begins only once nothing awaited and no command has been in the line for half a second; the homeserver's pause holds for both, and never gets shorter; where there is room somebody is always next, at once or after exactly the time that is named, and nobody who left holds anybody up ([D1361](architecture.md#decision-records)); specified, audited and proved 2027-01-01 |
 | 231 | The same file again | `kyubi-core::same_file` | SF-1 to SF-4 | A message to another room names the address and key of a received file only if the same account received it and sends it, the file is encrypted, on a server and not known to be altered, the setting is on for both rooms, the room it goes to is known to be encrypted and does not refuse what was not found clean; the permit is for one account, one room and one file, and is spent; and the review opens on the file itself only where this holds for every room it goes to ([D1372](architecture.md#decision-records)); specified and proved 2027-01-02 |
-| 233 | Spell checking | `kyubi-core::spelling` | SP-1 to SP-9 | Of a draft exactly the runs of letters are checked that are written as a word is, and none that lies in a mention, a link, code or markup, touches a digit or a sign of names, or is still being typed; a word is marked only if a dictionary reads its alphabet, none has it and the user did not add it; which marked word a caret means, and the next one; which dictionaries a setting means, each once; and suggestions come in turn from each, none twice and none left out while there is room ([D1384 to D1386](architecture.md#decision-records)); specified 2027-01-02 |
+| 233 | Spell checking | `kyubi-core::spelling` | SP-1 to SP-9 | Of a draft exactly the runs of letters are checked that are written as a word is, and none that lies in a mention, a link, code or markup, touches a digit or a sign of names, or is still being typed; a word is marked only if a dictionary reads its alphabet, none has it and the user did not add it; which marked word a caret means, and the next one; which dictionaries a setting means, each once; and suggestions come in turn from each, none twice and none left out while there is room ([D1384 to D1386](architecture.md#decision-records)); verified 2027-01-02 |
 | 234 | VPN exits | `kyubi-core::vpn_exits` | VX-1 to VX-10 | A list of exits holds only addresses inside its provider's VPN, and the user's own only private and loopback ones; an exit is drawn only from entries that are up and in an allowed country, never the one the account has nor one that another account has, and none exactly when nothing fits; one that no other account had comes first, then, where that is preferred, one in a country without another account's exit, and each of those alike can be drawn; an exit changes without a press exactly when its profile is activated and the setting says so; a list is fetched only after a press, by the proxy inside that VPN and under a permit for a third party by a proxy; and one that is too large or has no usable entry changes nothing ([D1390, D1391](architecture.md#decision-records)); specified, audited, amended and proved 2027-01-02 |
 
 Components 8 to 39 are decisions that
@@ -849,10 +849,10 @@ existing one:
 | What an app link opens, how the one of a setting is written, and where they stand that somebody typed in a text | [141. App links](#141-app-links) | [D710](architecture.md#decision-records) |
 | What a start's arguments and another process may hand over as a link, when its question shows, which answers count and as whom, whether another program is named for the links, and what is written into the system so that it hands them over | [141. App links](#141-app-links) | [D711, D712](architecture.md#decision-records) |
 | How each field of an event's source is treated in a redacted copy, what is shown of a value, how a text is cut into pieces, which of them are copied, whether the real text stays, and how a time is told from the event's own | [188. Redacted source](#188-redacted-source) | [D1120](architecture.md#decision-records) |
+| Which stretches of a draft are words to check, which are marked as misspelled, which one a caret means, which dictionaries a setting means, and the order of suggestions | [233. Spell checking](#233-spell-checking) | [D1383, D1384, D1386](architecture.md#decision-records) |
 | Whether a paste asks for the clipboard's HTML, whether it puts in Markdown or the plain text, and how many line ends stand around it | [223. What a paste puts in](#223-what-a-paste-puts-in) | [D1331](architecture.md#decision-records) |
 | Whether a copy has HTML beside its text, whether that holds blocks, which links keep their address, and in which order the containers around its parts are opened and closed | [224. The shape of a formatted copy](#224-the-shape-of-a-formatted-copy) | [D1330](architecture.md#decision-records) |
 | What a second start may hand to the Kyubi that runs, a link or the wish to choose a profile, and in which bytes; that a launch with the wish activates nothing; and what a Kyubi that runs does about it | [225. The wish to choose a profile](#225-the-wish-to-choose-a-profile) | [D1340](architecture.md#decision-records) |
-| Which stretches of a draft are words to check, which are marked as misspelled, which one a caret means, which dictionaries a setting means, and the order of suggestions | [233. Spell checking](#233-spell-checking) | [D1383, D1384, D1386](architecture.md#decision-records) |
 
 #### Decisions without a section yet
 
@@ -60911,7 +60911,7 @@ choices over plain data, so under D15 the core makes them:
 that is no word of a language, such as a name or a link, and a word that
 is passed over for no reason.
 
-**Status.** Specified on 2027-01-02 (ledger entry "Spell checking, not
+**Status.** Verified on 2027-01-02 (ledger entry "Spell checking,
 verified").
 
 *Sketch:*
@@ -60950,7 +60950,9 @@ pub fn offered(lists: &[Vec<u64>], most: usize) -> Vec<u64>;
 - `found` of `meant` and `next` is what `words` gave for the draft as it
   stands, without those that are not marked.
 - `heard` has one entry for each dictionary in use. `reads` is true if
-  every letter of the word is in some word of the dictionary.
+  the dictionary has the word, or more than half of the word's letters
+  are in its language's alphabet, which are the letters that more than
+  one in 10,000 of its words have.
 - `system` is a BCP-47 tag as `sys-locale` gives it, and empty where the
   system names none.
 - A number of `offered` stands for one text, and the same text has the
@@ -61015,9 +61017,11 @@ pub fn offered(lists: &[Vec<u64>], most: usize) -> Vec<u64>;
 4. **`PDFs` and `iPhone` are not checked**, nor `HEllo`. `O'Neil` is.
 5. **A caret at a word's start or inside it does not hide its mark.**
    Somebody who goes back to a word wants to see it.
-6. **A word beside a mention or a link is checked by itself**, and
+6. **`--force` outside code has `force` checked**, since a hyphen alone
+   ties nothing.
+7. **A word beside a mention or a link is checked by itself**, and
    markup inside a word (`un**fair**`) leaves two words.
-7. **Two lists that are no lists of tags give what they give.** An empty
+8. **Two lists that are no lists of tags give what they give.** An empty
    tag means no dictionary unless one has an empty tag too.
 
 **Not proved.** Everything under *What the shell supplies*, and that a

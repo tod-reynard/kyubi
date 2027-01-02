@@ -1982,6 +1982,16 @@ expression: s
         "safe": true
       }
     },
+    "writing.spelling.enabled": {
+      "type": "boolean",
+      "title": "Check spelling",
+      "description": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+      "markdownDescription": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+      "default": true,
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "writing.spelling.languages": {
       "type": "array",
       "uniqueItems": true,
@@ -1989,8 +1999,8 @@ expression: s
         "type": "string"
       },
       "title": "Spelling languages",
-      "description": "Languages the composer checks spelling in, as language tags such as\nen-GB. Languages set at every scope are combined.",
-      "markdownDescription": "Languages the composer checks spelling in, as language tags such as\n`en-GB`. Languages set at every scope are combined.",
+      "description": "Languages the composer checks spelling in, as language tags like\nen-GB. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas en-US, en-GB, en-AU, en-CA, de-DE, de-AT, de-CH,\nfr-FR, es-ES, pt-BR, pt-PT, it-IT, nl-NL, pl-PL,\nru-RU and sv-SE, and the Hunspell dictionaries that you put in\nthe folder dictionaries beside your settings.",
+      "markdownDescription": "Languages the composer checks spelling in, as language tags like\n`en-GB`. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas `en-US`, `en-GB`, `en-AU`, `en-CA`, `de-DE`, `de-AT`, `de-CH`,\n`fr-FR`, `es-ES`, `pt-BR`, `pt-PT`, `it-IT`, `nl-NL`, `pl-PL`,\n`ru-RU` and `sv-SE`, and the Hunspell dictionaries that you put in\nthe folder `dictionaries` beside your settings.",
       "default": [],
       "x-kyubi-max-scope": "room",
       "x-kyubi-merge": "union",
@@ -5884,6 +5894,16 @@ expression: s
             "safe": true
           }
         },
+        "spelling.enabled": {
+          "type": "boolean",
+          "title": "Check spelling",
+          "description": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+          "markdownDescription": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+          "default": true,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "spelling.languages": {
           "type": "array",
           "uniqueItems": true,
@@ -5891,8 +5911,8 @@ expression: s
             "type": "string"
           },
           "title": "Spelling languages",
-          "description": "Languages the composer checks spelling in, as language tags such as\nen-GB. Languages set at every scope are combined.",
-          "markdownDescription": "Languages the composer checks spelling in, as language tags such as\n`en-GB`. Languages set at every scope are combined.",
+          "description": "Languages the composer checks spelling in, as language tags like\nen-GB. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas en-US, en-GB, en-AU, en-CA, de-DE, de-AT, de-CH,\nfr-FR, es-ES, pt-BR, pt-PT, it-IT, nl-NL, pl-PL,\nru-RU and sv-SE, and the Hunspell dictionaries that you put in\nthe folder dictionaries beside your settings.",
+          "markdownDescription": "Languages the composer checks spelling in, as language tags like\n`en-GB`. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas `en-US`, `en-GB`, `en-AU`, `en-CA`, `de-DE`, `de-AT`, `de-CH`,\n`fr-FR`, `es-ES`, `pt-BR`, `pt-PT`, `it-IT`, `nl-NL`, `pl-PL`,\n`ru-RU` and `sv-SE`, and the Hunspell dictionaries that you put in\nthe folder `dictionaries` beside your settings.",
           "default": [],
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "union",
@@ -6170,6 +6190,16 @@ expression: s
         "spelling": {
           "type": "object",
           "properties": {
+            "enabled": {
+              "type": "boolean",
+              "title": "Check spelling",
+              "description": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+              "markdownDescription": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+              "default": true,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
             "languages": {
               "type": "array",
               "uniqueItems": true,
@@ -6177,8 +6207,8 @@ expression: s
                 "type": "string"
               },
               "title": "Spelling languages",
-              "description": "Languages the composer checks spelling in, as language tags such as\nen-GB. Languages set at every scope are combined.",
-              "markdownDescription": "Languages the composer checks spelling in, as language tags such as\n`en-GB`. Languages set at every scope are combined.",
+              "description": "Languages the composer checks spelling in, as language tags like\nen-GB. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas en-US, en-GB, en-AU, en-CA, de-DE, de-AT, de-CH,\nfr-FR, es-ES, pt-BR, pt-PT, it-IT, nl-NL, pl-PL,\nru-RU and sv-SE, and the Hunspell dictionaries that you put in\nthe folder dictionaries beside your settings.",
+              "markdownDescription": "Languages the composer checks spelling in, as language tags like\n`en-GB`. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas `en-US`, `en-GB`, `en-AU`, `en-CA`, `de-DE`, `de-AT`, `de-CH`,\n`fr-FR`, `es-ES`, `pt-BR`, `pt-PT`, `it-IT`, `nl-NL`, `pl-PL`,\n`ru-RU` and `sv-SE`, and the Hunspell dictionaries that you put in\nthe folder `dictionaries` beside your settings.",
               "default": [],
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "union",
@@ -7562,6 +7592,16 @@ expression: s
             "safe": true
           }
         },
+        "writing.spelling.enabled": {
+          "type": "boolean",
+          "title": "Check spelling",
+          "description": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+          "markdownDescription": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+          "default": true,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "writing.spelling.languages": {
           "type": "array",
           "uniqueItems": true,
@@ -7569,8 +7609,8 @@ expression: s
             "type": "string"
           },
           "title": "Spelling languages",
-          "description": "Languages the composer checks spelling in, as language tags such as\nen-GB. Languages set at every scope are combined.",
-          "markdownDescription": "Languages the composer checks spelling in, as language tags such as\n`en-GB`. Languages set at every scope are combined.",
+          "description": "Languages the composer checks spelling in, as language tags like\nen-GB. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas en-US, en-GB, en-AU, en-CA, de-DE, de-AT, de-CH,\nfr-FR, es-ES, pt-BR, pt-PT, it-IT, nl-NL, pl-PL,\nru-RU and sv-SE, and the Hunspell dictionaries that you put in\nthe folder dictionaries beside your settings.",
+          "markdownDescription": "Languages the composer checks spelling in, as language tags like\n`en-GB`. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas `en-US`, `en-GB`, `en-AU`, `en-CA`, `de-DE`, `de-AT`, `de-CH`,\n`fr-FR`, `es-ES`, `pt-BR`, `pt-PT`, `it-IT`, `nl-NL`, `pl-PL`,\n`ru-RU` and `sv-SE`, and the Hunspell dictionaries that you put in\nthe folder `dictionaries` beside your settings.",
           "default": [],
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "union",
@@ -10126,6 +10166,16 @@ expression: s
                 "safe": true
               }
             },
+            "spelling.enabled": {
+              "type": "boolean",
+              "title": "Check spelling",
+              "description": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+              "markdownDescription": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+              "default": true,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
             "spelling.languages": {
               "type": "array",
               "uniqueItems": true,
@@ -10133,8 +10183,8 @@ expression: s
                 "type": "string"
               },
               "title": "Spelling languages",
-              "description": "Languages the composer checks spelling in, as language tags such as\nen-GB. Languages set at every scope are combined.",
-              "markdownDescription": "Languages the composer checks spelling in, as language tags such as\n`en-GB`. Languages set at every scope are combined.",
+              "description": "Languages the composer checks spelling in, as language tags like\nen-GB. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas en-US, en-GB, en-AU, en-CA, de-DE, de-AT, de-CH,\nfr-FR, es-ES, pt-BR, pt-PT, it-IT, nl-NL, pl-PL,\nru-RU and sv-SE, and the Hunspell dictionaries that you put in\nthe folder dictionaries beside your settings.",
+              "markdownDescription": "Languages the composer checks spelling in, as language tags like\n`en-GB`. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas `en-US`, `en-GB`, `en-AU`, `en-CA`, `de-DE`, `de-AT`, `de-CH`,\n`fr-FR`, `es-ES`, `pt-BR`, `pt-PT`, `it-IT`, `nl-NL`, `pl-PL`,\n`ru-RU` and `sv-SE`, and the Hunspell dictionaries that you put in\nthe folder `dictionaries` beside your settings.",
               "default": [],
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "union",
@@ -10402,6 +10452,16 @@ expression: s
             "spelling": {
               "type": "object",
               "properties": {
+                "enabled": {
+                  "type": "boolean",
+                  "title": "Check spelling",
+                  "description": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+                  "markdownDescription": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+                  "default": true,
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never"
+                },
                 "languages": {
                   "type": "array",
                   "uniqueItems": true,
@@ -10409,8 +10469,8 @@ expression: s
                     "type": "string"
                   },
                   "title": "Spelling languages",
-                  "description": "Languages the composer checks spelling in, as language tags such as\nen-GB. Languages set at every scope are combined.",
-                  "markdownDescription": "Languages the composer checks spelling in, as language tags such as\n`en-GB`. Languages set at every scope are combined.",
+                  "description": "Languages the composer checks spelling in, as language tags like\nen-GB. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas en-US, en-GB, en-AU, en-CA, de-DE, de-AT, de-CH,\nfr-FR, es-ES, pt-BR, pt-PT, it-IT, nl-NL, pl-PL,\nru-RU and sv-SE, and the Hunspell dictionaries that you put in\nthe folder dictionaries beside your settings.",
+                  "markdownDescription": "Languages the composer checks spelling in, as language tags like\n`en-GB`. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas `en-US`, `en-GB`, `en-AU`, `en-CA`, `de-DE`, `de-AT`, `de-CH`,\n`fr-FR`, `es-ES`, `pt-BR`, `pt-PT`, `it-IT`, `nl-NL`, `pl-PL`,\n`ru-RU` and `sv-SE`, and the Hunspell dictionaries that you put in\nthe folder `dictionaries` beside your settings.",
                   "default": [],
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "union",
@@ -11762,6 +11822,16 @@ expression: s
             "safe": true
           }
         },
+        "writing.spelling.enabled": {
+          "type": "boolean",
+          "title": "Check spelling",
+          "description": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+          "markdownDescription": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+          "default": true,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "writing.spelling.languages": {
           "type": "array",
           "uniqueItems": true,
@@ -11769,8 +11839,8 @@ expression: s
             "type": "string"
           },
           "title": "Spelling languages",
-          "description": "Languages the composer checks spelling in, as language tags such as\nen-GB. Languages set at every scope are combined.",
-          "markdownDescription": "Languages the composer checks spelling in, as language tags such as\n`en-GB`. Languages set at every scope are combined.",
+          "description": "Languages the composer checks spelling in, as language tags like\nen-GB. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas en-US, en-GB, en-AU, en-CA, de-DE, de-AT, de-CH,\nfr-FR, es-ES, pt-BR, pt-PT, it-IT, nl-NL, pl-PL,\nru-RU and sv-SE, and the Hunspell dictionaries that you put in\nthe folder dictionaries beside your settings.",
+          "markdownDescription": "Languages the composer checks spelling in, as language tags like\n`en-GB`. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas `en-US`, `en-GB`, `en-AU`, `en-CA`, `de-DE`, `de-AT`, `de-CH`,\n`fr-FR`, `es-ES`, `pt-BR`, `pt-PT`, `it-IT`, `nl-NL`, `pl-PL`,\n`ru-RU` and `sv-SE`, and the Hunspell dictionaries that you put in\nthe folder `dictionaries` beside your settings.",
           "default": [],
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "union",
@@ -14325,6 +14395,16 @@ expression: s
                 "safe": true
               }
             },
+            "spelling.enabled": {
+              "type": "boolean",
+              "title": "Check spelling",
+              "description": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+              "markdownDescription": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+              "default": true,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
             "spelling.languages": {
               "type": "array",
               "uniqueItems": true,
@@ -14332,8 +14412,8 @@ expression: s
                 "type": "string"
               },
               "title": "Spelling languages",
-              "description": "Languages the composer checks spelling in, as language tags such as\nen-GB. Languages set at every scope are combined.",
-              "markdownDescription": "Languages the composer checks spelling in, as language tags such as\n`en-GB`. Languages set at every scope are combined.",
+              "description": "Languages the composer checks spelling in, as language tags like\nen-GB. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas en-US, en-GB, en-AU, en-CA, de-DE, de-AT, de-CH,\nfr-FR, es-ES, pt-BR, pt-PT, it-IT, nl-NL, pl-PL,\nru-RU and sv-SE, and the Hunspell dictionaries that you put in\nthe folder dictionaries beside your settings.",
+              "markdownDescription": "Languages the composer checks spelling in, as language tags like\n`en-GB`. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas `en-US`, `en-GB`, `en-AU`, `en-CA`, `de-DE`, `de-AT`, `de-CH`,\n`fr-FR`, `es-ES`, `pt-BR`, `pt-PT`, `it-IT`, `nl-NL`, `pl-PL`,\n`ru-RU` and `sv-SE`, and the Hunspell dictionaries that you put in\nthe folder `dictionaries` beside your settings.",
               "default": [],
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "union",
@@ -14601,6 +14681,16 @@ expression: s
             "spelling": {
               "type": "object",
               "properties": {
+                "enabled": {
+                  "type": "boolean",
+                  "title": "Check spelling",
+                  "description": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+                  "markdownDescription": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+                  "default": true,
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never"
+                },
                 "languages": {
                   "type": "array",
                   "uniqueItems": true,
@@ -14608,8 +14698,8 @@ expression: s
                     "type": "string"
                   },
                   "title": "Spelling languages",
-                  "description": "Languages the composer checks spelling in, as language tags such as\nen-GB. Languages set at every scope are combined.",
-                  "markdownDescription": "Languages the composer checks spelling in, as language tags such as\n`en-GB`. Languages set at every scope are combined.",
+                  "description": "Languages the composer checks spelling in, as language tags like\nen-GB. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas en-US, en-GB, en-AU, en-CA, de-DE, de-AT, de-CH,\nfr-FR, es-ES, pt-BR, pt-PT, it-IT, nl-NL, pl-PL,\nru-RU and sv-SE, and the Hunspell dictionaries that you put in\nthe folder dictionaries beside your settings.",
+                  "markdownDescription": "Languages the composer checks spelling in, as language tags like\n`en-GB`. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas `en-US`, `en-GB`, `en-AU`, `en-CA`, `de-DE`, `de-AT`, `de-CH`,\n`fr-FR`, `es-ES`, `pt-BR`, `pt-PT`, `it-IT`, `nl-NL`, `pl-PL`,\n`ru-RU` and `sv-SE`, and the Hunspell dictionaries that you put in\nthe folder `dictionaries` beside your settings.",
                   "default": [],
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "union",
@@ -15973,6 +16063,16 @@ expression: s
                 "safe": true
               }
             },
+            "writing.spelling.enabled": {
+              "type": "boolean",
+              "title": "Check spelling",
+              "description": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+              "markdownDescription": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+              "default": true,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
             "writing.spelling.languages": {
               "type": "array",
               "uniqueItems": true,
@@ -15980,8 +16080,8 @@ expression: s
                 "type": "string"
               },
               "title": "Spelling languages",
-              "description": "Languages the composer checks spelling in, as language tags such as\nen-GB. Languages set at every scope are combined.",
-              "markdownDescription": "Languages the composer checks spelling in, as language tags such as\n`en-GB`. Languages set at every scope are combined.",
+              "description": "Languages the composer checks spelling in, as language tags like\nen-GB. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas en-US, en-GB, en-AU, en-CA, de-DE, de-AT, de-CH,\nfr-FR, es-ES, pt-BR, pt-PT, it-IT, nl-NL, pl-PL,\nru-RU and sv-SE, and the Hunspell dictionaries that you put in\nthe folder dictionaries beside your settings.",
+              "markdownDescription": "Languages the composer checks spelling in, as language tags like\n`en-GB`. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas `en-US`, `en-GB`, `en-AU`, `en-CA`, `de-DE`, `de-AT`, `de-CH`,\n`fr-FR`, `es-ES`, `pt-BR`, `pt-PT`, `it-IT`, `nl-NL`, `pl-PL`,\n`ru-RU` and `sv-SE`, and the Hunspell dictionaries that you put in\nthe folder `dictionaries` beside your settings.",
               "default": [],
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "union",
@@ -18536,6 +18636,16 @@ expression: s
                     "safe": true
                   }
                 },
+                "spelling.enabled": {
+                  "type": "boolean",
+                  "title": "Check spelling",
+                  "description": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+                  "markdownDescription": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+                  "default": true,
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never"
+                },
                 "spelling.languages": {
                   "type": "array",
                   "uniqueItems": true,
@@ -18543,8 +18653,8 @@ expression: s
                     "type": "string"
                   },
                   "title": "Spelling languages",
-                  "description": "Languages the composer checks spelling in, as language tags such as\nen-GB. Languages set at every scope are combined.",
-                  "markdownDescription": "Languages the composer checks spelling in, as language tags such as\n`en-GB`. Languages set at every scope are combined.",
+                  "description": "Languages the composer checks spelling in, as language tags like\nen-GB. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas en-US, en-GB, en-AU, en-CA, de-DE, de-AT, de-CH,\nfr-FR, es-ES, pt-BR, pt-PT, it-IT, nl-NL, pl-PL,\nru-RU and sv-SE, and the Hunspell dictionaries that you put in\nthe folder dictionaries beside your settings.",
+                  "markdownDescription": "Languages the composer checks spelling in, as language tags like\n`en-GB`. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas `en-US`, `en-GB`, `en-AU`, `en-CA`, `de-DE`, `de-AT`, `de-CH`,\n`fr-FR`, `es-ES`, `pt-BR`, `pt-PT`, `it-IT`, `nl-NL`, `pl-PL`,\n`ru-RU` and `sv-SE`, and the Hunspell dictionaries that you put in\nthe folder `dictionaries` beside your settings.",
                   "default": [],
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "union",
@@ -18812,6 +18922,16 @@ expression: s
                 "spelling": {
                   "type": "object",
                   "properties": {
+                    "enabled": {
+                      "type": "boolean",
+                      "title": "Check spelling",
+                      "description": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+                      "markdownDescription": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+                      "default": true,
+                      "x-kyubi-max-scope": "room",
+                      "x-kyubi-merge": "replace",
+                      "x-kyubi-sync": "never"
+                    },
                     "languages": {
                       "type": "array",
                       "uniqueItems": true,
@@ -18819,8 +18939,8 @@ expression: s
                         "type": "string"
                       },
                       "title": "Spelling languages",
-                      "description": "Languages the composer checks spelling in, as language tags such as\nen-GB. Languages set at every scope are combined.",
-                      "markdownDescription": "Languages the composer checks spelling in, as language tags such as\n`en-GB`. Languages set at every scope are combined.",
+                      "description": "Languages the composer checks spelling in, as language tags like\nen-GB. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas en-US, en-GB, en-AU, en-CA, de-DE, de-AT, de-CH,\nfr-FR, es-ES, pt-BR, pt-PT, it-IT, nl-NL, pl-PL,\nru-RU and sv-SE, and the Hunspell dictionaries that you put in\nthe folder dictionaries beside your settings.",
+                      "markdownDescription": "Languages the composer checks spelling in, as language tags like\n`en-GB`. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas `en-US`, `en-GB`, `en-AU`, `en-CA`, `de-DE`, `de-AT`, `de-CH`,\n`fr-FR`, `es-ES`, `pt-BR`, `pt-PT`, `it-IT`, `nl-NL`, `pl-PL`,\n`ru-RU` and `sv-SE`, and the Hunspell dictionaries that you put in\nthe folder `dictionaries` beside your settings.",
                       "default": [],
                       "x-kyubi-max-scope": "room",
                       "x-kyubi-merge": "union",
@@ -20232,6 +20352,16 @@ expression: s
             "safe": true
           }
         },
+        "writing.spelling.enabled": {
+          "type": "boolean",
+          "title": "Check spelling",
+          "description": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+          "markdownDescription": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+          "default": true,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "writing.spelling.languages": {
           "type": "array",
           "uniqueItems": true,
@@ -20239,8 +20369,8 @@ expression: s
             "type": "string"
           },
           "title": "Spelling languages",
-          "description": "Languages the composer checks spelling in, as language tags such as\nen-GB. Languages set at every scope are combined.",
-          "markdownDescription": "Languages the composer checks spelling in, as language tags such as\n`en-GB`. Languages set at every scope are combined.",
+          "description": "Languages the composer checks spelling in, as language tags like\nen-GB. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas en-US, en-GB, en-AU, en-CA, de-DE, de-AT, de-CH,\nfr-FR, es-ES, pt-BR, pt-PT, it-IT, nl-NL, pl-PL,\nru-RU and sv-SE, and the Hunspell dictionaries that you put in\nthe folder dictionaries beside your settings.",
+          "markdownDescription": "Languages the composer checks spelling in, as language tags like\n`en-GB`. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas `en-US`, `en-GB`, `en-AU`, `en-CA`, `de-DE`, `de-AT`, `de-CH`,\n`fr-FR`, `es-ES`, `pt-BR`, `pt-PT`, `it-IT`, `nl-NL`, `pl-PL`,\n`ru-RU` and `sv-SE`, and the Hunspell dictionaries that you put in\nthe folder `dictionaries` beside your settings.",
           "default": [],
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "union",
@@ -22927,6 +23057,16 @@ expression: s
                 "safe": true
               }
             },
+            "spelling.enabled": {
+              "type": "boolean",
+              "title": "Check spelling",
+              "description": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+              "markdownDescription": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+              "default": true,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
             "spelling.languages": {
               "type": "array",
               "uniqueItems": true,
@@ -22934,8 +23074,8 @@ expression: s
                 "type": "string"
               },
               "title": "Spelling languages",
-              "description": "Languages the composer checks spelling in, as language tags such as\nen-GB. Languages set at every scope are combined.",
-              "markdownDescription": "Languages the composer checks spelling in, as language tags such as\n`en-GB`. Languages set at every scope are combined.",
+              "description": "Languages the composer checks spelling in, as language tags like\nen-GB. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas en-US, en-GB, en-AU, en-CA, de-DE, de-AT, de-CH,\nfr-FR, es-ES, pt-BR, pt-PT, it-IT, nl-NL, pl-PL,\nru-RU and sv-SE, and the Hunspell dictionaries that you put in\nthe folder dictionaries beside your settings.",
+              "markdownDescription": "Languages the composer checks spelling in, as language tags like\n`en-GB`. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas `en-US`, `en-GB`, `en-AU`, `en-CA`, `de-DE`, `de-AT`, `de-CH`,\n`fr-FR`, `es-ES`, `pt-BR`, `pt-PT`, `it-IT`, `nl-NL`, `pl-PL`,\n`ru-RU` and `sv-SE`, and the Hunspell dictionaries that you put in\nthe folder `dictionaries` beside your settings.",
               "default": [],
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "union",
@@ -23203,6 +23343,16 @@ expression: s
             "spelling": {
               "type": "object",
               "properties": {
+                "enabled": {
+                  "type": "boolean",
+                  "title": "Check spelling",
+                  "description": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+                  "markdownDescription": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+                  "default": true,
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never"
+                },
                 "languages": {
                   "type": "array",
                   "uniqueItems": true,
@@ -23210,8 +23360,8 @@ expression: s
                     "type": "string"
                   },
                   "title": "Spelling languages",
-                  "description": "Languages the composer checks spelling in, as language tags such as\nen-GB. Languages set at every scope are combined.",
-                  "markdownDescription": "Languages the composer checks spelling in, as language tags such as\n`en-GB`. Languages set at every scope are combined.",
+                  "description": "Languages the composer checks spelling in, as language tags like\nen-GB. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas en-US, en-GB, en-AU, en-CA, de-DE, de-AT, de-CH,\nfr-FR, es-ES, pt-BR, pt-PT, it-IT, nl-NL, pl-PL,\nru-RU and sv-SE, and the Hunspell dictionaries that you put in\nthe folder dictionaries beside your settings.",
+                  "markdownDescription": "Languages the composer checks spelling in, as language tags like\n`en-GB`. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas `en-US`, `en-GB`, `en-AU`, `en-CA`, `de-DE`, `de-AT`, `de-CH`,\n`fr-FR`, `es-ES`, `pt-BR`, `pt-PT`, `it-IT`, `nl-NL`, `pl-PL`,\n`ru-RU` and `sv-SE`, and the Hunspell dictionaries that you put in\nthe folder `dictionaries` beside your settings.",
                   "default": [],
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "union",
@@ -24575,6 +24725,16 @@ expression: s
                 "safe": true
               }
             },
+            "writing.spelling.enabled": {
+              "type": "boolean",
+              "title": "Check spelling",
+              "description": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+              "markdownDescription": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+              "default": true,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
             "writing.spelling.languages": {
               "type": "array",
               "uniqueItems": true,
@@ -24582,8 +24742,8 @@ expression: s
                 "type": "string"
               },
               "title": "Spelling languages",
-              "description": "Languages the composer checks spelling in, as language tags such as\nen-GB. Languages set at every scope are combined.",
-              "markdownDescription": "Languages the composer checks spelling in, as language tags such as\n`en-GB`. Languages set at every scope are combined.",
+              "description": "Languages the composer checks spelling in, as language tags like\nen-GB. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas en-US, en-GB, en-AU, en-CA, de-DE, de-AT, de-CH,\nfr-FR, es-ES, pt-BR, pt-PT, it-IT, nl-NL, pl-PL,\nru-RU and sv-SE, and the Hunspell dictionaries that you put in\nthe folder dictionaries beside your settings.",
+              "markdownDescription": "Languages the composer checks spelling in, as language tags like\n`en-GB`. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas `en-US`, `en-GB`, `en-AU`, `en-CA`, `de-DE`, `de-AT`, `de-CH`,\n`fr-FR`, `es-ES`, `pt-BR`, `pt-PT`, `it-IT`, `nl-NL`, `pl-PL`,\n`ru-RU` and `sv-SE`, and the Hunspell dictionaries that you put in\nthe folder `dictionaries` beside your settings.",
               "default": [],
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "union",
@@ -27138,6 +27298,16 @@ expression: s
                     "safe": true
                   }
                 },
+                "spelling.enabled": {
+                  "type": "boolean",
+                  "title": "Check spelling",
+                  "description": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+                  "markdownDescription": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+                  "default": true,
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "never"
+                },
                 "spelling.languages": {
                   "type": "array",
                   "uniqueItems": true,
@@ -27145,8 +27315,8 @@ expression: s
                     "type": "string"
                   },
                   "title": "Spelling languages",
-                  "description": "Languages the composer checks spelling in, as language tags such as\nen-GB. Languages set at every scope are combined.",
-                  "markdownDescription": "Languages the composer checks spelling in, as language tags such as\n`en-GB`. Languages set at every scope are combined.",
+                  "description": "Languages the composer checks spelling in, as language tags like\nen-GB. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas en-US, en-GB, en-AU, en-CA, de-DE, de-AT, de-CH,\nfr-FR, es-ES, pt-BR, pt-PT, it-IT, nl-NL, pl-PL,\nru-RU and sv-SE, and the Hunspell dictionaries that you put in\nthe folder dictionaries beside your settings.",
+                  "markdownDescription": "Languages the composer checks spelling in, as language tags like\n`en-GB`. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas `en-US`, `en-GB`, `en-AU`, `en-CA`, `de-DE`, `de-AT`, `de-CH`,\n`fr-FR`, `es-ES`, `pt-BR`, `pt-PT`, `it-IT`, `nl-NL`, `pl-PL`,\n`ru-RU` and `sv-SE`, and the Hunspell dictionaries that you put in\nthe folder `dictionaries` beside your settings.",
                   "default": [],
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "union",
@@ -27414,6 +27584,16 @@ expression: s
                 "spelling": {
                   "type": "object",
                   "properties": {
+                    "enabled": {
+                      "type": "boolean",
+                      "title": "Check spelling",
+                      "description": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+                      "markdownDescription": "Underline misspelled words while you write. Nothing you write leaves\nthis computer for it, and your system's own checker is not used.",
+                      "default": true,
+                      "x-kyubi-max-scope": "room",
+                      "x-kyubi-merge": "replace",
+                      "x-kyubi-sync": "never"
+                    },
                     "languages": {
                       "type": "array",
                       "uniqueItems": true,
@@ -27421,8 +27601,8 @@ expression: s
                         "type": "string"
                       },
                       "title": "Spelling languages",
-                      "description": "Languages the composer checks spelling in, as language tags such as\nen-GB. Languages set at every scope are combined.",
-                      "markdownDescription": "Languages the composer checks spelling in, as language tags such as\n`en-GB`. Languages set at every scope are combined.",
+                      "description": "Languages the composer checks spelling in, as language tags like\nen-GB. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas en-US, en-GB, en-AU, en-CA, de-DE, de-AT, de-CH,\nfr-FR, es-ES, pt-BR, pt-PT, it-IT, nl-NL, pl-PL,\nru-RU and sv-SE, and the Hunspell dictionaries that you put in\nthe folder dictionaries beside your settings.",
+                      "markdownDescription": "Languages the composer checks spelling in, as language tags like\n`en-GB`. A word is right if one of them has it. Languages set at every\nscope are combined; with none, it is your system's language. Kyubi\nhas `en-US`, `en-GB`, `en-AU`, `en-CA`, `de-DE`, `de-AT`, `de-CH`,\n`fr-FR`, `es-ES`, `pt-BR`, `pt-PT`, `it-IT`, `nl-NL`, `pl-PL`,\n`ru-RU` and `sv-SE`, and the Hunspell dictionaries that you put in\nthe folder `dictionaries` beside your settings.",
                       "default": [],
                       "x-kyubi-max-scope": "room",
                       "x-kyubi-merge": "union",

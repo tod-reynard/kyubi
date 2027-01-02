@@ -46,6 +46,9 @@ use crate::settings::SettingsGlobal;
 /// preset binds where it acts; the others are what the offered actions
 /// beside them do.
 const UNLISTED: &[(&str, &[&str])] = &[
+    ("composer::UseSuggestion", &["composer::SuggestSpelling"]),
+    ("dictionary::Save", &[]),
+    ("dictionary::Close", &[]),
     ("profile::UnloadSelected", &["profile::Unload"]),
     ("profile::RenameSelected", &["profile::Rename"]),
     ("profile::DeleteSelected", &["profile::Delete"]),
@@ -632,7 +635,7 @@ const CLOSED_BY_PALETTE: &str = "MediaViewer && !Input && !link_asking";
 /// `is_superset` never takes an alternative inside `context` apart, so a
 /// binding of three panels would look wider than a row of the same three.
 fn covers(when: &KeyBindingContextPredicate, context: &KeyBindingContextPredicate) -> bool {
-    use KeyBindingContextPredicate::{And, Or};
+    use KeyBindingContextPredicate::{And, Descendant, Or};
     if let Or(one, other) = context {
         return covers(when, one) && covers(when, other);
     }
@@ -640,7 +643,7 @@ fn covers(when: &KeyBindingContextPredicate, context: &KeyBindingContextPredicat
         return covers(one, context) && covers(other, context);
     }
     let by_part = match context {
-        And(one, other) => covers(when, one) || covers(when, other),
+        And(one, other) | Descendant(one, other) => covers(when, one) || covers(when, other),
         _ => false,
     };
     by_part || when.is_superset(context)
@@ -790,6 +793,7 @@ fn window_at(
         .collect();
     let (workspace, cx) = workspace_in(cx, handles, KeymapPreset::Kyubi);
     workspace.update(cx, |ws, cx| {
+        ws.spelling.system = b"en-US".to_vec();
         for account in &mut ws.accounts {
             fill(account);
             account.strip.push_back(SpaceTab {

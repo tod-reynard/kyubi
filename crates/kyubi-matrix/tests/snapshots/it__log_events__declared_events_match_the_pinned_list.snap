@@ -218,6 +218,7 @@ layout.opened info rooms:boolean,panels:number,dropped:number
 layout.kept info rooms:boolean,panels:number
 layout.save_prepared debug panels:number,unnamed:number
 layout.save_skipped warn reason:string
+dictionary.not_read warn reason:string
 layout.window_placed debug state:string,moved:boolean
 accounts.woken info cause:string,accounts:number
 keys.not_locked warn 

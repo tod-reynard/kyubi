@@ -400,6 +400,21 @@ impl Items {
         }
     }
 
+    /// The words that a misspelled one may have been meant to be (D1386).
+    fn suggestions(&mut self, suggestions: &[String]) {
+        for (at, word) in suggestions.iter().enumerate() {
+            let place = at + 1;
+            let action = accounts::composer::UseSuggestion { place };
+            self.push("suggestion", word.clone(), Box::new(action), true);
+            if let Some(item) = self.all.last_mut() {
+                item.place = Some(place);
+            }
+        }
+        if suggestions.is_empty() {
+            self.says("no_suggestions", "No suggestions");
+        }
+    }
+
     /// An action that names its object itself.
     fn named(&mut self, id: &'static str, label: &'static str, action: impl Action) {
         self.push(id, label, Box::new(action), false);
@@ -510,10 +525,46 @@ fn inbox_row(room: Option<u64>, message: Option<u64>, user: Option<u64>) -> Sele
 }
 
 impl Workspace {
+    /// What the menu of a composer offers for spelling: for the misspelled
+    /// word it is of, and the way to the user's own words where there are
+    /// any. A language that is set and cannot be checked is named.
+    fn spelling_items(&self, items: &mut Items, panel: u64, cx: &App) {
+        let suggestions = self.suggestions_for_menu(panel);
+        if let Some(suggestions) = suggestions {
+            items.suggestions(suggestions);
+            items.line();
+            let add = accounts::composer::AddToDictionary;
+            items.on_chosen("add_to_dictionary", "Add to your dictionary", add);
+        }
+        if suggestions.is_some() || self.has_own_words() {
+            let list = accounts::composer::OpenDictionary;
+            items.on_chosen("dictionary", "Your dictionary\u{2026}", list);
+        }
+        for lacking in self.languages_lacking(panel, cx) {
+            items.says("no_dictionary", lacking);
+        }
+        items.line();
+    }
+
     /// `context_menu::Open`: opens the menu of `on`, or of what is selected,
     /// at `at`, or at its subject. What the menu is of is selected first, as
     /// a click on it selects it, where a menu's actions act on a selection.
     pub(super) fn open_menu(
+        &mut self,
+        open: &actions::Open,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.forget_spelling_wish();
+        if let Some(Subject::Composer { panel }) = &open.on {
+            self.open_composer_menu(*panel, open.clone(), window, cx);
+        } else {
+            self.show_menu(open, window, cx);
+        }
+    }
+
+    /// Opens the menu of `open` with what is known now.
+    pub(super) fn show_menu(
         &mut self,
         open: &actions::Open,
         window: &mut Window,
@@ -1084,6 +1135,7 @@ impl Workspace {
                 if step.is_some() { "Step" } else { "Task" }
             }
             Subject::Composer { panel } => {
+                self.spelling_items(&mut items, *panel, cx);
                 if let Some(at) = self.messages_in(*panel) {
                     self.reply_items(&mut items, at);
                 }

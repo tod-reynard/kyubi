@@ -2660,15 +2660,35 @@ impl Default for Search {
     }
 }
 
-/// Which languages are checked.
-#[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
+/// Whether spelling is checked, and in which languages.
+#[derive(Setting, Debug, Clone, PartialEq, Eq)]
 #[setting(group = "writing.spelling")]
 pub struct Spellcheck {
+    /// # Check spelling
+    /// Underline misspelled words while you write. Nothing you write leaves
+    /// this computer for it, and your system's own checker is not used.
+    #[setting(identifies = false, keywords = ["spelling", "spellcheck", "typo", "dictionary"])]
+    pub enabled: bool,
     /// # Spelling languages
-    /// Languages the composer checks spelling in, as language tags such as
-    /// `en-GB`. Languages set at every scope are combined.
+    /// Languages the composer checks spelling in, as language tags like
+    /// `en-GB`. A word is right if one of them has it. Languages set at every
+    /// scope are combined; with none, it is your system's language. Kyubi
+    /// has `en-US`, `en-GB`, `en-AU`, `en-CA`, `de-DE`, `de-AT`, `de-CH`,
+    /// `fr-FR`, `es-ES`, `pt-BR`, `pt-PT`, `it-IT`, `nl-NL`, `pl-PL`,
+    /// `ru-RU` and `sv-SE`, and the Hunspell dictionaries that you put in
+    /// the folder `dictionaries` beside your settings.
     #[setting(identifies = false, merge = "union", keywords = ["spelling", "dictionary"])]
     pub languages: BTreeSet<String>,
+}
+
+impl Default for Spellcheck {
+    /// On, since it asks nobody (D1384), in the system's language.
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            languages: BTreeSet::new(),
+        }
+    }
 }
 
 /// Whether sending one message to several rooms asks first when it goes
