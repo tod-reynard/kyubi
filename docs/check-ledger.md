@@ -11735,6 +11735,23 @@ Backfilled on 2026-12-19 (issue 2).
   room waits for.
 - **Model**: Claude Opus 5.6 in T3 Code.
 
+### 2027-01-01, "Show in network map" in the menus and the palette, slip
+
+- **Check**: the view tests of `kyubi-ui`, run whole before the landing
+  (`context_menu_tests`, and eight parts of
+  `palette_tests::every_entry_does_something`).
+- **Change under test**: the ways from a room, a space and a person to
+  their node of the network map (D1293).
+- **What failed**: three tests list what a menu holds. The palette
+  offered the two new entries where they could only refuse: in a dock,
+  on a message without a sender, and before the account is connected.
+- **Cause**: the tests run while working were chosen by the names
+  "network_map", "keymap" and "palette" without the slow ones.
+- **Bug**: none, it never landed.
+- **Follow-up**: the entries are offered where they find something
+  (`map_offers`), by the rule the actions themselves go by.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
 ### 2027-01-01, `the_settings_editor_follows_the_zoom` holds that a zoom key writes to the profile, wrong check
 
 - **Check**: a view test of `kyubi-ui`, on a cloud thread's machine.

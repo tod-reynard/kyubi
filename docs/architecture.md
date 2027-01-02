@@ -22070,6 +22070,54 @@ map while changes kept coming, and worked on several readings at once.
 - The rule is `kyubi-core::reruns` (component 211), for other views to
   use as well.
 
+### D1293. The map's numbers are typed, dragged or stepped, and the map is moved without touching a node (accepted; the choices listed as proposed are proposed)
+
+The owner on 2027-01-01, after using the map's controls: numbers can't
+be typed, there is no slider, − and + don't go on while held, a button
+that comes and goes moves the others, the play button pushes its switch
+out of line, limits can't be put back, and dragging the map may grab a
+node. They also asked for a way from a room, a space or a person to its
+node.
+
+- **One row for every number**: its name, a slider, −, the number, +.
+  The number is a button that becomes a field. The row has the same
+  width whatever its value, and nothing in it comes or goes. What a
+  press of − or + does, what a place on a slider means and what a typed
+  number becomes is the core's (`kyubi-core::map_controls`, component
+  215).
+- **Limits are numbers like the forces.** The "Max" buttons are gone:
+  the end of the slider is the most. Each group has a button that puts
+  its numbers back: the limits to the settings, the forces to Kyubi's
+  own.
+- **The map follows while a slider is dragged.** For a limit it is made
+  again at most every 150 ms then, since that goes through every room
+  and person. Taking hold of the knob changes nothing.
+- **Panning**: the middle mouse button, or `shift` with the left one,
+  drags the map also where a node is. `shift` with an arrow does it from
+  the keyboard.
+- **"Show in network map"** is in the menus of rooms, spaces, members
+  and messages and in the info of rooms and people. It opens the map,
+  selects the node and keeps it in the middle until the map has settled
+  or the user moves it. What hides the node is changed first as the user
+  would do it: the account filter is taken off, and people are shown.
+  The limits are not changed. Where the node is still missing the status
+  bar says why.
+
+Proposed: the ranges (people per room 0 to 5,000, in all 0 to 20,000,
+forces 20% to 300%, pull to the middle 0% to 600%, length of links 40%
+to 240%, space between nodes 0 to 20 px), the scale and the curve of the
+limits' sliders
+([component 215](verification.md#215-the-numbers-of-the-maps-controls)),
+a press that waits 400 ms and then goes on every 60 ms, and the keys
+`space g r` and `space g p`.
+
+Considered and not taken: a switch that turns dragging of nodes off. It
+is one more state to forget; a modifier says what it does while it is
+held.
+
+Reason: the map is set by eye. That takes a control that goes through
+all values quickly, and one that takes an exact number.
+
 ### D1090. Kyubi reads encrypted room state itself, in every room that says it has it (accepted; the choices listed as proposed are proposed)
 
 2026-12-26. The owner asked for encrypted state (MSC4362, an open draft)
