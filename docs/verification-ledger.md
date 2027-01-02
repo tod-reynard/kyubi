@@ -90780,8 +90780,10 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   clause, by the two values before the turn and by the last clause of
   `lemma_ef12_the_count_decides_for_a_replaced_list`. The misreadings
   (1) to (4) were not run again on the proved body.
-- **Second check**: none yet; an open part of the `TODO.md` item "A list
-  given again is not a list cut short".
+- **Second check**: `kyubi-matrix`'s `first_screen_rule.rs`, by neither
+  role (D77), 2027-01-02: every batch of up to three diffs with 0 to 31
+  rows, against diffs that are really applied to a list. It catches
+  seven planted mistakes.
 - **Human help**: none.
 - **Unsupported features met**: none.
 - **Trusted assumptions added**: none.

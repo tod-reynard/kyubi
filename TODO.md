@@ -1222,6 +1222,13 @@ What M6 built is under Done. What is left of the rules in
       to those of today. Done when `read_only_requests` is in
       `kyubi-matrix`'s tests.
 
+- [ ] The mutation pass of EF-12 (component 30,
+      [D84](docs/architecture.md#decision-records)), by an agent that is
+      neither its specifier nor its prover. The ledger entry of
+      2026-12-25 plans eight mutants. Its specifier ran 1, 2, 3 and 5,
+      and its prover 5 to 8, and Verus refused each; nobody has run 4.
+      Done when all eight are refused or explained.
+
 - [ ] The mutation pass of component 96 (verification.md section 96,
       [D84](docs/architecture.md#decision-records)): mutants 14 to 22
       have not been run. Done when each is killed or explained.
