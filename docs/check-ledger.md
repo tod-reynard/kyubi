@@ -13085,6 +13085,23 @@ Backfilled on 2026-12-19 (issue 2).
   workspace runs on Windows before the landing is asked for again.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
+### 2027-01-02, a report's functions on macOS, slip
+
+- **Check**: `a_panic_leaves_a_report` of `kyubi`, in `ci-macos.yml`
+  started by hand, run 53261625935: the first time the recorder's tests
+  ran on macOS, after it had landed.
+- **Change under test**: the recorder of freezes (D1160).
+- **What failed**: the report was whole, but named the function
+  `this_fails` where the test looked for its module as well.
+- **Cause**: a build for macOS with line tables alone names the
+  functions of kyubi's own crates without their modules. The source file
+  and line are beside each, so the report still says which one it was.
+- **Bug**: none.
+- **Follow-up**: this entry's commit has the tests look for the function
+  without its module, also in `kyubi-platform`'s tests of the stack
+  reader, which that run did not reach, and D1160 says it.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
 ### 2027-01-02, `only_tasks_steers_a_job` on a landing of four features, slip
 
 - **Check**: `kyubi-e2e`'s `inventory` test in CI's run on `ci/landing`,

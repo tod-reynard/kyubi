@@ -45,6 +45,14 @@ fn functions(calls: &[usize]) -> Vec<String> {
         .collect()
 }
 
+/// Whether `function` is the one called `name`. A build for macOS names the
+/// functions of kyubi's own crates without their modules.
+fn is(function: &str, name: &str) -> bool {
+    function
+        .strip_suffix(name)
+        .is_some_and(|before| before.is_empty() || before.ends_with("::"))
+}
+
 #[inline(never)]
 fn waits_for_an_answer(freed: &Receiver<()>, arrived: &Sender<()>) -> u64 {
     arrived.send(()).expect("the test listens");
@@ -80,7 +88,7 @@ fn a_waiting_thread_says_what_it_waits_in() {
     assert!(
         functions
             .iter()
-            .any(|function| function.ends_with("stack::waits_for_an_answer")),
+            .any(|function| is(function, "waits_for_an_answer")),
         "{functions:#?}"
     );
     // Neither the handler nor what walks the stack is the thread's. Further
@@ -88,8 +96,9 @@ fn a_waiting_thread_says_what_it_waits_in() {
     assert!(
         !functions
             .iter()
-            .take_while(|function| !function.ends_with("stack::waits_for_an_answer"))
+            .take_while(|function| !is(function, "waits_for_an_answer"))
             .any(|function| function.contains("kyubi_platform")
+                || is(function, "answer")
                 || function.starts_with("backtrace::")),
         "{functions:#?}"
     );
@@ -109,7 +118,7 @@ fn a_busy_thread_says_what_it_does_and_goes_on() {
     assert!(
         functions
             .iter()
-            .any(|function| function.ends_with("stack::counts_without_end")),
+            .any(|function| is(function, "counts_without_end")),
         "{functions:#?}"
     );
     stuck.free.send(()).expect("the thread listens");
@@ -125,7 +134,7 @@ fn a_deep_stack_is_told_from_its_inner_end() {
     assert!(
         functions
             .iter()
-            .any(|function| function.ends_with("stack::waits_for_an_answer")),
+            .any(|function| is(function, "waits_for_an_answer")),
         "{functions:#?}"
     );
     stuck.free.send(()).expect("the thread waits");
