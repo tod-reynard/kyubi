@@ -48,6 +48,35 @@ use crate::{
     verification::VerificationMachine,
 };
 
+/// Kyubi (D1301): the people an account blocks, each with all their devices,
+/// those it learns of later too.
+#[derive(Debug, Clone)]
+pub struct PersonBlocks {
+    verification_machine: VerificationMachine,
+}
+
+impl PersonBlocks {
+    /// Whether the account blocks the person.
+    ///
+    /// # Errors
+    ///
+    /// Where the store, or the list in it, cannot be read.
+    pub async fn contains(&self, user_id: &UserId) -> Result<bool, CryptoStoreError> {
+        self.verification_machine.store.inner().is_user_blocked(user_id).await
+    }
+
+    /// Blocks the person and every device of theirs, or lifts the block of
+    /// both, whatever set it.
+    ///
+    /// # Errors
+    ///
+    /// Where the store does not take it. Devices may then be blocked while the
+    /// person is not, and never the other way round.
+    pub async fn set(&self, user_id: &UserId, blocked: bool) -> Result<(), CryptoStoreError> {
+        self.verification_machine.store.inner().set_user_blocked(user_id, blocked).await
+    }
+}
+
 /// Enum over the different user identity types we can have.
 #[derive(Debug, Clone)]
 pub enum UserIdentity {
@@ -103,6 +132,16 @@ impl UserIdentity {
                 })
             }
         }
+    }
+
+    /// Kyubi (D1301): the people this account blocks. Any identity leads to
+    /// them: matrix-sdk gives out nothing else that holds the store.
+    pub fn person_blocks(&self) -> PersonBlocks {
+        let verification_machine = match self {
+            UserIdentity::Own(u) => &u.verification_machine,
+            UserIdentity::Other(u) => &u.verification_machine,
+        };
+        PersonBlocks { verification_machine: verification_machine.clone() }
     }
 
     /// Check if this user identity is verified.

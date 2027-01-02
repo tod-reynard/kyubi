@@ -1041,6 +1041,29 @@ What M6 built is under Done. What is left of the rules in
 
 ## Verified core
 
+- [ ] The property tests of pasted and copied formatting (PM-1 to PM-5,
+      component 223; FC-1 to FC-12, component 224;
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
+      in `kyubi-ui`, by neither Verus role and by somebody who has not
+      read the specification functions of `kyubi-core::rich_paste` and
+      `kyubi-core::formatted_copy` (D77), written from
+      [D1330 and D1331](docs/architecture.md#decision-records) and the
+      prose of sections 223 and 224, as their two rows there describe.
+      Done when they fail on the frozen specs' stub bodies and pass on
+      the proved ones.
+
+- [ ] A list given again is not a list cut short (B687, EF-10;
+      [verification.md §30](docs/verification.md#30-timeline-filter)).
+      `refills_first_screen` answers yes for every reset, also for the
+      one eyeball-im gives a reader that fell behind, which holds every
+      row, and the account asks its homeserver for a page nobody needs.
+      The rule needs how many rows are left: a list replaced by one that
+      still fills the first screen asks for nothing, and one cut below
+      it is filled again, whichever diff said so. Done when EF-10 says
+      so, audited and proved, `Forward` passes the number, and
+      `opening_and_closing_ask_nothing_until_told_to_fetch` counts pages
+      with no allowance.
+
 - [ ] The property test of the settings outline (OU-1 to OU-6, component
       195;
       [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
@@ -2105,20 +2128,28 @@ What M6 built is under Done. What is left of the rules in
       audited, proved and called, and a hidden panel asks for
       nothing.
 
-- [ ] **Requests of a workspace that pass no queue of turns.** The first
-      screen of a timeline is loaded by its actor as the timeline opens,
-      so a layout opened with rooms of two accounts asks both
-      homeservers in one instant where the cache holds no rows (B472).
-      More threads in a thread list and the context of an event loaded
-      again go at once too. D332 names the pages after the first alone.
-      The catch: the SDK reads the cache and asks the homeserver in one
-      call, so an open that waits for its turn also holds back rows that
-      are here already, up to five seconds for each account ahead.
-      Outcome: what one user action makes several accounts of a
-      workspace ask for takes turns in `kyubi-ui`'s `page_turns.rs`, the
-      opening of timelines first. Done when a view test opens a saved
-      layout of two accounts and their opens go a gap apart, the one the
-      user looks at first, and B472 names the fix.
+- [ ] **The order of the accounts' turns in the core** (D15, D333).
+      Which account asks first when timelines of several change is
+      decided in `kyubi-ui`'s `page_turns.rs`, `ask_for_changed`: the
+      focused panel's, then those on screen, and who is held back while
+      accounts have yet to say which rooms their panels show. It is a
+      decision over plain data. Done when `kyubi-core::timing` makes it,
+      specified, audited and proved, and the shell only asks it.
+
+- [ ] **Requests of a workspace that pass no queue of turns.** What the
+      timelines of a layout need takes turns since 2026-12-23 (B472,
+      B681, [D333](docs/architecture.md#decision-records)). A layout's
+      other panels still ask as they open, those of two accounts in one
+      instant: thread panels, thread lists, member lists and member
+      sidebars, message panels and space browsers. So do more threads in
+      a thread list and the context of a message loaded again. Avatars
+      and previews that are not here wait up to a second of their own
+      (`SPREAD_MS`), less than the least gap. The catch: a thread is
+      written in before its timeline is open only with an error, so its
+      opening has to be split as D333 split a room's. Outcome: they take
+      turns in `kyubi-ui`'s `page_turns.rs` as well. Done when
+      `timeline_turns_tests` opens a saved layout with each of these
+      panels for two accounts and their requests go a gap apart.
 
 - [ ] **The event panel passes its rows to `NewerWatch::step` (TL-20).**
       When the event panel calls the newer watch (nothing does yet), it
@@ -2355,11 +2386,10 @@ What M6 built is under Done. What is left of the rules in
     own room holds the rule. Pass the target row's context, or document
     `SendFacts.relation` as what it is given.
   - HS17-4: `kyubi-matrix`'s `account/attachments.rs` says Q141 "asks
-    the owner", and `kyubi-media`'s `inventory.rs` calls Q186 open; both
-    were answered on 2026-12-12. HS17-5: `kyubi-media`'s
-    `sniff::stem_of`, which decides what an item is sent as, is a
-    decision over plain data in the shell (D15), the one Q335 (f) turns
-    on.
+    the owner", which was answered on 2026-12-12. HS17-5:
+    `kyubi-media`'s `sniff::stem_of`, which decides what an item is sent
+    as, is a decision over plain data in the shell (D15), the one Q335
+    (f) turns on.
   - HS19-6: D26's record in architecture.md lacks the subject of "They"
     ("... is a `kyubi-core` decision. the file-backed fixture credential
     store ..."), as written on 2026-11-29. An accepted record is
@@ -3185,7 +3215,7 @@ What M6 built is under Done. What is left of the rules in
       [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)
       says so.
 
-- [ ] The owner's answers to Q138, Q140, Q161, Q162, Q179, Q186 and Q187
+- [ ] The owner's answers to Q138, Q140, Q161, Q162, Q179 and Q187
   ([D80](docs/architecture.md#decision-records)). The core's part is
   proved, saved names are cleaned and a poll asks again when sync
   returns. Left:
@@ -3744,8 +3774,7 @@ What M6 built is under Done. What is left of the rules in
       with them (ledger entry "Text files, and opening one, verified").
       Left: the independent mutation pass
       ([D84](docs/architecture.md#decision-records)). Done when it has
-      run with each survivor fixed or explained. The limits wait for
-      [Q860](docs/open-questions.md#for-the-user), and the joiners and
+      run with each survivor fixed or explained. The joiners and
       variation selectors for
       [Q861](docs/open-questions.md#for-the-user).
 
@@ -4405,12 +4434,68 @@ What M6 built is under Done. What is left of the rules in
       The mutants planned in the ledger entry wait for the next
       independent pass (D84).
 
+- [ ] Person block, component 218 (PB-1 to PB-6;
+      [verification.md §218](docs/verification.md#218-person-block),
+      [D1301](docs/architecture.md#decision-records)). Specified on
+      2027-01-01 with stub bodies, audited, and frozen again on
+      2027-01-02, and proved the same day: `kyubi-core` verifies with it
+      (ledger entry "Person block, verified"). Its exhaustive test is
+      `kyubi-matrix`'s `tests/person_block_props.rs`. Left: the mutation
+      pass (D84). Done when no mutant is left unexplained.
+
+- [ ] Block a person for all accounts of the profile at once. *Problem:*
+      the block of all devices of a person
+      ([D1301](docs/architecture.md#decision-records)) is the view's
+      account's alone, while that of one device can be set for every
+      account that shares a room with them (D444). *Outcome:* the
+      question has the same second answer, each account acting at a turn
+      of its own where it has to ask its homeserver (D332). *Done when:*
+      a view test with three accounts shows it for both acts.
+
 - [ ] The mutation pass (D84) of device trust, component 217 (DV-1 to
       DV-8;
       [verification.md §217](docs/verification.md#217-device-trust),
       [D1300](docs/architecture.md#decision-records)). Specified,
       audited, proved and given its exhaustive test on 2027-01-01. Done
       when no mutant is left unexplained.
+
+- [ ] The tests of the limits of received media (component 197, BL-1 to
+      BL-7, and with it PI-11, RF-18, TF-22, AM-12, DS-1 and DS-3;
+      [D1202](docs/architecture.md#decision-records);
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
+      by neither Verus role and by an agent that has not read the
+      specification functions of those components. *Problem:* the only
+      reading of D1202's table is the specifier's. *Outcome:* the tests
+      that the rows describe, with their expected values from D1202
+      alone. *Done when* those of `MediaLimits::of` and `defaults` fail
+      on the frozen stubs, all pass on the proved bodies, and the
+      existing tests of components 82, 97, 124, 145 and 161 pass with
+      the defaults and their expected values unchanged.
+
+- [ ] The tests of packed drawings, of one account's places and of who
+      asks about a person (DS-6, DS-14 and DS-15 of component 161, DC-19
+      of component 153, PV-39 of component 111;
+      [D1201, D1203, D1204](docs/architecture.md#decision-records);
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)),
+      by neither Verus role and without reading the three components'
+      specification functions. *Outcome:* `is_packed` and `is_drawing`
+      over every first byte, every beginning of up to four of the bytes
+      1F, 8B, 08, 3C, 20, EF, BB and BF, and each kind of fetch; in
+      `kyubi-decoder` a packed drawing that unpacks to 16 MiB, to one
+      byte more, to another packed one, and one that is cut off;
+      `of_one_account` over 0 to 20 and the largest number; and
+      `others_asked` over all 24 inputs, built through a `match` with no
+      wildcard arm. *Done when* each fails on the frozen stubs and
+      passes on the proved bodies, and `drawing_rules.rs` no longer says
+      that only `<` begins a drawing.
+
+- [ ] The independent mutation pass of the limits of received media,
+      packed drawings, one account's places and who asks about a person
+      (components 197, 82, 97, 124, 145, 161, 153 and 111;
+      [D84](docs/architecture.md#decision-records)): the mutants planned
+      in the ledger entry "The limits of received media as settings,
+      packed drawings and who asks about a person, not verified".
+      *Done when* each is rejected by Verus or explained.
 
 ## Testing and automation
 
@@ -6072,11 +6157,13 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       and Olm's part
       [matrix-spec#2492](https://github.com/matrix-org/matrix-spec/issues/2492)
       (both opened 2026-12-04; upstream wait `matrix-post-quantum`).
-      Kyubi follows matrix-sdk there. (b) `tor/` keeps rustls 0.23.46:
-      it prefers the hybrid already, but a newer one sends a P-384 share
-      instead of an X25519 one, which changes how the helper looks to
-      relays and to whoever watches the line, so it moves with arti
-      (upstream wait `arti-rustls`). (c) *Proposal:* a third value of
+      Kyubi follows matrix-sdk there, unless the owner accepts the
+      [plan](docs/plans/post-quantum-sessions.md) for sessions between
+      Kyubi devices (Q1610). (b) `tor/` keeps rustls 0.23.46: it prefers
+      the hybrid already, but a newer one sends a P-384 share instead of
+      an X25519 one, which changes how the helper looks to relays and to
+      whoever watches the line, so it moves with arti (upstream wait
+      `arti-rustls`). (c) *Proposal:* a third value of
       `network.connections.key_exchange` that refuses a server without
       the hybrid. Done when each has its decision, (a) with a matrix-sdk
       release that has it, (b) with an arti release that takes a newer
@@ -7079,6 +7166,23 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       for, and a test in `kyubi-player` plays such a file with a card
       that is 200 ms behind.
 
+- [ ] A file the account sent encrypted answers for its bare address
+      ([B1564](docs/bug-ledger.md)). *Problem:* matrix-sdk keeps what an
+      account sends under its address, in the clear within the encrypted
+      store, and an event without encryption that names this address is
+      shown it. *Intended outcome:* such an event gets what the
+      homeserver has. *Done when* what was sent is known apart from what
+      was received without encryption, and a test puts a file in the
+      store as the send queue does and asks for it by an event without
+      encryption.
+
+- [ ] A test of shared downloads through the account's own actor
+      ([D1205](docs/architecture.md#decision-records)). *Problem:* the
+      tests ask the loader of files; that the actor hands each loader
+      its seat, and that a preview asks the same way, only reading
+      shows. *Done when* two running accounts of one profile show the
+      same encrypted picture and the homeserver sees one request.
+
 - [ ] Save a played file without fetching it again (D300, D851).
       *Problem:* a video that has just played is in memory, and saving
       it asks the homeserver for all of it once more, which costs the
@@ -7501,18 +7605,6 @@ to a verified rule begins with the verus-specifier.
       two accounts in one room sees one request, then the second after
       the focus moves.
 
-- [ ] Limits of image previews as settings (Q355). Not before 26
-      December 2026. *Problem:* the 8 MiB without a click, the 64 MiB on
-      one and the 60 seconds are fixed, and a large preview over a slow
-      route such as Tor fails each time, on a click too. *Outcome:*
-      settings for the two sizes and the time, with today's sizes as
-      defaults (proposed name of the first:
-      `privacy.media.preview_max_mib`), and a clicked preview gets
-      longer than 60 seconds. *Done when* the core's rules take the
-      sizes as values and are proved for each, and a test over a slow
-      server shows a clicked preview arriving after more than 60
-      seconds.
-
 - [ ] Verification while an account is locked (Q258 (2) to (4)).
       *Problem:* a locked account, and one not started yet, are left out
       of the list of own accounts, so a request to one of them goes
@@ -7564,6 +7656,15 @@ to a verified rule begins with the verus-specifier.
       line in a room's or a thread's composer and `secondary-enter`
       sends; the view test is
       `enter_starts_a_new_line_where_the_other_key_sends`.
+
+- [x] Limits of received media as settings (Q355, Q860;
+      [D1202](docs/architecture.md#decision-records)), done 2027-01-01.
+      Six settings of a room, `messages.media_limits.*`, with the sizes
+      there were as defaults, and five minutes instead of one for a
+      picture the user clicked. The core takes them as values (component
+      197, verified). Evidence: `limits_rules.rs`, and in
+      `media_rules.rs` `a_limit_is_read_from_its_own_setting`. Not
+      tested: a picture that takes more than a minute to come.
 
 - [x] An encrypted change of the room in the timeline says what it
       changed ([D1098](docs/architecture.md#decision-records)), done

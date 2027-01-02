@@ -1,12 +1,13 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! When the workspace's requests for older rows, and those for the messages
-//! that replies answer (`quotes.rs`, D690), go (D332; verification.md
-//! §11, *What the shell is to do*, and §36, reading 42).
+//! When the workspace's requests for the rows of timelines, and those for the
+//! messages that replies answer (`quotes.rs`, D690), go (D332;
+//! verification.md §11, *What the shell is to do*, and §36, reading 42).
 //!
 //! One gesture, such as a drag of the window's edge, can bring several
 //! accounts' panels to the start of their rows, each in a frame of its own.
+//! A layout that is opened opens and closes timelines of several (B472).
 //! Requests that leave in one instant tell the homeservers that the accounts
 //! belong together (D11, B55), so the workspace keeps one queue of turns
 //! ([`TurnQueue`]) for all its accounts, whatever frame a request comes from.
@@ -25,26 +26,43 @@
 //!
 //! A request whose watch is gone when its turn comes (the timeline closed,
 //! or built again) is dropped.
+//!
+//! A timeline that opens shows what its account's store holds at once, and
+//! one that closes ends at once: neither asks a homeserver. What they need
+//! of it (first screens, members, room subscriptions) is one request for
+//! each account, `Command::FetchTimelines`. A press that opens a room makes
+//! it in its handler ([`Workspace::fetch_at_press`]); for every other
+//! opening and closing it takes the account's turn, the accounts the user
+//! looks at first ([`Workspace::timelines_changed`]).
 
+use std::cmp::Reverse;
+use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
 use gpui::Context;
 use kyubi_core::key_pool::AcctId;
 use kyubi_core::timing::{Draw, GapBounds, TurnQueue};
+use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::key_pool::{FAN_OUT_MAX_GAP_MS, FAN_OUT_MIN_GAP_MS};
 use kyubi_matrix::storage::StoreError;
 use kyubi_matrix::storage::keys::random_seed;
 
-use super::Workspace;
 use super::status::StatusLine;
 use super::timeline_list::Ask;
+use super::{PanelKind, Workspace};
 
-/// What made a request for older rows.
+/// How long the accounts whose timelines changed wait for those that have
+/// yet to say which rooms their restored panels show, to go in the order the
+/// user looks at them.
+const LOOK_FIRST: Duration = Duration::from_millis(500);
+
+/// What made a request for the rows of a timeline.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum AskedBy {
     /// The handler of a key press or a click itself.
     Press,
-    /// Anything later: a layout, or an answer that was awaited.
+    /// Anything else: a frame's layout, a workspace that was loaded, or an
+    /// answer that was awaited.
     Later,
 }
 
@@ -56,6 +74,13 @@ pub(super) struct PageTurns {
     since: Instant,
     /// Draws a seed: the operating system's randomness, or a test's.
     seed: fn() -> Result<u64, StoreError>,
+    /// The accounts whose timelines opened or closed, for which no request
+    /// was made yet.
+    changed: BTreeSet<usize>,
+    /// Whether [`Workspace::ask_for_changed`] is to run.
+    check_due: bool,
+    /// Whether it waits for the focused panel's account.
+    waiting: bool,
 }
 
 impl PageTurns {
@@ -67,6 +92,9 @@ impl PageTurns {
             }),
             since: now,
             seed: random_seed,
+            changed: BTreeSet::new(),
+            check_due: false,
+            waiting: false,
         }
     }
 
@@ -112,6 +140,68 @@ impl Workspace {
         self.send_ask(ask, cx);
     }
 
+    /// Asks `account`'s homeserver at once for what its timelines need: the
+    /// handler of a key press or a click itself opened one.
+    pub(super) fn fetch_at_press(&mut self, account: usize, cx: &mut Context<'_, Self>) {
+        self.page_turns.changed.remove(&account);
+        self.ask_at_press(Ask::Fetch { account }, cx);
+    }
+
+    /// Has `account` ask, in its turn, for what its timelines need: some
+    /// opened or closed. The turns are given once the event at hand is
+    /// done, since it may change those of other accounts.
+    pub(super) fn timelines_changed(&mut self, account: usize, cx: &mut Context<'_, Self>) {
+        self.page_turns.changed.insert(account);
+        if !std::mem::replace(&mut self.page_turns.check_due, true) {
+            let this = cx.entity().downgrade();
+            cx.defer(move |cx| {
+                let _asked = this.update(cx, |this, cx| {
+                    this.page_turns.check_due = false;
+                    this.ask_for_changed(true, cx);
+                });
+            });
+        }
+    }
+
+    /// Gives a turn to each account whose timelines changed: the focused
+    /// panel's first, then those with a room on screen. While accounts have
+    /// yet to say which rooms their restored panels show, only the focused
+    /// panel's goes, once it has said so; the others wait for those answers,
+    /// for [`LOOK_FIRST`] at most, if `may_wait`.
+    fn ask_for_changed(&mut self, may_wait: bool, cx: &mut Context<'_, Self>) {
+        let first = self.panel_account(self.layout.focused_panel());
+        let mut changed = std::mem::take(&mut self.page_turns.changed);
+        if may_wait && !self.session.asking.is_empty() {
+            let mut later = std::mem::take(&mut changed);
+            let goes = first.filter(|a| !self.session.asking.contains(a) && later.remove(a));
+            changed.extend(goes);
+            if !later.is_empty() && !std::mem::replace(&mut self.page_turns.waiting, true) {
+                after(LOOK_FIRST, cx, |this, cx| {
+                    this.page_turns.waiting = false;
+                    this.ask_for_changed(false, cx);
+                });
+            }
+            self.page_turns.changed = later;
+        }
+        let shown: BTreeSet<usize> = self
+            .layout
+            .panels()
+            .into_iter()
+            .filter(|panel| self.on_screen(*panel))
+            .filter_map(|panel| match self.panel_kind(panel) {
+                PanelKind::Timeline(account, _) => Some(account),
+                _ => None,
+            })
+            .collect();
+        let mut accounts: Vec<usize> = changed.into_iter().collect();
+        accounts.sort_by_key(|a| Reverse((Some(*a) == first, shown.contains(a))));
+        let asks = accounts
+            .into_iter()
+            .map(|account| Ask::Fetch { account })
+            .collect();
+        self.ask_in_turn(asks, cx);
+    }
+
     /// Sends one request, if what asked for it is still there. Only
     /// this module calls it, so that no request passes the queue by.
     fn send_ask(&mut self, ask: Ask, cx: &mut Context<'_, Self>) {
@@ -145,6 +235,12 @@ impl Workspace {
             } => self.paginate_thread((account, room, thread), watch, cx),
             Ask::Quotes { account, .. } => self.quotes_turn(account, cx),
             Ask::Pressed { account, quote } => self.quote_pressed(account, quote, cx),
+            Ask::Fetch { account } => {
+                if let Some(model) = self.accounts.get(account).filter(|m| !m.removed) {
+                    // A stopped actor has no timelines.
+                    let _stopped = model.handle.command(Command::FetchTimelines);
+                }
+            }
             Ask::Block {
                 account,
                 of,
@@ -169,8 +265,12 @@ impl Workspace {
             let Ok(seed) = (self.page_turns.seed)() else {
                 self.reader_unasked(&ask, cx);
                 ask.fail();
+                // Asked for again when a timeline next opens or closes.
+                if let Ask::Fetch { account } = ask {
+                    self.page_turns.changed.insert(account);
+                }
                 self.status = Some(StatusLine::failed(
-                    "No randomness to space the accounts' requests for older messages",
+                    "No randomness to space the accounts' requests for messages",
                 ));
                 cx.notify();
                 continue;
@@ -184,7 +284,7 @@ impl Workspace {
             if wait == 0 {
                 self.turn_came(ask, name, now, cx);
             } else {
-                after(wait, cx, move |ws, cx| {
+                after(Duration::from_millis(wait), cx, move |ws, cx| {
                     let now = cx.background_executor().now();
                     ws.turn_came(ask, name, now, cx);
                 });
@@ -205,7 +305,7 @@ impl Workspace {
         if wait == 0 {
             self.send_ask(ask, cx);
         } else {
-            after(wait, cx, move |ws, cx| {
+            after(Duration::from_millis(wait), cx, move |ws, cx| {
                 if ask.is_wanted() {
                     ws.ask_in_turn(vec![ask], cx);
                 }
@@ -214,17 +314,15 @@ impl Workspace {
     }
 }
 
-/// Runs `then` once `wait` milliseconds are over, if the workspace is still
+/// Runs `then` once `wait` is over, if the workspace is still
 /// there.
 fn after(
-    wait: u64,
+    wait: Duration,
     cx: &mut Context<'_, Workspace>,
     then: impl FnOnce(&mut Workspace, &mut Context<'_, Workspace>) + 'static,
 ) {
     cx.spawn(async move |this, cx| {
-        cx.background_executor()
-            .timer(Duration::from_millis(wait))
-            .await;
+        cx.background_executor().timer(wait).await;
         let _gone = this.update(cx, then);
     })
     .detach();

@@ -7331,6 +7331,76 @@ impl fmt::Debug for crate::copied::Piece {
     }
 }
 
+// A paste (PM-1 to PM-5) and the shape of a formatted copy (FC-1 to FC-12):
+// flags, counts and places, no text.
+debug_variants!(crate::rich_paste::PutIn { Markdown, Text });
+debug_variants!(crate::formatted_copy::CopyShape {
+    Plain,
+    Inline,
+    Blocks
+});
+
+impl fmt::Debug for crate::rich_paste::PasteInto {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PasteInto")
+            .field("plain", &self.plain)
+            .field("composer", &self.composer)
+            .field("markdown", &self.markdown)
+            .field("command", &self.command)
+            .field("code", &self.code)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::rich_paste::Found {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Nothing => f.write_str("Nothing"),
+            Self::Refused => f.write_str("Refused"),
+            Self::Read {
+                formatted,
+                faithful,
+            } => f
+                .debug_struct("Read")
+                .field("formatted", formatted)
+                .field("faithful", faithful)
+                .finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::rich_paste::Beside {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Beside")
+            .field("text", &self.text)
+            .field("ends", &self.ends)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::formatted_copy::PartFacts {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PartFacts")
+            .field("bare", &self.bare)
+            .field("marked", &self.marked)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::formatted_copy::Step {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Open { part, level } => f
+                .debug_struct("Open")
+                .field("part", part)
+                .field("level", level)
+                .finish(),
+            Self::Part { part } => f.debug_struct("Part").field("part", part).finish(),
+            Self::Close => f.write_str("Close"),
+        }
+    }
+}
+
 // The command language (CL-1 to CL-22). A table is the command's own; an
 // offset into the draft, a place in the table or in the mentions and a name of
 // a mistake say nothing of the text.
@@ -7507,7 +7577,7 @@ impl fmt::Debug for crate::command::Name {
     }
 }
 
-// The person panel's decisions (PV-1 to PV-38): flags, names, places in the
+// The person panel's decisions (PV-1 to PV-39): flags, names, places in the
 // profile's list and the numbers the shell gives rooms, which say nothing of who
 // the person is or which rooms they are.
 impl fmt::Debug for crate::person::Cause {
@@ -7520,6 +7590,12 @@ impl fmt::Debug for crate::person::Cause {
         })
     }
 }
+
+debug_variants!(crate::person::OthersAsk {
+    Never,
+    OnRefresh,
+    Always
+});
 
 impl fmt::Debug for crate::person::PersonFacts {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -13479,6 +13555,34 @@ impl fmt::Debug for crate::decoding::drawing::DrawingRequest {
         f.debug_struct("DrawingRequest")
             .field("side", &self.side())
             .field("bytes", &self.bytes())
+            .field("limit_ms", &self.limit_ms())
+            .finish()
+    }
+}
+
+// The limits of received media (BL-1 to BL-7): numbers of settings.
+impl fmt::Debug for crate::media_limits::MediaNumbers {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("MediaNumbers")
+            .field("auto_mb", &self.auto_mb)
+            .field("largest_mb", &self.largest_mb)
+            .field("svg_mb", &self.svg_mb)
+            .field("svg_seconds", &self.svg_seconds)
+            .field("text_preview_kb", &self.text_preview_kb)
+            .field("text_mb", &self.text_mb)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::media_limits::MediaLimits {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("MediaLimits")
+            .field("auto_bytes", &self.auto_bytes())
+            .field("largest_bytes", &self.largest_bytes())
+            .field("svg_bytes", &self.svg_bytes())
+            .field("svg_ms", &self.svg_ms())
+            .field("text_preview_bytes", &self.text_preview_bytes())
+            .field("text_bytes", &self.text_bytes())
             .finish()
     }
 }
