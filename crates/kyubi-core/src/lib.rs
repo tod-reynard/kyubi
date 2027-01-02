@@ -240,6 +240,10 @@
 //! text is cut into pieces, which of them are copied, whether the real text stays,
 //! and how a time is told from the event's own ([`source_copy`]).
 //!
+//! For spell checking: which stretches of a draft are words, which are
+//! marked, which one a caret means, which dictionaries are used and how
+//! their suggestions are put together ([`spelling`]).
+//!
 //! For deleting many messages: how far back a room is read, which of its events
 //! are deleted, when enough was read, and whether one message is deleted, asked
 //! about or left ([`sweep`]).
@@ -624,6 +628,8 @@ pub mod status_bar;
 pub mod stills;
 
 pub mod storage;
+
+pub mod spelling;
 
 pub mod strong_scheme;
 
