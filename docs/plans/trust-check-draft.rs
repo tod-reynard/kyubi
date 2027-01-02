@@ -4,10 +4,10 @@
 //!
 //! The specification that goes with [trust-check.md](trust-check.md): what
 //! Kyubi's own check on encryption trust would have to say (D1414 to D1416,
-//! proposed; components 238 and 239, properties OM-1 to OM-7 and GV-1 to GV-9,
+//! proposed; components 238 and 239, properties OM-1 to OM-7 and GV-1 to GV-10,
 //! neither of them in docs/verification.md yet).
 //!
-//! It holds the rules as spec functions, the contracts of the four functions a
+//! It holds the rules as spec functions, the contracts of the five functions a
 //! core module would have, as a trait without bodies, and lemmas about the
 //! rules alone. Verus accepts the lemmas. That says that the rules tell the
 //! four flaws fixed in matrix-sdk-crypto 0.20.1 from ordinary use. It says
@@ -221,7 +221,8 @@ pub open spec fn spec_verdict(sdk: bool, ours: bool) -> Verdict {
 }
 
 // ---------------------------------------------------------------------------
-// Component 239. What may be given to a device, and to the backup.
+// Component 239. What may be given to a device and to the backup, and who sent
+// a message.
 // ---------------------------------------------------------------------------
 /// What an encrypted message to one device carries.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -400,6 +401,75 @@ pub open spec fn spec_back_up(
     &&& from is Sent ==> own is Some && said(checked, own->0, Says::Backup { user: me, key })
 }
 
+/// The room key a message was decrypted with, as the store has it, and who the
+/// homeserver says sent the message.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Heard {
+    pub sender: User,
+    /// The device keys that the room key came with.
+    pub signing: Key,
+    pub agreement: Key,
+    /// It came from that device itself: not from a backup, a file, a bundle or
+    /// another device.
+    pub first_hand: bool,
+}
+
+/// What may be said of who sent a message.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum From {
+    /// A device of the sender, and the account verified them.
+    Verified,
+    /// A device that the sender's identity signed.
+    Signed,
+    /// Nothing leads from the sender to the room key.
+    Unknown,
+}
+
+/// The sender's own device with these keys, whatever its ID.
+pub open spec fn sent_by(checked: Seq<Checked>, master: Key, heard: Heard) -> bool {
+    exists|device: Device| #[trigger]
+        owns(
+            checked,
+            master,
+            Recipient {
+                user: heard.sender,
+                device,
+                signing: heard.signing,
+                agreement: heard.agreement,
+                blocked: false,
+            },
+        )
+}
+
+/// GV-10. What may be said of who sent a message. `master` is the sender's one
+/// master key, which for the account's own user is the own master key.
+pub open spec fn spec_from(
+    me: User,
+    own: Option<Key>,
+    master: Option<Key>,
+    heard: Heard,
+    checked: Seq<Checked>,
+) -> From {
+    let theirs = if heard.sender == me {
+        own
+    } else {
+        master
+    };
+    if !heard.first_hand || theirs is None || !sent_by(checked, theirs->0, heard) {
+        From::Unknown
+    } else if heard.sender == me || (own is Some && verified(
+        checked,
+        me,
+        own->0,
+        heard.sender,
+        theirs->0,
+    )) {
+        From::Verified
+    } else {
+        From::Signed
+    }
+}
+
 /// A permit for one message of one kind to one device with these keys.
 pub struct GivePermit {
     payload: Payload,
@@ -461,6 +531,28 @@ pub trait TrustCheck {
                 &&& r is Err ==> r->Err_0 == rule->Err_0
             }),
             r is Ok ==> r->Ok_0.payload() == payload && r->Ok_0.device() == device,
+    ;
+
+    /// Decides what may be said of who sent a message.
+    fn from(
+        me: User,
+        own: &Option<OwnMaster>,
+        master: Option<Key>,
+        heard: Heard,
+        checked: &Vec<Checked>,
+    ) -> (r: From)
+        ensures
+            r == spec_from(
+                me,
+                if own is Some && own->0.user() == me {
+                    Some(own->0.key())
+                } else {
+                    None
+                },
+                master,
+                heard,
+                checked@,
+            ),
     ;
 
     /// Decides whether room keys may be uploaded to a backup.
@@ -610,6 +702,77 @@ proof fn lemma_a_changed_person_gets_nothing(
 {
 }
 
+/// GV-10. A message counts as its sender's only under a room key from a device
+/// that the sender's own master key leads to. A homeserver that puts another
+/// name on a message, or a device that passes its key off as another person's,
+/// has no such device unless that person signed it.
+proof fn lemma_no_name_without_a_signature(
+    signs: spec_fn(Key, Says) -> bool,
+    me: User,
+    own: Option<Key>,
+    master: Key,
+    heard: Heard,
+    checked: Seq<Checked>,
+)
+    requires
+        heard.sender != me,
+        forall|c: Checked| #[trigger] checked.contains(c) ==> signs(c.by, c.says),
+        forall|own: Key, device: Device|
+            !(#[trigger] signs(
+                own,
+                Says::Device {
+                    user: heard.sender,
+                    device,
+                    signing: heard.signing,
+                    agreement: heard.agreement,
+                },
+            )),
+    ensures
+        spec_from(me, own, Some(master), heard, checked) == From::Unknown,
+{
+    if sent_by(checked, master, heard) {
+        let device = choose|device: Device| #[trigger]
+            owns(
+                checked,
+                master,
+                Recipient {
+                    user: heard.sender,
+                    device,
+                    signing: heard.signing,
+                    agreement: heard.agreement,
+                    blocked: false,
+                },
+            );
+        let k = choose|k: Key|
+            {
+                &&& #[trigger] said(
+                    checked,
+                    master,
+                    Says::SelfSigning { user: heard.sender, key: k },
+                )
+                &&& said(
+                    checked,
+                    k,
+                    Says::Device {
+                        user: heard.sender,
+                        device,
+                        signing: heard.signing,
+                        agreement: heard.agreement,
+                    },
+                )
+            };
+        assert(signs(
+            k,
+            Says::Device {
+                user: heard.sender,
+                device,
+                signing: heard.signing,
+                agreement: heard.agreement,
+            },
+        ));
+    }
+}
+
 /// GV-6. Without an own master key only what `all-devices` allows goes out.
 /// Under the default nothing does, which is what a wrong refusal would cost.
 proof fn lemma_without_an_own_master_nothing_goes(
@@ -756,6 +919,44 @@ proof fn lemma_ordinary_sending(send_to: SendTo)
     assert(c[4].by == Key(20));
     assert(said(c, Key(20), Says::SelfSigning { user: User(2), key: Key(21) }));
     assert(c[5].by == Key(21));
+}
+
+/// The verified person's message is theirs, and the same message under the
+/// account's own name is nobody's (RUSTSEC-2025-0041).
+proof fn lemma_ordinary_reading()
+    ensures
+        spec_from(
+            User(1),
+            Some(Key(10)),
+            Some(Key(20)),
+            Heard { sender: User(2), signing: Key(60), agreement: Key(61), first_hand: true },
+            two_people(),
+        ) == From::Verified,
+        spec_from(
+            User(1),
+            Some(Key(10)),
+            None,
+            Heard { sender: User(1), signing: Key(60), agreement: Key(61), first_hand: true },
+            two_people(),
+        ) == From::Unknown,
+        // Nor is it vouched for when the room key came by way of somebody else.
+        spec_from(
+            User(1),
+            Some(Key(10)),
+            Some(Key(20)),
+            Heard { sender: User(2), signing: Key(60), agreement: Key(61), first_hand: false },
+            two_people(),
+        ) == From::Unknown,
+{
+    let c = two_people();
+    lemma_ordinary_sending(SendTo::Verified);
+    assert(c[1].by == Key(10));
+    assert(said(c, Key(10), Says::UserSigning { user: User(1), key: Key(12) }));
+    assert(c[3].by == Key(12));
+    assert(c[4].by == Key(20));
+    assert(said(c, Key(20), Says::SelfSigning { user: User(2), key: Key(21) }));
+    assert(c[5].by == Key(21));
+    assert(owns(c, Key(20), their_device()));
 }
 
 // ---------------------------------------------------------------------------

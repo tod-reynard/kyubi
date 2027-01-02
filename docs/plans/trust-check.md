@@ -3,8 +3,8 @@
 **Proposed on 2027-01-02. Nothing here is built, and nothing is
 proved.** Kyubi relies on matrix-sdk-crypto for who is trusted and who
 gets a key. This plan has `kyubi-core` decide both a second time, from
-the keys and signatures themselves. Where the two answers differ,
-nothing is trusted or sent. The records are
+the keys and signatures themselves, and also whose message it is. Where
+the two answers differ, nothing is trusted or sent. The records are
 [D1414 to D1416](../architecture.md#decision-records), the questions
 Q1604 to Q1606, and a draft of the specification lies beside this file
 ([trust-check-draft.rs](trust-check-draft.rs)).
@@ -61,7 +61,10 @@ the ones it hands over. And for a comparison of emoji, until the second
 hook below exists, that the SDK compared the codes of the right keys,
 since the shared secret stays inside it. The keys themselves come from
 the homeserver through the SDK's store either way: the second check
-judges for itself but doesn't fetch for itself.
+judges for itself but doesn't fetch for itself. And a key that leaves by
+a path nobody led through the check isn't caught; the table below is
+what was found by reading. Whatever Kyubi says of this check in public
+has to say these limits too.
 
 ## Every place the SDK decides or acts
 
@@ -86,7 +89,7 @@ from the store for each decision.
 | Answering a request for a secret (`handle_secret_request`) | Gives an own verified device the private cross-signing keys | No | Hook 1 |
 | Uploads to the key backup | Encrypts every room key to the backup's key | Yes: the store hands out the keys to upload (`inbound_group_sessions_for_backup`), and hands out none for a backup key it can't vouch for | |
 | Keys from the backup, a file or another device | Taken, and marked as not vouched for | The source as for secrets above. What such a key is worth is for the shield to say, not for this check | |
-| The sender of a message (`SenderData`, `receive_from`) | Decides the shield and whether a message is shown | At its root: the own identity is right. The rest of the chain is the SDK's | Left out |
+| The sender of a message (`SenderData`, `receive_from`) | Decides the shield and whether a message is shown | Yes for the shield: the store has the device keys each room key came with, and the core looks for the chain from the sender the message names to them. Not for whether a message is decrypted at all | |
 | The marks Kyubi draws (§111, §217) | `verified` and `signed` from the SDK | Yes, they'd take the core's answer | |
 
 The backup is the place that is easiest to forget. It is the largest way
@@ -144,10 +147,24 @@ the rules refuse.
 | [GHSA-847h-2gmw-xp5h](https://github.com/matrix-org/matrix-rust-sdk/security/advisories/GHSA-847h-2gmw-xp5h), QR codes | Two own devices that had been told the same false identity confirmed it to each other | **Would catch it**, from outside, for a code this device scans. For one it shows, it can only refuse to show a code that says "I trust this key" without a record. Whether the other device scans carefully is that device's matter. Kyubi has no codes, so it wasn't exposed |
 | [GHSA-88h7-52fr-r3r8](https://rustsec.org/advisories/RUSTSEC-2026-0699.html), a second key | The code was checked for one key of the identity, and another key of it was used from then on | **Catches it**, from outside: an identity with more than one master key counts as having none. The general fault, a code checked for another key than the one used, needs hook 2 |
 
-So three by the evidence and one only by the button. The rules were
-written by somebody who had read the fixes. That they tell these four
-apart shows they aren't empty; it says little about a fifth. The better
-test is listed under [fuzzing](#fuzzing-and-libolm).
+So three by the evidence and one only by the button.
+
+Three older advisories were about who sent something. Judged from their
+texts and not from the old sources:
+[RUSTSEC-2025-0041](https://rustsec.org/advisories/RUSTSEC-2025-0041.html)
+(the homeserver puts another name on a message) is caught by the check
+of the sender.
+[RUSTSEC-2026-0159](https://rustsec.org/advisories/RUSTSEC-2026-0159.html)
+(a message to a device passes for another person's) is caught where it
+brings a room key, and not for other kinds.
+[RUSTSEC-2022-0085](https://rustsec.org/advisories/RUSTSEC-2022-0085.html)
+(room keys taken from anybody) is caught only as far as the SDK still
+says that a key was forwarded.
+
+The rules were written by somebody who had read the fixes. That they
+tell these four apart shows they aren't empty; it says little about a
+fifth. The better test is listed under
+[fuzzing](#fuzzing-and-libolm).
 
 ## When the two answers differ
 
@@ -165,7 +182,8 @@ with words of its own: Kyubi can't confirm that this identity is yours,
 and until then sends nothing encrypted. The way on is to verify this
 device or enter the recovery key. For a person the notice over the
 message field (D870). For one device its mark and a line in the person
-panel.
+panel. For a message its shield, which says that nothing ties the
+message to its sender. The message stays readable.
 
 **How it ends.** With evidence: a verification, the recovery key. Before
 anything is said, Kyubi reads the keys once more from the store, since a
@@ -245,9 +263,9 @@ or one without hook 2.
    emoji, the core's rules proved, and every disagreement to the log.
    This shows how often Kyubi would be wrong before it can hold anything
    back. The button can hold at once.
-2. **Enforce it for the own identity and the backup**, and start no
-   verification with a person whose identity has more than one master
-   key. Still without a change to the copy.
+2. **Enforce it for the own identity, the backup and the shield on
+   messages**, and start no verification with a person whose identity
+   has more than one master key. Still without a change to the copy.
 3. **Hook 1**, and enforce it for devices.
 4. **Hook 2**, if the owner wants it (Q1606), and in any case before
    Kyubi shows or scans QR codes.
@@ -267,7 +285,11 @@ real `OlmMachine` with a store in memory. After each, nothing may count
 as verified that the draft's rules refuse. This is the test that could
 have found the four flaws, and the next one. Random bytes would not
 have: each was made of well-formed messages. It needs the rules of step
-1 and no patch, and belongs in `kyubi-matrix`'s tests.
+1 and no patch, and belongs in `kyubi-matrix`'s tests. It should also
+change the order in which the SDK's own tasks run:
+[B387](../bug-ledger.md#entries) and [B729](../bug-ledger.md#entries)
+came from that order, and no proof about single decisions finds such a
+fault.
 
 **Worth doing, small: a fuzz target for vodozemac's readers** of keys
 and messages. It depends on vodozemac alone, so it fits the fuzz
@@ -289,8 +311,8 @@ in the layer libolm has.
 
 ## What was checked
 
-- **Run:** the draft, with Verus `0.2026.11.22.1ce6a59`: its 29 items
-  are accepted. Ten changes to its rules, among them each of the four
+- **Run:** the draft, with Verus `0.2026.11.22.1ce6a59`: its 33 items
+  are accepted. Twelve changes to its rules, among them each of the four
   old behaviours, are all rejected. That is a check of the draft and not
   a verification of Kyubi, which has no such code.
 - **Measured:** the two signature libraries, as above.
@@ -303,5 +325,9 @@ in the layer libolm has.
   serialized form without a patch; that no path encrypts to a device
   past `DeviceData::encrypt` (the other callers of `Session::encrypt`
   are tests).
-- **Not looked into:** whether AWS-LC's own proofs cover Ed25519. A
-  separate piece of research asks what is proved of the primitives.
+- **Not looked into here:** what is proved of the signature check
+  itself. The research record of 2027-01-02 on verified cryptography
+  finds that the library the SDK uses checks signatures with unproved
+  code by default, and that AWS-LC's proofs mostly don't apply on
+  Windows. Two libraries that have to agree make an error less likely.
+  They are no proof.

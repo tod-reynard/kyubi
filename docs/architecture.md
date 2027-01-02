@@ -23399,8 +23399,9 @@ could be made safer. Nothing is built.
 and the cost.
 
 - **The core decides again**, from keys and signatures, whether an
-  identity counts as verified and whether a device or the key backup may
-  be given keys. matrix-sdk-crypto's own flag is never the evidence.
+  identity counts as verified, whether a device or the key backup may be
+  given keys, and whether a message is from the person it names.
+  matrix-sdk-crypto's own flag is never the evidence.
 - **Both must say yes.** Kyubi's yes alone trusts nothing.
 - **The root is a record of Kyubi's own**, in the account's encrypted
   store: which master key is the account's, written only on evidence for
