@@ -511,7 +511,10 @@ impl Workspace {
                         .children(self.render_invite(p, "timeline", cx))
                         .children(self.render_poll_dialog(p, cx))
                         .children(self.render_button_form(p, cx))
-                        .children(self.render_message_text(p))
+                        .children(
+                            self.messages_at(panel)
+                                .and_then(|at| self.render_message_text(at)),
+                        )
                         .children(self.render_review(p, model, cx))
                         .children(self.render_paste_ask("timeline", panel)),
                 ),
@@ -673,7 +676,10 @@ impl Workspace {
     ) -> AnyElement {
         let t = &self.tokens;
         let p = panel.raw();
-        if let Some(bar) = self.render_messages_bar(p) {
+        let bar = self
+            .messages_at(panel)
+            .and_then(|at| self.render_messages_bar(at));
+        if let Some(bar) = bar {
             return bar;
         }
         let alone = self.alone(panel);
@@ -1249,46 +1255,7 @@ impl Workspace {
         let Some(ui) = self.timeline_ui.get(&p) else {
             return asked;
         };
-        if let Some(pending) = &ui.confirm {
-            let text = Text::new(|reader| {
-                let by = self.decrypters(reader, &pending.decrypted_by());
-                row_actions::confirm_text(
-                    &pending.act,
-                    pending.several.len(),
-                    model.name(reader),
-                    &by,
-                )
-            });
-            let by = self.decrypters(Reader::Eye, &pending.decrypted_by());
-            let id = format!("kyubi.panel.timeline.{p}.confirm");
-            // Messages of several accounts are open in no one of them.
-            let open_as = pending.others.is_empty().then(|| {
-                Answer::plain(
-                    "open_as",
-                    Text::new(|reader| format!("Open as {}", self.decrypter(reader, pending.by).1)),
-                    accounts::pooled_row::OpenInDecrypter,
-                )
-            });
-            let answers = std::iter::once(Answer::strong(
-                "continue",
-                Text::new(|reader| format!("Continue as {}", model.name(reader))),
-                accounts::pooled_row::Continue,
-            ));
-            let answers = answers.chain(open_as);
-            let answers = answers.chain([Answer::cancel(accounts::pooled_row::Cancel)]);
-            asked.push(
-                self.ask(
-                    p,
-                    &id,
-                    text,
-                    answers.collect(),
-                    &[model.drawn_id(), Some(by.as_str())]
-                        .into_iter()
-                        .flatten()
-                        .collect::<Vec<_>>(),
-                ),
-            );
-        }
+        asked.extend(self.render_row_confirm(p, "timeline", model));
         let id = format!("kyubi.panel.timeline.{p}.send_confirm");
         if let Some(long) = self.render_long_ask(p, &id) {
             asked.push(long);
@@ -1299,6 +1266,50 @@ impl Workspace {
             asked.push(self.ask_send(p, &id, text, model, bot));
         }
         asked
+    }
+
+    /// The question panel `p`, a `view` of messages, asks before acting on a
+    /// row that another account's keys decrypted (KS-24).
+    pub(super) fn render_row_confirm(
+        &self,
+        p: u64,
+        view: &str,
+        model: &AccountModel,
+    ) -> Option<AnyElement> {
+        let pending = self.timeline_ui.get(&p)?.confirm.as_ref()?;
+        let text = Text::new(|reader| {
+            let by = self.decrypters(reader, &pending.decrypted_by());
+            row_actions::confirm_text(&pending.act, pending.several.len(), model.name(reader), &by)
+        });
+        let by = self.decrypters(Reader::Eye, &pending.decrypted_by());
+        let id = format!("kyubi.panel.{view}.{p}.confirm");
+        // Messages of several accounts are open in no one of them.
+        let open_as = pending.others.is_empty().then(|| {
+            Answer::plain(
+                "open_as",
+                Text::new(|reader| format!("Open as {}", self.decrypter(reader, pending.by).1)),
+                accounts::pooled_row::OpenInDecrypter,
+            )
+        });
+        let answers = std::iter::once(Answer::strong(
+            "continue",
+            Text::new(|reader| format!("Continue as {}", model.name(reader))),
+            accounts::pooled_row::Continue,
+        ));
+        let answers = answers.chain(open_as);
+        let answers = answers.chain([Answer::cancel(accounts::pooled_row::Cancel)]);
+        Some(
+            self.ask(
+                p,
+                &id,
+                text,
+                answers.collect(),
+                &[model.drawn_id(), Some(by.as_str())]
+                    .into_iter()
+                    .flatten()
+                    .collect::<Vec<_>>(),
+            ),
+        )
     }
 
     /// The composer of a timeline or a thread panel. Its account's colour stands at its left
@@ -1996,23 +2007,24 @@ impl Workspace {
         } else {
             label
         };
-        // A room's messages are ticked by the box in their margin (D1011),
-        // or by a click on them with a key held.
-        let ticks = view == "timeline";
+        // The messages of a room and of a thread are ticked by the box in
+        // their margin (D1011, D1438), or by a click on them with a key held.
+        let ticked_at = self.messages_in(p);
+        let ticks = ticked_at.is_some();
         let label = if ticks && self.message_is_ticked(p, key) {
             format!("{label}, ticked")
         } else {
             label
         };
         let row_group = SharedString::from(format!("{id}-{key}-row"));
-        let tick = ticks.then(|| {
+        let tick = ticked_at.map(|at| {
             let line = if run.head {
                 1. + ROW_PAD + head_line::LINE / 2.
             } else {
                 RUN_PAD + TEXT * BODY_LINE / 2.
             };
             self.message_tick(
-                p,
+                at,
                 key,
                 row_group.clone(),
                 &format!("message from {}", accounts::sender_label(r)),
@@ -2495,13 +2507,9 @@ impl Workspace {
                 })
                 .into_any_element()
         };
-        // What is written in a thread's panel answers the thread, and the
-        // room's timeline has the rest.
+        // A thread has no thread of its own (D1436).
         let in_room = view != super::threads::THREAD_VIEW;
-        let mut buttons = Vec::new();
-        if in_room {
-            buttons.push(button("reply", "Reply", Icon::Reply, RowButton::Reply));
-        }
+        let mut buttons = vec![button("reply", "Reply", Icon::Reply, RowButton::Reply)];
         if in_room && threads {
             buttons.push(button(
                 "open_thread",
@@ -2511,9 +2519,7 @@ impl Workspace {
             ));
         }
         buttons.push(button("react", "React", Icon::React, RowButton::React));
-        if in_room {
-            buttons.push(button("source", "Source", Icon::Source, RowButton::Source));
-        }
+        buttons.push(button("source", "Source", Icon::Source, RowButton::Source));
         // Any other file has the button on its card.
         if super::media::file_of(r).is_some_and(|file| file.kind == FileKind::Image) {
             buttons.push(button("save", "Save", Icon::Download, RowButton::Save));

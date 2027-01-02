@@ -761,6 +761,7 @@ async fn send_as_bell(
         Some(row) => Command::SendReply {
             send_as,
             room,
+            thread: None,
             row,
             target: Target { acct, room },
             body,
@@ -940,7 +941,7 @@ async fn a_draft_is_stored_and_read_again() {
     ] {
         let (done, answer) = oneshot::channel();
         account.command(Command::Drafts(DraftCommand::FindReply {
-            room,
+            place: DraftPlace { room, thread: None },
             reply: reply.clone(),
             done,
         }));

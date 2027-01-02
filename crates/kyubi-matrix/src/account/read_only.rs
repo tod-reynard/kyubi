@@ -163,8 +163,12 @@ enum Asks<'c> {
 /// does not compile.
 fn asks(command: &Command) -> Asks<'_> {
     match command {
-        Command::SendText { room, .. } | Command::SendReply { room, .. } => {
+        Command::SendText { room, .. } => {
             Asks::Room(Act::Message, Outgoing::Message, *room, LookupFor::Room)
+        }
+        Command::SendReply { room, thread, .. } => {
+            let target = LookupFor::of(thread.as_ref());
+            Asks::Room(Act::Message, Outgoing::Message, *room, target)
         }
         Command::SendAttachment { room, thread, .. } => {
             Asks::Room(Act::Message, Outgoing::File, *room, LookupFor::of(thread.as_ref()))

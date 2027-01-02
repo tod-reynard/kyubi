@@ -809,7 +809,10 @@ async fn find(run: &mut Run, reply: StoredReply) -> Option<FoundReply> {
     let (done, answer) = oneshot::channel();
     run.account
         .command(Command::Drafts(DraftCommand::FindReply {
-            room: run.account.room,
+            place: DraftPlace {
+                room: run.account.room,
+                thread: None,
+            },
             reply,
             done,
         }));
@@ -832,6 +835,7 @@ async fn answer_as(run: &mut Run, row: RowKey, notify: bool) -> Result<(), SendE
             confirmed_for: None,
         },
         room,
+        thread: None,
         row,
         target: Target { acct, room },
         body: "answer".into(),

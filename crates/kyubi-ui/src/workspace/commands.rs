@@ -504,7 +504,8 @@ impl Workspace {
             ],
         );
         needs(
-            self.selected_row().is_some_and(|row| row.sender.is_some())
+            self.focused_message()
+                .is_some_and(|(_, row)| row.sender.is_some())
                 || self.offers_ticked(MessageAct::Remove)
                 || self.offers_ticked(MessageAct::Ban),
             &["timeline::RemoveSender", "timeline::BanSender"],
@@ -651,8 +652,8 @@ impl Workspace {
             &["timeline::ToggleDrawing"],
         );
         needs(
-            self.selected_row()
-                .is_some_and(|row| matches!(row.thread, Some(RowThread::Reply { .. }))),
+            self.focused_message()
+                .is_some_and(|(_, row)| matches!(row.thread, Some(RowThread::Reply { .. }))),
             &["timeline::SelectThreadRoot"],
         );
         needs(
@@ -674,7 +675,7 @@ impl Workspace {
         );
         needs(self.has_editable(), &["composer::EditLast"]);
         needs(
-            self.selected_row().is_some(),
+            self.focused_message().is_some(),
             &["timeline::Mark", "timeline::MarkNext", "timeline::MarkPrev"],
         );
         needs(self.messages_ticked(panel.raw()), &["timeline::ClearMarks"]);

@@ -801,12 +801,12 @@ impl Workspace {
         let Some(model) = self.accounts.get(question.account) else {
             return HashMap::new();
         };
-        let rows = question.rooms.iter().filter_map(|room| {
-            let rows = model.timelines.get(room)?;
-            Some(rows.iter().map(move |row| (room.0, row)))
+        let rows = question.rooms.iter().flat_map(|room| {
+            let own = model.timelines.get(room).into_iter();
+            let all = own.chain(self.threads.rows_in(question.account, *room));
+            all.flatten().map(move |row| (room.0, row))
         });
-        rows.flatten()
-            .filter_map(|(room, row)| Some(((room, row.key.0), decrypted_for(row)?)))
+        rows.filter_map(|(room, row)| Some(((room, row.key.0), decrypted_for(row)?)))
             .collect()
     }
 

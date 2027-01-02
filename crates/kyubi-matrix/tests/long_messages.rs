@@ -211,6 +211,7 @@ async fn reply_as(account: &mut Account, body: DraftText, notify: bool) -> Resul
         send_as: SendAs::new(acct),
         target: Target { acct, room },
         room,
+        thread: None,
         row: row(account, "hers"),
         body,
         notify,

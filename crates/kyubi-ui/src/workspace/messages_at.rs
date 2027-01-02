@@ -7,9 +7,10 @@
 //! that shows messages, an event panel too, which has no composer.
 
 use eyeball_im::Vector;
-use gpui::{Context, Entity};
+use gpui::{App, Context, Entity};
 use gpui_base::input::TextareaState;
 use kyubi_core::layout::PanelId;
+use kyubi_core::timeline_list::ListRow;
 use kyubi_matrix::account::drafts::DraftPlace;
 use kyubi_matrix::account::rows::{RoomKey, RowKey, TimelineRow};
 use kyubi_matrix::account::threads::ThreadKey;
@@ -77,14 +78,51 @@ impl Workspace {
         }
     }
 
+    /// The rows of `at` as the selection reads them, each with its key and
+    /// the kind the panel draws it by.
+    pub(super) fn listed_at(&self, at: MessagesAt, cx: &App) -> Vec<ListRow> {
+        match at.thread {
+            None => self.list_rows(at.account, at.room, cx),
+            Some(thread) => self.thread_list_rows(at.account, at.room, thread, cx),
+        }
+    }
+
+    /// The panels that show the messages of `room` or of one of its threads.
+    pub(super) fn message_panels(&self, account: usize, room: RoomKey) -> Vec<MessagesAt> {
+        let panels = self.layout.panels().into_iter();
+        panels
+            .filter_map(|panel| self.messages_at(panel))
+            .filter(|at| (at.account, at.room) == (account, room))
+            .collect()
+    }
+
     /// Row `key` of `at`, while it is loaded.
     pub(super) fn row_of(&self, at: MessagesAt, key: RowKey) -> Option<&TimelineRow> {
         self.rows_at(at)?.iter().find(|r| r.key == key)
     }
 
+    /// Row `key` of `room`, where any of its timelines has it loaded: its own
+    /// or that of a thread. No two rows of an account share a key.
+    pub(super) fn loaded_row(
+        &self,
+        (account, room): (usize, RoomKey),
+        key: RowKey,
+    ) -> Option<&TimelineRow> {
+        let own = self.accounts.get(account)?.timelines.get(&room);
+        own.into_iter()
+            .chain(self.threads.rows_in(account, room))
+            .flatten()
+            .find(|row| row.key == key)
+    }
+
+    /// The messages of the focused panel, a timeline or a thread panel.
+    pub(super) fn focused_messages(&self) -> Option<MessagesAt> {
+        self.messages_at(self.layout.focused_panel())
+    }
+
     /// The selected row of the focused panel, a timeline or a thread panel.
     pub(super) fn focused_message(&self) -> Option<(MessagesAt, &TimelineRow)> {
-        let at = self.messages_at(self.layout.focused_panel())?;
+        let at = self.focused_messages()?;
         Some((at, self.row_of(at, self.chosen_message(at)?)?))
     }
 
@@ -122,7 +160,10 @@ impl Workspace {
             None => {
                 let _listed = self.select_key(at.panel, key, AskedBy::Press, cx);
             }
-            Some(thread) => self.select_in_thread(at, thread, key, cx),
+            Some(thread) => {
+                self.select_in_thread(at, thread, key, cx);
+                self.message_chosen(at, &self.listed_at(at, cx));
+            }
         }
     }
 

@@ -497,7 +497,7 @@ impl Workspace {
     /// `timeline::ShowRowNotes`: says in the status line when the selected
     /// row was sent and its notes, as their tooltips do, and its readers.
     pub(super) fn show_row_notes(&mut self, cx: &mut Context<'_, Self>) {
-        let Some(row) = self.chosen_row(cx) else {
+        let Some((_, row)) = self.chosen_in_focus(cx) else {
             return;
         };
         let readers = self.readers_said(self.layout.focused_panel(), row.key, cx);

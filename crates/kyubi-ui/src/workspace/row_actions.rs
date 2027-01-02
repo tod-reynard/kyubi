@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! What a timeline panel does with its rows: the selection, reply, quote
+//! What a timeline or a thread panel does with its rows: the selection, reply, quote
 //! and react, and the confirmation before acting on a row the key pool
 //! decrypted with another account's keys (D46;
 //! [accounts-and-crypto.md](../../../../docs/accounts-and-crypto.md#acting-on-a-pooled-message)).
@@ -29,6 +29,7 @@ use kyubi_matrix::account::send_as::Target;
 use kyubi_matrix::storage::AcctId;
 
 use super::drafts::ReplyTo;
+use super::messages_at::MessagesAt;
 use super::page_turns::AskedBy;
 use super::send_as::{PendingSend, SendNumber};
 use super::several_messages::MessageAct;
@@ -49,10 +50,11 @@ pub(super) fn no_message(row: &TimelineRow) -> Option<&'static str> {
     }
 }
 
-/// A timeline panel's own state beside its composer.
+/// A timeline panel's own state beside its composer, and a thread panel's
+/// where the two do the same.
 #[derive(Default)]
 pub(super) struct TimelineUi {
-    /// The selected row.
+    /// The selected row of a timeline panel.
     pub(super) selected: Option<RowKey>,
     /// The row that was selected before `escape` in the composer or a jump
     /// to an end chose another, for `timeline::ReturnToRow` (D863).
@@ -362,8 +364,16 @@ impl Workspace {
 
     /// `timeline::SelectRow`: selects the focused timeline's row `row`, by
     /// its interned key, where the core finds a row of it the selection may
-    /// rest on (TL-4), as `j` and `k` move the selection.
+    /// rest on (TL-4), as `j` and `k` move the selection. In a thread panel
+    /// it is `thread::SelectRow`.
     pub(super) fn select_row(&mut self, row: u64, cx: &mut Context<'_, Self>) {
+        if self
+            .focused_messages()
+            .is_some_and(|at| at.thread.is_some())
+        {
+            self.select_thread_row(row, cx);
+            return;
+        }
         if self.focused_timeline().is_none() {
             self.status = Some("Refused: go to a room first".into());
             cx.notify();
@@ -382,22 +392,18 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Starts `act` on the focused timeline's selected row: at once on the
+    /// Starts `act` on the focused panel's selected message: at once on the
     /// account's own row, or after the confirmation on a pooled one.
     pub(super) fn row_action(&mut self, act: Act, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let Some((panel, account, room)) = self.focused_timeline() else {
-            return;
-        };
-        let Some(row) = self.chosen_row(cx) else {
-            return;
-        };
-        self.act_on((panel, account, room), act, &row, window, cx);
+        if let Some((at, row)) = self.chosen_in_focus(cx) {
+            self.act_on(at, act, &row, window, cx);
+        }
     }
 
-    /// Carries out `act` on `row` of the focused timeline, or asks first.
+    /// Carries out `act` on `row` of `at`, or asks first.
     pub(super) fn act_on(
         &mut self,
-        (panel, account, room): (u64, usize, RoomKey),
+        at: MessagesAt,
         act: Act,
         row: &TimelineRow,
         window: &mut Window,
@@ -407,8 +413,13 @@ impl Workspace {
         if matches!(
             act,
             Act::Reply | Act::Quote | Act::React(_) | Act::Pin | Act::Unpin
-        ) && self.refuse_read_only(self.layout.focused_panel(), cx)
+        ) && self.refuse_read_only(at.panel, cx)
         {
+            return;
+        }
+        if let (Act::React(key), Some(_)) = (&act, at.thread) {
+            // It waits for its questions as the thread's sends do.
+            self.react_in_thread(at, key.clone(), row, window, cx);
             return;
         }
         // Nobody wrote it to be answered.
@@ -420,34 +431,12 @@ impl Workspace {
             cx.notify();
             return;
         }
-        if self.asks_first(panel, &act, row) {
+        if self.asks_first(at.panel.raw(), &act, row) {
             self.data_revision += 1;
             cx.notify();
             return;
         }
-        self.carry_out(panel, account, room, act, row, false, window, cx);
-    }
-
-    /// The focused timeline's selected row.
-    pub(super) fn selected_row(&self) -> Option<&TimelineRow> {
-        let (panel, account, room) = self.focused_timeline()?;
-        let selected = self.timeline_ui.get(&panel)?.selected?;
-        self.accounts
-            .get(account)?
-            .timelines
-            .get(&room)?
-            .iter()
-            .find(|r| r.key == selected)
-    }
-
-    /// [`Self::selected_row`], or none, with the reason in the status line.
-    pub(super) fn chosen_row(&mut self, cx: &mut Context<'_, Self>) -> Option<TimelineRow> {
-        let row = self.selected_row().cloned();
-        if row.is_none() {
-            self.status = Some("Refused: select a message first".into());
-            cx.notify();
-        }
-        row
+        self.carry_out(at, act, row, false, window, cx);
     }
 
     /// `timeline::CopyText`: puts the selected message's text on the
@@ -457,9 +446,7 @@ impl Workspace {
         if self.act_on_ticked(MessageAct::Copy, window, cx) {
             return;
         }
-        // From a thread panel too, whose rows are the thread's.
-        let focused = self.focused_message().map(|(_, row)| row.clone());
-        let Some(row) = focused.or_else(|| self.chosen_row(cx)) else {
+        let Some((_, row)) = self.chosen_in_focus(cx) else {
             return;
         };
         let panel = self.layout.focused_panel().raw();
@@ -502,12 +489,12 @@ impl Workspace {
 
     /// Goes on with the action that waits for the user, as this account.
     pub(super) fn confirm_continue(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let Some((panel, account, room)) = self.focused_timeline() else {
+        let Some(at) = self.focused_messages() else {
             return;
         };
         let Some(pending) = self
             .timeline_ui
-            .get_mut(&panel)
+            .get_mut(&at.panel.raw())
             .and_then(|u| u.confirm.take())
         else {
             return;
@@ -517,7 +504,7 @@ impl Workspace {
         if matches!(pending.act, Act::Reply)
             && self
                 .drafts
-                .confirm_quote(account, super::send_as::whole(room), pending.row)
+                .confirm_quote(at.account, at.place(), pending.row)
         {
             self.focus_composer(window, cx);
             self.data_revision += 1;
@@ -525,50 +512,39 @@ impl Workspace {
             return;
         }
         if !pending.several.is_empty() {
-            self.carry_out_several(
-                (panel, account, room),
-                &pending.act,
-                &pending.several,
-                true,
-                window,
-                cx,
-            );
+            self.carry_out_several(at, &pending.act, &pending.several, true, window, cx);
             return;
         }
-        let row = self
-            .accounts
-            .get(account)
-            .and_then(|m| m.timelines.get(&room))
-            .and_then(|rows| rows.iter().find(|r| r.key == pending.row).cloned());
-        if let Some(row) = row {
-            self.carry_out(panel, account, room, pending.act, &row, true, window, cx);
+        if let Some(row) = self.row_of(at, pending.row).cloned() {
+            self.carry_out(at, pending.act, &row, true, window, cx);
         }
     }
 
-    /// Has `act` done to the messages `rows` of `place`, or asks first, once
+    /// Has `act` done to the messages `rows` of `at`, or asks first, once
     /// for them all, where the key pool decrypted any (D46, D56).
     pub(super) fn act_on_several(
         &mut self,
-        place: (u64, usize, RoomKey),
+        at: MessagesAt,
         act: &Act,
         rows: &[TimelineRow],
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
         if matches!(act, Act::React(_) | Act::Pin | Act::Unpin)
-            && self.refuse_read_only(self.layout.focused_panel(), cx)
+            && self.refuse_read_only(at.panel, cx)
         {
             return;
         }
+        let panel = at.panel.raw();
         let keys: Vec<RowKey> = rows.iter().map(|row| row.key).collect();
         for row in rows {
-            if self.asks_first(place.0, act, row) {
+            if self.asks_first(panel, act, row) {
                 let by = rows.iter().filter_map(|row| {
                     let (whose, by) = provenance(row);
                     needs_confirmation(act.core(), whose).then_some(by?.0)
                 });
                 let by: Vec<AcctId> = by.collect();
-                let ui = self.timeline_ui.entry(place.0).or_default();
+                let ui = self.timeline_ui.entry(panel).or_default();
                 if let Some(pending) = &mut ui.confirm {
                     pending.several = keys;
                     for acct in by {
@@ -582,14 +558,14 @@ impl Workspace {
                 return;
             }
         }
-        self.carry_out_several(place, act, &keys, false, window, cx);
+        self.carry_out_several(at, act, &keys, false, window, cx);
     }
 
     /// Carries out `act` on `rows`, which the user confirmed where one of
     /// them asks for it.
     fn carry_out_several(
         &mut self,
-        (panel, account, room): (u64, usize, RoomKey),
+        at: MessagesAt,
         act: &Act,
         rows: &[RowKey],
         confirmed: bool,
@@ -599,15 +575,17 @@ impl Workspace {
         match act {
             Act::Pin | Act::Unpin => {
                 let pin = *act == Act::Pin;
-                if let Err(e) = self.send_pin(pin, account, room, rows.to_vec(), confirmed, cx) {
+                if let Err(e) =
+                    self.send_pin(pin, at.account, at.room, rows.to_vec(), confirmed, cx)
+                {
                     self.status = Some(format!("Refused: {e}").into());
                 }
             }
             Act::React(key) => {
-                self.send_reactions((panel, account, room), key, rows, confirmed, window, cx);
+                self.send_reactions(at, key, rows, confirmed, window, cx);
             }
             Act::Report { .. } => {
-                self.open_several_report((panel, account, room), rows, confirmed, window, cx);
+                self.open_several_report(at, rows, confirmed, window, cx);
             }
             // Each is about one message.
             Act::Reply | Act::Quote | Act::OpenThread => {}
@@ -618,9 +596,8 @@ impl Workspace {
 
     /// Drops the action that waits for the user.
     pub(super) fn confirm_cancel(&mut self, cx: &mut Context<'_, Self>) {
-        if let Some((panel, ..)) = self.focused_timeline()
-            && let Some(ui) = self.timeline_ui.get_mut(&panel)
-        {
+        let panel = self.layout.focused_panel().raw();
+        if let Some(ui) = self.timeline_ui.get_mut(&panel) {
             ui.confirm = None;
         }
         self.data_revision += 1;
@@ -634,12 +611,12 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        let Some((panel, ..)) = self.focused_timeline() else {
+        let Some(at) = self.focused_messages() else {
             return;
         };
         let Some(pending) = self
             .timeline_ui
-            .get_mut(&panel)
+            .get_mut(&at.panel.raw())
             .and_then(|u| u.confirm.take())
         else {
             return;
@@ -680,21 +657,16 @@ impl Workspace {
     }
 
     /// Carries out `act` on `row` through the panel's account.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "the panel, its context and the action, each needed once"
-    )]
     fn carry_out(
         &mut self,
-        panel: u64,
-        account: usize,
-        room: RoomKey,
+        at: MessagesAt,
         act: Act,
         row: &TimelineRow,
         confirmed: bool,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
+        let (panel, account, room) = (at.panel.raw(), at.account, at.room);
         match act {
             Act::Reply => {
                 let Some(model) = self.accounts.get(account) else {
@@ -704,7 +676,7 @@ impl Workspace {
                     acct: model.acct,
                     room,
                 };
-                let new = self.new_reply_notifies(account, room);
+                let new = self.new_reply_notifies(at);
                 let reply_to = &mut self.timeline_ui.entry(panel).or_default().reply_to;
                 // The bell stays as it was turned where the message is the
                 // same: the confirmation may come after that.
@@ -730,7 +702,7 @@ impl Workspace {
                     q.push('\n');
                     q
                 });
-                if let Some(composer) = self.composers.get(&panel).cloned() {
+                if let Some(composer) = self.composer_at(at) {
                     let draft = self.draft_in(&composer, account, cx);
                     let draft = super::draft_text::behind(&format!("{quoted}\n"), draft);
                     self.put_draft(&composer, account, &draft, window, cx);
@@ -770,14 +742,10 @@ impl Workspace {
                 self.open_report_dialog(subject, panel, account, room, confirmed, window, cx);
             }
             Act::OpenThread => {
-                let from = self.layout.panels().into_iter().find(|p| p.raw() == panel);
-                if let Some(from) = from
-                    && self
-                        .resolve_and_open_thread(
-                            from, account, room, row.key, confirmed, window, cx,
-                        )
-                        .is_err()
-                {
+                let opened = self.resolve_and_open_thread(
+                    at.panel, account, room, row.key, confirmed, window, cx,
+                );
+                if opened.is_err() {
                     self.status = Some("Refused: the account is not connected".into());
                 }
             }

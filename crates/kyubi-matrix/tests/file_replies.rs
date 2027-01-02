@@ -8,7 +8,7 @@
 //! synthetic.
 
 use kyubi_core::attachment::NameMode;
-use kyubi_matrix::account::actor::{AccountHandle as _, Command, SendError};
+use kyubi_matrix::account::actor::{AccountHandle as _, Command, SendError, ToThread};
 use kyubi_matrix::account::attachments::{Attachment, AttachmentSend};
 use kyubi_matrix::account::rows::RowKey;
 use kyubi_matrix::account::send_as::{SendAs, Target};
@@ -92,7 +92,10 @@ pub(crate) async fn send(
             acct: account.handle.acct(),
             room: account.room,
         },
-        thread,
+        thread: thread.map(|thread| ToThread {
+            thread,
+            confirmed: false,
+        }),
         answers,
         send: file.clone(),
         notify,

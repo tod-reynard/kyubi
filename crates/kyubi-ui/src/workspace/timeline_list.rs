@@ -1069,7 +1069,7 @@ impl Workspace {
         self.jump_ends(before, list, at.newest, cx);
     }
 
-    /// Moves the focused timeline's selection by `step`, where the core
+    /// Moves the selection of the focused room or thread by `step`, where the core
     /// says (TL-4 to TL-7, TL-15 to TL-18), with the rows on screen of the
     /// list's latest layout. `j`, `k` and the paging keys pressed while the
     /// rows have changed since that layout wait for the next one (§36,
@@ -1077,6 +1077,10 @@ impl Workspace {
     pub(super) fn move_row(&mut self, step: impl Into<RowMove>, cx: &mut Context<'_, Self>) {
         let step = step.into();
         let panel = self.layout.focused_panel();
+        if let PanelKind::Thread(..) = self.panel_kind(panel) {
+            self.move_thread_row(panel, step, cx);
+            return;
+        }
         let PanelKind::Timeline(account, room) = self.panel_kind(panel) else {
             return;
         };
@@ -1120,7 +1124,9 @@ impl Workspace {
         if step.is_a_jump() {
             self.keep_earlier(panel, before);
         }
-        self.message_chosen(panel, &rows);
+        if let Some(at) = self.messages_in(panel) {
+            self.message_chosen(at, &rows);
+        }
         let ask = self.step_paging(panel, account, room, &rows, to.map(|s| s.place));
         self.readers.point_out(panel, false);
         self.reader_acted(panel, cx);
@@ -1171,9 +1177,8 @@ impl Workspace {
         cx: &mut Context<'_, Self>,
     ) -> bool {
         let shown = self.show_key(panel, key, by, cx);
-        if shown && let PanelKind::Timeline(account, room) = self.panel_kind(panel) {
-            let rows = self.list_rows(account, room, cx);
-            self.message_chosen(panel.raw(), &rows);
+        if shown && let Some(at) = self.messages_at(panel) {
+            self.message_chosen(at, &self.listed_at(at, cx));
         }
         shown
     }

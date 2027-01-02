@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The report dialog of a timeline panel or the navigator
+//! The report dialog of a timeline or a thread panel, or the navigator
 //! ([features-and-mscs.md, Reporting](../../../../docs/features-and-mscs.md#reporting);
 //! [ui-and-keyboard.md](../../../../docs/ui-and-keyboard.md#timelineevent)).
 //!
@@ -36,6 +36,7 @@ use kyubi_matrix::account::rows::{RoomKey, RowKey};
 
 use super::Workspace;
 use super::message_tasks::{Begun, OnMessages};
+use super::messages_at::MessagesAt;
 use super::questions::Answer;
 use super::row_actions::Act;
 use super::status::StatusLine;
@@ -85,6 +86,11 @@ impl ReportsUi {
         self.dialogs.contains_key(&panel)
     }
 
+    /// Drops the dialog of panel `panel`.
+    pub(super) fn close(&mut self, panel: u64) {
+        self.dialogs.remove(&panel);
+    }
+
     /// Moves the dialogs that report a row of (`account`, `room`), or its
     /// sender, to the row that now stands for its event, where `carried`
     /// names one (by the old key, the new): a timeline built again gives
@@ -132,19 +138,17 @@ fn outcome_text(outcome: Result<Result<(), ReportError>, impl Sized>) -> String 
 }
 
 impl Workspace {
-    /// Opens the report dialog in `panel`, a timeline of `room` through
-    /// account `account`, for what `request` names, and focuses its
-    /// reason field.
+    /// Opens the report dialog in the panel of `at` for what `request` names,
+    /// and focuses its reason field.
     pub(super) fn open_report(
         &mut self,
         request: HostRequest,
-        panel: u64,
-        account: usize,
-        room: RoomKey,
+        at: MessagesAt,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Result<(), HostError> {
-        let selected = self.timeline_ui.get(&panel).and_then(|u| u.selected);
+        let (panel, account, room) = (at.panel.raw(), at.account, at.room);
+        let selected = self.chosen_message(at);
         let (subject, sender) = match request {
             HostRequest::ReportRoom => (Subject::Room, false),
             HostRequest::ReportSelectedEvent => (
@@ -160,15 +164,9 @@ impl Workspace {
         // A report by a row the key pool decrypted asks first (D56): the
         // core decides, and the panel's confirmation carries the report as
         // it carries a reply. The dialog opens once the user goes on.
-        let row = selected.filter(|_| subject != Subject::Room).and_then(|s| {
-            self.accounts
-                .get(account)?
-                .timelines
-                .get(&room)?
-                .iter()
-                .find(|r| r.key == s)
-                .cloned()
-        });
+        let row = selected
+            .filter(|_| subject != Subject::Room)
+            .and_then(|key| self.row_of(at, key).cloned());
         if let Some(row) = row
             && self.asks_first(panel, &Act::Report { sender }, &row)
         {
@@ -224,11 +222,11 @@ impl Workspace {
         window.focus(&handle, cx);
     }
 
-    /// Opens the report dialog in timeline panel `panel` for the messages
+    /// Opens the report dialog in the panel of `at` for the messages
     /// `rows`, which one reason is given for.
     pub(super) fn open_several_report(
         &mut self,
-        (panel, account, room): (u64, usize, RoomKey),
+        at: MessagesAt,
         rows: &[RowKey],
         confirmed: bool,
         window: &mut Window,
@@ -238,6 +236,7 @@ impl Workspace {
             return;
         };
         let subject = Subject::Event(*first);
+        let (panel, account, room) = (at.panel.raw(), at.account, at.room);
         self.open_report_dialog(subject, panel, account, room, confirmed, window, cx);
         if let Some(dialog) = self.reports.dialogs.get_mut(&panel) {
             dialog.several = rows.to_vec();
@@ -256,6 +255,7 @@ impl Workspace {
             Some(super::PanelKind::View(crate::views::ViewKind::Navigator)) => "navigator",
             Some(super::PanelKind::Members(..)) => super::members::MEMBERS_VIEW,
             Some(super::PanelKind::Person(..)) => super::person::PERSON_VIEW,
+            Some(super::PanelKind::Thread(..)) => super::threads::THREAD_VIEW,
             _ => "timeline",
         }
     }

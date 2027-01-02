@@ -2937,7 +2937,33 @@ impl Workspace {
         self.list_keys == Some(panel) || self.reacting_in(panel)
     }
 
-    /// Whether timeline panel `panel` draws a dialog over its messages.
+    /// The question [`Self::row_confirming`] tells of, for the snapshot.
+    fn row_confirm_snap(&self, panel: u64, model: &AccountModel) -> Option<ConfirmSnap> {
+        let asked = self.timeline_ui.get(&panel)?.confirm.as_ref()?;
+        let (by, by_label) = self.decrypter(Reader::Tree, asked.by);
+        Some(ConfirmSnap {
+            action: asked.act.name(),
+            row: asked.row.0,
+            by,
+            text: row_actions::confirm_text(
+                &asked.act,
+                asked.several.len(),
+                &model.label,
+                &by_label,
+            ),
+        })
+    }
+
+    /// Whether panel `panel` asks before it acts on a message that another
+    /// account's keys decrypted (KS-24).
+    fn row_confirming(&self, panel: u64) -> bool {
+        self.timeline_ui
+            .get(&panel)
+            .is_some_and(|ui| ui.confirm.is_some())
+    }
+
+    /// Whether panel `panel`, a room's or a thread's, draws a dialog over its
+    /// messages.
     fn dialog_open(&self, panel: u64) -> bool {
         self.review_dialogs.dialogs.contains_key(&panel)
             || self.poll_dialogs.is_open(panel)
@@ -3522,20 +3548,7 @@ impl Workspace {
                     command: self.command_snap(panel, cx).map(Box::new),
                     rooms: self.rooms_snap(panel.raw(), cx).map(Box::new),
                     emoji_picker: self.emoji_picker_snap(panel.raw(), cx).map(Box::new),
-                    confirm: ui.and_then(|u| u.confirm.as_ref()).map(|c| {
-                        let (by, by_label) = self.decrypter(Reader::Tree, c.by);
-                        ConfirmSnap {
-                            action: c.act.name(),
-                            row: c.row.0,
-                            by,
-                            text: row_actions::confirm_text(
-                                &c.act,
-                                c.several.len(),
-                                &model.label,
-                                &by_label,
-                            ),
-                        }
-                    }),
+                    confirm: self.row_confirm_snap(panel.raw(), model),
                     send_as: ui
                         .and_then(|u| u.send_confirm.as_ref())
                         .filter(|_| self.long_ask(panel.raw()).is_none())
@@ -3913,13 +3926,11 @@ impl Workspace {
                 PanelKind::Thread(..) if self.edits.is_asking(panel.raw()) => {
                     "ThreadPanel deleting"
                 }
-                PanelKind::Timeline(..)
-                    if self
-                        .timeline_ui
-                        .get(&panel.raw())
-                        .is_some_and(|u| u.confirm.is_some()) =>
-                {
+                PanelKind::Timeline(..) if self.row_confirming(panel.raw()) => {
                     "Timeline confirming"
+                }
+                PanelKind::Thread(..) if self.row_confirming(panel.raw()) => {
+                    "ThreadPanel confirming"
                 }
                 PanelKind::Timeline(..) if self.long_ask(panel.raw()).is_some() => {
                     "Timeline send_confirming long_asking"
@@ -3980,12 +3991,11 @@ impl Workspace {
                     ],
                     panel.raw(),
                 ),
-                PanelKind::Thread(..) if self.buttons.forms.contains_key(&panel.raw()) => {
-                    "ThreadPanel dialog_open"
-                }
+                PanelKind::Thread(..) if self.dialog_open(panel.raw()) => "ThreadPanel dialog_open",
                 PanelKind::Thread(..) if self.card_open(panel.raw()) => {
                     "ThreadPanel reactions_open"
                 }
+                PanelKind::Thread(..) if self.messages_ticked(panel.raw()) => "ThreadPanel ticked",
                 PanelKind::Thread(..) => "ThreadPanel",
                 PanelKind::ThreadList(..) => "Navigation ThreadList",
                 PanelKind::Event(..) if self.link_asking(panel.raw()) => self.link_context(

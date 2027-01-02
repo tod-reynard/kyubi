@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 94;
+pub const PROTOCOL_VERSION: u32 = 95;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -1187,6 +1187,21 @@ pub enum PanelModel {
         draft_chars: usize,
         /// `msg:<k>`: the selected row.
         selected: Option<String>,
+        /// `msg:<k>`: the message of the thread that the next one replies to
+        /// (protocol 95).
+        #[serde(default)]
+        reply_to: Option<String>,
+        /// What the bell on the reply says, while one is shown: `notifies`
+        /// or `silent` (protocol 95).
+        #[serde(default)]
+        reply_bell: Option<String>,
+        /// The report dialog, while it is open (protocol 95).
+        #[serde(default)]
+        report: Option<ReportSnapshot>,
+        /// The confirmation before acting on a row decrypted with another
+        /// account's keys, while it waits (D46, protocol 95).
+        #[serde(default)]
+        confirm: Option<ConfirmSnapshot>,
         /// `unavailable`, `unknown`, `unsubscribed` or `subscribed`.
         subscription: String,
         /// Whether subscribing is offered here (TH-11).

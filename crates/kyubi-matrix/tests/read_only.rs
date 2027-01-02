@@ -14,7 +14,7 @@ use std::collections::HashMap;
 use kyubi_core::attachment::NameMode;
 use kyubi_core::layout::AcctRef;
 use kyubi_core::room_list::space_edit_permit;
-use kyubi_matrix::account::actor::{Command, SendError, StickerSend};
+use kyubi_matrix::account::actor::{Command, SendError, StickerSend, ToThread};
 use kyubi_matrix::account::attachments::AttachmentSend;
 use kyubi_matrix::account::bots::BotCommandSend;
 use kyubi_matrix::account::broadcast::{BroadcastCommand, BroadcastSend};
@@ -224,7 +224,10 @@ fn sticker(
         send_as: SendAs::new(r.acct),
         room,
         target: Target { acct: r.acct, room },
-        thread,
+        thread: thread.map(|thread| ToThread {
+            thread,
+            confirmed: true,
+        }),
         answers: None,
         image: Box::new(PackImage {
             uri: "mxc://hs.test/nap".into(),
@@ -309,6 +312,7 @@ async fn writes_in(r: &Rooms, gate: &ReadOnly, room: RoomKey) -> Vec<(&'static s
             put!(r, gate, |done| Command::SendReply {
                 send_as,
                 room,
+                thread: None,
                 row,
                 target,
                 body: body(),

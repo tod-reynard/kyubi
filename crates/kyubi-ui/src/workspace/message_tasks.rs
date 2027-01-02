@@ -31,13 +31,14 @@ use tokio::sync::{mpsc, oneshot};
 
 use super::command_line::sentence;
 use super::media::file_of;
+use super::messages_at::MessagesAt;
 use super::row_actions::Act;
 use super::send_as::PendingSend;
 use super::several_messages::messages;
 use super::staged::InPlace as _;
 use super::status::StatusLine;
 use super::tasks::{About, Task, What, failed_item, with_ways};
-use super::{PanelId, PanelKind, Workspace, labels};
+use super::{Workspace, labels};
 
 /// A reaction to several messages that is on its way or waits for an answer.
 #[derive(Clone, Debug)]
@@ -223,12 +224,12 @@ impl Workspace {
         !rows.is_empty() && !adds
     }
 
-    /// Reacts with `key` to the messages `rows` of `place` that lack it, or
+    /// Reacts with `key` to the messages `rows` of `at` that lack it, or
     /// takes it back from all where none does. Asks first where the key pool
     /// decrypted one of them.
     pub(super) fn react_to_several(
         &mut self,
-        place: (u64, usize, RoomKey),
+        at: MessagesAt,
         key: String,
         rows: &[TimelineRow],
         window: &mut Window,
@@ -238,20 +239,21 @@ impl Workspace {
         if rows.is_empty() {
             return self.refuse("Refused: none of the selected messages has been sent", cx);
         }
-        self.act_on_several(place, &Act::React(key), &rows, window, cx);
+        self.act_on_several(at, &Act::React(key), &rows, window, cx);
     }
 
-    /// Sends the reaction `key` for `rows` of `place`, or takes it back, once
+    /// Sends the reaction `key` for `rows` of `at`, or takes it back, once
     /// no question is left but that of the account.
     pub(super) fn send_reactions(
         &mut self,
-        (panel, account, room): (u64, usize, RoomKey),
+        at: MessagesAt,
         key: &str,
         rows: &[RowKey],
         pooled: bool,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
+        let (account, room) = (at.account, at.room);
         let rows = self.rows_named((account, room), rows);
         // The user may have reacted by hand while a question was open.
         let (rows, adds) = Self::reaction_to(key, &rows);
@@ -265,20 +267,22 @@ impl Workspace {
         let all = ReactAll { rows, adds };
         let pending = all.send(key.to_owned(), pooled, Target { acct, room });
         if let Some(pending) = pending {
-            self.dispatch_send(panel, account, room, pending, false, window, cx);
+            self.dispatch_send(at.panel.raw(), account, room, pending, false, window, cx);
         }
     }
 
-    /// The loaded messages of `room` that `keys` name, in the room's order.
+    /// The loaded messages of `room` or of its threads that `keys` name, in
+    /// the room's order.
     pub(super) fn rows_named(
         &self,
         (account, room): (usize, RoomKey),
         keys: &[RowKey],
     ) -> Vec<TimelineRow> {
         let model = self.accounts.get(account);
-        let rows = model.and_then(|model| model.timelines.get(&room));
-        let rows = rows.into_iter().flatten();
-        rows.filter(|row| keys.contains(&row.key))
+        let own = model.and_then(|model| model.timelines.get(&room));
+        let all = own.into_iter().chain(self.threads.rows_in(account, room));
+        all.flatten()
+            .filter(|row| keys.contains(&row.key))
             .cloned()
             .collect()
     }
@@ -550,15 +554,14 @@ impl Workspace {
         if self.rows_named((account, room), &rows).is_empty() {
             return self.refuse("Refused: open the room these messages are in first", cx);
         }
-        // A room that asks which account sends asks in its panel.
-        let shows = |panel: &PanelId| match self.panel_kind(*panel) {
-            PanelKind::Timeline(of, shown) => (of, shown) == (account, room),
-            _ => false,
-        };
-        let panel = self.layout.panels().into_iter().find(shows);
+        // A room that asks which account sends asks in the panel that shows
+        // them.
+        let panels = self.message_panels(account, room);
+        let shows = |at: &&MessagesAt| rows.iter().any(|row| self.row_of(**at, *row).is_some());
+        let panel = panels.iter().find(shows).map(|at| at.panel.raw());
         let begun = Begun {
             pooled,
-            sent_from: panel.map(|panel| (panel.raw(), false)),
+            sent_from: panel.map(|panel| (panel, false)),
             again: self.set_task_aside(id, cx),
         };
         self.begin_on_listed((account, room), act, left, begun, window, cx);

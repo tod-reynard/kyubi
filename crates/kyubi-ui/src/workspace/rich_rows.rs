@@ -3527,36 +3527,6 @@ impl Workspace {
         }
     }
 
-    /// The timeline panel `raw` names, or the focused panel, with its
-    /// account and room.
-    pub(super) fn find_panel(
-        &self,
-        raw: Option<u64>,
-    ) -> Result<(u64, usize, RoomKey), &'static str> {
-        let panel = match raw {
-            Some(raw) => self
-                .layout
-                .panels()
-                .into_iter()
-                .find(|p| p.raw() == raw)
-                .ok_or("Refused: no such panel")?,
-            None => self.layout.focused_panel(),
-        };
-        let PanelKind::Timeline(account, room) = self.panel_kind(panel) else {
-            return Err("Refused: go to a room first");
-        };
-        Ok((panel.raw(), account, room))
-    }
-
-    /// The row `row` names in timeline panel `panel`, or its selected row.
-    pub(super) fn find_row(&self, panel: u64, row: Option<u64>) -> Result<RowKey, &'static str> {
-        match row {
-            Some(row) => Some(RowKey(row)),
-            None => self.timeline_ui.get(&panel).and_then(|ui| ui.selected),
-        }
-        .ok_or("Refused: select a message first")
-    }
-
     /// What the rich text of the message `found` names is made from, if it
     /// has any.
     fn row_rich(&self, found: PanelRow) -> Option<RichSource> {

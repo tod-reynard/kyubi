@@ -83,8 +83,8 @@ const ANYWHERE: &str = "";
 const IN_TIMELINE: &str = "Timeline";
 /// A room's timeline, also while one writes in it.
 const IN_ROOM: &str = "Timeline || (Timeline > Composer > Input)";
-/// The panels whose messages take a reaction (D614).
-const REACTABLE: &str = "Timeline || ThreadPanel";
+/// The panels whose messages one acts on: a room's and a thread's (D1436).
+const IN_TALK: &str = "Timeline || ThreadPanel";
 /// Every panel that shows messages.
 const IN_MESSAGES: &str = "Timeline || ThreadPanel || EventPanel";
 const IN_MEMBERS: &str = "Members";
@@ -143,8 +143,9 @@ const fn found_by(
     }
 }
 
-/// An action on the focused timeline's selected message.
-const fn on_message(name: &'static str, title: &'static str) -> Row {
+/// An action on the selected message of a room's own timeline, which a
+/// thread has nothing for.
+const fn on_room_message(name: &'static str, title: &'static str) -> Row {
     Row {
         name,
         group: MESSAGE,
@@ -153,12 +154,12 @@ const fn on_message(name: &'static str, title: &'static str) -> Row {
     }
 }
 
-/// An action on the selected message of a timeline or a thread panel.
-const fn on_reactable(name: &'static str, title: &'static str) -> Row {
+/// An action on the selected message of a room or a thread (D1436).
+const fn on_message(name: &'static str, title: &'static str) -> Row {
     Row {
         name,
         group: MESSAGE,
-        when: REACTABLE,
+        when: IN_TALK,
         entry: Entry::OnMessage((title, "")),
     }
 }
@@ -940,13 +941,13 @@ pub(crate) const ROWS: &[Row] = &[
     // The room a timeline shows, and its selected message.
     one(
         ROOM,
-        "Timeline && !Input",
+        "(Timeline || ThreadPanel) && !Input",
         "timeline::FocusComposer",
         "Write a message",
     ),
     found_by(
         ROOM,
-        "Timeline || Composer",
+        "Timeline || ThreadPanel || Composer",
         "composer::Attach",
         "Attach a file",
         "upload send image",
@@ -1032,7 +1033,7 @@ pub(crate) const ROWS: &[Row] = &[
         "broadcast dismiss failed",
     ),
     on_message("timeline::Reply", "Reply to the selected message"),
-    on_reactable("timeline::PickReaction", "React to the selected message"),
+    on_message("timeline::PickReaction", "React to the selected message"),
     found_by(
         MESSAGE,
         "Timeline || ThreadPanel",
@@ -1040,14 +1041,14 @@ pub(crate) const ROWS: &[Row] = &[
         "Mention the selected message's sender",
         "ping @",
     ),
-    each(MESSAGE, REACTABLE, "timeline::QuickReact", quick_reactions),
+    each(MESSAGE, IN_TALK, "timeline::QuickReact", quick_reactions),
     each(
         MESSAGE,
-        REACTABLE,
+        IN_TALK,
         "timeline::ToggleNthReaction",
         toggle_reactions,
     ),
-    each(MESSAGE, REACTABLE, "timeline::PressButton", press_buttons),
+    each(MESSAGE, IN_TALK, "timeline::PressButton", press_buttons),
     on_message("timeline::Quote", "Quote the selected message"),
     one(
         MESSAGE,
@@ -1090,31 +1091,31 @@ pub(crate) const ROWS: &[Row] = &[
     ),
     one(
         MESSAGE,
-        "Timeline",
+        IN_TALK,
         "timeline::Mark",
         "Select the message the keys are on, or unselect it",
     ),
     one(
         MESSAGE,
-        "Timeline",
+        IN_TALK,
         "timeline::MarkNext",
         "Select this message and the next one too",
     ),
     one(
         MESSAGE,
-        "Timeline",
+        IN_TALK,
         "timeline::MarkPrev",
         "Select this message and the previous one too",
     ),
     one(
         MESSAGE,
-        "Timeline",
+        IN_TALK,
         "timeline::MarkAll",
         "Select every message loaded",
     ),
     one(
         MESSAGE,
-        "Timeline",
+        IN_TALK,
         "timeline::ClearMarks",
         "Clear the selection of messages",
     ),
@@ -1274,7 +1275,7 @@ pub(crate) const ROWS: &[Row] = &[
         "timeline::ToggleDrawing",
         "Show the code of the selected message's drawings, or the drawings",
     ),
-    on_message(
+    on_room_message(
         "timeline::SelectThreadRoot",
         "Go to the start of the selected message's thread",
     ),
@@ -1288,19 +1289,19 @@ pub(crate) const ROWS: &[Row] = &[
         "timeline::ShowRowNotes",
         "Say when the selected message was sent and what its icons mean",
     ),
-    on_reactable(
+    on_message(
         "timeline::ShowReactions",
         "Show who reacted to the selected message",
     ),
-    on_reactable(
+    on_message(
         "timeline::ShowEmoji",
         "Show the selected message's emoji large, with their names",
     ),
-    on_reactable(
+    on_message(
         "timeline::ShowLinks",
         "Show what the selected message's links name",
     ),
-    on_message(
+    on_room_message(
         "timeline::ShowReaders",
         "Show who has read the selected message",
     ),
@@ -1332,19 +1333,19 @@ pub(crate) const ROWS: &[Row] = &[
     ),
     one(
         MESSAGE,
-        "Timeline || EventSource",
+        "Timeline || ThreadPanel || EventSource",
         "timeline::CopySource",
         "Copy the shown source",
     ),
     one(
         ROOM,
-        IN_ROOM,
+        "Timeline || ThreadPanel || ((Timeline || ThreadPanel) > Composer > Input)",
         "timeline::SelectNewestRow",
         "Go to the newest message",
     ),
     one(
         ROOM,
-        IN_TIMELINE,
+        IN_TALK,
         "timeline::SelectOldestRow",
         "Go to the oldest loaded message",
     ),
@@ -1602,19 +1603,19 @@ pub(crate) const ROWS: &[Row] = &[
     each(ROOM, ANYWHERE, "navigator::RevealFocused", reveal_room),
     one(
         MESSAGE,
-        "Timeline && confirming",
+        "(Timeline || ThreadPanel) && confirming",
         "pooled_row::OpenInDecrypter",
         "Open the room as the account that decrypted the message",
     ),
     one(
         MESSAGE,
-        IN_TIMELINE,
+        IN_TALK,
         "timeline::RemoveSender",
         "Remove the message's sender from the room",
     ),
     one(
         MESSAGE,
-        IN_TIMELINE,
+        IN_TALK,
         "timeline::BanSender",
         "Ban the message's sender from the room",
     ),
@@ -1919,7 +1920,7 @@ pub(crate) const ROWS: &[Row] = &[
     one(MEMBERS, IN_PERSON, "person::Verify", "Verify this person"),
     found_by(
         MEMBERS,
-        "Timeline || Members || Person",
+        "Timeline || ThreadPanel || Members || Person",
         "share_history::Open",
         "Share the room's older messages with this person",
         "sharehistory history keys past",

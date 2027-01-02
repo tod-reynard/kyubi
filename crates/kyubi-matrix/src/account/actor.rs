@@ -143,7 +143,7 @@ use super::read_only::{self, ReadOnly};
 use super::readers::{MemberChanges, ReadBy, next_members, person_in};
 use super::receipts::{ReceiptCommand, Receipts, Receiving};
 use super::removal::KeyLossFacts;
-use super::reporting::{self, ReportCommand};
+use super::reporting::{self, ReportCommand, Subject};
 use super::requests::{self, Answered, Requests, RoomRequests};
 use super::resend_state::Invited;
 use super::room_info::{RoomInfoCommand, RoomInfoEvent, RoomInfos};
@@ -320,8 +320,8 @@ pub enum Command {
         /// answers.
         target: Target,
         /// The thread it goes to.
-        thread: Option<ThreadKey>,
-        /// The row of the room's timeline it answers; nothing in a thread.
+        thread: Option<ToThread>,
+        /// The row it answers, of the room's timeline or of the thread's.
         answers: Option<RowKey>,
         /// What the user chose in the review panel.
         send: AttachmentSend,
@@ -607,13 +607,17 @@ pub enum Command {
     },
     /// Reply to a row with a text message, through the room's
     /// timeline (`Timeline::send_reply`), under the send-as check. A row
-    /// shown from the key pool is refused unless `confirmed`: the core's
-    /// `needs_confirmation` (KS-24).
+    /// shown from the key pool is refused unless `confirmed`, and so is a
+    /// reply in a thread whose root is, unless `thread` says that this was
+    /// confirmed: the core's `needs_confirmation` (KS-24).
     SendReply {
         /// The composer's account, and the user's confirmation.
         send_as: SendAs,
-        /// The room; its timeline must be open.
+        /// The room; its timeline must be open, or the thread's.
         room: RoomKey,
+        /// The thread, for a row of a thread's timeline: the reply stands in
+        /// the thread and answers that message of it (D1437).
+        thread: Option<ToThread>,
         /// The row replied to.
         row: RowKey,
         /// The context of the panel the row was selected in.
@@ -1294,8 +1298,8 @@ pub struct StickerSend {
     /// The context of the panel it is sent from.
     pub target: Target,
     /// The thread it goes to.
-    pub thread: Option<ThreadKey>,
-    /// The row of the room's timeline it answers; nothing in a thread.
+    pub thread: Option<ToThread>,
+    /// The row it answers, of the room's timeline or of the thread's.
     pub answers: Option<RowKey>,
     /// The picture.
     pub image: Box<PackImage>,
@@ -1710,6 +1714,9 @@ pub enum SendError {
     /// needs the user's confirmation, which the command did not carry.
     #[error("acting on a row decrypted with another account's keys needs confirmation")]
     NeedsConfirmation,
+    /// The same of the root of the thread that the message goes to.
+    #[error("answering a thread decrypted with another account's keys needs confirmation")]
+    RootNeedsConfirmation,
     /// The row is not in the open timeline, or is not an event.
     #[error("the row is not in the timeline")]
     NoSuchRow,
@@ -3677,7 +3684,7 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
             }
             Command::Paginate { room, done } => actor.paginate(room, done),
             Command::FetchSentEvent { room, row, done } => {
-                actor.fetch_sent_event(room, row, done);
+                actor.fetch_sent_event(room, row, done).await;
             }
             Command::LookForKey {
                 room,
@@ -3765,16 +3772,17 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
             } => {
                 let _busy = actor.busy.raise();
                 let result = match (thread, answers) {
-                    (Some(thread), _) => {
+                    (Some(thread), None) => {
                         let file = InThread::File(send);
                         actor
-                            .send_in_thread(send_as, room, thread, target, file, confirmed)
+                            .send_in_thread(send_as, room, thread, target, file)
                             .await
                     }
-                    (None, Some(row)) => {
+                    (thread, Some(row)) => {
                         let action = RowAction::File { send, notify };
+                        let (place, confirmed) = answering(room, thread, row, confirmed);
                         actor
-                            .check_and_act(send_as, in_room(room, row), target, action, confirmed)
+                            .check_and_act(send_as, place, target, action, confirmed)
                             .await
                     }
                     (None, None) => actor.attachment(send_as, room, target, &send).await,
@@ -3796,16 +3804,17 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 } = send;
                 let sticker = Box::new(image.as_sticker());
                 let result = match (thread, answers) {
-                    (Some(thread), _) => {
+                    (Some(thread), None) => {
                         let sticker = InThread::Sticker(sticker);
                         actor
-                            .send_in_thread(send_as, room, thread, target, sticker, confirmed)
+                            .send_in_thread(send_as, room, thread, target, sticker)
                             .await
                     }
-                    (None, Some(row)) => {
+                    (thread, Some(row)) => {
                         let action = RowAction::Sticker { sticker, notify };
+                        let (place, confirmed) = answering(room, thread, row, confirmed);
                         actor
-                            .check_and_act(send_as, in_room(room, row), target, action, confirmed)
+                            .check_and_act(send_as, place, target, action, confirmed)
                             .await
                     }
                     (None, None) => actor.sticker(send_as, room, target, sticker).await,
@@ -3980,6 +3989,7 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
             Command::SendReply {
                 send_as,
                 room,
+                thread,
                 row,
                 target,
                 body,
@@ -3989,8 +3999,9 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
             } => {
                 let _busy = actor.busy.raise();
                 let action = RowAction::Reply { body, notify };
+                let (place, confirmed) = answering(room, thread, row, confirmed);
                 let result = actor
-                    .check_and_act(send_as, in_room(room, row), target, action, confirmed)
+                    .check_and_act(send_as, place, target, action, confirmed)
                     .await;
                 let _answered = done.send(sent_logged(result));
             }
@@ -4008,6 +4019,11 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 let (sent, added) = oneshot::channel();
                 let action = RowAction::React(Press { key, sent });
                 let place = edits::Place { room, thread, row };
+                // It writes nothing that answers the thread.
+                let confirmed = Confirmed {
+                    row: confirmed,
+                    root: false,
+                };
                 let result = actor
                     .check_and_act(send_as, place, target, action, confirmed)
                     .await;
@@ -4342,15 +4358,21 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
             }
             Command::Pins(command) => {
                 let busy = actor.busy.raise();
+                let in_thread = match command.row() {
+                    Some((room, row)) => actor.threads.timeline_with(room, row).await,
+                    None => None,
+                };
                 let timelines = &actor.timelines;
                 actor
                     .pins
                     .command_in(
                         command,
                         |room| {
-                            timelines
-                                .get(&room)
-                                .map(|open| (Arc::clone(&open.timeline), open.generation))
+                            in_thread.clone().or_else(|| {
+                                timelines
+                                    .get(&room)
+                                    .map(|open| (Arc::clone(&open.timeline), open.generation))
+                            })
                         },
                         actor.seat.as_ref(),
                         busy,
@@ -4520,16 +4542,17 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
             }
             Command::Report(command) => {
                 let _busy = actor.busy.raise();
-                let timelines = &actor.timelines;
+                let shown = match command.subject {
+                    Subject::Event(row) | Subject::Sender(row) => {
+                        actor.timeline_with(command.room, row).await
+                    }
+                    Subject::Room | Subject::Member(_) => None,
+                };
                 let unsupported = reporting::send_in(
                     &actor.client,
                     &actor.keys,
                     command,
-                    |room| {
-                        timelines
-                            .get(&room)
-                            .map(|open| (Arc::clone(&open.timeline), open.generation))
-                    },
+                    |_room| shown.clone(),
                     actor.seat.as_ref(),
                 )
                 .await;
@@ -4566,7 +4589,7 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 actor.join_listed(href, reason, stop, done);
             }
             Command::Links(LinkCommand::Permalink { room, row, done }) => {
-                actor.permalink(room, row, done);
+                actor.permalink(room, row, done).await;
             }
             Command::Links(command) => {
                 let _busy = actor.busy.raise();
@@ -4820,6 +4843,7 @@ fn sent_logged(result: Result<(), SendError>) -> Result<(), SendError> {
             SendError::NotOpen => "not_open",
             SendError::Queue(_) => "queue",
             SendError::NeedsConfirmation => "needs_confirmation",
+            SendError::RootNeedsConfirmation => "root_needs_confirmation",
             SendError::NoSuchRow => "no_such_row",
             SendError::NotEditable => "not_editable",
             SendError::NotDeletable => "not_deletable",
@@ -4910,13 +4934,44 @@ pub fn prepare_reply() -> (
     oneshot::channel()
 }
 
-/// Row `row` of the room's own timeline.
-const fn in_room(room: RoomKey, row: RowKey) -> edits::Place {
-    edits::Place {
+/// The thread a message goes to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ToThread {
+    /// The thread.
+    pub thread: ThreadKey,
+    /// Whether the user confirmed answering its root, which another
+    /// account's keys decrypted (KS-24).
+    pub confirmed: bool,
+}
+
+/// What the user confirmed of the messages that an act answers, which other
+/// accounts' keys decrypted (KS-24).
+#[derive(Clone, Copy)]
+struct Confirmed {
+    /// Acting on the row.
+    row: bool,
+    /// Answering the thread's root.
+    root: bool,
+}
+
+/// Row `row` of `room`, or of `thread` of it, and what the user confirmed of
+/// an answer to it.
+fn answering(
+    room: RoomKey,
+    thread: Option<ToThread>,
+    row: RowKey,
+    confirmed: bool,
+) -> (edits::Place, Confirmed) {
+    let place = edits::Place {
         room,
-        thread: None,
+        thread: thread.map(|to| to.thread),
         row,
-    }
+    };
+    let confirmed = Confirmed {
+        row: confirmed,
+        root: thread.is_some_and(|to| to.confirmed),
+    };
+    (place, confirmed)
 }
 
 /// What the user does with a row, as the actor carries it out. `notify` is
@@ -4933,6 +4988,16 @@ enum RowAction {
     },
     /// Reply with this prepared file.
     File { send: AttachmentSend, notify: bool },
+}
+
+impl RowAction {
+    /// Whether it sends a message, which stands in the thread of the row.
+    const fn writes(&self) -> bool {
+        match self {
+            Self::Reply { .. } | Self::Sticker { .. } | Self::File { .. } => true,
+            Self::React(_) => false,
+        }
+    }
 }
 
 /// What is sent in a thread beside the text of its composer.
@@ -5370,7 +5435,7 @@ impl Actor {
 
     /// [`LinkCommand::Permalink`], on a task of its own, since the homeserver
     /// may have to be asked who is in the room (D1320).
-    fn permalink(
+    async fn permalink(
         &mut self,
         room: RoomKey,
         row: RowKey,
@@ -5378,15 +5443,12 @@ impl Actor {
     ) {
         let client = self.client.clone();
         let keys = self.keys.clone();
-        let live = self
-            .timelines
-            .get(&room)
-            .map(|open| (Arc::clone(&open.timeline), open.generation));
+        let shown = self.timeline_with(room, row).await;
         let busy = self.busy.raise();
         self.tasks.retain(|task| !task.is_finished());
         self.tasks.push(tokio::spawn(
             async move {
-                links::permalink_told(&client, &keys, live, (room, row), done).await;
+                links::permalink_told(&client, &keys, shown, (room, row), done).await;
                 drop(busy);
             }
             .in_current_span(),
@@ -6334,21 +6396,24 @@ impl Actor {
         ));
     }
 
-    /// [`Command::FetchSentEvent`]: finds the row's event in the room's open
-    /// timeline and asks the homeserver for it, on a task of its own that
+    /// [`Command::FetchSentEvent`]: finds the row's event in the open
+    /// timeline that shows it and asks the homeserver for it, on a task of its own that
     /// the actor keeps, so a `Stop` ends it before it is answered. The
     /// request is retried as briefly as the client's own discovery is
     /// (`RequestConfig::short_retry`): the client's default retries a
     /// failing server for up to 15 minutes, all of it with the account
     /// busy, for a panel that may be closed by then.
-    fn fetch_sent_event(&mut self, room: RoomKey, row: RowKey, done: oneshot::Sender<SentEvent>) {
-        let Some(open) = self.timelines.get(&room) else {
+    async fn fetch_sent_event(
+        &mut self,
+        room: RoomKey,
+        row: RowKey,
+        done: oneshot::Sender<SentEvent>,
+    ) {
+        let Some((timeline, generation)) = self.timeline_with(room, row).await else {
             fault::failed_in("fetch_sent_event", room.0, Fault::plain("not_open"));
             let _answered = done.send(SentEvent::NotOpen);
             return;
         };
-        let timeline = Arc::clone(&open.timeline);
-        let generation = open.generation;
         let keys = self.keys.clone();
         let client = self.client.clone();
         let busy = self.busy.raise();
@@ -6542,7 +6607,10 @@ impl Actor {
                 .await
                 .map(|_handle| ())
                 .map_err(|e| SendError::Queue(Box::new(e))),
-            Composed::File(file) => self.send_text_file(permit, room, file, None).await,
+            Composed::File(file) => {
+                let to = open.timeline.room();
+                self.send_text_file(permit, to, file, None).await
+            }
         }
     }
 
@@ -6583,12 +6651,11 @@ impl Actor {
     async fn send_text_file(
         &self,
         permit: SendPermit,
-        room: RoomKey,
+        sdk_room: &Room,
         file: TextFile,
         answers: Option<Reply>,
     ) -> Result<(), SendError> {
-        let open = self.timelines.get(&room).ok_or(SendError::NotOpen)?;
-        let sdk_room = open.timeline.room();
+        let room = self.permitted_room(&permit)?;
         let answer = match answers {
             Some(reply) => {
                 let made = FileRelation::to(sdk_room, reply).await;
@@ -6877,7 +6944,10 @@ impl Actor {
                 Some(relation),
             )
             .await?;
-        self.send_attachment(permit, None, send).await
+        let room = self.permitted_room(&permit)?;
+        let open = self.timelines.get(&room).ok_or(SendError::NotOpen)?;
+        let to = (open.timeline.room(), LookupFor::Room);
+        self.send_attachment(permit, to, None, send).await
     }
 
     /// Uploads the prepared item `send` names to the room `permit` names, as
@@ -6888,13 +6958,12 @@ impl Actor {
     async fn send_attachment(
         &self,
         permit: SendPermit,
+        (sdk_room, target): (&Room, LookupFor),
         answer: Option<FileRelation>,
         send: &AttachmentSend,
     ) -> Result<(), SendError> {
         let room = self.permitted_room(&permit)?;
-        let open = self.timelines.get(&room).ok_or(SendError::NotOpen)?;
-        let policy = self.unstrippable(room, LookupFor::Room).await?;
-        let sdk_room = open.timeline.room();
+        let policy = self.unstrippable(room, target).await?;
         let acct = self.send_checks.acct();
         let (attachment_permit, item) = self.items.permit(acct, room, send, policy)?;
         attachments::upload(
@@ -6947,6 +7016,41 @@ impl Actor {
         kyubi_core::key_pool::needs_confirmation(action, provenance)
     }
 
+    /// Refuses `action` on `item`, the message at `place`, where it asks the
+    /// user for what `confirmed` does not hold. What is written in a thread
+    /// answers its root too, as [`Self::send_in_thread`] asks.
+    async fn asked_at(
+        &self,
+        item: &EventTimelineItem,
+        place: edits::Place,
+        action: &RowAction,
+        confirmed: Confirmed,
+    ) -> Result<(), SendError> {
+        if !confirmed.row && self.pool_asks(item, action) {
+            return Err(SendError::NeedsConfirmation);
+        }
+        let Some(thread) = place.thread.filter(|_| action.writes()) else {
+            return Ok(());
+        };
+        // The root itself was asked about above.
+        let root = self.threads.root_of(thread);
+        let is_root = root.is_some_and(|(_, root)| item.event_id() == Some(&*root));
+        if is_root || confirmed.root {
+            return Ok(());
+        }
+        self.root_asked(place.room, thread).await
+    }
+
+    /// Refuses to answer `thread` of `room` where its root asks the user
+    /// first.
+    async fn root_asked(&self, room: RoomKey, thread: ThreadKey) -> Result<(), SendError> {
+        let main = self.live_timeline(room).map(|(timeline, _)| timeline);
+        if self.threads.asks_at(room, thread, main).await {
+            return Err(SendError::RootNeedsConfirmation);
+        }
+        Ok(())
+    }
+
     /// Checks and carries out an action on a row. The key pool's question
     /// comes before the send-as check, so that nobody is asked to confirm
     /// the account of a send that is then refused, and no session counts
@@ -6960,18 +7064,16 @@ impl Actor {
         place: edits::Place,
         relation: Target,
         action: RowAction,
-        confirmed: bool,
+        confirmed: Confirmed,
     ) -> Result<(), SendError> {
-        if !confirmed
-            && let Ok((_, item)) = self.message_at(place.room, place).await
-            && self.pool_asks(&item, &action)
-        {
-            return Err(SendError::NeedsConfirmation);
+        if let Ok((_, item)) = self.message_at(place.room, place).await {
+            self.asked_at(&item, place, &action, confirmed).await?;
         }
+        let target = LookupFor::of(place.thread.as_ref());
         // Next the message's length, as in `Self::check_and_send`.
         let composed = match &action {
             RowAction::Reply { body, .. } => {
-                let composed = self.compose(place.room, LookupFor::Room, body).await;
+                let composed = self.compose(place.room, target, body).await;
                 Some(asked_first(composed)?)
             }
             RowAction::Sticker { .. } | RowAction::File { .. } | RowAction::React(_) => None,
@@ -6983,7 +7085,7 @@ impl Actor {
                 &self.keys,
                 send_as,
                 place.room,
-                LookupFor::of(place.thread.as_ref()),
+                target,
                 Some(relation),
             )
             .await?;
@@ -7017,6 +7119,9 @@ impl Actor {
             // Whoever asked is gone, and so is what could stop it.
             return;
         }
+        let target = rows
+            .first()
+            .map_or(LookupFor::Room, |row| self.lookup_of(room, *row));
         // One choice of the user's counts once, to however many it goes (D516).
         let counts = match &act {
             MessagesAct::React {
@@ -7039,11 +7144,11 @@ impl Actor {
             run.all(steps, answers)
         });
         if let Some(key) = counts {
-            self.count_reaction(room, LookupFor::Room, &key).await;
+            self.count_reaction(room, target, &key).await;
         }
     }
 
-    /// The messages `rows` of `room`'s open timeline, each with the permit
+    /// The messages `rows` of an open timeline of `room`, each with the permit
     /// `act` takes, and `None` for one that is not there.
     async fn messages_to_act_on(
         &mut self,
@@ -7052,8 +7157,12 @@ impl Actor {
         act: &MessagesAct,
         confirmed: bool,
     ) -> Result<(Arc<Timeline>, Vec<Option<message_acts::Step>>), SendError> {
-        let open = self.timelines.get(&room).ok_or(SendError::NotOpen)?;
-        let (timeline, generation) = (Arc::clone(&open.timeline), open.generation);
+        // All stand in one panel's timeline.
+        let (timeline, generation) = match rows.first() {
+            Some(row) => self.timeline_with(room, *row).await,
+            None => self.live_timeline(room),
+        }
+        .ok_or(SendError::NotOpen)?;
         let items: HashMap<RowKey, EventTimelineItem> = timeline
             .items()
             .await
@@ -7097,7 +7206,7 @@ impl Actor {
                             &self.keys,
                             *send_as,
                             room,
-                            LookupFor::Room,
+                            self.lookup_of(room, *row),
                             Some(*target),
                         )
                         .await?;
@@ -7124,20 +7233,20 @@ impl Actor {
         place: edits::Place,
         action: RowAction,
         composed: Option<Composed>,
-        confirmed: bool,
+        confirmed: Confirmed,
     ) -> Result<(), SendError> {
         let room = self.permitted_room(&permit)?;
         let (timeline, item) = self.message_at(room, place).await?;
-        if self.pool_asks(&item, &action) && !confirmed {
-            return Err(SendError::NeedsConfirmation);
-        }
+        self.asked_at(&item, place, &action, confirmed).await?;
+        let target = LookupFor::of(place.thread.as_ref());
         let answer_to = |notify| {
             let event = item.event_id().ok_or(SendError::NoSuchRow)?.to_owned();
             let mentions = answer_mentions(Some(item.is_own()), notify);
-            Ok::<_, SendError>(quoted::answer_to(event, mentions))
+            Ok::<_, SendError>(quoted::answer_to(event, target, mentions))
         };
         let queue = |e: ReplyError| SendError::Queue(Box::new(e.into()));
-        match action {
+        let wrote = place.thread.filter(|_| action.writes());
+        let result = match action {
             RowAction::Reply { notify, .. } => {
                 let reply = answer_to(notify)?;
                 match composed.ok_or(SendError::NoSuchRow)? {
@@ -7153,7 +7262,8 @@ impl Actor {
                             .map_err(|e| SendError::Queue(Box::new(e)))
                     }
                     Composed::File(file) => {
-                        self.send_text_file(permit, room, file, Some(reply)).await
+                        let to = timeline.room();
+                        self.send_text_file(permit, to, file, Some(reply)).await
                     }
                 }
             }
@@ -7164,11 +7274,19 @@ impl Actor {
                 quoted::send_sticker(&timeline, *sticker, made.await.map_err(queue)?).await
             }
             RowAction::File { send, notify } => {
-                let answer = FileRelation::to(timeline.room(), answer_to(notify)?).await;
-                Box::pin(self.send_attachment(permit, Some(answer.map_err(queue)?), &send)).await
+                let to = timeline.room();
+                let answer = FileRelation::to(to, answer_to(notify)?).await;
+                let answer = Some(answer.map_err(queue)?);
+                Box::pin(self.send_attachment(permit, (to, target), answer, &send)).await
             }
             RowAction::React(press) => self.press_reaction(&timeline, &item, press).await,
+        };
+        if result.is_ok()
+            && let Some(thread) = wrote
+        {
+            self.threads.took_part(thread).await;
         }
+        result
     }
 
     /// Carries out the press of a reaction to `item`, a message of
@@ -7284,7 +7402,7 @@ fn unqueued(error: ThreadError) -> SendError {
     match error {
         ThreadError::SendAs(error) => error,
         ThreadError::Queue(error) => SendError::Queue(error),
-        ThreadError::NeedsConfirmation => SendError::NeedsConfirmation,
+        ThreadError::NeedsConfirmation => SendError::RootNeedsConfirmation,
         ThreadError::Gone => SendError::Gone,
         ThreadError::Unknown
         | ThreadError::NotOpen
@@ -7330,17 +7448,14 @@ impl Actor {
         &mut self,
         send_as: SendAs,
         room: RoomKey,
-        thread: ThreadKey,
+        ToThread { thread, confirmed }: ToThread,
         relation: Target,
         what: InThread,
-        confirmed: bool,
     ) -> Result<(), SendError> {
-        let main = self.timelines.get(&room);
-        let main = main.map(|open| (Arc::clone(&open.timeline), open.generation));
-        let timeline = main.as_ref().map(|(timeline, _)| Arc::clone(timeline));
-        if !confirmed && self.threads.asks_at(room, thread, timeline).await {
-            return Err(SendError::NeedsConfirmation);
+        if !confirmed {
+            self.root_asked(room, thread).await?;
         }
+        let main = self.live_timeline(room);
         let target = LookupFor::Thread;
         let permit = self
             .send_checks
@@ -7409,12 +7524,10 @@ impl Actor {
         let room = send.room;
         let mut main = None;
         if let Some(thread) = send.thread {
-            let open = self.timelines.get(&room);
-            main = open.map(|open| (Arc::clone(&open.timeline), open.generation));
-            let timeline = main.as_ref().map(|(timeline, _)| Arc::clone(timeline));
-            if !send.confirmed && self.threads.asks_at(room, thread, timeline).await {
-                return Err(SendError::NeedsConfirmation);
+            if !send.confirmed {
+                self.root_asked(room, thread).await?;
             }
+            main = self.live_timeline(room);
         }
         let permit = self
             .send_checks
@@ -7522,7 +7635,10 @@ impl Actor {
                     let event = draft.answers.and_then(|answers| match answers {
                         Answers::Stored(reply) => Some(reply.event().to_owned()),
                         Answers::Row(row) => {
-                            let event = self.keys.event_of(place.room, row);
+                            let event = match place.thread {
+                                None => self.keys.event_of(place.room, row),
+                                Some(_) => self.keys.threaded_event(place.room, row),
+                            };
                             whole = event.is_some();
                             event
                         }
@@ -7540,17 +7656,21 @@ impl Actor {
             DraftCommand::Settle { done } => {
                 let _gone = done.send(true);
             }
-            DraftCommand::FindReply { room, reply, done } => {
-                let loaded = match self.timelines.get(&room) {
-                    Some(open) => open
-                        .timeline
+            DraftCommand::FindReply { place, reply, done } => {
+                let room = place.room;
+                let open = match place.thread {
+                    None => self.live_timeline(room),
+                    Some(thread) => self.threads.open_timeline(room, thread),
+                };
+                let loaded = match open {
+                    Some((timeline, generation)) => timeline
                         .items()
                         .await
                         .iter()
                         .find(|item| {
                             item.as_event().and_then(|e| e.event_id()) == Some(reply.event())
                         })
-                        .map(|item| self.keys.row(room, open.generation, item)),
+                        .map(|item| self.keys.row(room, generation, item)),
                     None => None,
                 };
                 let quotes = self.keys.quotes();
@@ -7643,6 +7763,27 @@ impl Actor {
         unasked
     }
 
+    /// The room's open timeline and the generation of its row keys.
+    fn live_timeline(&self, room: RoomKey) -> Option<(Arc<Timeline>, u64)> {
+        let open = self.timelines.get(&room)?;
+        Some((Arc::clone(&open.timeline), open.generation))
+    }
+
+    /// The open timeline of `room` that `row` stands in, its own or that of
+    /// a thread of it, and the generation of its row keys: for an act that
+    /// is the same wherever the message is shown. No two timelines share a
+    /// key. The room's own where no thread has the row.
+    async fn timeline_with(&self, room: RoomKey, row: RowKey) -> Option<(Arc<Timeline>, u64)> {
+        let thread = self.threads.timeline_with(room, row).await;
+        thread.or_else(|| self.live_timeline(room))
+    }
+
+    /// Whether the sent message `row` stands in the room's timeline or in
+    /// that of a thread, for the settings that an act on it reads.
+    fn lookup_of(&self, room: RoomKey, row: RowKey) -> LookupFor {
+        LookupFor::of(self.keys.threaded_event(room, row).as_ref())
+    }
+
     /// The message at `place`, in the room or in its thread's timeline, and
     /// that timeline.
     async fn message_at(
@@ -7651,15 +7792,10 @@ impl Actor {
         place: edits::Place,
     ) -> Result<(Arc<Timeline>, EventTimelineItem), SendError> {
         let (timeline, generation) = match place.thread {
-            None => {
-                let open = self.timelines.get(&room).ok_or(SendError::NotOpen)?;
-                (Arc::clone(&open.timeline), open.generation)
-            }
-            Some(thread) => self
-                .threads
-                .open_timeline(room, thread)
-                .ok_or(SendError::NotOpen)?,
-        };
+            None => self.live_timeline(room),
+            Some(thread) => self.threads.open_timeline(room, thread),
+        }
+        .ok_or(SendError::NotOpen)?;
         let item = timeline
             .items()
             .await

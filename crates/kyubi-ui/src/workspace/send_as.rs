@@ -334,6 +334,7 @@ impl Workspace {
             } => Command::SendReply {
                 send_as,
                 room,
+                thread: None,
                 row,
                 target,
                 body,
@@ -432,12 +433,12 @@ impl Workspace {
                 .map(|(panel, _)| *panel)
         };
         let shown = from(&self.timeline_ui);
-        let (panel, uis) = match (shown, &mut self.session.previous) {
+        let (panel, uis, threads) = match (shown, &mut self.session.previous) {
             (None, Some(previous)) => {
-                let uis = &mut previous.timelines.ui;
-                (from(uis), uis)
+                let state = &mut previous.timelines;
+                (from(&state.ui), &mut state.ui, state.threads.panels())
             }
-            _ => (shown, &mut self.timeline_ui),
+            _ => (shown, &mut self.timeline_ui, self.threads.panels()),
         };
         let mut ui = panel.and_then(|panel| uis.get_mut(&panel));
         if let Some(ui) = &mut ui {
@@ -453,10 +454,16 @@ impl Workspace {
                     self.draft_sent(account, whole(room), Some(body), answered, cx);
                 }
             }
-            Err(SendError::ConfirmSend | SendError::Long(_)) => match ui {
-                Some(ui) => {
+            Err(SendError::ConfirmSend | SendError::Long(_)) => match panel.zip(ui) {
+                Some((panel, ui)) => {
                     confirms = true;
-                    if hold_in(&mut ui.send_confirm, pending).is_some() {
+                    // A thread's panel asks about a reaction to several of its
+                    // messages where it asks about its own sends.
+                    let refused = match threads.hold(panel, pending) {
+                        Ok(refused) => refused,
+                        Err(pending) => hold_in(&mut ui.send_confirm, pending).is_some(),
+                    };
+                    if refused {
                         self.status = Some(SEND_WAITS.into());
                     } else if shown.is_none() {
                         self.status = Some(StatusLine::failed(UNCONFIRMED));
@@ -468,9 +475,9 @@ impl Workspace {
             // account's keys decrypted: it asks now, as choosing Reply does,
             // and the draft waits for the answer (KS-24, D46).
             Err(SendError::NeedsConfirmation)
-                if shown
-                    .zip(answered)
-                    .is_some_and(|(panel, row)| self.ask_for_reply(panel, account, room, row)) =>
+                if shown.zip(answered).is_some_and(|(panel, row)| {
+                    self.ask_for_reply(panel, account, whole(room), row)
+                }) =>
             {
                 confirms = true;
             }
@@ -486,33 +493,29 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Has timeline panel `panel` ask whether to reply to row `row`, which
+    /// Has panel `panel` of `place` ask whether to reply to row `row`, which
     /// another account's keys decrypted. Whether it does.
     pub(super) fn ask_for_reply(
         &mut self,
         panel: u64,
         account: usize,
-        room: RoomKey,
+        place: DraftPlace,
         row: RowKey,
     ) -> bool {
-        let shows = |at: PanelId| {
-            at.raw() == panel && self.panel_kind(at) == PanelKind::Timeline(account, room)
-        };
-        let Some(shown) = self.layout.panels().into_iter().find(|at| shows(*at)) else {
+        let mut panels = self.layout.panels().into_iter();
+        let Some(at) = panels
+            .find(|at| at.raw() == panel)
+            .and_then(|at| self.messages_at(at))
+            .filter(|at| (at.account, at.place()) == (account, place))
+        else {
             return false;
         };
-        let rows = self.accounts.get(account).map(|m| &m.timelines);
-        let loaded = rows
-            .and_then(|timelines| timelines.get(&room))
-            .and_then(|rows| rows.iter().find(|r| r.key == row).cloned());
-        if let Some(loaded) = loaded {
+        if let Some(loaded) = self.row_of(at, row).cloned() {
             return self.asks_first(panel, &Act::Reply, &loaded);
         }
         // One that the timeline has not loaded (D692). The actor has asked
         // the core whether it takes the user's word.
-        let quote = self
-            .messages_at(shown)
-            .and_then(|at| self.drafts.waiting_quote(at));
+        let quote = self.drafts.waiting_quote(at);
         let Some((by, by_room)) = quote
             .filter(|quote| quote.row == row)
             .and_then(|quote| quote.preview.by)

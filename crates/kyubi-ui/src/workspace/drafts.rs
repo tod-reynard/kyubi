@@ -472,9 +472,7 @@ impl Workspace {
                     {
                         self.put_draft(&composer, at.account, &draft.0, window, cx);
                     }
-                    if at.thread.is_none() {
-                        self.timeline_ui.entry(panel).or_default().reply_to = draft.1;
-                    }
+                    self.timeline_ui.entry(panel).or_default().reply_to = draft.1;
                     self.data_revision += 1;
                 }
             }
@@ -866,7 +864,7 @@ impl Workspace {
         let (done, answer) = oneshot::channel();
         let reply = reply.clone();
         let command = Command::Drafts(DraftCommand::FindReply {
-            room: at.room,
+            place: at.place(),
             reply: reply.clone(),
             done,
         });
