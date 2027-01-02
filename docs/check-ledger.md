@@ -12302,6 +12302,53 @@ Backfilled on 2026-12-19 (issue 2).
   was proved again.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
+### 2026-12-23, clippy on the proof of the recently run commands, slip
+
+- **Check**: `cargo clippy -p kyubi-core`, in a cloud container, after
+  the module had verified.
+- **Change under test**: the bodies of `recent.rs` (component 100).
+- **What failed**: `semicolon_if_nothing_returned`, on a `proof` block
+  that stood last in an `if` of an exec function.
+- **Cause**: the prover ran clippy once, when the proof was done.
+- **Bug**: none.
+- **Follow-up**: the lemma is called before the push and not after it;
+  the module verified again.
+- **Model**: `claude-opus-5-6`, as the verus-prover, in Claude Code.
+
+### 2027-01-02, the pinned settings schemas with a delay of the key list, slip
+
+- **Check**: `kyubi-settings::it`
+  `schema::the_generated_schemas_are_pinned`, on a cloud thread's own
+  machine.
+- **Change under test**: `controls.keyboard.which_key_delay` (B686), put
+  into the new settings structure (D1190).
+- **What failed**: the three pinned schemas had the setting in another
+  place of the list.
+- **Cause**: they had been merged by hand.
+- **Bug**: none.
+- **Follow-up**: the program wrote them (`INSTA_UPDATE=always`); the
+  test passes.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2027-01-02, `keys_left_waiting_are_dropped` in a landing, wrong check
+
+- **Check**: `kyubi-automation`'s
+  `copy_tests::keys_left_waiting_are_dropped`, in the landing of several
+  features; another thread saw it on its own machine first.
+- **Change under test**: a list of pending keys with nothing in it is
+  not shown (B686).
+- **What failed**: "f8 waits". The test's longer binding, `f8 f7`, had
+  an action nothing handles, so its list was empty and only an empty
+  overlay had held the sequence. Without it GPUI runs the shorter
+  binding after its second, as it should.
+- **Cause**: the test counted on the empty overlay. It was not run
+  before the landing was asked for: `kyubi-automation` depends on
+  `kyubi-ui`, and only the crates the change touches had been tested.
+- **Bug**: none.
+- **Follow-up**: the test's longer action has a handler. Every crate of
+  the workspace was tested before the next request.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2027-01-02, the revised clean-up spec without Verus, slip
 
 - **Check**: clippy on `kyubi-core` (`cargo clippy --all-targets`), on

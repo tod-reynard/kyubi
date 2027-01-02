@@ -2627,6 +2627,18 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
+    "controls.keyboard.which_key_delay": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 900,
+      "title": "Delay of the key list",
+      "description": "How long Kyubi waits after the first keys of a sequence, in\nmilliseconds, before it lists the keys that can follow. At 0 the list\nshows at once.",
+      "markdownDescription": "How long Kyubi waits after the first keys of a sequence, in\nmilliseconds, before it lists the keys that can follow. At 0 the list\nshows at once.",
+      "default": 300,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "controls.mouse.fast_scroll": {
       "type": "integer",
       "minimum": 1,
@@ -10733,6 +10745,18 @@ expression: s
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
+        "keyboard.which_key_delay": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 900,
+          "title": "Delay of the key list",
+          "description": "How long Kyubi waits after the first keys of a sequence, in\nmilliseconds, before it lists the keys that can follow. At 0 the list\nshows at once.",
+          "markdownDescription": "How long Kyubi waits after the first keys of a sequence, in\nmilliseconds, before it lists the keys that can follow. At 0 the list\nshows at once.",
+          "default": 300,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "mouse.fast_scroll": {
           "type": "integer",
           "minimum": 1,
@@ -10834,6 +10858,18 @@ expression: s
               "markdownDescription": "The keyboard shortcuts Kyubi starts from. Your own keymap file is\napplied over them.",
               "default": "kyubi",
               "x-kyubi-max-scope": "application",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "which_key_delay": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 900,
+              "title": "Delay of the key list",
+              "description": "How long Kyubi waits after the first keys of a sequence, in\nmilliseconds, before it lists the keys that can follow. At 0 the list\nshows at once.",
+              "markdownDescription": "How long Kyubi waits after the first keys of a sequence, in\nmilliseconds, before it lists the keys that can follow. At 0 the list\nshows at once.",
+              "default": 300,
+              "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             }

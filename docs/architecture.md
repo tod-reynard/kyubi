@@ -8286,7 +8286,7 @@ those that fit better, which would put a command nobody typed before the
 one that was typed; and the commands run by a key, which would fill the
 ten lines with what needs no palette.
 
-Specified on 2026-12-23, not built.
+Specified and proved on 2026-12-23, built on 2027-01-02.
 
 ### D350. A room, an account or a profile can be read-only (proposed)
 

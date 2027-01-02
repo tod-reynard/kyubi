@@ -91333,6 +91333,257 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Notes**: a second element of `decreases` may not be a `bool`: Verus
   calls it an internal error.
 
+### 2026-12-23, Recently run commands, not verified
+
+- **Component and properties**:
+  [100. Recently run commands](verification.md#100-recently-run-commands),
+  a new component, HY-1 to HY-8, in a new module, `kyubi-core::recent`
+  (`after_run`, `recent_first`), for
+  [D334](architecture.md#decision-records) (finding KT-4 of the audit of
+  2026-12-16). Specified and frozen with stub bodies, in the commit that
+  adds this entry. Not audited, not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent in the Claude Code harness in a cloud
+  container, at a reasoning-effort setting of 8; the agent definition
+  names Opus 5.5 at `high`. No switch of model; no subagent was started.
+  Prover: not yet.
+
+- **Size**: `recent.rs`, 325 lines, 210 without blank and comment lines:
+  nine specification functions, two exec functions, both stubs, and five
+  lemmas with empty bodies. No new type.
+
+- **Effort**: one session; Verus ran in the container, not on CI. The
+  frozen text, the whole crate, without `--no-cheating`: 8,293 verified,
+  7 errors, which are the two stubs and the five lemmas; no error is one
+  of well-formedness. Three things changed before the freeze. `seq!`
+  cannot stand in a trigger, so the orders in values go through
+  `spec_is_the_order`. `spec_others` was `Seq::filter` with a closure,
+  which a proof could not compare with its own (kyubi gotcha 15), and is
+  a recursion now. And `lemma_hy6_what_was_run_stands_first` was false
+  for a sequence longer than a `usize` counts, which no slice is, and
+  has that in its `requires`.
+
+- **Exec bugs a failed proof exposed**: none. The bodies are not
+  written.
+
+- **Second statements**: HY-1: the first three clauses of `after_run`
+  after its equation. HY-2: its clauses on the length, on a command the
+  history does not hold and on one it holds once, and
+  `lemma_hy2_histories_in_values`. HY-3: the clause on a command the
+  history does not hold, and the last five cases of that lemma. HY-4: a
+  relation itself, `lemma_hy4_the_commands_run_last`. HY-5: the clauses
+  of `recent_first` on the length and the indices. HY-6: its clauses on
+  `spec_run_within` and on two entries of one command,
+  `lemma_hy6_orders_in_values` and
+  `lemma_hy6_what_was_run_stands_first`. HY-7: the last two clauses, and
+  the fourth case of `lemma_hy6_orders_in_values`. HY-8: the signatures,
+  and `lemma_hy8_the_order_is_the_only_one`.
+
+- **Mutants**: planned for the independent mutation pass (D84); Verus
+  has run none. The specifier computed each misreading on every small
+  input (histories of up to four and three numbers, up to four entries)
+  outside Verus and compared the answers with the second statements,
+  transcribed by hand; each breaks those named. Misreadings, applied to
+  the specification function and the body together:
+  1. HY-1, a command the history holds stays in its place: "first";
+  2. HY-1, the history is a log, so the earlier place stays: "nowhere
+     else", and HY-4's lemma;
+  3. HY-1, only the newest place of the command is taken out: "nowhere
+     else", and the values;
+  4. HY-1, a `most` of 0 still keeps the command: the clause on it;
+  5. HY-2, the bound counts the others alone, so one more is kept: "at
+     most";
+  6. HY-2, the oldest are kept: the clause on a full history, and HY-4's
+     lemma;
+  7. HY-2, the command changes places with the first one: the clause on
+     a command held once;
+  8. HY-2, the history is cut before the command is taken out, so a full
+     one loses an entry for nothing: the same clause, and HY-4's lemma;
+  9. HY-2, the others turned round, the oldest first: the clause on a
+     command the history does not hold;
+  10. HY-3, another command held twice is kept once: the same clause,
+      and the values;
+  11. HY-3, a history longer than `most` is not cut: "at most";
+  12. HY-6, of a command held twice the last place counts: the clause on
+      `spec_run_within`, and the values;
+  13. HY-6, by how often a command is in the history: the clause on
+      `spec_run_within` alone;
+  14. HY-6, the oldest run first: the same, the values, and
+      `lemma_hy6_what_was_run_stands_first`;
+  15. HY-6, the recent entries keep the table's order among themselves:
+      the same three;
+  16. HY-6, of several entries of one command only the first goes to the
+      front: the clause on `spec_run_within`, and the values;
+  17. HY-6, only the newest run goes to the front: the same;
+  18. HY-5, an entry of a command that another entry has is left out:
+      the clause on the length;
+  19. HY-7, the entries that were not run stand by their number: the
+      clause on two of them.
+
+  Slips, the body alone: (20) HY-1, the command is put at the end; (21)
+  HY-2, the loop stops one short of the bound; (22) HY-2, `most` of 1
+  keeps nothing; (23) HY-5, the entries that were not run are not added;
+  (24) HY-6, a second place of a command in the history adds its entries
+  again; (25) HY-6, the history is read from its end; (26) HY-7, the
+  entries are gone through from the last.
+
+- **Second check**: the row "Recently run commands" of
+  *Property tests in the shell*. It does not exist; it is an open item
+  of [TODO.md](../TODO.md) ("The property test of the recently run
+  commands"), for neither Verus role.
+
+- **Human help**: none.
+
+- **Unsupported features met**: a trigger cannot hold an array literal,
+  as above.
+
+- **Trusted assumptions added**: none, and none is needed.
+
+- **Spec review**: checked by the specifier against D334, written in the
+  same commit from the task's words, and against the contract of
+  `command_order` (PA-5 to PA-7), which takes the new order as its
+  index. The properties were written from the task; the shell's palette
+  has no history to compare with. To see that the contracts can be met,
+  the specifier wrote bodies and proofs for them in a copy outside the
+  tree, which verified whole (39 verified, 0 errors) and were not kept;
+  the prover starts from the frozen text. Trivial bodies fail: an empty
+  answer, the history unchanged, the command alone, and the entries as
+  given. On the same small inputs the literal clauses of `recent_first`
+  leave no answer but the rule's. Not on the high-stakes list: nothing
+  here leaves the machine; that the history is kept in memory alone is
+  the shell's. The verus-auditor (D89) has not read it, nor has the
+  owner.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the two bodies and the five lemmas, the
+  verus-prover's; what section 100 lists under *Not proved*.
+
+- **Notes**: until the bodies are written `recent_first` answers with no
+  entry at all, so the palette must not call it before.
+
+### 2026-12-23, Recently run commands, amended after the audit, not verified
+
+- **Component and properties**: the same, HY-1 to HY-4.
+
+- **Why**: the verus-auditor (Fable 5.2, D89) read the frozen spec and
+  found nothing that must change. One finding should: the ten of D334
+  stood nowhere in the core, so a shell that passed another bound met
+  every clause (F1). Since then `KEPT` is 10, `after_run` takes no
+  bound, its literal clauses name the ten, and the lemma in values has a
+  history at that bound. The specification functions and the other
+  lemmas are as they were. Mutant 4 and slip 22 have no subject any
+  more, and a mutant takes their place: `KEPT` is another number, which
+  the clauses with 10 in them refuse.
+
+- **Its other findings**: that a recent command stands first among equal
+  fits is true of the two functions and the shell's step between them,
+  not of either (F2); the property test covers it. A command whose
+  argument is a place names another account once the places change (F3):
+  D334 leaves such a command out of the history, which is the shell's.
+  The palette's section named its first entry, which is no longer always
+  the first (F4): for the shell's commit.
+
+- **Who amended it**: the agent that ordered the specification, neither
+  its prover nor its auditor.
+
+- **Human help**: none.
+
+### 2026-12-23, Recently run commands, verified
+
+- **Component and properties**:
+  [100. Recently run commands](verification.md#100-recently-run-commands),
+  HY-1 to HY-8, against the spec frozen in `76909ec1e` and amended in
+  `62be55589` (the two entries above). Proved: the whole contracts of
+  `after_run` and `recent_first`, stubs before, and the five lemmas. Not
+  proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specifier: `claude-opus-5-6`, as in the entries above. The audit
+    (D89): `claude-fable-5-2`.
+  - Prover: `claude-opus-5-6`, as the verus-prover, a subagent in the
+    Claude Code harness in a cloud container, at a reasoning-effort
+    setting of 8; the agent definition names Opus 5.5 at `high`. No
+    switch of model; no subagent was started; no escalation to the
+    specifier.
+
+- **Size**: `recent.rs` grows from 341 to 857 lines, 223 to 706 without
+  blank and comment lines (counted with `grep`). New are the two bodies,
+  one private exec function, three private specification functions and
+  ten private lemmas. Exec and proof lines were not counted apart.
+
+- **Effort**: one session. Verus ran in the container, as the launching
+  session asked, and not on CI, on this module alone, 95 to 140 s a run.
+  The first draft gave 22 verified and 4 errors, of four causes: two
+  missing hints about `contains` and about the last item of a push, a
+  loop invariant that does not hold at the `break`
+  (`invariant_except_break`), and a missing instance in the lemma that
+  two orders are one. The second run failed on syntax:
+  `invariant_except_break` stands before `invariant`. The third gave 2
+  errors, one more instance in each of two lemmas, and the fourth none.
+  Three runs then trimmed the hints, with 4, 2 and 1 errors where one
+  was needed after all. The result passed with three seeds of the
+  solver, but `lemma_hy4_the_commands_run_last` took 26 million of its
+  30 million rlimit units: a fact on each place of the new history and
+  one on what it contains fed each other. It was split, so that
+  `lemma_one_more_run` speaks of the history alone and
+  `lemma_hy4_the_commands_run_last` of the runs. That took two more
+  failed runs, both for want of one fact, that a history never gets
+  shorter. The two lemmas now take 2.6 and 0.5 million units at most,
+  and the module passes with seeds 1 to 3. The gate on the final text,
+  `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+  8,317 verified, 0 errors, 8 min 40 s on four shared cores.
+  `scripts/verus-api-check.py`: 741 files, 0 findings. Clippy of
+  `kyubi-core` with all targets and warnings denied, rustfmt and
+  verusfmt pass; clippy had refused one form before
+  ([check-ledger.md](check-ledger.md)).
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as in the first entry above; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands in
+  the two entries above. Slip 21 has its subject in the comparison with
+  `KEPT`, since the loop goes through the whole history. Slips 23 and 24
+  have none as worded: the body looks up each entry's place once and
+  then goes through the places from 0 to the history's length, which is
+  the place of what was not run. The nearest slips are a walk that stops
+  one place short and a place that is the last one.
+
+- **Second check**: as in the first entry above; it does not exist yet.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: as in the entries above. The prover changed no
+  specification function, `requires`, `ensures`, public signature or
+  `KEPT`: a diff of `recent.rs` against `62be55589` takes away the
+  stubs' six lines alone. It found no statement false and noticed no
+  slip or misreading that the spec lets through. Not reviewed by a
+  person.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 100 lists under *Not proved*.
+
+- **Notes**: `recent_first` goes through the entries once for each place
+  of the history and once more, which for ten commands and 200 entries
+  is some 2,000 comparisons and as many again for the places.
+
 ### 2027-01-02, Newcomers by what the events say, partly verified
 
 - **Component and properties**:
@@ -92159,6 +92410,43 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Left unverified**: what section 225 lists under "Not proved".
 - **Notes**: none.
 
+### 2026-12-23, Recently run commands, the mutation pass (D84), not verified
+
+- **Component and properties**:
+  [100. Recently run commands](verification.md#100-recently-run-commands),
+  HY-1 to HY-8. No line of it changes.
+
+- **Who ran it**: the agent that ordered the specification and made the
+  amendment F1, neither its specifier, its prover nor its auditor.
+
+- **How**: `recent.rs` uses nothing of the crate, so each mutant was
+  verified as a file of its own with the pinned Verus; unchanged it
+  gives 27 verified, 0 errors. A misreading was put into the
+  specification function, and into the body where the body can follow
+  it.
+
+- **Refused, misreadings**: of the planned list, 3 (only the newest
+  place of the command is taken out), 5 to 12, 14 to 19, and the two
+  that replace 4 (`KEPT` is 9, and 11). The cases in values refuse 3, 5
+  to 7, 9 to 12, both of `KEPT` and the recent entries behind the
+  others; the clauses of `after_run` refuse 8; the clauses of
+  `recent_first` and the orders in values refuse 14 to 17 and 19; the
+  clause on the length refuses 18.
+
+- **Refused, slips in the body**: 20, 21, 25 and 26, the command that is
+  left in its old place, a loop that does not read the oldest run, a
+  walk that ends one place short (for 23), and a command's last place
+  for its first (for 24).
+
+- **Not run**: 1, 2, 13. Each gives a history or an order that a refused
+  one gives too: 1 and 2 leave a second place of the command (as "left
+  in its old place"), and 13 orders by a number of its own, which the
+  independent test refuses (`recent_props`, "most often run first").
+
+- **Survivors**: none.
+
+- **Human help**: none.
+
 ### 2027-01-01, The limits of received media as settings, packed drawings and who asks about a person, not verified
 
 - **Component and properties**:
@@ -92603,165 +92891,3 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Notes**: the specifier's hint, an `assert` with an `exists`, did not
   carry the proof in either of the two forms above.
-
-### 2026-12-23, Recently run commands, not verified
-
-- **Component and properties**:
-  [100. Recently run commands](verification.md#100-recently-run-commands),
-  a new component, HY-1 to HY-8, in a new module, `kyubi-core::recent`
-  (`after_run`, `recent_first`), for
-  [D334](architecture.md#decision-records) (finding KT-4 of the audit of
-  2026-12-16). Specified and frozen with stub bodies, in the commit that
-  adds this entry. Not audited, not proved.
-
-- **Kind**: core (`kyubi-core`).
-
-- **Versions**: Verus `0.2026.11.22.1ce6a59`,
-  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
-
-- **Model and effort**: the specification, `claude-opus-5-6`, as the
-  verus-specifier, a subagent in the Claude Code harness in a cloud
-  container, at a reasoning-effort setting of 8; the agent definition
-  names Opus 5.5 at `high`. No switch of model; no subagent was started.
-  Prover: not yet.
-
-- **Size**: `recent.rs`, 325 lines, 210 without blank and comment lines:
-  nine specification functions, two exec functions, both stubs, and five
-  lemmas with empty bodies. No new type.
-
-- **Effort**: one session; Verus ran in the container, not on CI. The
-  frozen text, the whole crate, without `--no-cheating`: 8,293 verified,
-  7 errors, which are the two stubs and the five lemmas; no error is one
-  of well-formedness. Three things changed before the freeze. `seq!`
-  cannot stand in a trigger, so the orders in values go through
-  `spec_is_the_order`. `spec_others` was `Seq::filter` with a closure,
-  which a proof could not compare with its own (kyubi gotcha 15), and is
-  a recursion now. And `lemma_hy6_what_was_run_stands_first` was false
-  for a sequence longer than a `usize` counts, which no slice is, and
-  has that in its `requires`.
-
-- **Exec bugs a failed proof exposed**: none. The bodies are not
-  written.
-
-- **Second statements**: HY-1: the first three clauses of `after_run`
-  after its equation. HY-2: its clauses on the length, on a command the
-  history does not hold and on one it holds once, and
-  `lemma_hy2_histories_in_values`. HY-3: the clause on a command the
-  history does not hold, and the last five cases of that lemma. HY-4: a
-  relation itself, `lemma_hy4_the_commands_run_last`. HY-5: the clauses
-  of `recent_first` on the length and the indices. HY-6: its clauses on
-  `spec_run_within` and on two entries of one command,
-  `lemma_hy6_orders_in_values` and
-  `lemma_hy6_what_was_run_stands_first`. HY-7: the last two clauses, and
-  the fourth case of `lemma_hy6_orders_in_values`. HY-8: the signatures,
-  and `lemma_hy8_the_order_is_the_only_one`.
-
-- **Mutants**: planned for the independent mutation pass (D84); Verus
-  has run none. The specifier computed each misreading on every small
-  input (histories of up to four and three numbers, up to four entries)
-  outside Verus and compared the answers with the second statements,
-  transcribed by hand; each breaks those named. Misreadings, applied to
-  the specification function and the body together:
-  1. HY-1, a command the history holds stays in its place: "first";
-  2. HY-1, the history is a log, so the earlier place stays: "nowhere
-     else", and HY-4's lemma;
-  3. HY-1, only the newest place of the command is taken out: "nowhere
-     else", and the values;
-  4. HY-1, a `most` of 0 still keeps the command: the clause on it;
-  5. HY-2, the bound counts the others alone, so one more is kept: "at
-     most";
-  6. HY-2, the oldest are kept: the clause on a full history, and HY-4's
-     lemma;
-  7. HY-2, the command changes places with the first one: the clause on
-     a command held once;
-  8. HY-2, the history is cut before the command is taken out, so a full
-     one loses an entry for nothing: the same clause, and HY-4's lemma;
-  9. HY-2, the others turned round, the oldest first: the clause on a
-     command the history does not hold;
-  10. HY-3, another command held twice is kept once: the same clause,
-      and the values;
-  11. HY-3, a history longer than `most` is not cut: "at most";
-  12. HY-6, of a command held twice the last place counts: the clause on
-      `spec_run_within`, and the values;
-  13. HY-6, by how often a command is in the history: the clause on
-      `spec_run_within` alone;
-  14. HY-6, the oldest run first: the same, the values, and
-      `lemma_hy6_what_was_run_stands_first`;
-  15. HY-6, the recent entries keep the table's order among themselves:
-      the same three;
-  16. HY-6, of several entries of one command only the first goes to the
-      front: the clause on `spec_run_within`, and the values;
-  17. HY-6, only the newest run goes to the front: the same;
-  18. HY-5, an entry of a command that another entry has is left out:
-      the clause on the length;
-  19. HY-7, the entries that were not run stand by their number: the
-      clause on two of them.
-
-  Slips, the body alone: (20) HY-1, the command is put at the end; (21)
-  HY-2, the loop stops one short of the bound; (22) HY-2, `most` of 1
-  keeps nothing; (23) HY-5, the entries that were not run are not added;
-  (24) HY-6, a second place of a command in the history adds its entries
-  again; (25) HY-6, the history is read from its end; (26) HY-7, the
-  entries are gone through from the last.
-
-- **Second check**: the row "Recently run commands" of
-  *Property tests in the shell*. It does not exist; it is an open item
-  of [TODO.md](../TODO.md) ("The property test of the recently run
-  commands"), for neither Verus role.
-
-- **Human help**: none.
-
-- **Unsupported features met**: a trigger cannot hold an array literal,
-  as above.
-
-- **Trusted assumptions added**: none, and none is needed.
-
-- **Spec review**: checked by the specifier against D334, written in the
-  same commit from the task's words, and against the contract of
-  `command_order` (PA-5 to PA-7), which takes the new order as its
-  index. The properties were written from the task; the shell's palette
-  has no history to compare with. To see that the contracts can be met,
-  the specifier wrote bodies and proofs for them in a copy outside the
-  tree, which verified whole (39 verified, 0 errors) and were not kept;
-  the prover starts from the frozen text. Trivial bodies fail: an empty
-  answer, the history unchanged, the command alone, and the entries as
-  given. On the same small inputs the literal clauses of `recent_first`
-  leave no answer but the rule's. Not on the high-stakes list: nothing
-  here leaves the machine; that the history is kept in memory alone is
-  the shell's. The verus-auditor (D89) has not read it, nor has the
-  owner.
-
-- **Upgrade breakage**: none yet.
-
-- **Left unverified**: the two bodies and the five lemmas, the
-  verus-prover's; what section 100 lists under *Not proved*.
-
-- **Notes**: until the bodies are written `recent_first` answers with no
-  entry at all, so the palette must not call it before.
-
-### 2026-12-23, Recently run commands, amended after the audit, not verified
-
-- **Component and properties**: the same, HY-1 to HY-4.
-
-- **Why**: the verus-auditor (Fable 5.2, D89) read the frozen spec and
-  found nothing that must change. One finding should: the ten of D334
-  stood nowhere in the core, so a shell that passed another bound met
-  every clause (F1). Since then `KEPT` is 10, `after_run` takes no
-  bound, its literal clauses name the ten, and the lemma in values has a
-  history at that bound. The specification functions and the other
-  lemmas are as they were. Mutant 4 and slip 22 have no subject any
-  more, and a mutant takes their place: `KEPT` is another number, which
-  the clauses with 10 in them refuse.
-
-- **Its other findings**: that a recent command stands first among equal
-  fits is true of the two functions and the shell's step between them,
-  not of either (F2); the property test covers it. A command whose
-  argument is a place names another account once the places change (F3):
-  D334 leaves such a command out of the history, which is the shell's.
-  The palette's section named its first entry, which is no longer always
-  the first (F4): for the shell's commit.
-
-- **Who amended it**: the agent that ordered the specification, neither
-  its prover nor its auditor.
-
-- **Human help**: none.
