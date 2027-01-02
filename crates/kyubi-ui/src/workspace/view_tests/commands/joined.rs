@@ -95,8 +95,9 @@ fn a_joined_that_is_not_clear_is_refused(cx: &mut TestAppContext) {
         ("/ban --joined soon", "--joined takes a time"),
         ("/ban", "name somebody"),
         ("/ban raid", "name somebody"),
+        ("/ban --joined 5m @zzz", "pick people from the menu"),
         (
-            "/ban --joined 5m @carol",
+            "/ban -j 5m @carol:example.org #lobby",
             "Put such a reason behind --reason",
         ),
     ] {
