@@ -90046,7 +90046,8 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   The final version: 25 verified, 0 errors with `--no-cheating`, and the
   same with three other seeds of the solver. Clippy on `kyubi-core`,
   `verusfmt` and the API scan pass. The run inside the crate
-  (`just verus kyubi-core`) is pending.
+  (`just verus kyubi-core`), with what had landed by then: 15,051
+  verified, 0 errors.
 
 - **Exec bugs a failed proof exposed**: none.
 

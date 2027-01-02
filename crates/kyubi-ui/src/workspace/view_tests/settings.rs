@@ -249,9 +249,9 @@ fn wheel(cx: &mut VisualTestContext, by: f32) {
 fn a_notch_scrolls_the_settings_as_far_as_a_room(cx: &mut TestAppContext) {
     let (_workspace, dir, cx) = editor(cx, KeymapPreset::Standard);
     let row = |cx: &mut VisualTestContext| {
-        drawn(cx, ".setting.controls.mouse.fast_scroll").expect("the row is drawn")
+        drawn(cx, ".setting.general.links.open_with").expect("the row is drawn")
     };
-    click(cx, ".section.controls.mouse");
+    click(cx, ".section.general.links");
     let before = row(cx);
     let position = over_the_rows(cx);
     cx.simulate_event(ScrollEvent {
