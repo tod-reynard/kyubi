@@ -33,6 +33,20 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  clippy:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            . -> target
+            tor -> target
+      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
+        with:
+          tool: just@1.59.0
+      - run: just clippy
+
   test:
     runs-on: macos-26
     env:
@@ -53,5 +67,50 @@ jobs:
       - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
         with:
           tool: just@1.59.0,cargo-nextest@0.9.152
-      - run: cargo nextest run -p kyubi-net --locked --no-fail-fast
-      - run: cargo nextest run -p kyubi-net --locked pings --stress-count 15
+      - run: just test
+      # The secret copy read back from outside the process (TODO.md, "Secret
+      # copies on macOS and Linux"): kyubi-ui's ignored read-back test, run
+      # by name, which reads the general pasteboard's types with osascript
+      # and its text with pbpaste. The command line is `just test`'s, so the
+      # test binary is the one already built, and `--no-tests=fail` fails a
+      # filter that matches nothing.
+      - name: The secret copy read back with osascript and pbpaste
+        run: >-
+          cargo nextest run --workspace --locked --run-ignored only --no-tests=fail
+          -E 'test(/^secret_clipboard::readback_tests::/)'
+
+  # Only for the nightly run: a run started by hand is watched by whoever
+  # started it.
+  report:
+    needs: [clippy, test]
+    if: ${{ !cancelled() && github.event_name == 'schedule' }}
+    runs-on: ubuntu-26.04
+    permissions:
+      issues: write
+    steps:
+      - name: Open, update or close the ci-macos issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          SHA: ${{ github.sha }}
+          RESULTS: ${{ needs.clippy.result }} ${{ needs.test.result }}
+        run: |
+          number=$(gh issue list --label ci-macos --state open --limit 1 --json number --jq '.[0].number // empty')
+          case " $RESULTS " in
+            *" failure "*) ;;
+            " success success ")
+              if [ -n "$number" ]; then
+                gh issue close "$number" --comment "The nightly macOS run passed on $SHA: $RUN_URL"
+              fi
+              exit 0
+              ;;
+            *) exit 0 ;; # No runner came: no verdict.
+          esac
+          gh label create ci-macos --color D93F0B --description "The nightly macOS CI failed" --force
+          body="The nightly macOS run failed on $SHA: $RUN_URL"
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --body "$body"
+          else
+            gh issue create --title "Nightly macOS CI fails" --label ci-macos --body "$body"
+          fi
