@@ -49,6 +49,7 @@ use futures_util::stream::BoxStream;
 use kyubi_core::history::gathers;
 use kyubi_core::message_index::{room_marked, write_begins, writes_applied};
 use matrix_sdk::deserialized_responses::{TimelineEvent, TimelineEventKind};
+use matrix_sdk::ruma::events::AnySyncTimelineEvent;
 use matrix_sdk::ruma::room_version_rules::RedactionRules;
 use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::ruma::{OwnedRoomId, OwnedUserId, RoomId};
@@ -110,6 +111,13 @@ pub(super) fn size(cache: &Path, acct: AcctId) -> u64 {
         .fold(0, |sum, file| sum.saturating_add(file.len()))
 }
 
+/// The events of a page, decrypted where their keys are here.
+pub(super) struct ReadPage {
+    pub events: Vec<TimelineEvent>,
+    /// The sessions that had no key when they were read.
+    pub lacking: Vec<String>,
+}
+
 /// The index could not do what it was asked.
 #[derive(Debug, thiserror::Error)]
 #[error("the message index failed")]
@@ -138,6 +146,8 @@ enum Told {
     Lost(Option<OwnedRoomId>),
     /// The keys of these sessions may have come before their events.
     Keys(Vec<(OwnedRoomId, String)>),
+    /// Any key may have come unheard.
+    KeysLost,
     /// Read `room` before the others, if it was not read whole. Answers
     /// whether it is now.
     Read {
@@ -669,7 +679,7 @@ impl MessageIndex {
         &self,
         room: &Room,
         line: u64,
-        events: Vec<TimelineEvent>,
+        ReadPage { events, lacking }: ReadPage,
         asked: Option<String>,
         next: Option<String>,
         at_ms: u64,
@@ -677,7 +687,7 @@ impl MessageIndex {
         let rules = rules_of(room);
         let id = room.room_id().to_owned();
         let named = id.clone();
-        let (change, paged, waiting) = self
+        let (change, paged) = self
             .inner
             .write("page", move |connection| {
                 let page = Page {
@@ -686,20 +696,14 @@ impl MessageIndex {
                     next,
                     at_ms,
                 };
-                let sessions: BTreeSet<String> = page
-                    .part
-                    .locked
-                    .iter()
-                    .map(|locked| locked.session.clone())
-                    .collect();
-                let (change, paged) = lines::paged(connection, &named, line, &page)?;
-                Ok((change, paged, sessions))
+                lines::paged(connection, &named, line, &page)
             })
             .await?;
         self.inner.tell(&id, change);
-        if !waiting.is_empty() {
-            // Their keys may have come while the page was read.
-            let sessions = waiting.into_iter().map(|session| (id.clone(), session));
+        if !lacking.is_empty() {
+            // Their keys may have come while the page was read. Of any other
+            // session what the key at hand opens was read.
+            let sessions = lacking.into_iter().map(|session| (id.clone(), session));
             let _ended = self.inner.told.send(Told::Keys(sessions.collect()));
         }
         Ok(paged)
@@ -930,6 +934,7 @@ impl Attendant {
                                 }
                                 Told::Lost(room) => self.lost(room).await,
                                 Told::Keys(sessions) => self.keys_came(sessions).await,
+                                Told::KeysLost => self.keys_from = Some(i64::MAX),
                                 Told::Read { room, done } => {
                                     let read = self.read(&room).await;
                                     let _gone = done.send(read);
@@ -1140,8 +1145,6 @@ impl Attendant {
             self.behind.rooms.insert(room);
         } else {
             self.behind.all = true;
-            // Nor may the keys have been heard of.
-            self.keys_from = Some(i64::MAX);
         }
         let _the_next_sync_tries_again = self.catch_up().await;
     }
@@ -1196,17 +1199,38 @@ impl Attendant {
         }
     }
 
-    /// Takes in what the keys of `sessions` open.
+    /// Takes in what the keys of `sessions` open. Those that no event waits for
+    /// are left out, and so are those whose key is not here: none of their
+    /// events is tried (D1432).
     async fn keys_came(&self, sessions: Vec<(OwnedRoomId, String)>) {
         let asked = self.index.write("keys", move |connection| {
-            let mut waiting: Vec<(OwnedRoomId, Vec<String>)> = Vec::new();
+            let mut waiting = Vec::new();
             for (room, session) in sessions {
-                let events = lines::locked(connection, &room, &session)?;
-                if !events.is_empty() {
-                    waiting.push((room, events));
+                if let Some(event) = lines::one_locked(connection, &room, &session)? {
+                    waiting.push((room, session, event));
                 }
             }
             Ok(waiting)
+        });
+        let mut held = Vec::new();
+        for (room, session, event) in asked.await.unwrap_or_default() {
+            if let Some(known) = self.client.get_room(&room)
+                && let Some(sender) = sender_of(event)
+                && key_pool::holds_key(&known, &session, &sender).await
+            {
+                held.push((room, session));
+            }
+        }
+        if held.is_empty() {
+            return;
+        }
+        let asked = self.index.write("keys", move |connection| {
+            held.into_iter()
+                .map(|(room, session)| {
+                    let events = lines::locked(connection, &room, &session)?;
+                    Ok((room, events))
+                })
+                .collect::<rusqlite::Result<Vec<_>>>()
         });
         for (room, events) in asked.await.unwrap_or_default() {
             let Some(known) = self.client.get_room(&room) else {
@@ -1307,6 +1331,12 @@ impl Attendant {
 /// What a deletion names is in another place in rooms of older versions.
 pub(super) fn rules_of(room: &Room) -> RedactionRules {
     room.clone_info().room_version_rules_or_default().redaction
+}
+
+/// Who sent an event that waits for its key.
+fn sender_of(event: String) -> Option<OwnedUserId> {
+    let event = Raw::<AnySyncTimelineEvent>::from_json_string(event).ok()?;
+    event.get_field("sender").ok().flatten()
 }
 
 /// Decrypts an event that waited for its key; `None` where it still does.

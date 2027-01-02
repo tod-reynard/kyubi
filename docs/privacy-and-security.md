@@ -4162,10 +4162,13 @@ read by outline without seeing their values.
   hash like the redactor's own, before anything is stored, and keeps no
   clear form. A field counts by its name: one that holds `device`,
   `curve25519`, `ed25519` or `session_id`, or ends with `_key` or
-  `_keys`, but for `state_key`. Until 2026-12-26 these stood in the log
-  and its files in the clear (B787). *Not covered*: a device ID that a
-  library puts under another name or into a text the layer doesn't know,
-  such as the address of a failed request about one device.
+  `_keys`, but for `state_key`; and so do the three that hold whole
+  sessions, `session`, `sessions` and `errors_by_olm_session`. Until
+  2026-12-26 these stood in the log and its files in the clear (B787),
+  and the last three until 2027-01-02 (B1826). *Not covered*: a device
+  ID that a library puts under another name or into a text the layer
+  doesn't know, such as the address of a failed request about one
+  device.
 - **What a library says again**
   ([D774](architecture.md#decision-records), **proposed**) is held back
   and counted. The layer keeps a hash of each such record and one copy
@@ -4174,9 +4177,10 @@ read by outline without seeing their values.
 - **Harmless warnings of libraries.** A few records that a library logs
   as `warn` or `error` report nothing wrong. The layer keeps them as
   `debug`, by a list in `kyubi`'s `logs/harmless.rs` that names each
-  ([D772](architecture.md#decision-records), **proposed**). For one of
-  them it compares the record's `user_id` with the user's own accounts,
-  in memory.
+  ([D772, D1433](architecture.md#decision-records), **proposed**). For
+  two of them it compares the people whom the record names with the
+  user's own accounts, and for two the time at which a message was sent
+  with the clock, in memory.
 - **Stable event names.** Each event's name is a written-out string
   constant given with the macros' `name:` argument (present in tracing
   0.1.44's `event!`, checked on docs.rs on 2026-11-29), never a format

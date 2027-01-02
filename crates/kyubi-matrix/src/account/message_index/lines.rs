@@ -794,6 +794,21 @@ fn named(connection: &Connection, query: &str) -> Result<BTreeSet<OwnedRoomId>> 
         .collect()
 }
 
+/// One of the events of `room` that wait for the key of `session`.
+pub(super) fn one_locked(
+    connection: &Connection,
+    room: &RoomId,
+    session: &str,
+) -> Result<Option<String>> {
+    let Some(id) = known_room(connection, room)? else {
+        return Ok(None);
+    };
+    connection
+        .prepare_cached("SELECT event FROM locked WHERE room = ?1 AND session = ?2 LIMIT 1")?
+        .query_row(params![id, session], |row| row.get(0))
+        .optional()
+}
+
 /// The events of `room` that wait for the key of `session`, as they came.
 pub(super) fn locked(connection: &Connection, room: &RoomId, session: &str) -> Result<Vec<String>> {
     let Some(id) = known_room(connection, room)? else {

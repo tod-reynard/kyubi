@@ -11,7 +11,7 @@
 //! during one run, so that records about it can still be told together.
 //! kyubi's own events hold no such value.
 //!
-//! The names and texts were read in matrix-sdk 0.20.1 and its crates. The
+//! The names and texts were read in matrix-sdk 0.21.0 and its crates. The
 //! names are matched by what they contain, since an update may bring more of
 //! them; the texts are compared as [`super::harmless`] compares its own.
 
@@ -24,8 +24,16 @@ fn is_of_devices(field: &str) -> bool {
         && (["device", "curve25519", "ed25519", "session_id"]
             .iter()
             .any(|part| field.contains(part))
+            || field == "session"
             || field.ends_with("_key")
             || field.ends_with("_keys"))
+}
+
+/// A field of one of these names holds a list in which every device and every
+/// encryption session is a string of its own, beside something worth keeping:
+/// whose device it is, or what went wrong with the session.
+fn is_list_of_devices(field: &str) -> bool {
+    field.ends_with("devices_by_user") || field == "sessions" || field.ends_with("_by_olm_session")
 }
 
 /// The records whose text itself names a device or a key: the module, and the
@@ -75,14 +83,11 @@ pub(super) fn without(
             .find_map(|(_, start)| Some((start, value.strip_prefix(start)?)))
             .map(|(start, rest)| format!("{start}{}", tag(rest)));
     }
-    if !is_of_devices(field) {
-        return None;
-    }
-    // A map from people to their devices keeps the people, for the redactor.
-    if field.ends_with("devices_by_user") {
+    // The people in it stay, for the redactor.
+    if is_list_of_devices(field) {
         return Some(quoted(value, tag));
     }
-    Some(tag(value))
+    is_of_devices(field).then(|| tag(value))
 }
 
 /// `value`, a `Debug` text, with every quoted string in it that is no user ID
@@ -139,6 +144,21 @@ mod tests {
         );
     }
 
+    /// B1826: what went wrong with each session stays, and the session goes.
+    #[test]
+    fn an_olm_session_goes_and_its_error_stays() {
+        let given = r#"[("QZone", MissingMessageKey(2)), ("QZ+two", InvalidMAC(MacError))]"#;
+        assert_eq!(
+            without("m", "errors_by_olm_session", given, tag).as_deref(),
+            Some("[(<device::5>, MissingMessageKey(2)), (<device::6>, InvalidMAC(MacError))]")
+        );
+        let given = r#"{"@a:hs.example.org": {"QZDEVICE": SessionInfo { session_id: "QZone" }}}"#;
+        assert_eq!(
+            without("m", "sessions", given, tag).as_deref(),
+            Some("{\"@a:hs.example.org\": {<device::8>: SessionInfo { session_id: <device::5> }}}")
+        );
+    }
+
     #[test]
     fn a_device_is_told_by_its_field_or_the_text_before_it() {
         for field in [
@@ -149,6 +169,7 @@ mod tests {
             "sender_key",
             "identity_keys",
             "session_id",
+            "session",
         ] {
             assert_eq!(
                 without("m", field, "\"QZDEVICE\"", tag).as_deref(),

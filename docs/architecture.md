@@ -17107,6 +17107,8 @@ what is ordinary in kyubi.
   counted; and an update of a message that the SDK's timeline drops,
   which may leave an old text on screen.
 
+D1433 (2027-01-02) adds six entries to the list.
+
 Measured on 2026-12-26 with two accounts whose homeserver was away for
 45 s: 78 warnings and errors before, the two of `account.sync_failed`
 after.
@@ -17136,7 +17138,8 @@ be decrypted has to be found in the log.
   and another hour with nothing, the next one is a first one again.
 - **The same** means the same module, level and fields, of the same
   account and room. The message it is about differs within a burst, so
-  it doesn't count; the first record names it.
+  it doesn't count; the first record names it. Nor do two numbers
+  (D1433).
 - **Only warnings and errors of libraries.** Each event of kyubi's own
   says something that happened once, and the timeline of a failure is
   read from them.
@@ -23390,3 +23393,89 @@ and archives of public events may keep it.
   up everybody's.
 - **What it can't do**: stop a program that talks to GitHub by itself,
   or a push from a clone that has no hooks and a name of another shape.
+
+### D1432. An old message without a key is not tried, and the log says once how many there are (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2027-01-02 why their log held hundreds of thousands
+of failed decryptions. Fetching old messages (D893) tried to decrypt
+each encrypted one of a page, and after each page it tried everything
+again that waited for one of the page's sessions, in case a key had come
+meanwhile. A session that goes over many pages was tried over and over,
+each message of it once for each page. matrix-sdk writes a warning for
+each try.
+
+- **The key is asked for, not the message.** For each session of a page
+  the account's client is asked once whether it holds a key
+  (`Room::get_encryption_info`). Without one, its messages wait in the
+  index and none is tried.
+- **What has a message tried again** is a key of its own session: one
+  that the client reports, or one that came between the asking and the
+  writing of the page, for which the same question is asked again. A key
+  that opens later messages only is a key: its session's messages are
+  tried once.
+- **After a disorderly end** the keys that came may not have been heard
+  of. Then every session that waits is asked about, and only the
+  messages of those with a key are tried. Updates of rooms that were
+  lost say nothing about keys, and no longer have this done.
+- **The log says it once** (**proposed**): `history.no_key`, at `info`,
+  with the numbers of `messages` and `rooms`, when the fetching is done,
+  rests or is paused, and when the account stops. It is no warning:
+  whoever joined a room or signed in on a new device lacks the keys of
+  what was written before, and no one can do anything about it here.
+
+Measured on 2027-01-02 with a made-up room of 3,000 messages in 30
+sessions, none with a key, in a debug build: 12,725 tries before and 10
+after, those being what a sync brought and the SDK tried itself; 22.7 s
+of processor time before and 1.9 s after; 25 MB written before and 15 MB
+after, and 68 MB read before and 8 MB after.
+
+Rejected: trying each message once when it is fetched, which still costs
+one try and one warning for each; and leaving out the encrypted ones,
+since a key may come from a backup or another device at any time.
+
+### D1433. What a library warns of in old messages, other people's devices and requests that are tried again is no warning (proposed)
+
+The same log held some ten other kinds of warning, and the button that
+counts the unseen ones counted them all. Each was read in matrix-sdk
+0.21.0's source. This adds to the list of D772, with a test for each
+beside the record most like it that stays:
+
+- **An old message without a key**: one that was sent more than a day
+  ago and whose key isn't here, or opens later messages only. The row
+  says so where the message stands. A message of the last day stays a
+  warning: its key should have come with it.
+- **Other people's devices without one-time keys.** Mostly nobody uses
+  them any more, and only their owners can mend them. If one of them
+  belongs to an account of the user's, it stays a warning. So does a
+  list that was too long to be kept whole.
+- **One attempt of several**, whatever the reason: also an answer such
+  as 502, which a homeserver gives when another server doesn't hand out
+  a picture. The SDK gives up after 15 minutes at most and then logs an
+  error, which stays one.
+- **A request for older messages without an answer** (`/messages`).
+  Kyubi says so itself in each place that makes one.
+- **An encrypted event of a kind the SDK doesn't know**, sent to this
+  device.
+- **The state of a sent message in a timeline that doesn't show it**,
+  such as a thread's or that of the pinned messages.
+
+**Left as warnings, since they can mean something:**
+
+- a recent message without a key;
+- a message between devices that no session opens ("non-pre-key
+  message"). The SDK makes a new session by itself, but a room key may
+  have been in it;
+- a changed identity that carries no valid signature. The SDK refuses it
+  and keeps the one it had;
+- an update that a timeline drops, as D772 says. It is mostly about a
+  message that the timeline doesn't show.
+
+The last of these and the one about sessions came again and again with
+another number in a field, so that D774 took each for a new one. That
+number, a message's place in the timeline or in the session, doesn't
+count any more in what makes two records the same.
+
+Whether a message is old is one comparison with a literal, which stays
+in the shell as the rest of D772's list does. A sender can give a
+message any time they like: an early one hides a warning about that
+message alone.

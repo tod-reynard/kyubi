@@ -407,6 +407,11 @@ pub const HISTORY_STANDS: &str = "history.stands";
 /// A request for old messages was answered after `ms`; `done` says
 /// whether the answer could be used.
 pub const HISTORY_FETCHED: &str = "history.fetched";
+/// So many of the old messages that were fetched, of so many rooms, have a
+/// key that is not here (D1432). Said once for all that came since the last
+/// time: when the fetching ends, rests or is paused, and when the account
+/// stops.
+pub const HISTORY_NO_KEY: &str = "history.no_key";
 /// A request for old messages failed; `why`, and `status` and `code` where
 /// the homeserver answered.
 pub const HISTORY_REFUSED: &str = "history.refused";
@@ -1483,6 +1488,11 @@ pub const EVENTS: &[EventDecl] = &[
         name: HISTORY_FETCHED,
         level: "debug",
         fields: &[("ms", "number"), ("done", "boolean")],
+    },
+    EventDecl {
+        name: HISTORY_NO_KEY,
+        level: "info",
+        fields: &[("rooms", "number"), ("messages", "number")],
     },
     EventDecl {
         name: HISTORY_REFUSED,

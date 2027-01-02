@@ -55,7 +55,7 @@ use matrix_sdk::ruma::events::{
     AnySyncMessageLikeEvent, AnySyncTimelineEvent, AnyTimelineEvent, SyncMessageLikeEvent,
 };
 use matrix_sdk::ruma::serde::Raw;
-use matrix_sdk::ruma::{OwnedRoomId, OwnedUserId, RoomId, uint};
+use matrix_sdk::ruma::{OwnedRoomId, OwnedUserId, RoomId, UserId, uint};
 use matrix_sdk::{Client, HttpError, Room, RoomState};
 use matrix_sdk_base::sync::RoomUpdates;
 use matrix_sdk_ui::room_list_service::State as ListState;
@@ -69,7 +69,7 @@ use super::actor::AccountEvent;
 use super::levels::touched;
 use super::message_index::limits::{Cut, Next};
 use super::message_index::lines::{Gap, Missing, Paged, Wanted, Wish};
-use super::message_index::{IndexError, MessageIndex, now_ms};
+use super::message_index::{IndexError, MessageIndex, ReadPage, now_ms};
 use super::notify::list_state;
 use super::room_settings::{ManyInputs, RoomSettingsLookups};
 use super::rows::{Keys, RoomKey};
@@ -571,6 +571,9 @@ struct Fetcher {
     /// Nothing is asked for before this moment of the clock ([`SPREAD`]).
     not_before_ms: u64,
     runs: HashMap<OwnedRoomId, OfRoom>,
+    /// How many messages without a key came of each room since the log said
+    /// so.
+    no_key: HashMap<OwnedRoomId, u64>,
     last: Option<Answered>,
     /// What the pause after the latest answer is drawn from.
     seed: u64,
@@ -774,6 +777,7 @@ impl Fetcher {
             began: tokio::time::Instant::now(),
             not_before_ms: 0,
             runs: HashMap::new(),
+            no_key: HashMap::new(),
             last: None,
             seed: 0,
             put_off: 0,
@@ -798,7 +802,22 @@ impl Fetcher {
             _ended = ended => {}
             () = self.work() => {}
         }
+        self.say_no_key();
         self.keep_last_commands().await;
+    }
+
+    /// Says in the log how many of the fetched messages have a key that is not
+    /// here: once for all of them, since a room the account came to late has
+    /// thousands, and none of them is a failure (D1432).
+    fn say_no_key(&mut self) {
+        let rooms = self.no_key.len();
+        let messages = self
+            .no_key
+            .drain()
+            .fold(0, |sum: u64, (_, of_room)| sum.saturating_add(of_room));
+        if messages > 0 {
+            tracing::info!(name: log_events::HISTORY_NO_KEY, rooms, messages);
+        }
     }
 
     /// Has the next start go by what the user asked for while a request was on
@@ -1580,12 +1599,7 @@ impl Fetcher {
             return;
         }
         self.anew = false;
-        if *told != stands {
-            tracing::info!(
-                name: log_events::HISTORY_STANDS,
-                stands = stands.name(),
-            );
-        }
+        let changes = *told != stands;
         *told = stands;
         before.extend(changed.iter().copied());
         let _view_gone = self.parts.events.send(AccountEvent::History(HistoryNow {
@@ -1593,6 +1607,16 @@ impl Fetcher {
             rooms: changed,
             cancels: self.cancels,
         }));
+        if changes {
+            tracing::info!(
+                name: log_events::HISTORY_STANDS,
+                stands = stands.name(),
+            );
+            // A connection that is lost for a moment ends nothing.
+            if !matches!(stands, HistoryStands::Fetches | HistoryStands::Offline) {
+                self.say_no_key();
+            }
+        }
     }
 
     /// Sends one request, and takes its answer in.
@@ -1652,19 +1676,31 @@ impl Fetcher {
         answer: get_message_events::v3::Response,
     ) -> bool {
         let mut events = Vec::with_capacity(answer.chunk.len());
+        let mut sessions = Sessions::default();
         for event in answer.chunk {
-            events.push(read(room, event).await);
+            events.push(sessions.read(room, event).await);
         }
+        let no_key = events.iter().filter(|event| event.kind.is_utd()).count();
+        let no_key = u64::try_from(no_key).unwrap_or(u64::MAX);
         let line = gap.at.line;
         let oldest = events.iter().filter_map(TimelineEvent::timestamp_raw).min();
+        let read = ReadPage {
+            events,
+            lacking: sessions.lacking(),
+        };
         let taken = self
             .parts
             .index
-            .page(room, line, events, gap.token.clone(), answer.end, now_ms())
+            .page(room, line, read, gap.token.clone(), answer.end, now_ms())
             .await;
         let run = self.runs.entry(room.room_id().to_owned()).or_default();
         match taken {
             Ok(Paged::Said(after)) => {
+                if no_key > 0 {
+                    let of_room = self.no_key.entry(room.room_id().to_owned());
+                    let of_room = of_room.or_default();
+                    *of_room = of_room.saturating_add(no_key);
+                }
                 run.failed = None;
                 run.fresh = None;
                 if after == After::Edge {
@@ -1738,33 +1774,70 @@ fn once() -> RequestConfig {
     RequestConfig::new().disable_retry().timeout(ANSWER)
 }
 
-/// An event of a page as matrix-sdk hands on those of a sync: decrypted where
-/// its key is here (matrix-sdk 0.20.1, `Room::try_decrypt_event`). One that
-/// cannot be read for want of the store waits as one without a key does.
-async fn read(room: &Room, event: Raw<AnyTimelineEvent>) -> TimelineEvent {
-    let encrypted = matches!(
-        event.deserialize_as::<AnySyncTimelineEvent>(),
-        Ok(AnySyncTimelineEvent::MessageLike(
-            AnySyncMessageLikeEvent::RoomEncrypted(SyncMessageLikeEvent::Original(_))
-        ))
-    );
-    if encrypted {
-        let sealed = event.cast_ref_unchecked::<OriginalSyncRoomEncryptedEvent>();
-        let read = key_pool::read_indexed(room, sealed).await;
-        return read.unwrap_or_else(|| {
-            let content = event.get_field::<Value>("content").ok().flatten();
-            let session =
-                content.and_then(|content| Some(content.get("session_id")?.as_str()?.into()));
-            let unread = UnableToDecryptInfo {
-                session_id: session,
-                reason: UnableToDecryptReason::MissingMegolmSession {
-                    withheld_code: None,
-                },
-            };
-            TimelineEvent::from_utd(event.cast_unchecked(), unread)
-        });
+/// The sessions that the events of one page were encrypted with, and whether
+/// the account's client holds a key of each. Asked once for each session, so
+/// that no event without a key is tried (D1432): the history of a room that
+/// the account came to late has hundreds of thousands.
+#[derive(Default)]
+struct Sessions(HashMap<String, bool>);
+
+impl Sessions {
+    /// An event of the page as matrix-sdk hands on those of a sync: decrypted
+    /// where its key is here (matrix-sdk 0.21.0, `Room::try_decrypt_event`).
+    /// One that cannot be read for want of the store waits as one without a
+    /// key does.
+    async fn read(&mut self, room: &Room, event: Raw<AnyTimelineEvent>) -> TimelineEvent {
+        let encrypted = matches!(
+            event.deserialize_as::<AnySyncTimelineEvent>(),
+            Ok(AnySyncTimelineEvent::MessageLike(
+                AnySyncMessageLikeEvent::RoomEncrypted(SyncMessageLikeEvent::Original(_))
+            ))
+        );
+        if !encrypted {
+            return TimelineEvent::from_plaintext(event.cast());
+        }
+        let content = event.get_field::<Value>("content").ok().flatten();
+        let session =
+            content.and_then(|content| Some(content.get("session_id")?.as_str()?.to_owned()));
+        let sender = event.get_field::<OwnedUserId>("sender").ok().flatten();
+        let held = match (&session, &sender) {
+            (Some(session), Some(sender)) => self.holds(room, session, sender).await,
+            // Only trying it tells what it lacks.
+            _ => true,
+        };
+        if held {
+            let sealed = event.cast_ref_unchecked::<OriginalSyncRoomEncryptedEvent>();
+            if let Some(read) = key_pool::read_indexed(room, sealed).await {
+                return read;
+            }
+            // What the store did not give is asked for once more.
+            if let Some(session) = &session {
+                self.0.insert(session.clone(), false);
+            }
+        }
+        let unread = UnableToDecryptInfo {
+            session_id: session,
+            reason: UnableToDecryptReason::MissingMegolmSession {
+                withheld_code: None,
+            },
+        };
+        TimelineEvent::from_utd(event.cast_unchecked(), unread)
     }
-    TimelineEvent::from_plaintext(event.cast())
+
+    async fn holds(&mut self, room: &Room, session: &str, sender: &UserId) -> bool {
+        if let Some(held) = self.0.get(session) {
+            return *held;
+        }
+        let held = key_pool::holds_key(room, session, sender).await;
+        self.0.insert(session.to_owned(), held);
+        held
+    }
+
+    /// Those without a key, which may have come since they were asked about.
+    fn lacking(self) -> Vec<String> {
+        let lacking = self.0.into_iter().filter(|(_, held)| !held);
+        lacking.map(|(session, _)| session).collect()
+    }
 }
 
 impl HistoryStands {

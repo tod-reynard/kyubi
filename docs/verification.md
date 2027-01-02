@@ -630,11 +630,13 @@ the choice is the core's. The cases:
 - which records of a library are harmless warnings: the module, the
   start of the text and the error of each (`kyubi`'s `logs/harmless.rs`,
   D772, 2026-12-26; [6. Log redactor](#6-log-redactor)). One of them
-  must also be about nobody among the user's own accounts. Likewise
-  which fields and texts of a library name a device (`logs/devices.rs`,
-  D775), and which of its spans names a room. Not proved: that the texts
-  are the libraries'; tests hold them as the locked versions write them,
-  each beside a real failure that must stay a warning.
+  must also be about nobody among the user's own accounts, and since
+  2027-01-02 another too, while two must be about a message sent more
+  than a day ago (D1433). Likewise which fields and texts of a library
+  name a device (`logs/devices.rs`, D775), and which of its spans names
+  a room. Not proved: that the texts are the libraries'; tests hold them
+  as the locked versions write them, each beside a real failure that
+  must stay a warning.
 - how long a connection waits for the answer to an HTTP/2 ping: one
   literal for Tor and one for the other routes (`kyubi-net`'s
   `pings.rs`, [D1170](architecture.md#decision-records), 2027-01-01).

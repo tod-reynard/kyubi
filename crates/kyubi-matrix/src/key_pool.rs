@@ -2098,11 +2098,20 @@ pub(crate) async fn read_quoted(
     room.decrypt_event(raw, None).await.ok()
 }
 
+/// Whether the account's own client holds a key of `session` in `room`, by
+/// which `sender` wrote there, from its first message on or from a later one.
+/// Asked before a message is decrypted that may well have none: the SDK logs
+/// a warning for each that it tries in vain (D1432). Not held, too, where the
+/// client's store cannot be read.
+pub(crate) async fn holds_key(room: &matrix_sdk::Room, session: &str, sender: &UserId) -> bool {
+    room.get_encryption_info(session, sender).await.is_some()
+}
+
 /// A message for the account's index of its own (D893): an old one that it
 /// fetched, or one that waited there for its key, decrypted in its own client
 /// with the keys it holds. No other account has a part in it, so it takes no
 /// permit. `None` where the client's store cannot be read; what has no key is
-/// answered as such.
+/// answered as such. Whether the key is here is asked first ([`holds_key`]).
 #[expect(
     clippy::disallowed_methods,
     reason = "an account's own fetched message in its own client, as read_quoted (D893)"
@@ -2334,7 +2343,7 @@ async fn decrypt_for(
     let Some(room) = client.get_room(&room_id) else {
         return Answer::NotHeld;
     };
-    if room.get_encryption_info(session, sender).await.is_none() {
+    if !holds_key(&room, session, sender).await {
         return Answer::NotHeld;
     }
     let Ok(decrypted) = room.decrypt_event(raw, None).await else {
