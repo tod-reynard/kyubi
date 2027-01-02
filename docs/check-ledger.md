@@ -12133,6 +12133,21 @@ Backfilled on 2026-12-19 (issue 2).
   the module verified again.
 - **Model**: `claude-opus-5-6`, as the verus-prover, in Claude Code.
 
+### 2027-01-02, the pinned settings schemas with a delay of the key list, slip
+
+- **Check**: `kyubi-settings::it`
+  `schema::the_generated_schemas_are_pinned`, on a cloud thread's own
+  machine.
+- **Change under test**: `controls.keyboard.which_key_delay` (B686), put
+  into the new settings structure (D1190).
+- **What failed**: the three pinned schemas had the setting in another
+  place of the list.
+- **Cause**: they had been merged by hand.
+- **Bug**: none.
+- **Follow-up**: the program wrote them (`INSTA_UPDATE=always`); the
+  test passes.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2027-01-02, the revised clean-up spec without Verus, slip
 
 - **Check**: clippy on `kyubi-core` (`cargo clippy --all-targets`), on
