@@ -23,7 +23,7 @@ use kyubi_core::theme_lookup::mark_colour;
 use kyubi_settings::Setting;
 use kyubi_settings::groups::{self, AppearanceFonts};
 use kyubi_settings::store::{ContextStack, Role};
-use kyubi_settings::theme::{Colour, ThemeFont, Token};
+use kyubi_settings::theme::{Colour, Taken, ThemeFont, Token};
 
 use crate::assets::{Icon, icon};
 use crate::os_contrast;
@@ -222,8 +222,8 @@ impl Wanted {
             return (wanted, Vec::new());
         }
         let library = library::of_config(cx.global::<SettingsGlobal>().0.config_dir());
-        let (values, faults) = library.settings(wanted.appearance.theme.as_str(), &wanted.from);
-        let icons = library.icons(wanted.appearance.theme.as_str(), &wanted.from);
+        let (values, faults) = library.settings(&wanted.wish());
+        let icons = library.icons(&wanted.wish());
         crate::assets::set_theme_icons(&icons);
         // Observers of the settings hear of a change, and only of one.
         if !cx
@@ -270,7 +270,7 @@ impl Wanted {
             return [None, None, None];
         };
         let library = library::of_config(settings.0.config_dir());
-        let (theme, from) = (self.appearance.theme.as_str(), self.from.fonts.theme());
+        let wish = self.wish();
         // What means the interface's font is no folder's name there.
         let messages = Some(&self.fonts.messages).filter(|name| !name.is_interface());
         [
@@ -278,7 +278,7 @@ impl Wanted {
             messages,
             Some(&self.fonts.code),
         ]
-        .map(|name| library.font(theme, from, name?.as_str()))
+        .map(|name| library.font(&wish, name?.as_str()))
     }
 
     /// The look they ask for in `window`, its colours, and what is wrong with
@@ -297,7 +297,7 @@ impl Wanted {
             .try_global::<SettingsGlobal>()
             .map_or_else(library::library, |s| library::of_config(s.0.config_dir()));
         let system = os_window::now(cx);
-        let wish = self.wish(&system);
+        let wish = self.wish_on(&system);
         let (colours, faults) = library.colours(&wish, look);
         let growing = match self.identity_colours.expand_palette {
             true if moving => Growing::Later,
@@ -327,17 +327,15 @@ impl Wanted {
             .map_or_else(library::library, |s| library::of_config(s.0.config_dir()));
         let system = os_window::now(cx);
         library
-            .colours(&self.wish(&system), look)
+            .colours(&self.wish_on(&system), look)
             .0
             .of(token)
             .into()
     }
 
     /// What they say about the colours, on a system that says `system`.
-    fn wish<'a>(&'a self, system: &'a SystemWindow) -> Wish<'a> {
-        Wish::of(&self.appearance, &self.from, &self.custom)
-            .with_draft(&self.draft)
-            .with_system(self.asking(system))
+    fn wish_on<'a>(&'a self, system: &'a SystemWindow) -> Wish<'a> {
+        self.wish().with_system(self.asking(system))
     }
 
     const fn asking<'a>(&self, os: &'a SystemWindow) -> Asking<'a> {
@@ -349,43 +347,15 @@ impl Wanted {
         }
     }
 
-    /// The settings that take a part from a theme by name, with that name.
-    fn parts(&self) -> [(&'static str, Option<&str>); 6] {
-        [
-            (
-                "appearance.from.light_colours",
-                self.from.light_colours.theme(),
-            ),
-            (
-                "appearance.from.dark_colours",
-                self.from.dark_colours.theme(),
-            ),
-            ("appearance.from.shape", self.from.shape.theme()),
-            ("appearance.from.fonts", self.from.fonts.theme()),
-            ("appearance.from.icons", self.from.icons.theme()),
-            ("appearance.from.window", self.from.window.theme()),
-        ]
+    /// What they say about the themes.
+    fn wish(&self) -> Wish<'_> {
+        Wish::of(&self.appearance, &self.from, &self.custom).with_draft(&self.draft)
     }
 
-    /// The theme that the part of the setting `key` comes from: the one it
-    /// names, or the chosen one.
-    pub(crate) fn theme_of(&self, key: &str) -> &str {
-        let from = self.parts().into_iter().find(|(part, _)| *part == key);
-        from.and_then(|(_, theme)| theme)
-            .unwrap_or(self.appearance.theme.as_str())
-    }
-
-    /// Whether the setting `key` names a theme.
-    pub(crate) fn takes_from_another(&self, key: &str) -> bool {
-        self.parts()
-            .into_iter()
-            .any(|(part, theme)| part == key && theme.is_some())
-    }
-
-    /// The settings that take a part from the theme `id`.
-    pub(crate) fn taken_from(&self, id: &str) -> impl Iterator<Item = &'static str> {
-        let parts = self.parts().into_iter();
-        parts.filter_map(move |(key, theme)| (theme == Some(id)).then_some(key))
+    /// The parts that the user's settings take from a theme, with its id.
+    pub(crate) fn takes(&self) -> impl Iterator<Item = (Taken, &str)> {
+        let parts = Taken::ALL.into_iter();
+        parts.filter_map(|taken| Some((taken, self.from.theme(taken)?)))
     }
 
     /// Whether the user has colours of their own.

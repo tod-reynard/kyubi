@@ -184,13 +184,13 @@
 //! panel: whether its room's members or threads are drawn, beside the messages
 //! or over them, and what the lists' buttons and keys leave of it
 //! ([`room_sidebar`]). For going to another tab: which part of it gets the keys
-//! ([`tab_keys`]). For avatars: which an account loads next, how many wait,
-//! and which images a window drops ([`avatar_queue`]). For image packs: which
-//! are listed and in which order,
-//! what an image of one is for, what a custom emoji is called, and when a
-//! room's packs are asked for again ([`image_packs`]). For the command palette:
-//! which commands it lists for what is typed, and in which order
-//! ([`command_search`]). For asking to join a room: whether a window offers to
+//! ([`tab_keys`]). For avatars: which an account loads next, how many wait, and
+//! which images a window drops ([`avatar_queue`]). For image packs: which are
+//! listed and in which order, what an image of one is for, what a custom emoji
+//! is called, and when a room's packs are asked for again ([`image_packs`]).
+//! For the command palette: which commands it lists for what is typed, and in
+//! which order ([`command_search`]), and which were run lately and so stand
+//! first ([`recent`]). For asking to join a room: whether a window offers to
 //! join, to ask or neither, what a request sends, what became of it, which
 //! requests of others are listed, how often they are read and when the desktop
 //! is told of them, and what is drawn of the reason somebody gives
@@ -258,6 +258,9 @@
 //! what it is asked, what it may answer, and which bytes of its file it gets
 //! ([`playing`]). An SVG picture has limits of its own there
 //! ([`decoding::drawing`]).
+//!
+//! For a theme that takes a part of the interface from another one: which
+//! themes give the part its values, and in which order ([`theme_parts`]).
 //!
 //! For the fonts a theme brings: which files may be one font, when the user is
 //! asked about it, when it is cleaned and drawn in, and which font a name means
@@ -550,6 +553,8 @@ pub mod reading;
 
 pub mod received;
 
+pub mod recent;
+
 pub mod redact;
 
 pub mod registry;
@@ -637,6 +642,8 @@ pub mod theme;
 pub mod theme_fonts;
 
 pub mod theme_lookup;
+
+pub mod theme_parts;
 
 pub mod thread_rules;
 

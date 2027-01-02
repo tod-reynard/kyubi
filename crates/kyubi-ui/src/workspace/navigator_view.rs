@@ -342,6 +342,7 @@ impl Workspace {
                                     .children(self.render_nav_filter(p, cx))
                                     .children(self.nav_choice(cx))
                                     .child(self.render_tree(p, &label, cx))
+                                    .children(self.render_latest_card(p))
                                     .children(
                                         (!self.room_commands.asks(p))
                                             .then(|| self.render_nav_ticks(p))
@@ -1399,7 +1400,9 @@ impl Workspace {
             Element::RoomListName
         };
         let named = room.and(self.identity(as_name, face.seed));
-        let previews = self.nav_style().rows == RoomRows::Preview;
+        let style = self.nav_style();
+        let tooltip = self.latest_tip(row, latest.is_some(), style.tooltips, me);
+        let previews = style.rows == RoomRows::Preview;
         let (height, size) = if two_lines(row, previews) {
             (preview_row(), PREVIEW_AVATAR)
         } else {
@@ -1603,6 +1606,7 @@ impl Workspace {
                 }
             })
             .menu_of(Subject::Room { entry: k, under })
+            .when_some(tooltip, gpui::StatefulInteractiveElement::tooltip)
             // Focus stays on the panel while j and k move the selection, so
             // the selected entry is the active descendant a screen reader
             // announces.

@@ -19,7 +19,7 @@ use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Serialize};
 
 use crate::shape::AUTO;
-use crate::theme::Scheme;
+use crate::theme::{Part, Scheme, Taken};
 use crate::{SafeOrder, Setting};
 
 /// What Kyubi writes to its log. Logs never hold message content or Matrix
@@ -507,6 +507,23 @@ pub struct AppearanceFrom {
     /// colour are used where you set none. Empty for the chosen theme's.
     #[setting(max_scope = "profile", keywords = ["theme", "mix", "window", "transparency", "mica", "blur", "grain"])]
     pub window: PartFrom,
+}
+
+impl AppearanceFrom {
+    /// The theme that the user takes `taken` from, or `None` for what the
+    /// chosen one says.
+    #[must_use]
+    pub fn theme(&self, taken: Taken) -> Option<&str> {
+        let from = match taken {
+            Taken::LightColours => &self.light_colours,
+            Taken::DarkColours => &self.dark_colours,
+            Taken::Of(Part::Shape) => &self.shape,
+            Taken::Of(Part::Fonts) => &self.fonts,
+            Taken::Of(Part::Icons) => &self.icons,
+            Taken::Of(Part::Window) => &self.window,
+        };
+        from.theme()
+    }
 }
 
 /// The name of a font family: one visible line of up to 64 characters.
@@ -1300,6 +1317,67 @@ impl From<KeymapPreset> for Keymap {
     }
 }
 
+/// How long the first keys of a sequence wait before the keys that can
+/// follow are listed, in milliseconds: from 0 to 900.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "u32", into = "u32")]
+pub struct WhichKeyDelay(u32);
+
+impl WhichKeyDelay {
+    /// At once.
+    const MIN: u32 = 0;
+    /// Less than the second after which GPUI gives up a sequence whose keys
+    /// so far are bound themselves: later, the list would never show for it.
+    const MAX: u32 = 900;
+
+    /// The delay in milliseconds.
+    #[must_use]
+    pub const fn get(self) -> u32 {
+        self.0
+    }
+}
+
+impl Default for WhichKeyDelay {
+    fn default() -> Self {
+        Self(300)
+    }
+}
+
+impl TryFrom<u32> for WhichKeyDelay {
+    type Error = OutOfBounds;
+
+    fn try_from(value: u32) -> Result<Self, OutOfBounds> {
+        if (Self::MIN..=Self::MAX).contains(&value) {
+            Ok(Self(value))
+        } else {
+            Err(OutOfBounds {
+                min: Self::MIN,
+                max: Self::MAX,
+            })
+        }
+    }
+}
+
+impl From<WhichKeyDelay> for u32 {
+    fn from(value: WhichKeyDelay) -> Self {
+        value.0
+    }
+}
+
+impl JsonSchema for WhichKeyDelay {
+    fn schema_name() -> Cow<'static, str> {
+        "WhichKeyDelay".into()
+    }
+
+    fn inline_schema() -> bool {
+        true
+    }
+
+    fn json_schema(_: &mut SchemaGenerator) -> Schema {
+        json_schema!({ "type": "integer", "minimum": Self::MIN, "maximum": Self::MAX })
+    }
+}
+
 /// What helps with the keys.
 #[derive(Setting, Debug, Clone, PartialEq, Eq)]
 #[setting(group = "controls.keyboard", order = 2)]
@@ -1320,6 +1398,12 @@ pub struct Keyboard {
     /// from 0, which shows them at once, to 5000.
     #[setting(max_scope = "profile", keywords = ["badges", "shortcuts", "hints", "modifier"])]
     pub key_badges_delay_ms: BadgeDelay,
+    /// # Delay of the key list
+    /// How long Kyubi waits after the first keys of a sequence, in
+    /// milliseconds, before it lists the keys that can follow. At 0 the list
+    /// shows at once.
+    #[setting(max_scope = "profile", keywords = ["which-key", "pending", "chord", "sequence", "delay"])]
+    pub which_key_delay: WhichKeyDelay,
 }
 
 impl Default for Keyboard {
@@ -1328,6 +1412,7 @@ impl Default for Keyboard {
             hint_alphabet: "asdfghjklqwertyuiop".to_owned(),
             key_badges: true,
             key_badges_delay_ms: BadgeDelay::default(),
+            which_key_delay: WhichKeyDelay::default(),
         }
     }
 }
@@ -1757,6 +1842,20 @@ pub enum RoomRows {
     Preview,
 }
 
+/// Which rooms of the navigator show their latest message in a tooltip.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum RoomTips {
+    /// Every room, also while the list shows names alone.
+    Always,
+    /// The rooms that show the message in the list too, where it is cut to
+    /// fit. While the list shows names alone, no tooltip shows a message.
+    #[default]
+    AsRows,
+    /// None.
+    Never,
+}
+
 /// Where the navigator's account rail stands.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
@@ -1798,6 +1897,12 @@ pub struct Navigator {
     /// server for anything.
     #[setting(max_scope = "account", keywords = ["list", "preview", "message", "compact", "rooms"])]
     pub rows: RoomRows,
+    /// # Latest message in tooltips
+    /// Where the pointer rests on a room in the list, show more of its
+    /// latest message than the list has room for. The message is read from
+    /// this computer; no server is asked for anything.
+    #[setting(max_scope = "account", keywords = ["hover", "tooltip", "preview", "message", "rooms", "privacy"])]
+    pub tooltips: RoomTips,
     /// # Account rail
     /// Whether your accounts stand above the rooms and spaces or below
     /// them.
