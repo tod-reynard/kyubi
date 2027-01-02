@@ -11015,8 +11015,8 @@ found is answered under I or V, which would have come before it.
   counts pages and allows for none of these.
 - **Fixed by**: this entry's commit (2027-01-02): the account asks when
   a replaced list is short of a first screen and its turn has come
-  (`asks_for_first_screen`, EF-12). It waits while a first screen is on
-  its way, and counts the rows of the SDK's own list.
+  (`asks_for_first_screen`, EF-12), by its own copy of the list and by
+  the SDK's.
 
 ### B700. 2026-12-23, a quote says "not loaded" for ever, and of messages that are loaded
 

@@ -7644,13 +7644,13 @@ Backfilled on 2026-12-19 (issue 2).
 - **Change under test**: the repair of B687, by the count of rows that
   are left (EF-12). All of `kyubi-matrix`'s tests had passed with it.
 - **What failed**: one more request for older messages, 44 times of 48.
-- **Cause**: the account took the list of before its first page as the
-  list that was left. Its copy of the list runs behind on a busy
-  machine, and the question was asked while the page was on its way.
+- **Cause**: the account's copy of the list runs behind on a busy
+  machine. What it was given again, 22 rows, was the list of before the
+  first page, which had long come.
 - **Bug**: B687.
-- **Follow-up**: the account waits for a first screen on its way, and
-  asks about the SDK's list as it is by then. The test passes 48 times
-  of 48 under the same load.
+- **Follow-up**: where the answer is yes, the account asks the core
+  again with the rows of the SDK's list as it is by then. The test
+  passes 48 times of 48 under the same load.
 - **Model**: Claude Opus 5.6.
 
 ### 2027-01-02, `a_sound_plays_in_its_message`, wrong check

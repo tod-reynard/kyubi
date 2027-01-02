@@ -21810,13 +21810,15 @@ where the design is silent:
 - A list cut before that turn therefore stays short until the turn, a
   few seconds with several accounts (D11): asking at once would tell two
   homeservers of one action, which is what D333 is for.
-- Until the SDK's own answer to the first page is there, a list given
-  again still holds only the twenty rows the SDK shows of a list just
-  built. So while a first screen is on its way, and for a second after
-  it came, the account judges nothing: it then asks about all diffs
-  since as one batch. And since a busy account takes the diffs in late,
-  the answer has to be yes for the rows the SDK's list has at that
-  moment as well. A test on a loaded machine showed both (2027-01-02).
+- On a busy machine the account takes the diffs in late, and a list
+  given again can be the one of before the first page. So where the
+  answer is yes, the account asks once more with the rows that the SDK's
+  list has at that moment, and pages only if it is yes again. Without
+  that a test asked for a page too many 44 times of 48 (2027-01-02).
+- Between `fetched` and the SDK's own answer to the first page there is
+  a moment in which a list given again still holds only the twenty rows
+  the SDK shows of a list just built. A reader that falls behind in that
+  moment asks for one page more than is needed.
 
 Second statements (D77): `lemma_ef1_a_read_entry_decides_nothing` states
 G-1's two tables, each in both orders, as literal cases for EF-1, EF-2,
@@ -21854,11 +21856,10 @@ account actor gives each diff the `DiffKind` of its variant's name, and
 that `kyubi-ui` takes a batch for a replaced list when
 `refills_first_screen` says so and only then. For EF-12, by which the
 actor pages back since 2027-01-02: that the actor passes its list's
-length after the last diff it asks about, and then, where the answer is
-yes, the length of the SDK's list, and `FIRST_SCREEN`, and pages back
-when both answers are yes and only then; that it puts the question off
-while a first screen is on its way and asks it once that is over; and
-that `fetched` is said when `FetchTimelines`
+length after the batch's last diff, not before it, and then the length
+of the SDK's list, and `FIRST_SCREEN`, and pages back when both answers
+are yes and only then; that the SDK's list has not changed again when
+the page is asked for; and that `fetched` is said when `FetchTimelines`
 ([D333](architecture.md#decision-records)) reaches the timeline and not
 before. For EF-11: that `kyubi-ui` asks `rebuild_due` with the gates the
 open timeline's filter was built with, and with the same table

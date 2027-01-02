@@ -72,7 +72,6 @@ async fn the_room_timeline_reports_its_rows_again_when_asked() {
         fills: Mutex::default(),
         carried: Mutex::default(),
         fetched: Arc::default(),
-        filling: super::Filling::new(),
     };
     let (_resend, resends) = mpsc::unbounded_channel();
     let task = tokio::spawn(forward.run(
