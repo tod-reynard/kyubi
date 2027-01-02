@@ -7464,10 +7464,12 @@ The rule, and that no message stands under another person's name, are
 ### Read receipts
 
 In a room's timeline and in a thread panel, the avatars of the people
-who have read up to a message stand at its right edge, under its time
-([D185](architecture.md#decision-records)).
+who have read up to a message stand at its right edge, level with its
+last line: of its text, or of the reactions or the thread's line after
+it ([D185, D1400](architecture.md#decision-records)).
 
-- The column they stand in is as wide on every row, so a receipt that
+- The column they stand in is as wide on every row and free on every
+  line of it, so the text wraps before the avatars, and a receipt that
   moves changes no row's height.
 - Each person stands once, at the last drawn message they have read. The
   account itself is never among them, nor a message's sender at that

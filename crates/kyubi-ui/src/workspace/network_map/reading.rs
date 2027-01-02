@@ -93,7 +93,12 @@ impl Workspace {
             let (state, act) = step(reading.state, told);
             reading.state = state;
             match act {
-                Act::Nothing => return,
+                Act::Nothing => {
+                    if told == Told::Ended {
+                        self.find_wanted_node(cx);
+                    }
+                    return;
+                }
                 Act::Pause => {
                     reading.pause = Some(cx.spawn(async move |this, cx| {
                         cx.background_executor().timer(REFRESH_PAUSE).await;
@@ -152,6 +157,13 @@ impl Workspace {
         true
     }
 
+    /// Whether an account is being read or a graph built, so that what the map
+    /// lacks may still come.
+    pub(super) fn network_map_is_reading(&self) -> bool {
+        let map = &self.network_map;
+        map.builds.runs() || map.reads.values().any(|reading| reading.state.runs())
+    }
+
     /// Takes in what happened to the building of the graph, and does what
     /// follows. A graph is only ever asked for, so that no pause comes.
     /// While nobody looks none is built.
@@ -163,6 +175,8 @@ impl Workspace {
         self.network_map.builds = state;
         if act == Act::Run {
             self.build_network_map_graph(cx);
+        } else if told == Told::Ended {
+            self.find_wanted_node(cx);
         }
     }
 }
