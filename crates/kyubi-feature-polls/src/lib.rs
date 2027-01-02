@@ -446,7 +446,7 @@ type Make<A> = fn(&A, SendAs, Option<RoomKey>, PanelPlace, Resolution) -> Option
 /// as the panel's account; with `confirmed`, carrying the user's
 /// confirmation for it. The panel's selection and thread come from the view
 /// host, for an action that names no row. When the actor answers that
-/// `composer.confirm_send` asks the user first, the send is handed to the
+/// `writing.composer.confirm_send` asks the user first, the send is handed to the
 /// view host to wait in the panel behind the confirmation dialog, whose
 /// `send_as::Confirm` sends it again confirmed (`HeldSend`). Any other
 /// refusal is logged by the actor (`account.poll_sent`) and shown in the

@@ -53,16 +53,16 @@ fn every_schema_compiles_with_only_local_refs() {
 fn a_setting_validates_flat_nested_and_mixed() {
     let s = schema(SchemaFile::Application);
     for instance in [
-        json!({ "privacy.typing.send": true }),
-        json!({ "privacy": { "typing": { "send": true } } }),
-        json!({ "privacy": { "typing.send": true } }),
-        json!({ "$schema": "./schemas/application.schema.json", "log.filter": "debug" }),
+        json!({ "privacy.activity.typing_notices": true }),
+        json!({ "privacy": { "activity": { "typing_notices": true } } }),
+        json!({ "privacy": { "activity.typing_notices": true } }),
+        json!({ "$schema": "./schemas/application.schema.json", "advanced.logs.filter": "debug" }),
     ] {
         assert!(valid(&s, &instance), "{instance}");
     }
     for instance in [
-        json!({ "privacy.typing.send": "yes" }),
-        json!({ "privacy": { "typing": { "unknown": 1 } } }),
+        json!({ "privacy.activity.typing_notices": "yes" }),
+        json!({ "privacy": { "activity": { "unknown": 1 } } }),
         json!({ "no.such.key": 1 }),
     ] {
         assert!(!valid(&s, &instance), "{instance}");
@@ -74,12 +74,15 @@ fn condition_blocks_hold_only_what_the_answer_permits() {
     let s = schema(SchemaFile::Application);
     assert!(valid(
         &s,
-        &json!({ "[dm][encrypted]": { "composer.send_key": "ctrl-enter" } })
+        &json!({ "[dm][encrypted]": { "writing.composer.send_key": "ctrl-enter" } })
     ));
-    assert!(!valid(&s, &json!({ "[dm]": { "log.filter": "debug" } })));
     assert!(!valid(
         &s,
-        &json!({ "[DM]": { "composer.send_key": "enter" } })
+        &json!({ "[dm]": { "advanced.logs.filter": "debug" } })
+    ));
+    assert!(!valid(
+        &s,
+        &json!({ "[DM]": { "writing.composer.send_key": "enter" } })
     ));
 }
 
@@ -88,7 +91,7 @@ fn condition_blocks_hold_only_what_the_answer_permits() {
 #[test]
 fn a_block_of_a_system_alone_holds_what_the_plain_values_may() {
     let application = schema(SchemaFile::Application);
-    let broad = json!({ "log.filter": "debug" });
+    let broad = json!({ "advanced.logs.filter": "debug" });
     for key in [
         "[os=linux]",
         "[os=macos]",
@@ -97,7 +100,7 @@ fn a_block_of_a_system_alone_holds_what_the_plain_values_may() {
     ] {
         assert!(valid(&application, &json!({ key: broad })), "{key}");
         assert!(
-            !valid(&application, &json!({ key: { "log.filter": 3 } })),
+            !valid(&application, &json!({ key: { "advanced.logs.filter": 3 } })),
             "{key}"
         );
     }
@@ -115,12 +118,12 @@ fn a_block_of_a_system_alone_holds_what_the_plain_values_may() {
     }
     assert!(valid(
         &application,
-        &json!({ "[dm][os=linux]": { "composer.send_key": "enter" } })
+        &json!({ "[dm][os=linux]": { "writing.composer.send_key": "enter" } })
     ));
     let account = schema(SchemaFile::Account);
     assert!(valid(
         &account,
-        &json!({ "[os=macos]": { "accounts.marker_tag": "W" } })
+        &json!({ "[os=macos]": { "accounts.names.tag": "W" } })
     ));
     assert!(!valid(&account, &json!({ "[os=macos]": broad })));
     let policy = schema(SchemaFile::Policy);
@@ -131,26 +134,26 @@ fn a_block_of_a_system_alone_holds_what_the_plain_values_may() {
 fn account_files_have_room_and_space_tables() {
     let s = schema(SchemaFile::Account);
     let ok = json!({
-        "accounts.marker_tag": "W",
+        "accounts.names.tag": "W",
         "rooms": { "!r:example.org": {
             "settings_parent": "!s:example.org",
-            "composer.send_key": "ctrl-enter",
+            "writing.composer.send_key": "ctrl-enter",
             "grants.share_with": ["acct-1"],
-            "[thread]": { "timeline.show_membership_events": false }
+            "[thread]": { "messages.timeline.show_membership_events": false }
         } },
-        "spaces": { "!s:example.org": { "timeline": { "show_membership_events": false } } }
+        "spaces": { "!s:example.org": { "messages": { "timeline": { "show_membership_events": false } } } }
     });
     assert!(valid(&s, &ok));
     assert!(!valid(
         &s,
-        &json!({ "rooms": { "!r:example.org": { "accounts.marker_tag": "W" } } })
+        &json!({ "rooms": { "!r:example.org": { "accounts.names.tag": "W" } } })
     ));
     assert!(!valid(
         &s,
         &json!({ "rooms": { "#alias:example.org": {} } })
     ));
     assert!(
-        !valid(&s, &json!({ "log.filter": "debug" })),
+        !valid(&s, &json!({ "advanced.logs.filter": "debug" })),
         "dropped where the answer says Never"
     );
 }
@@ -172,7 +175,7 @@ fn empty_only_renders_as_max_items_zero() {
 fn properties_carry_descriptions_and_metadata() {
     let s = schema(SchemaFile::Application);
     let mode = s
-        .pointer("/properties/appearance.mode")
+        .pointer("/properties/appearance.colours.mode")
         .expect("flat property");
     assert_eq!(mode.get("enum"), Some(&json!(["system", "light", "dark"])));
     assert_eq!(
@@ -184,7 +187,7 @@ fn properties_carry_descriptions_and_metadata() {
     assert_eq!(mode.get("default"), Some(&json!("system")));
     assert_eq!(mode.get("x-kyubi-max-scope"), Some(&json!("profile")));
     let nested = s
-        .pointer("/properties/appearance/properties/mode")
+        .pointer("/properties/appearance/properties/colours/properties/mode")
         .expect("nested property");
     assert_eq!(nested, mode);
 
@@ -200,7 +203,7 @@ fn properties_carry_descriptions_and_metadata() {
         Some(&json!("tighten-only"))
     );
     let receipts = s
-        .pointer("/properties/privacy.receipts.send")
+        .pointer("/properties/privacy.activity.read_receipts")
         .expect("registered");
     assert_eq!(receipts.get("x-kyubi-tags"), Some(&json!(["privacy"])));
 }

@@ -66,7 +66,7 @@ use serde as _;
 
 /// A module's stable `snake_case` identifier: `threads`, `polls`,
 /// `image_packs`. It names the flag (`labs.<id>`), the action namespace
-/// (`<id>::Name`) and the settings prefix (`<id>.`).
+/// (`<id>::Name`) and, as their `feature`, the groups of its settings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ModuleId(&'static str);
 
@@ -172,8 +172,9 @@ pub trait FeatureModule: Send + Sync + 'static {
     }
 
     /// Its setting groups: its flag, from [`feature_flag!`], and the groups
-    /// under its `<id>.` prefix, from `#[derive(Setting)]` with
-    /// `feature = "<id>"`. The settings editor shows them under its title.
+    /// of its other settings, from `#[derive(Setting)]` with
+    /// `feature = "<id>"`. Their keys stand where their topic belongs
+    /// (docs/configuration.md, "Where a setting goes").
     fn settings(&self) -> &'static [&'static SettingGroup] {
         &[]
     }

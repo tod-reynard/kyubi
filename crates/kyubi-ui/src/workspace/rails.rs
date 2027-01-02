@@ -34,7 +34,7 @@ use super::status::StatusLine;
 use crate::accounts::navigator as actions;
 use crate::theme::scaled;
 
-const ACCOUNT_RAIL: &str = "navigator.account_rail";
+const ACCOUNT_RAIL: &str = "interface.navigator.account_rail";
 
 /// What stands on a rail.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

@@ -116,7 +116,7 @@ pub struct WhichKey {
     pending: Option<SharedString>,
     wait: Wait,
     workspace: WeakEntity<Workspace>,
-    /// `keyboard.which_key_delay`.
+    /// `controls.keyboard.which_key_delay`.
     delay: WhichKeyDelay,
     _subscription: Subscription,
 }

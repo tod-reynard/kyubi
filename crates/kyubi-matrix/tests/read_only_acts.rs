@@ -8,7 +8,7 @@
 //! It is written from
 //! [D350](../../../docs/architecture.md#decision-records) alone, by somebody
 //! who did not read the module's specification functions (D77). Every act is
-//! held against every read of `composer.read_only`, and each list is built
+//! held against every read of `writing.composer.read_only`, and each list is built
 //! through a `match` with no wildcard, so an act or a read added later does
 //! not compile until somebody says here what D350 wants of it.
 
@@ -136,7 +136,7 @@ fn say(answer: ActAnswer) -> &'static str {
     }
 }
 
-/// Every act under every read of `composer.read_only`, against D350.
+/// Every act under every read of `writing.composer.read_only`, against D350.
 #[test]
 fn every_act_under_every_read_of_the_setting() {
     let acts: Vec<Act> = std::iter::successors(Some(Act::Message), |act| act_after(*act)).collect();

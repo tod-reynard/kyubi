@@ -68,7 +68,7 @@ pub(super) const ROOM_MENTIONS: (&str, &str) = (
      you or has a keyword still counts.",
 );
 
-/// A value of `notifications.room_mentions`.
+/// A value of `notifications.messages.room_mentions`.
 pub(super) const fn room_mentions_name(counts: RoomMentions) -> &'static str {
     match counts {
         RoomMentions::Mention => "mention",
@@ -79,7 +79,7 @@ pub(super) const fn room_mentions_name(counts: RoomMentions) -> &'static str {
 /// What the choice of no own level means where there is one now.
 pub(super) const UNSET: &str = "Follow the space, the account or the default.";
 
-/// A level as `notifications.level` names it.
+/// A level as `notifications.messages.level` names it.
 pub(in crate::workspace) const fn level_name(level: Level) -> &'static str {
     match level {
         Level::All => "all",
@@ -336,11 +336,11 @@ fn silence(reason: Reason, tense: Tense, until: &dyn Fn(Mute) -> String) -> (Str
                 "It came during your quiet hours.",
                 "Your quiet hours hold now.",
             ),
-            Run::OpenSetting("notifications.quiet_hours"),
+            Run::OpenSetting("notifications.quiet.hours"),
         ),
         Reason::OnScreen => (
             "It was on your screen already when it came.",
-            Run::OpenSetting("notifications.when_on_screen"),
+            Run::OpenSetting("notifications.messages.when_on_screen"),
         ),
         Reason::Rule(Silence::DoNotDisturb) => (
             pick("Do not disturb was on.", "Do not disturb is on."),
@@ -351,15 +351,15 @@ fn silence(reason: Reason, tense: Tense, until: &dyn Fn(Mute) -> String) -> (Str
                 "Desktop notifications were turned off here.",
                 "Desktop notifications are turned off here.",
             ),
-            Run::OpenSetting("notifications.enabled"),
+            Run::OpenSetting("notifications.messages.enabled"),
         ),
         Reason::Rule(Silence::Thread) => (
             "It is a reply in a thread, and the room's setting for threads leaves it out.",
-            Run::OpenSetting("threads.notify"),
+            Run::OpenSetting("messages.threads.notify"),
         ),
         Reason::Rule(Silence::OwnAccount) => (
             "Another of your accounts here sent it.",
-            Run::OpenSetting("notifications.from_own_accounts"),
+            Run::OpenSetting("notifications.messages.from_own_accounts"),
         ),
         Reason::Rule(Silence::PushRules) => {
             let text = "The account's notification rules leave it out.";
@@ -441,7 +441,7 @@ mod tests {
             let Some(Run::OpenSetting(key)) = fix else {
                 panic!("no setting for {reason:?}");
             };
-            let module = key.starts_with("threads.");
+            let module = key.starts_with("messages.threads.");
             assert!(module || registry.get(key).is_some(), "{key}");
             keys.push(key);
         }

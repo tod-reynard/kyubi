@@ -307,7 +307,7 @@ impl Two<'_> {
     /// Answers the settings of `room` of `account`, as its actor does once
     /// the room is open.
     fn markdown(&mut self, account: usize, room: u64, on: bool) {
-        self.setting(account, room, "composer.markdown", on);
+        self.setting(account, room, "writing.composer.markdown", on);
     }
 
     /// The same for the setting `key`.
@@ -974,7 +974,7 @@ fn a_removed_accounts_messages_go_nowhere(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_read_only_room_takes_no_forward(cx: &mut TestAppContext) {
     let mut two = two(cx, vec![text(4, "hello"), file(5, "notes.txt", None, None)]);
-    let read_only = "composer.read_only";
+    let read_only = "writing.composer.read_only";
     two.forward("lake house");
     two.setting(1, 4, read_only, true);
     two.answer(0, Ok(received()));

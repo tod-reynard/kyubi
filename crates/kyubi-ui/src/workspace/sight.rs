@@ -26,7 +26,7 @@ use crate::settings::SettingsGlobal;
 #[derive(Clone, Copy)]
 pub(super) struct Sight {
     pub(super) seen: bool,
-    /// `notifications.when_on_screen` of the account.
+    /// `notifications.messages.when_on_screen` of the account.
     pub(super) anyway: bool,
 }
 
@@ -92,7 +92,7 @@ impl Workspace {
         })
     }
 
-    /// `notifications.when_on_screen` of account `account`; its default where
+    /// `notifications.messages.when_on_screen` of account `account`; its default where
     /// it cannot be read.
     fn notifies_on_screen(&self, account: usize, cx: &App) -> bool {
         let (Some(model), Some(settings)) = (

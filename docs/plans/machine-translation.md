@@ -530,7 +530,7 @@ fallback from local to cloud, ever):
 2. **Non-streaming & Tor slot routing**: remote translation uses
    non-streaming HTTP over `kyubi-net` with an isolated per-host Tor
    slot for Tor accounts (reducing Whisper Leak token-cadence exposure),
-   and respects `network.require_tor` (external ACP CLIs remain blocked
+   and respects `network.tor.required` (external ACP CLIs remain blocked
    or explicitly flagged as bypassing Tor).
 3. **Zero-tool execution (`tools = []`)**: translation requests never
    attach Matrix, UI, MCP, Exa or Monty tools, so an injected message

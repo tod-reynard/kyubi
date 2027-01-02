@@ -204,7 +204,7 @@ pub closed spec fn spec_caption_end(line: Seq<char>, most: int, hides: bool) -> 
 /// LM-12. The most characters of a text's first line that a caption has.
 pub const CAPTION_CHARS: usize = 100;
 
-/// The values of `composer.long_messages.send_as_file`.
+/// The values of `writing.long_messages.send_as_file`.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum LongMode {
     /// A long message goes as a file.
@@ -215,7 +215,7 @@ pub enum LongMode {
     Off,
 }
 
-/// What reading `composer.long_messages.send_as_file` for the room gave.
+/// What reading `writing.long_messages.send_as_file` for the room gave.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum ModeRead {
     /// The setting's resolved value.
@@ -320,7 +320,7 @@ pub enum KeepIn {
 }
 
 /// The value a remembered choice gives
-/// `composer.long_messages.send_as_file`.
+/// `writing.long_messages.send_as_file`.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Kept {
     /// `automatic`.
@@ -330,7 +330,7 @@ pub enum Kept {
 }
 
 /// The kinds of file a long message goes as, and the values of
-/// `composer.long_messages.file_type`.
+/// `writing.long_messages.file_type`.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum FileKind {
     /// `message.md`, declared `text/markdown`.
@@ -504,7 +504,7 @@ pub fn kept(answer: Choice, message_possible: bool) -> (r: Option<Kept>)
 
 /// Says which kind of file a long message goes as. `read_as_markdown` says
 /// whether its text was read as Markdown, `setting` is
-/// `composer.long_messages.file_type`.
+/// `writing.long_messages.file_type`.
 ///
 /// - LM-10: Markdown exactly where the text was read so and the setting does
 ///   not ask for plain text.

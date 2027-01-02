@@ -15,20 +15,23 @@ use std::rc::Rc;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    Action, AnyElement, AnyView, App, Bounds, Entity, Focusable as _, FontWeight,
+    Action, AnyElement, AnyView, App, Bounds, Div, Entity, Focusable as _, FontWeight,
     InteractiveElement as _, IntoElement as _, ListOffset, ListState, ParentElement as _, Pixels,
-    Role, SharedString, StatefulInteractiveElement, Styled as _, StyledText, Toggled, Window,
-    canvas, container_query, div, list, px,
+    Role, SharedString, Stateful, StatefulInteractiveElement, Styled as _, StyledText, Toggled,
+    Window, canvas, container_query, div, list, px,
 };
 use gpui_base::input::{Input, InputState};
+use kyubi_core::settings_outline::{Outline, OutlineEntry};
+use kyubi_settings::areas::{self, Area};
 use kyubi_settings::shape::{Choice, Shape};
 use serde_json::{Map, Value};
 
 use super::browser_list::browser_list;
 use super::choices::{ChoiceList, FIELD, press};
 use super::{
-    Apply, Cancel, Edit, EditorState, EditorView, Message, Mode, Reset, Reveal, RowView, Section,
-    Select, SelectSection, Set, SetTarget, Tab, TargetArg, fitting,
+    Apply, Cancel, Edit, EditorState, EditorView, Folds, Message, Mode, Reset, Reveal, RowView,
+    Section, Select, SelectSection, Set, SetTarget, Tab, TargetArg, ToggleArea, fitting,
+    outline_of, searches,
 };
 use crate::a11y::{self, Pressable as _};
 use crate::accounts::{Reader, Text};
@@ -61,7 +64,7 @@ const TAB_LINE: f32 = 29.;
 const TAB_LINES: f32 = 4.;
 
 /// The section whose heading has what protects Kyubi on this computer.
-const SECURITY: &str = "privacy.at_rest";
+const SECURITY: &str = "security.lock";
 /// What that says without a passphrase. The privacy dashboard has the same
 /// words.
 const UNPROTECTED: &str = "Kyubi has no passphrase of its own. The keys of your accounts are in the system's keyring, where other programs you run may be able to read them.";
@@ -82,6 +85,10 @@ pub struct Drawing {
     panel: u64,
     view: EditorView,
     sections: Vec<Section>,
+    /// What is folded in the list of sections.
+    folds: Folds,
+    /// Whether a search is on, which unfolds it.
+    searching: bool,
     items: Vec<Item>,
     /// The selected row's place.
     place: Option<usize>,
@@ -97,7 +104,7 @@ pub struct Drawing {
     /// Whether Kyubi has a passphrase, `None` where it can have none.
     passphrase: Option<bool>,
     t: Tokens,
-    /// What the row of `links.browsers` lists.
+    /// What the row of `general.links.browsers` lists.
     browsers: Vec<Arranged>,
 }
 
@@ -119,7 +126,7 @@ pub struct TabView {
 /// that is not in it.
 fn known_names(key: &str) -> (&'static [ChangeKind], Option<&'static str>) {
     match key {
-        "timeline.event_visibility" => (&CHANGE_KINDS, Some("collapsed")),
+        "messages.timeline.event_visibility" => (&CHANGE_KINDS, Some("collapsed")),
         _ => (&[], None),
     }
 }
@@ -185,7 +192,7 @@ pub struct Asked {
     pub gone: Option<&'static str>,
     /// What each account of the profile is called, by its name in a row.
     pub names: Vec<(String, Text)>,
-    /// The browsers that the row of `links.browsers` lists.
+    /// The browsers that the row of `general.links.browsers` lists.
     pub(crate) browsers: Vec<Arranged>,
 }
 
@@ -237,6 +244,8 @@ pub fn render(
         view,
         passphrase: crate::at_rest::has_passphrase(cx),
         sections,
+        folds: Rc::clone(&state.folds),
+        searching: searches(&state.query(cx)),
         items,
     });
     let room = drawing.update_list(state, cx);
@@ -604,6 +613,8 @@ impl Drawing {
         match item {
             Item::Heading(s) => {
                 self.passphrase.hash(&mut hasher);
+                // A search may leave out the section the area's heading is on.
+                self.area_above(s).is_some().hash(&mut hasher);
                 let name = self.sections.get(s).map_or("", |s| s.name);
                 (name, hasher.finish())
             }
@@ -730,8 +741,8 @@ impl Drawing {
 
     /// Shows the selected row's section in the list of sections.
     fn reveal_section(&self, state: &EditorState) {
-        if let Some(section) = self.section_selected() {
-            state.sections.scroll_to_item(section);
+        if let Some(entry) = self.outline(self.section_selected()).marked {
+            state.sections.scroll_to_item(entry);
         }
     }
 
@@ -780,6 +791,19 @@ impl Drawing {
         here
     }
 
+    /// What the list of sections shows, with `here` in view.
+    fn outline(&self, here: Option<usize>) -> Outline {
+        outline_of(&self.sections, &self.folds, self.searching, here)
+    }
+
+    /// The area whose heading stands above that of the section at `s`, its
+    /// first.
+    fn area_above(&self, s: usize) -> Option<&'static Area> {
+        let area = self.sections.get(s)?.area()?;
+        let before = s.checked_sub(1).and_then(|s| self.sections.get(s)?.area());
+        (before != Some(area)).then_some(area)
+    }
+
     /// The place of the selected row's section.
     fn section_selected(&self) -> Option<usize> {
         self.section_of(self.place?)
@@ -820,44 +844,26 @@ impl Drawing {
         }
     }
 
-    /// The list of sections, with the one at `here` marked, and a way to any
-    /// other.
+    /// The list of sections under their areas, with the one at `here` marked,
+    /// and a way to any other. A press on an area folds it (D1192).
     fn section_list(&self, state: &EditorState, here: Option<usize>) -> Scrolled {
-        let (p, t) = (self.panel, &self.t);
-        let count = self.sections.len();
-        let entries = self.sections.iter().enumerate().map(|(i, section)| {
-            let selected = here == Some(i);
-            div()
-                .id(SharedString::from(format!(
-                    "settings-section-{p}-{}",
-                    section.name
-                )))
-                .role(Role::ListBoxOption)
-                .aria_label(section.title)
-                .aria_selected(selected)
-                .aria_position_in_set(i + 1)
-                .aria_size_of_set(count)
-                .selectable(
-                    format!("kyubi.panel.settings.{p}.section.{}", section.name),
-                    Some(p),
-                    Box::new(SelectSection {
-                        section: section.name.to_owned(),
-                    }),
-                )
-                .cursor_pointer()
-                .flex_none()
-                .px(scaled(9.))
-                .py(spaced(3.))
-                .rounded(RADIUS_CONTROL)
-                .map(|d| {
-                    if selected {
-                        d.bg(t.selection).text_color(t.text)
-                    } else {
-                        d.text_color(t.text_muted)
-                            .hover(|d| d.bg(t.hover).text_color(t.text))
-                    }
-                })
-                .child(div().truncate().child(section.title))
+        let p = self.panel;
+        let outline = self.outline(here);
+        let count = outline.entries.len();
+        let entries = outline.entries.iter().enumerate().filter_map(|(i, entry)| {
+            let marked = outline.marked == Some(i);
+            let entry = match *entry {
+                OutlineEntry::Area { area, open } => {
+                    self.area_entry(areas::AREAS.get(area)?, open, marked)
+                }
+                OutlineEntry::Section { at } => self.section_entry(self.sections.get(at)?, marked),
+            };
+            Some(
+                entry
+                    .aria_position_in_set(i + 1)
+                    .aria_size_of_set(count)
+                    .when(i == 0, gpui::Styled::mt_0),
+            )
         });
         let list = div()
             .id(SharedString::from(format!("settings-sections-{p}")))
@@ -875,10 +881,95 @@ impl Drawing {
             .w(scaled(SECTIONS))
             .h_full()
             .border_r(OUTLINE)
-            .border_color(t.divider);
+            .border_color(self.t.divider);
         scrolled(format!("settings-sections-{p}-scroll"), frame, list)
             .track(&state.sections)
-            .follow(here)
+            .follow(outline.marked)
+    }
+
+    /// An area's heading in the list of sections.
+    fn area_entry(&self, area: &'static Area, open: bool, marked: bool) -> Stateful<Div> {
+        let (p, t) = (self.panel, &self.t);
+        let arrow = if open {
+            Icon::ChevronDown
+        } else {
+            Icon::ChevronRight
+        };
+        self.entry(
+            format!("settings-area-{p}-{}", area.name),
+            area.title,
+            marked,
+        )
+        .aria_expanded(open)
+        .selectable(
+            format!("kyubi.panel.settings.{p}.area.{}", area.name),
+            Some(p),
+            Box::new(ToggleArea {
+                area: area.name.to_owned(),
+            }),
+        )
+        .mt(spaced(6.))
+        .pl(scaled(4.))
+        .font_weight(FontWeight::BOLD)
+        .text_color(t.text)
+        .child(icon(arrow, 12.).flex_none().text_color(t.text_muted))
+        .child(div().truncate().child(area.title))
+    }
+
+    /// A section in the list of sections, drawn as an area where it is all
+    /// there is of one.
+    fn section_entry(&self, section: &Section, marked: bool) -> Stateful<Div> {
+        let (p, t) = (self.panel, &self.t);
+        self.entry(
+            format!("settings-section-{p}-{}", section.name),
+            section.title,
+            marked,
+        )
+        .selectable(
+            format!("kyubi.panel.settings.{p}.section.{}", section.name),
+            Some(p),
+            Box::new(SelectSection {
+                section: section.name.to_owned(),
+            }),
+        )
+        .pl(scaled(20.))
+        .map(|d| {
+            if section.alone {
+                d.mt(spaced(6.))
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(t.text)
+            } else if marked {
+                d.text_color(t.text)
+            } else {
+                d.text_color(t.text_muted)
+            }
+        })
+        .child(div().truncate().child(section.title))
+    }
+
+    /// What the entries of the list of sections have in common.
+    fn entry(&self, id: String, title: &'static str, marked: bool) -> Stateful<Div> {
+        let t = &self.t;
+        div()
+            .id(SharedString::from(id))
+            .role(Role::ListBoxOption)
+            .aria_label(title)
+            .aria_selected(marked)
+            .cursor_pointer()
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(scaled(4.))
+            .pr(scaled(9.))
+            .py(spaced(3.))
+            .rounded(RADIUS_CONTROL)
+            .map(|d| {
+                if marked {
+                    d.bg(t.selection)
+                } else {
+                    d.hover(|d| d.bg(t.hover).text_color(t.text))
+                }
+            })
     }
 
     /// The list's item at `ix`.
@@ -895,28 +986,60 @@ impl Drawing {
         let Some(section) = self.sections.get(s) else {
             return div().into_any_element();
         };
-        let heading = div()
-            .id(SharedString::from(format!(
-                "settings-heading-{p}-{}",
-                section.name
-            )))
-            .role(Role::Heading)
-            .aria_label(section.title)
-            .accessibility_id(format!("kyubi.panel.settings.{p}.heading.{}", section.name))
-            .px(scaled(16.))
-            .pt(spaced(if s == 0 { 14. } else { 24. }))
-            .pb(spaced(4.))
-            .text_size(scaled(16.))
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_color(t.text)
-            .child(section.title);
+        let above = self.area_above(s);
+        let first = if s == 0 { 14. } else { 32. };
+        // An area without sections is its own: Labs.
+        let area = above.map(|a| (a.name, a.title, "area"));
+        let area = area.or_else(|| {
+            section
+                .alone
+                .then_some((section.name, section.title, "heading"))
+        });
+        let area = area.map(|(name, title, kind)| {
+            div()
+                .id(SharedString::from(format!(
+                    "settings-{kind}-heading-{p}-{name}"
+                )))
+                .role(Role::Heading)
+                .aria_level(1)
+                .aria_label(title)
+                .accessibility_id(match kind {
+                    "area" => format!("kyubi.panel.settings.{p}.heading.area.{name}"),
+                    _ => format!("kyubi.panel.settings.{p}.heading.{name}"),
+                })
+                .px(scaled(16.))
+                .pt(spaced(first))
+                .text_size(scaled(20.))
+                .font_weight(FontWeight::BOLD)
+                .text_color(t.text)
+                .child(title)
+        });
+        let heading = (!section.alone).then(|| {
+            div()
+                .id(SharedString::from(format!(
+                    "settings-heading-{p}-{}",
+                    section.name
+                )))
+                .role(Role::Heading)
+                .aria_level(2)
+                .aria_label(section.title)
+                .accessibility_id(format!("kyubi.panel.settings.{p}.heading.{}", section.name))
+                .px(scaled(16.))
+                .pt(spaced(if above.is_some() { 8. } else { 24. }))
+                .pb(spaced(4.))
+                .text_size(scaled(15.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(t.text)
+                .child(section.title)
+        });
         let protection = (section.name == SECURITY)
             .then(|| self.protection())
             .flatten();
         div()
             .flex()
             .flex_col()
-            .child(heading)
+            .children(area)
+            .children(heading)
             .children(protection)
             .into_any_element()
     }
@@ -1047,7 +1170,7 @@ impl Drawing {
                 .child(icon(Icon::Reset, 13.).text_color(t.text_muted))
         });
         // The way in for the mouse (D889).
-        let editor = (row.key == "appearance.theme").then(|| {
+        let editor = (row.key == "appearance.colours.theme").then(|| {
             let id = format!("{id}.edit");
             div()
                 .id(SharedString::from(id.clone()))
@@ -1197,7 +1320,7 @@ impl Drawing {
     }
 
     /// Adds the description and the widget of the row's type.
-    fn control(&self, d: gpui::Div, i: usize, row: &RowView, window: &Window) -> gpui::Div {
+    fn control(&self, d: Div, i: usize, row: &RowView, window: &Window) -> Div {
         let t = &self.t;
         let description = div()
             .min_w_0()
@@ -1491,7 +1614,7 @@ impl Drawing {
     }
 
     /// The box that a drop-down list and a closed field share.
-    fn value_box(&self, row: &RowView, text: String, role: Role) -> gpui::Stateful<gpui::Div> {
+    fn value_box(&self, row: &RowView, text: String, role: Role) -> Stateful<Div> {
         let (p, t) = (self.panel, &self.t);
         let locked = row.locked().is_some();
         div()

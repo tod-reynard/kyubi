@@ -379,8 +379,8 @@ emoji = "smoke-signals"
     assert_eq!(mistakes(&read), expected);
     let settings = read.theme.expect("a theme").settings;
     let expected = [
-        ("appearance.focus_mark", json!("dim")),
-        ("appearance.icon_stroke", json!(130)),
+        ("interface.panels.focus_mark", json!("dim")),
+        ("appearance.icons.stroke", json!(130)),
         ("appearance.shape.corners", json!(0)),
         ("appearance.shape.raised", json!(true)),
     ];
@@ -416,7 +416,7 @@ fn a_themes_value_takes_the_place_of_the_default() {
         ("appearance.shape.lines", json!(9)),
         ("appearance.shape.focus_line", json!(0)),
         ("appearance.window.overlays_opacity", json!(70)),
-        ("appearance.zoom", json!(300)),
+        ("appearance.size.zoom", json!(300)),
     ];
     settings.set_theme_values("default", values.into_iter().collect());
     let get = |settings: &Settings, profile: &str, key: &str| {
@@ -438,7 +438,7 @@ fn a_themes_value_takes_the_place_of_the_default() {
     // Out of bounds, and not a theme's to give.
     let (lines, themed) = get(&settings, "default", "appearance.shape.lines");
     assert_eq!((lines.value, themed), (json!(1), false));
-    let (zoom, themed) = get(&settings, "default", "appearance.zoom");
+    let (zoom, themed) = get(&settings, "default", "appearance.size.zoom");
     assert_eq!((zoom.value, themed), (json!(100), false));
     // Another profile has another theme.
     let (other, themed) = get(&settings, "other", "appearance.shape.corners");
@@ -582,7 +582,7 @@ fn a_saved_change_keeps_the_rest_of_the_file() {
         Change::Colour(SchemeKind::Light, Token::Accent, Some(Colour([0, 0xaa, 0]))),
         Change::Colour(SchemeKind::Dark, Token::Text, Some(Colour([255; 3]))),
         Change::Setting("appearance.shape.corners", Some(json!(9))),
-        Change::Setting("appearance.focus_mark", Some(json!("dim"))),
+        Change::Setting("interface.panels.focus_mark", Some(json!("dim"))),
     ];
     assert_eq!(
         changed(toml, FileFormat::Toml, &changes).expect("changed"),
@@ -617,7 +617,10 @@ fn a_former_name_is_still_read() {
     let read = read_theme(old, FileFormat::Jsonc);
     assert_eq!(mistakes(&read), []);
     let settings = read.theme.expect("read").settings;
-    assert_eq!(settings.get("appearance.focus_mark"), Some(&json!("dim")));
+    assert_eq!(
+        settings.get("interface.panels.focus_mark"),
+        Some(&json!("dim"))
+    );
     assert!(validator.is_valid(&serde_json::from_str(old).expect("JSON")));
     for (format, old) in [
         (FileFormat::Jsonc, old),
@@ -630,7 +633,7 @@ fn a_former_name_is_still_read() {
             "name: Mine\nshape:\n  focus_border: dim\n",
         ),
     ] {
-        let to = |value| [Change::Setting("appearance.focus_mark", value)];
+        let to = |value| [Change::Setting("interface.panels.focus_mark", value)];
         let new = changed(old, format, &to(Some(json!("off")))).expect("changed");
         assert!(
             !new.contains("focus_border") && new.contains("focus_mark"),
@@ -721,7 +724,7 @@ fn a_change_that_cannot_be_kept_is_refused() {
     let text = "name = \"Mine\"\n";
     let refused =
         |text: &str, changes: &[Change]| changed(text, FileFormat::Toml, changes).is_err();
-    assert!(refused(text, &change("appearance.zoom", json!(200))));
+    assert!(refused(text, &change("appearance.size.zoom", json!(200))));
     assert!(refused(
         text,
         &change("appearance.shape.corners", json!(99))
