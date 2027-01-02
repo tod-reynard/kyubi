@@ -406,6 +406,7 @@ fn a_rooms_menu_opens_it(cx: &mut TestAppContext) {
                 "manage",
                 "search",
                 "info",
+                "map",
                 "levels",
                 "mute",
                 "why",
@@ -616,6 +617,7 @@ fn a_tabs_menu_follows_where_it_is(cx: &mut TestAppContext) {
             "mark_read",
             "search",
             "info",
+            "map",
             "close",
             "close_others",
             "close_group",
@@ -647,6 +649,7 @@ fn a_tabs_menu_follows_where_it_is(cx: &mut TestAppContext) {
             "mark_read",
             "search",
             "info",
+            "map",
             "close",
             "save_layout",
             "layouts",
@@ -821,6 +824,7 @@ fn a_member_has_a_menu(cx: &mut TestAppContext) {
         [
             "profile",
             "profile_right",
+            "map",
             "chat",
             "verify",
             "share_history",
@@ -829,7 +833,7 @@ fn a_member_has_a_menu(cx: &mut TestAppContext) {
     );
     // The role is only said here: the keys go past it.
     press(cx, "k");
-    assert_eq!(menu(&workspace, cx).map(|(_, at)| at), Some(4));
+    assert_eq!(menu(&workspace, cx).map(|(_, at)| at), Some(5));
     press(cx, "j");
     assert_eq!(menu(&workspace, cx).map(|(_, at)| at), Some(0));
     let selected = cx.update(|_, cx| workspace.read(cx).members_selected(panel));
