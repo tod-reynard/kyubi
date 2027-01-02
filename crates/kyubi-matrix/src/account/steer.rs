@@ -16,25 +16,36 @@
 //! waiting for the reports still on their way.
 //!
 //! An account's requests of this kind go one at a time, over all such work:
-//! each step takes the account's lock for what it reads and what it then
-//! sends (`Stop::keep`) and gives it back, and the lock is handed on in the
-//! order it was asked for, so two commands take turns step by step and none
-//! that is paused keeps the other waiting. The pause a
-//! homeserver asks for holds for all of them (`Turns::put_off`, BT-18).
+//! each step takes a place in the account's line for what it reads and what
+//! it then sends (`Stop::keep`) and gives it back, so two commands take turns
+//! step by step and none that is paused keeps the other waiting. Who goes
+//! next is the core's: `kyubi_core::task_line` (D1361, component 229). What
+//! the user asked for goes before what Kyubi does by itself
+//! (`Turns::behind`), which also gives way to what the user waits for on
+//! screen (`Turns::awaited`). The pause a homeserver asks for holds for all
+//! of them (BT-18).
 
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex as StdMutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime};
 
-use kyubi_core::tasks::{Gate, Wish, gate, put_off};
+use kyubi_core::task_line::{Line, May, Rank};
+use kyubi_core::tasks::{Gate, Wish, gate};
 use matrix_sdk::ruma::api::error::RetryAfter;
-use tokio::sync::{Mutex, OwnedMutexGuard, mpsc, watch};
+use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::Instant;
 
 use super::moderation::Failure;
 
 /// How long a request under way may still answer after a cancel.
 pub(super) const GRACE: Duration = Duration::from_secs(3);
+
+/// How many requests of an account's line are under way at once (D1361).
+const AT_ONCE: usize = 1;
+
+/// How long what the user waits for on screen holds back what goes on behind:
+/// a request that never ends must not stop that for good.
+const AWAITED_LASTS: Duration = Duration::from_mins(1);
 
 /// What became of a step on the way to its answer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -132,7 +143,7 @@ enum Keeps {
     #[default]
     Not,
     /// All of its requests go in this one.
-    Turn(#[expect(dead_code, reason = "held for its drop")] OwnedMutexGuard<()>),
+    Turn(#[expect(dead_code, reason = "held for its drop")] Place),
     /// It was handed on when the user paused: what the step has read may be
     /// out of date.
     Lost,
@@ -351,39 +362,71 @@ impl Stop {
     /// meanwhile, by the user or for the homeserver, or the step's turn was
     /// handed on: a room may have changed since.
     pub(super) async fn turn(&mut self) -> Result<(Turn, bool), Failure> {
-        let mut waited = self.ready().await?;
-        let mut turn = None;
-        if !matches!(*held(&self.kept), Keeps::Turn(_)) {
-            let (own, stood) = self.in_line().await?;
-            turn = Some(own);
-            waited |= stood;
+        let mut waited = false;
+        if self.keeps() {
+            waited = self.ready().await?;
+            if self.keeps() {
+                return Ok((Turn(None), waited));
+            }
         }
-        Ok((Turn(turn), waited))
+        let (own, stood) = self.in_line().await?;
+        Ok((Turn(Some(own)), waited | stood))
     }
 
-    /// Stands in line for the account's turn, until a request may go. Also
-    /// whether there was a pause meanwhile.
-    async fn in_line(&mut self) -> Result<(OwnedMutexGuard<()>, bool), Failure> {
+    fn keeps(&self) -> bool {
+        matches!(*held(&self.kept), Keeps::Turn(_))
+    }
+
+    /// Stands in the account's line until a request may go. Also whether
+    /// there was a pause meanwhile. Work that is paused or cancelled while it
+    /// stands there gives its place back: nothing may wait behind it.
+    async fn in_line(&mut self) -> Result<(Place, bool), Failure> {
+        let mut changes = self.turns.changes();
+        let mut stands = None;
         let mut waited = false;
         loop {
-            let mut until = self.turns.0.until.subscribe();
-            waited |= self.ready().await?;
-            let lock = Arc::clone(&self.turns.0.lock);
-            let turn = tokio::select! {
-                turn = lock.lock_owned() => turn,
-                () = self.ended() => return Err(Failure::Stopped),
-                // The homeserver wants a pause, which the view counts down.
-                Ok(()) = until.changed() => {
-                    waited = true;
+            // What changes from here on wakes the waits below.
+            self.wish.mark_unchanged();
+            changes.mark_unchanged();
+            match self.gate() {
+                Gate::End => return Err(Failure::Stopped),
+                Gate::Hold => {
+                    drop(stands.take());
+                    waited |= self.ready().await?;
                     continue;
                 }
-            };
-            // Another request may have been put off, or the user have
-            // paused, while this one stood in line.
-            if self.gate() == Gate::Go {
-                return Ok((turn, waited));
+                Gate::Wait(ms) => {
+                    // The homeserver wants a pause, which the view counts
+                    // down.
+                    self.note(Some(Instant::now() + Duration::from_millis(ms)));
+                    waited = true;
+                }
+                Gate::Go => self.note(None),
             }
-            waited = true;
+            let place = match stands.take() {
+                Some(place) => place,
+                // There are as many tickets as a u64 has numbers.
+                None => self.turns.stand().ok_or(Failure::Unclear)?,
+            };
+            let quiet = match place.begin() {
+                May::Go => return Ok((place, waited)),
+                May::Gone => continue,
+                May::Wait(ms) => Some(Duration::from_millis(ms)),
+                May::Stand => None,
+            };
+            stands = Some(place);
+            let time = async {
+                match quiet {
+                    Some(quiet) => tokio::time::sleep(quiet).await,
+                    None => std::future::pending().await,
+                }
+            };
+            tokio::select! {
+                () = self.changed() => {}
+                // Never an error: `turns` holds the sender.
+                _changed = changes.changed() => {}
+                () = time => {}
+            }
         }
     }
 
@@ -416,37 +459,77 @@ impl Stop {
 /// The right to send one request; dropping it hands the turn on, unless the
 /// step keeps it.
 #[derive(Debug)]
-pub(super) struct Turn(
-    #[expect(dead_code, reason = "held for its drop")] Option<OwnedMutexGuard<()>>,
-);
+pub(super) struct Turn(#[expect(dead_code, reason = "held for its drop")] Option<Place>);
 
 fn held<T>(kept: &StdMutex<T>) -> MutexGuard<'_, T> {
     kept.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// The turns of one account's requests.
+/// The turns of one account's requests, and for whom those go out that take
+/// theirs here.
 #[derive(Clone, Debug)]
-pub struct Turns(Arc<Line>);
+pub struct Turns {
+    line: Arc<Shared>,
+    rank: Rank,
+}
 
+/// The line of one account.
 #[derive(Debug)]
-struct Line {
-    /// First come, first served, as tokio's lock is.
-    lock: Arc<Mutex<()>>,
-    /// What the times below count from.
+struct Shared {
+    line: StdMutex<Line>,
+    /// What the line's times count from.
     since: Instant,
-    /// Until when the homeserver wants no request.
-    until: watch::Sender<Option<u64>>,
+    /// Told after every change of the line: who waits asks it again.
+    changed: watch::Sender<()>,
 }
 
 impl Default for Turns {
     fn default() -> Self {
-        Self(Arc::new(Line {
-            lock: Arc::default(),
-            since: Instant::now(),
-            until: watch::Sender::new(None),
-        }))
+        Self {
+            line: Arc::new(Shared {
+                line: StdMutex::new(Line::new(AT_ONCE)),
+                since: Instant::now(),
+                changed: watch::Sender::new(()),
+            }),
+            rank: Rank::Asked,
+        }
     }
 }
+
+/// A place in an account's line, waiting or under way; dropping it gives it
+/// back.
+#[derive(Debug)]
+struct Place {
+    turns: Turns,
+    ticket: u64,
+}
+
+impl Place {
+    /// Has the request go if it may; what the line says otherwise.
+    fn begin(&self) -> May {
+        let (may, began) = {
+            let mut line = held(&self.turns.line.line);
+            let now = self.turns.now();
+            let may = line.may_begin(self.ticket, now);
+            (may, may == May::Go && line.begin(self.ticket, now))
+        };
+        // Who stands behind it has less to wait for, or something else.
+        if began {
+            self.turns.line.changed.send_replace(());
+        }
+        may
+    }
+}
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        self.turns.change(|line, now| line.leave(self.ticket, now));
+    }
+}
+
+/// Something the user waits for on screen; dropping it says that it ended.
+#[derive(Debug)]
+pub(super) struct Awaited(#[expect(dead_code, reason = "held for its drop")] oneshot::Sender<()>);
 
 /// A duration in whole milliseconds, rounded up so that a pause is never
 /// cut short.
@@ -456,12 +539,64 @@ fn millis(time: Duration) -> u64 {
 }
 
 impl Turns {
-    fn now(&self) -> u64 {
-        u64::try_from(self.0.since.elapsed().as_millis()).unwrap_or(u64::MAX)
+    /// The same turns for what Kyubi does by itself: it goes only while
+    /// nothing else of the account's does or wants to (D1361).
+    pub(super) fn behind(&self) -> Self {
+        Self {
+            rank: Rank::Behind,
+            ..self.clone()
+        }
     }
 
+    /// The user waits for something on screen from now on, until what this
+    /// returns is dropped. It waits for no turn itself. After
+    /// [`AWAITED_LASTS`] it holds nothing back any more.
+    pub(super) fn awaited(&self) -> Awaited {
+        self.awaited_for(AWAITED_LASTS)
+    }
+
+    fn awaited_for(&self, longest: Duration) -> Awaited {
+        let awaited = Self {
+            rank: Rank::Awaited,
+            ..self.clone()
+        };
+        let place = awaited.stand();
+        let (ends, ended) = oneshot::channel();
+        tokio::spawn(async move {
+            let _ended = tokio::time::timeout(longest, ended).await;
+            drop(place);
+        });
+        Awaited(ends)
+    }
+
+    /// Takes a place at the end of the line.
+    fn stand(&self) -> Option<Place> {
+        let ticket = self.change(|line, _now| line.stand(self.rank))?;
+        Some(Place {
+            turns: self.clone(),
+            ticket,
+        })
+    }
+
+    fn changes(&self) -> watch::Receiver<()> {
+        self.line.changed.subscribe()
+    }
+
+    /// Changes the line, and has all who wait ask it again. The clock is read
+    /// while the line is held, so that its times never go back.
+    fn change<T>(&self, change: impl FnOnce(&mut Line, u64) -> T) -> T {
+        let done = change(&mut held(&self.line.line), self.now());
+        self.line.changed.send_replace(());
+        done
+    }
+
+    fn now(&self) -> u64 {
+        u64::try_from(self.line.since.elapsed().as_millis()).unwrap_or(u64::MAX)
+    }
+
+    /// Until when the homeserver wants no request.
     fn until(&self) -> Option<u64> {
-        *self.0.until.borrow()
+        held(&self.line.line).until_ms()
     }
 
     /// Whether a request the homeserver put off, `had` times before, is
@@ -472,22 +607,19 @@ impl Turns {
             // By this computer's clock, as the SDK reads it.
             RetryAfter::DateTime(at) => at.duration_since(SystemTime::now()).map_or(0, millis),
         });
-        let mut again = false;
-        self.0.until.send_modify(|until| {
-            let put = put_off(self.now(), *until, asked, had);
-            *until = Some(put.until_ms);
-            again = put.again;
-        });
-        again
+        self.change(|line, now| line.put_off(now, asked, had))
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use kyubi_core::task_line::QUIET_MS;
+
     use super::*;
 
     const PAUSE: Duration = Duration::from_millis(400);
     const MOMENT: Duration = Duration::from_millis(20);
+    const QUIET: Duration = Duration::from_millis(QUIET_MS);
 
     /// A cancel ends the homeserver's pause at once, and a view that goes
     /// away cancels nothing.
@@ -563,6 +695,101 @@ mod tests {
         held.go_on();
         paused.await.expect("no panic");
         assert_eq!(sent.lock().expect("no panic").len(), 9);
+    }
+
+    /// A command goes before what Kyubi does by itself, also where that stood
+    /// first, and that waits until the account has been quiet for a moment.
+    #[tokio::test]
+    async fn a_command_goes_before_what_goes_on_behind() {
+        let turns = Turns::default();
+        let (_a, command) = stopper();
+        let (_b, other) = stopper();
+        let (_c, fetch) = stopper();
+        let (mut command, mut other) = (command.at(&turns), other.at(&turns));
+        let mut fetch = fetch.at(&turns.behind());
+        let (turn, _) = command.turn().await.expect("it goes on");
+        let mut fetched = tokio::spawn(async move {
+            let (_turn, waited) = fetch.turn().await.expect("it goes on");
+            (Instant::now(), waited)
+        });
+        tokio::time::sleep(MOMENT).await;
+        drop(turn);
+        let (turn, _) = other.turn().await.expect("it goes on");
+        tokio::time::sleep(MOMENT).await;
+        assert!(
+            !fetched.is_finished(),
+            "a command that came later went first"
+        );
+        drop(turn);
+        let ended = Instant::now();
+        let early = tokio::time::timeout(QUIET / 2, &mut fetched).await;
+        assert!(early.is_err(), "it slips in between two steps of a command");
+        let (began, waited) = fetched.await.expect("no panic");
+        assert!(began + MOMENT >= ended + QUIET);
+        assert!(!waited, "giving way is no pause");
+    }
+
+    /// What the user waits for on screen holds no command up, and keeps back
+    /// what goes on behind, but not for ever.
+    #[tokio::test]
+    async fn what_is_awaited_waits_for_nothing() {
+        let turns = Turns::default();
+        let (_a, command) = stopper();
+        let (_b, fetch) = stopper();
+        let (mut command, mut fetch) = (command.at(&turns), fetch.at(&turns.behind()));
+        let awaited = turns.awaited();
+        let (turn, waited) = command.turn().await.expect("it goes on");
+        assert!(!waited);
+        drop(turn);
+        let early = tokio::time::timeout(QUIET * 2, fetch.turn()).await;
+        assert!(early.is_err(), "the user still waits");
+        drop(awaited);
+        drop(fetch.turn().await.expect("it goes on"));
+
+        // One that never ends stops nothing for good.
+        let _never = turns.awaited_for(PAUSE);
+        let began = Instant::now();
+        drop(fetch.turn().await.expect("it goes on"));
+        assert!(began.elapsed() >= PAUSE);
+    }
+
+    /// A command that is paused or dropped while it stands in the line keeps
+    /// nobody waiting behind it.
+    #[tokio::test]
+    async fn who_is_paused_or_dropped_in_the_line_leaves_it() {
+        let turns = Turns::default();
+        let (_a, first) = stopper();
+        let (b, second) = stopper();
+        let (_c, third) = stopper();
+        let (_d, fourth) = stopper();
+        let (mut first, mut second) = (first.at(&turns), second.at(&turns));
+        let (mut third, mut fourth) = (third.at(&turns), fourth.at(&turns));
+        let (turn, _) = first.turn().await.expect("it goes on");
+        let paused = tokio::spawn(async move { second.turn().await.map(|(_, waited)| waited) });
+        let dropped = tokio::spawn(async move { third.turn().await.map(drop) });
+        tokio::time::sleep(MOMENT).await;
+        b.hold();
+        dropped.abort();
+        tokio::time::sleep(MOMENT).await;
+        drop(turn);
+        let next = tokio::time::timeout(PAUSE, fourth.turn()).await;
+        drop(next.expect("nobody is before it").expect("it goes on"));
+        assert!(!paused.is_finished());
+        b.go_on();
+        assert_eq!(paused.await.expect("no panic"), Ok(true));
+    }
+
+    /// Two accounts have two lines: neither's requests nor pauses move the
+    /// other's.
+    #[tokio::test]
+    async fn each_account_has_its_own_line() {
+        let (_a, one) = stopper();
+        let (_b, other) = stopper();
+        let (mut one, mut other) = (one.at(&Turns::default()), other.at(&Turns::default()));
+        let _turn = one.turn().await.expect("it goes on");
+        one.put_off(Some(&RetryAfter::Delay(Duration::from_hours(1))), 0);
+        let turn = tokio::time::timeout(PAUSE, other.turn()).await;
+        assert!(turn.is_ok_and(|turn| turn.is_ok_and(|(_, waited)| !waited)));
     }
 
     /// A step's reads and what it sends share one turn, a pause of the
