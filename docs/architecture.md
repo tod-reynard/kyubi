@@ -22162,6 +22162,46 @@ Reason: the owner asked for native looks. Parts that fit together save
 the user from choosing thirty settings, and any one of them still beats
 the theme (D886).
 
+### D1225. On Windows 11 a right-click menu can have a window of its own (accepted as an experiment; the choices listed as proposed are proposed)
+
+The fifth phase of
+[the plan for native looks](plans/native-platform-looks.md), as far as
+Windows. `labs.native_menus`, off by default (D651), draws the context
+menu in a small window, to which Windows gives its own menus' round
+corners, line, shadow and blur. GPUI can't blur Kyubi's own content
+behind a menu, and the system can, for a window.
+
+- **The menu stays where it was**: in the main window, at the same
+  place, with the keys, its actions, its roles and its IDs. Only, it is
+  drawn there as nothing, and the small window lies exactly over it. So
+  a screen reader, `kyubi-ctl` and the tests meet one menu, whichever
+  way it is drawn. A menu does not reach past the window.
+- **The small window takes the pointer and never the keys**
+  (`WS_EX_NOACTIVATE`). What is pressed in it is done in the main
+  window.
+- **It is hidden from pictures of the screen as the main window is**
+  (D42). If Windows refuses that, or the look, the menu is drawn in the
+  main window.
+- **It ends with the menu**, and both end when the main window loses the
+  user's attention, moves or changes its size: a window above all others
+  would lie over another program.
+- **What is behind it** is seen through 40 % of its colour, or as much
+  as `appearance.window.overlays_opacity` says, but never so that text
+  lacks its contrast while `keep_readable` is on. In high contrast, and
+  where the system's transparency is off, it is solid.
+- **Proposed:** the same on macOS and on Wayland
+  ([TODO.md](../TODO.md)), and other menus, once somebody has used this
+  one on a real screen. The palette and the dialogs stay in the window.
+
+Seen on 2027-01-02 on the desktop of Windows Server 2025 in a virtual
+machine: the small window lies over the menu's place, and the menu ends
+with Escape. Its corners were square there, as
+[Windows does not round windows in a virtual machine](https://learn.microsoft.com/en-us/windows/apps/desktop/modernize/ui/apply-rounded-corners)
+(read on the same day), so corners, shadow and blur remain unseen.
+
+Reason: nobody has seen it on the screen of a real computer, and a menu
+is used all day, so it starts as an experiment.
+
 ### D1009. Matrix IDs follow the code font (accepted)
 
 Supersedes the third point of D888, and what D123 asks of a face that is

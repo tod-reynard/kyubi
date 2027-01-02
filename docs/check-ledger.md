@@ -12919,6 +12919,21 @@ Backfilled on 2026-12-19 (issue 2).
   start.
 - **Model**: Claude Opus 5.6.
 
+### 2027-01-02, clippy's findings in tests that were only built, real defect
+
+- **Check**: `just clippy` of `on-ci.yml` on Windows, run 53235967627,
+  on the thread's own branch.
+- **Change under test**: a menu in a window of its own (D1225), and the
+  pictures of every theme.
+- **What failed**: eight `assert!`s on whether something is empty, and a
+  picture that is saved to disk.
+- **Cause**: the new tests had been built and run, and clippy had run
+  only on what the app holds.
+- **Bug**: none.
+- **Follow-up**: lengths are compared, and the picture is put into bytes
+  in memory first.
+- **Model**: Claude Opus 5.6.
+
 ### 2027-01-02, packages tried with a newer commit's trials, wrong check
 
 - **Check**: `try-linux` and `try-windows` of `packages.yml`,

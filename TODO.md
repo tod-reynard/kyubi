@@ -926,6 +926,32 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
     IB-40 and the third tab
     ([D438, D439, D742, D1080, D1081](docs/architecture.md#decision-records)).
 
+- [ ] **See the native looks on real screens** (D1220 to D1225). Every
+      part of
+      [the plan for native looks](docs/plans/native-platform-looks.md)
+      that is built was tested in view tests and, where it says so,
+      looked at in pictures of a virtual display. Done when somebody has
+      used Kyubi with the themes Fluent on Windows 11, macOS on macOS,
+      Adwaita on GNOME and Breeze on KDE Plasma, each in light, dark and
+      high contrast, with one room and with a split, and what was wrong
+      is mended or listed here. The accent colour, the materials, the
+      window's buttons and the title bar are what most needs a real
+      screen.
+
+- [ ] **Menus in windows of their own on macOS and Wayland** (D1225,
+      proposed). `labs.native_menus` does nothing there. GPUI 0.3.0 has
+      an anchored pop-up window on Wayland alone, and on macOS a panel
+      that takes no activation. Done when each draws the menu with the
+      system's blur behind it and its own corners, takes no keys, and
+      ends with the main window's attention, or when a dated note says
+      why it can't.
+
+- [ ] **Glass behind the navigator alone on macOS**
+      ([plan, §4.3](docs/plans/native-platform-looks.md#43-kyubi-ui-nativeview-glass-acrylic-popups-chrome-and-cards),
+      proposed). The theme `macos` asks for `liquid-glass` and gets the
+      blur of the whole window. Done when a native view draws it under
+      the navigator, and is gone while Reduce Transparency is on.
+
 ## Accessibility
 
 What M6 built is under Done. What is left of the rules in
