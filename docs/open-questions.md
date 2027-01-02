@@ -6439,8 +6439,9 @@ document in brackets at the end of an entry is the one that raised it.
 - **Q1604. Whether the second check on encryption trust is built, and
   how far.** Recommended: steps 1 to 3 of
   [the plan](plans/trust-check.md#the-order), the first of which only
-  reports. Nothing of it is built before the owner says yes. Raised
-  2027-01-02 with D1414.
+  reports. Raised 2027-01-02 with D1414. *Answered 2027-01-02:* steps 1
+  to 3 are built, in that order. Q1605 is settled before step 2 enforces
+  anything.
 
 - **Q1605. What an account does that is marked as verified while Kyubi
   has no evidence for it**, once the check is enforced. (a) Ask the user

@@ -1,12 +1,13 @@
 # A second check on encryption trust
 
-**Proposed on 2027-01-02. Nothing here is built, and nothing is
+**Written on 2027-01-02. Steps 1 to 3 of [the order](#the-order) were
+approved the same day (Q1604). Nothing here is built yet, and nothing is
 proved.** Kyubi relies on matrix-sdk-crypto for who is trusted and who
 gets a key. This plan has `kyubi-core` decide both a second time, from
 the keys and signatures themselves, and also whose message it is. Where
 the two answers differ, nothing is trusted or sent. The records are
 [D1414 to D1416](../architecture.md#decision-records), the questions
-Q1604 to Q1606, and a draft of the specification lies beside this file
+Q1605 and Q1606, and a draft of the specification lies beside this file
 ([trust-check-draft.rs](trust-check-draft.rs)).
 
 Read on 2027-01-02: the vendored matrix-sdk-crypto 0.21.0 in

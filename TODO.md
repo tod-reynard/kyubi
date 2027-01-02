@@ -6158,15 +6158,15 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       reach.
 
 - [ ] A second check on encryption trust
-      ([plan](docs/plans/trust-check.md), D1414 to D1416, proposed;
-      Q1604 to Q1606). *Problem:* who is verified and who gets a room
-      key is matrix-sdk-crypto's word alone, and four flaws in that were
-      fixed on 2026-12-17. *Intended outcome:* the core decides it again
-      from keys and signatures, and where the two differ nothing is
-      trusted or sent. Waits for the owner's yes (Q1604). Done when
-      steps 1 to 3 of the plan are built, components 238 and 239 are
-      proved, and the old behaviour of each flaw that the plan says is
-      caught fails a test.
+      ([plan](docs/plans/trust-check.md), D1414 to D1416; Q1605 and
+      Q1606). *Problem:* who is verified and who gets a room key is
+      matrix-sdk-crypto's word alone, and four flaws in that were fixed
+      on 2026-12-17. *Intended outcome:* the core decides it again from
+      keys and signatures, and where the two differ nothing is trusted
+      or sent. Steps 1 to 3 are approved (Q1604) and none is built. Done
+      when steps 1 to 3 of the plan are built, components 238 and 239
+      are proved, and the old behaviour of each flaw that the plan says
+      is caught fails a test.
 
 - [ ] Encryption under random input
       ([plan](docs/plans/trust-check.md#fuzzing-and-libolm)). *Problem:*

@@ -3,8 +3,8 @@
 //! DRAFT. Not built, not proved, and part of no crate.
 //!
 //! The specification that goes with [trust-check.md](trust-check.md): what
-//! Kyubi's own check on encryption trust would have to say (D1414 to D1416,
-//! proposed; components 238 and 239, properties OM-1 to OM-7 and GV-1 to GV-10,
+//! Kyubi's own check on encryption trust would have to say (D1414 to D1416;
+//! components 238 and 239, properties OM-1 to OM-7 and GV-1 to GV-10,
 //! neither of them in docs/verification.md yet).
 //!
 //! It holds the rules as spec functions, the contracts of the five functions a

@@ -24212,10 +24212,10 @@ and archives of public events may keep it.
 - **What it can't do**: stop a program that talks to GitHub by itself,
   or a push from a clone that has no hooks and a name of another shape.
 
-### D1414. Kyubi keeps its own record of the account's master key and judges trust a second time (proposed)
+### D1414. Kyubi keeps its own record of the account's master key and judges trust a second time (accepted)
 
 Proposed on 2027-01-02, after the owner asked how far Kyubi's encryption
-could be made safer. Nothing is built.
+could be made safer, and accepted by the owner the same day (Q1604).
 [plans/trust-check.md](plans/trust-check.md) has the reasons, the places
 and the cost.
 
@@ -24235,9 +24235,9 @@ Reason: the four flaws fixed in matrix-sdk-crypto 0.20.1 (2026-12-17)
 were wrong conclusions from sound signatures. Kyubi's specifications
 take those conclusions as given.
 
-### D1415. The second check sits in the store, with at most two hooks in the patched copy (proposed)
+### D1415. The second check sits in the store, with at most two hooks in the patched copy (accepted)
 
-Proposed on 2027-01-02 with D1414.
+Proposed and accepted on 2027-01-02 with D1414.
 
 - **A store of Kyubi's own around the SDK's** answers what the SDK reads
   of the own identity and of devices, and hands out no room keys for a
@@ -24252,9 +24252,9 @@ Proposed on 2027-01-02 with D1414.
 Reason: each change to the copy is carried through every release, and a
 late security update costs more than most checks bring.
 
-### D1416. Where the two answers differ, nothing is trusted or sent, and it is said (proposed)
+### D1416. Where the two answers differ, nothing is trusted or sent, and it is said (accepted)
 
-Proposed on 2027-01-02 with D1414.
+Proposed and accepted on 2027-01-02 with D1414.
 
 - **Only the thing asked about is held back**: a device, an identity, a
   backup.
