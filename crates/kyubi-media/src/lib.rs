@@ -25,7 +25,8 @@
 //! - [`sized`] makes pictures the exact size the interface draws them at
 //!   (D143), and decodes a module's thumbnail for it;
 //! - [`animation`] decodes an animated GIF, WebP or APNG a frame at a time
-//!   (D751).
+//!   (D751);
+//! - the private `svg` module cleans an SVG the user sends (D1375).
 //!
 //! Not built yet ([TODO.md](../../TODO.md)): thumbnails and blurhash.
 
@@ -43,6 +44,7 @@ mod parts;
 pub mod process;
 pub mod sized;
 pub mod sniff;
+mod svg;
 pub mod traces;
 
 // `kyubi-ui`'s placement of a restored window (D121), built here for Kani
@@ -86,9 +88,11 @@ use thiserror as _;
 pub use avatar::avatar_png;
 pub use decode::{EncodeTarget, ImageFormat, OutputFormat, dimensions, encode, prepare};
 pub use inventory::{has_parser, inventory};
-pub use item::{Done, Prepared, TextType, handle};
-pub use process::{Examined, Outcome, Settings, examine, is_decoded_apart, process, process_with};
-pub use sniff::{mime_type, sniff};
+pub use item::{Done, Prepared, TextType, Thumbnail, handle};
+pub use process::{
+    Examined, Outcome, Pixels, Settings, examine, is_decoded_apart, process, process_with, to_draw,
+};
+pub use sniff::{mime_type, sniff, sniff_to_send};
 pub use traces::{Trace, Traces, traces};
 
 /// Runs `read` with no log to write to. The parsers' own records can quote

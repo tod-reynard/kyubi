@@ -1133,6 +1133,7 @@ dependencies = [
 name = "kyubi-media"
 version = "0.0.0"
 dependencies = [
+ "base64 0.23.1",
  "blurhash",
  "image",
  "img-parts",
@@ -1142,6 +1143,8 @@ dependencies = [
  "lopdf",
  "moxcms",
  "nom-exif",
+ "roxmltree",
+ "simplecss",
  "thiserror",
  "tracing",
  "vstd",

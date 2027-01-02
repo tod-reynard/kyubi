@@ -90049,6 +90049,93 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `lemma_word_at` and `lemma_points_by_places` are there for it, and
   `text_file` has the folding.
 
+### 2027-01-02, SVG files the user sends, verified
+
+- **Component and properties**:
+  [232. SVG files the user sends](verification.md#232-svg-files-the-user-sends),
+  SG-1 to SG-8, in `kyubi-core::attachment::svg`, against the spec
+  frozen in `99a3ebc` (the entry "SVG files the user sends, not
+  verified"). Proved: the whole contracts of `svg_element_kept`,
+  `svg_attribute`, `svg_property_kept`, `svg_picture_side` and
+  `claims_drawing`. Not proved: none. The lemmas on the specification
+  had verified before. No specification function, `requires` or
+  `ensures` was changed.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: `claude-opus-5-6`, as in the entry above.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that builds D1375 (Claude Code harness, cloud container), at
+    a reasoning-effort setting of 8. No switch of model; no subagent was
+    started; no escalation to the specifier.
+
+- **Size**: 186 exec lines and 243 proof lines added, ratio 1.3, without
+  blank and comment lines, counted from the diff by a script: `spec fn`,
+  `proof fn`, the clauses of a contract or a loop, `proof` blocks and
+  ghost variables are proof.
+
+- **Effort**: one session, with Verus run in the cloud container. Six
+  runs of the module, each of about four minutes, two of them on a copy
+  outside the tree to find which hints could go. The first had 78
+  verified and one error: in `svg_attribute`, that an `href` which
+  begins with `#` is no `Picture`, which needed a lemma
+  (`lemma_a_hash_is_no_picture`). The second went through. The other
+  failures came from trimming, or from a rewrite for Clippy: `vstd` has
+  no specification of `usize::from` for a `bool`; `is_picture` needs
+  both its stretches named; and `stays_inside` needs `lemma_letters` in
+  its loop and the place of each `#` named. The gate,
+  `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --locked -- --no-cheating`:
+  14,828 verified, 0 errors, at the first run, in about 14 minutes. No
+  `rlimit` is raised. `scripts/verus-api-check.py`: 0 findings. Clippy
+  on `kyubi-core` with warnings denied refused three forms of the first
+  draft (`len_zero`, `semicolon_if_nothing_returned` and
+  `bool_to_int_with_if`); it passes now.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as in the entry above; all proved.
+
+- **Mutants**: planned, (1) to (38) of the entry above, not run by the
+  prover (D84). An open item of `TODO.md` ("The mutation pass of
+  component 232").
+
+- **Second check**: missing, as in the entry above. A throwaway program
+  outside the tree, not committed and written by the prover, so no
+  second check, compared `svg_property_kept` with a plain reader on
+  3,000,000 random values put together from pieces of addresses, 55% of
+  which are kept. They agreed on all.
+
+- **Human help**: none. The specifier's notes named the walk over a list
+  and the lemmas that join the two readings of a value.
+
+- **Unsupported features met**: `usize::from(bool)` has no
+  specification; the lint that asks for it is expected, as in
+  `settings::layer`.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: audited before this proof (D89), by the verus-auditor
+  on Claude Opus 5.6, which the entry above could not name; the findings
+  and their answers are there. The prover found no gap. The owner has
+  not read the top-level statements.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: as in the entry above, without the five bodies.
+
+- **Notes**: a value is read once and never copied. `stays_inside`
+  counts how many letters of `url`, `src` and `image-set` it has just
+  read, and remembers a `/` and what has to follow a `url(`. That one
+  number a word is enough, since none of them has its first letter
+  twice. Of an `href` at most 16 characters are read. A release build
+  took 28 ms for a `d` of 8 MiB, and 3 microseconds for an embedded
+  picture of that length. `text_file`'s `small` became visible in the
+  crate for it, and is otherwise as it was.
+
 ### 2027-01-01, The profile network map (NM-8 and NM-9 for D1273, frozen spec)
 
 - **Component and properties**:
@@ -93948,10 +94035,10 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Component and properties**:
   [232. SVG files the user sends](verification.md#232-svg-files-the-user-sends),
   SG-4 extended, and with it what SG-2 and SG-5 ask of a value, in
-  `kyubi-core::attachment::svg`, proved before in the entry SVG files
-  the user sends, verified. Frozen with the body as it was proved
-  before, which fails the new contract. SG-1, SG-3, SG-6, SG-7 and SG-8
-  are as they were.
+  `kyubi-core::attachment::svg`, proved before in the entry
+  [SVG files the user sends, verified](#2027-01-02-svg-files-the-user-sends-verified).
+  Frozen with the body as it was proved before, which fails the new
+  contract. SG-1, SG-3, SG-6, SG-7 and SG-8 are as they were.
 - **Kind**: core (`kyubi-core`).
 - **Versions**: Verus `0.2026.11.22.1ce6a59`,
   `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
@@ -94005,6 +94092,44 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   two braces beside the backslash in the `if` that gives `false`; in
   `read_to`, the first conjunct says of every place read that it is no
   backslash and no brace. No hint is needed.
+
+### 2027-01-02, No brace in a value of an SVG, verified
+
+- **Component and properties**:
+  [232. SVG files the user sends](verification.md#232-svg-files-the-user-sends),
+  SG-4, and with it SG-2 and SG-5, against the spec frozen in the commit
+  "Refuse braces in the values of an SVG (component 232)" (the entry
+  above). Proved: the contract of `stays_inside`, and so the whole
+  component again. No specification function, `requires` or `ensures`
+  was changed.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: `claude-opus-5-6`, the session that builds D1375
+  itself (Claude Code harness, cloud container), at a reasoning-effort
+  setting of 8, which has written no specification. No switch of model.
+- **Size**: one exec line and one line of an invariant changed, as the
+  specifier's notes say.
+- **Effort**: one run of the gate, `just verus kyubi-core`, after master
+  was merged: 15,188 verified, 0 errors, at the first run. No `rlimit`
+  is raised.
+- **Exec bugs a failed proof exposed**: none.
+- **Second statements**: as in the entry above; all proved.
+- **Mutants**: (39) to (42) of the entry above are planned and not run
+  (D84), with those of the first entry an open item of `TODO.md`.
+- **Second check**: `kyubi-media`'s `tests/svg_kept.rs` and
+  `tests/svg_seeds.rs` pass. The test that found the gap is now
+  `a_broken_sheet_lets_no_selector_out`, with seven sheets more.
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: as in the entry above.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: nothing of the component. The ways by which a
+  selector gets into a value without a brace are closed in the shell,
+  which reads the sheet a second time (`Sheet` in `kyubi-media`'s
+  `svg::sheet` module), by tests alone.
+- **Notes**: none.
 
 ### 2026-12-23, Recently run commands, the mutation pass (D84), not verified
 

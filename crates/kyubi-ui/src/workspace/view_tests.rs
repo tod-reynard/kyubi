@@ -3855,6 +3855,7 @@ impl AccountHandle for Reviewing {
                             moves: None,
                         })
                     }),
+                    svg: None,
                     mime_type: "image/jpeg",
                     original_quality: original_quality.unwrap_or(room.original_quality),
                     room,

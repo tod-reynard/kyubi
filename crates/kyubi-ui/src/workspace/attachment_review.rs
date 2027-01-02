@@ -81,7 +81,7 @@ use kyubi_core::navigator::Step;
 use kyubi_core::replied::ReplyBell;
 use kyubi_matrix::account::actor::{AccountHandle, Command};
 use kyubi_matrix::account::attachments::{
-    Attachment, AttachmentSend, Done, PrepareError, Review, ReviewedFile,
+    Attachment, AttachmentSend, Done, PrepareError, Review, ReviewedFile, SvgGoes,
 };
 use kyubi_matrix::account::downloads::{FileKey, NotFetched, ReceivedFile};
 use kyubi_matrix::account::rows::RoomKey;
@@ -1692,6 +1692,7 @@ impl Workspace {
         let line = |id: &str, text: Text| {
             div()
                 .id(SharedString::from(format!("{base}.{id}")))
+                .debug_selector(|| format!("attachment-line-{id}"))
                 .role(Role::Paragraph)
                 .aria_label(text.label)
                 .accessibility_id(format!("{base}.{id}"))
@@ -1759,6 +1760,9 @@ impl Workspace {
                 lines.push(quiet("type", what_it_is(review)));
                 if let Some(note) = not_pictured(review) {
                     lines.push(quiet("picture_note", note.to_owned()));
+                }
+                for (id, note) in of_svg(review).into_iter().flatten() {
+                    lines.push(quiet(id, note.to_owned()));
                 }
                 for (at, finding) in review.findings.iter().enumerate() {
                     let found = found_line(review, finding.kind);
@@ -2038,6 +2042,31 @@ const fn not_pictured(review: &Review) -> Option<&'static str> {
     } else {
         None
     }
+}
+
+/// What the dialog says of an SVG: what it is sent as, and whether its picture
+/// may leave something out (D1375). Each with the name of its line.
+const fn of_svg(review: &Review) -> [Option<(&'static str, &'static str)>; 2] {
+    let Some(svg) = review.svg else {
+        return [None, None];
+    };
+    let goes = match svg.goes {
+        SvgGoes::Picture => "A picture of your SVG is sent, which every app can show",
+        SvgGoes::Itself => {
+            "The SVG itself is sent, with a small picture for apps that can't show it. \
+             Whoever opens it may find parts that the picture hides"
+        }
+        SvgGoes::File => {
+            "This SVG could not be drawn, so it is sent as a file without a picture. \
+             Whoever opens it may find parts that are hidden"
+        }
+    };
+    let missing = if svg.missing_text {
+        Some(("svg_text", "Some text may be missing from the picture"))
+    } else {
+        None
+    };
+    [Some(("svg", goes)), missing]
 }
 
 /// What the dialog says was done and will happen on `Send`.

@@ -42,7 +42,7 @@ field.
   numbers rounded took 7 to 26 kB in both themes.
 - **Send a larger one as an image message** (`m.image`) with the type
   `image/svg+xml` and its width and height. Kyubi draws those up to 1
-  MiB.
+  MiB, and one sent as a file (`m.file`) too, on the file's card.
 - **At most 600 by 400 pixels** are shown in the timeline. A drawing
   that is much taller shows its upper part, and a press opens all of it.
   A wide diagram (`flowchart LR`) is easier to read there than a tall
