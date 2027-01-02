@@ -25,6 +25,8 @@
 //! [`super::body_and_filename`] and [`super::attachment_permit`] as the
 //! original name of [`super::NameSources`]. AT-1 to AT-32 are not changed by
 //! either.
+#[cfg(verus_only)]
+use super::encode::{lemma_at32_a_drawing_is_webp, spec_encoded_as, spec_image_encoding};
 use super::{MimeKey, extension};
 #[cfg(verus_only)]
 use super::{NameMode, Sniffed, Stem, spec_extension, spec_hex, spec_name_from, spec_stem};
@@ -1231,12 +1233,13 @@ pub proof fn lemma_wr7_cases_of_other_types()
 }
 
 /// WR-4 to WR-7 for an SVG (D1375): one sent as the picture of it is called after
-/// the picture, as any image is, one sent as an SVG stays called one, and `svgz`
-/// is not the extension of an SVG.
-pub proof fn lemma_wr6_an_svg_in_values()
+/// the picture, which is a WebP with or without a transparent pixel (AT-32), one
+/// sent as an SVG stays called one, and `svgz` is not the extension of an SVG.
+pub proof fn lemma_wr6_an_svg_in_values(transparent: bool)
     ensures
+        spec_encoded_as(spec_image_encoding(transparent, true)).mime == Some(MimeKey::Webp),
         spec_kept_name("logo.svg"@, MimeKey::Webp) == "logo.webp"@,
-        spec_kept_name("logo.SVG"@, MimeKey::Jpeg) == "logo.jpg"@,
+        spec_kept_name("logo.SVG"@, MimeKey::Webp) == "logo.webp"@,
         spec_kept_name("logo.SVG"@, MimeKey::Svg) == "logo.SVG"@,
         spec_kept_name("logo.png"@, MimeKey::Svg) == "logo.svg"@,
         spec_kept_name("logo.svgz"@, MimeKey::Webp) == "logo.svgz.webp"@,
@@ -1246,17 +1249,16 @@ pub proof fn lemma_wr6_an_svg_in_values()
     reveal_strlit("SVG");
     reveal_strlit("svgz");
     reveal_strlit("png");
-    reveal_strlit("jpg");
     reveal_strlit("webp");
     reveal_strlit("logo.svg");
     reveal_strlit("logo.SVG");
     reveal_strlit("logo.png");
     reveal_strlit("logo.svgz");
     reveal_strlit("logo.webp");
-    reveal_strlit("logo.jpg");
     reveal_strlit("logo.svgz.webp");
     lemma_kept_of("logo.svg"@, "logo"@, "svg"@, "svg"@, MimeKey::Webp);
-    lemma_kept_of("logo.SVG"@, "logo"@, "SVG"@, "svg"@, MimeKey::Jpeg);
+    lemma_kept_of("logo.SVG"@, "logo"@, "SVG"@, "svg"@, MimeKey::Webp);
+    lemma_at32_a_drawing_is_webp(transparent);
     lemma_kept_of("logo.SVG"@, "logo"@, "SVG"@, "svg"@, MimeKey::Svg);
     lemma_kept_of("logo.png"@, "logo"@, "png"@, "png"@, MimeKey::Svg);
     lemma_kept_of("logo.svgz"@, "logo"@, "svgz"@, "svgz"@, MimeKey::Webp);

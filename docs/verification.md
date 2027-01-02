@@ -232,7 +232,7 @@ attempt, successful or not, is recorded in
 | 14 | Room list | `kyubi-core::room_list` | RL-7, RL-8, RL-10 to RL-24 (RL-2, RL-4, RL-5 and RL-9 superseded by D38; RL-1, RL-3 and RL-6 wait for the all-accounts view) | The navigator's tabs are the Rooms tab, the tab of direct messages and then the account's spaces; a tab lists exactly the rooms the account has not left that belong under it, and a room no space holds is on exactly one of the two pinned tabs ([D176](architecture.md#decision-records); specified 2026-12-21, proved 2026-12-22); a space the account has not joined, such as an invitation to one, is listed as a room is (RL-24, [D280](architecture.md#decision-records); specified and proved 2026-12-22); a tab whose space is gone gives way to the Rooms tab, and not while the list of spaces is only being replaced, through which the tab strip keeps the tabs it draws; a space's children are edited only through an account whose power level allows it, with a `SpaceEditPermit` ([D38](architecture.md#decision-records), [D59](architecture.md#decision-records)); an add also makes the space the child room's canonical parent only when the user asked for it and the account may send `m.space.parent` there, under a `SpaceAddPermit` that names it ([D81](architecture.md#decision-records)) |
 | 15 | Keyboard tools | `kyubi-core::keys` | KT-1 to KT-27 | Which-key shows exactly the pending bindings; hint labels are distinct, prefix-free and one per target; a list ranked for what is typed holds exactly the entries it fits, loosely scattered letters only where nothing fits better, in the order of twelve steps over a name and what else finds it ([D551](architecture.md#decision-records), KT-23 to KT-27, which replace KT-9 to KT-11, specified and proved 2026-12-23); the keymap's conflict checker reports exactly the clashes, overrides, ambiguities, bindings reachable in text and bindings no view handles that the matcher's answers show, each with the severity of the design's table; a keystroke is reported as reserved by the operating system exactly when a table of each system's chords holds it (KT-20 to KT-22, a proposed table, specified and proved 2026-12-12) |
 | 16 | Rich-text sanitizer | `kyubi-core::rich_text` | HS-1 to HS-9 | No sanitized output holds a construct outside the allowlist; nesting and size are bounded; text inside a spoiler stays inside one; the target of a link may be an app link, which no browser is given (HS-2, HS-3, [D710](architecture.md#decision-records)): specified and proved 2026-12-23 |
-| 17 | Attachment decisions | `kyubi-core::attachment` | AT-1 to AT-29, AT-32 to AT-53 and AT-60 to AT-68 (AT-22 superseded by AT-32; AT-18, AT-19 and AT-26 in part by AT-36; AT-27 in part by AT-39 to AT-41) | An outbound name comes from a fixed set, or writes in hexadecimal eight bytes the shell drew or the first eight of the hash it gives, and holds the original name only when the user chose that (AT-2, AT-4, AT-7 and AT-42 to AT-46, respecified and proved on 2026-12-23 for [D583](architecture.md#decision-records)); generated text is a fixed-language constant plus user fields; nothing is uploaded without an `AttachmentPermit`, issued only for a clean or explicitly confirmed inventory; an item kyubi cannot clean is asked about or refused, never sent silently with what its parse found; a sound or a video keeps only the parts on its format's list (AT-47 to AT-53 for D796, AT-60 to AT-67 for [D855](architecture.md#decision-records)); a stripped image keeps only the parts on its format's keep list and nothing after its end; the one EXIF block kyubi writes holds the orientation alone; the name a save dialog offers for an inbound file keeps an extension only where that is listed for the type sniffed, gets the type's own or `.bin` after it otherwise and always when it begins with a full stop, and is never one the shell interprets (AT-33 to AT-39, specified and proved on 2026-12-22 for [D300](architecture.md#decision-records)), and never begins with a space or holds a percent sign (AT-40 and AT-41, specified and proved on 2026-12-22); a re-encoded image has no side above `privacy.attachments.max_dimension` unless original quality is asked for, its short edge is the nearest whole pixel (AT-20, AT-21 and AT-23, specified and proved on 2026-12-12), and it is written as lossless WebP exactly when a pixel of it is transparent and as JPEG otherwise (AT-32, specified and proved on 2026-12-13); `kyubi-media` asks them since 2026-12-22; a JPEG's JFIF header without a thumbnail is the one benign part, and the findings among an image's parts are those a strip leaves out but for the first benign one (AT-24 and AT-25, specified on 2026-12-12 for [D80](architecture.md#decision-records) and proved on 2026-12-13, not yet asked by `kyubi-media`); the saved name also holds no separator, colon, control character or bidirectional control, is no reserved device name and has at most 255 bytes (AT-26 to AT-29, specified on 2026-12-13 for D80 and proved the same day); of a WAV, FLAC or MP4 sound file only what a player needs stays, by keep lists of its chunks, blocks and boxes, and a track that is no sound, sound that is not played and bytes that no sample names are asked about (AT-47 to AT-53, specified and proved on 2026-12-25 for [D796](architecture.md#decision-records)) |
+| 17 | Attachment decisions | `kyubi-core::attachment` | AT-1 to AT-29, AT-32 to AT-53 and AT-60 to AT-68 (AT-22 superseded by AT-32; AT-18, AT-19 and AT-26 in part by AT-36; AT-27 in part by AT-39 to AT-41) | An outbound name comes from a fixed set, or writes in hexadecimal eight bytes the shell drew or the first eight of the hash it gives, and holds the original name only when the user chose that (AT-2, AT-4, AT-7 and AT-42 to AT-46, respecified and proved on 2026-12-23 for [D583](architecture.md#decision-records)); generated text is a fixed-language constant plus user fields; nothing is uploaded without an `AttachmentPermit`, issued only for a clean or explicitly confirmed inventory; an item kyubi cannot clean is asked about or refused, never sent silently with what its parse found; a sound or a video keeps only the parts on its format's list (AT-47 to AT-53 for D796, AT-60 to AT-67 for [D855](architecture.md#decision-records)); a stripped image keeps only the parts on its format's keep list and nothing after its end; the one EXIF block kyubi writes holds the orientation alone; the name a save dialog offers for an inbound file keeps an extension only where that is listed for the type sniffed, gets the type's own or `.bin` after it otherwise and always when it begins with a full stop, and is never one the shell interprets (AT-33 to AT-39, specified and proved on 2026-12-22 for [D300](architecture.md#decision-records)), and never begins with a space or holds a percent sign (AT-40 and AT-41, specified and proved on 2026-12-22); a re-encoded image has no side above `privacy.attachments.max_dimension` unless original quality is asked for, its short edge is the nearest whole pixel (AT-20, AT-21 and AT-23, specified and proved on 2026-12-12), and it is written as lossless WebP exactly when a pixel of it is transparent, or since 2027-01-01 when it was drawn from an SVG, and as JPEG otherwise (AT-32, specified and proved on 2026-12-13); `kyubi-media` asks them since 2026-12-22; a JPEG's JFIF header without a thumbnail is the one benign part, and the findings among an image's parts are those a strip leaves out but for the first benign one (AT-24 and AT-25, specified on 2026-12-12 for [D80](architecture.md#decision-records) and proved on 2026-12-13, not yet asked by `kyubi-media`); the saved name also holds no separator, colon, control character or bidirectional control, is no reserved device name and has at most 255 bytes (AT-26 to AT-29, specified on 2026-12-13 for D80 and proved the same day); of a WAV, FLAC or MP4 sound file only what a player needs stays, by keep lists of its chunks, blocks and boxes, and a track that is no sound, sound that is not played and bytes that no sample names are asked about (AT-47 to AT-53, specified and proved on 2026-12-25 for [D796](architecture.md#decision-records)) |
 | 18 | Account state | `kyubi-core::account_state` | AS-1 to AS-16 | An `UnknownToken` error always ends in a state that neither syncs nor sends, soft only when the server said so; a signed-out account stays signed out, and no sync report starts an account that does not sync or send; only a sync response, never the service's `Running`, brings an account back from `Offline` or `Error` (AS-16, [D107](architecture.md#decision-records), specified 2026-12-18), and no sync report moves a `tor` account waiting for its bridge; only the user's unlock, resume or login starts an account that does not sync or send; after its bridge's `Down` a `tor` account is in none of the four states that reach the network (`Starting`, `Syncing`, `Offline`, `Error`) until its bridge's `Ready` or the user's start, which the actor follows with the bridge's state, and its `Ready` starts it (2026-12-19, the audit's V-1); no other account waits for Tor; a paused account sends nothing, and a stop keeps a paused, unsupported or locked account as it is (2026-12-19, V-3); an account keeps its store through a login only after a soft sign-out answered with the same device |
 | 19 | Data root and automation gate | `kyubi-core::dirs`, `kyubi-core::action_answer` | DR-1 to DR-4, AG-1 to AG-12 | An override always shows the portable indicator, the environment never redirects a release build, the automation endpoint never starts outside an isolated harness root, and it shows text, log values, pixels, the OS accessibility tree or the status line's text in clear only under a `RevealPermit`, issued only while every account the session holds is on the harness allowlist. Specified and proved 2026-12-15 (AG-9 to AG-12): a `do` answers `Refused` or `Failed` only for a text put in the status line since its action was dispatched, by that text's kind, and never for an earlier action's text or one that reports a success |
 | 20 | Storage decisions | `kyubi-core::storage` | ST-1 to ST-30 | ACLs are accepted only when owner-only, and a Unix mode only when neither the group nor everyone else has a permission bit; secrets go to the fixture store exactly under the harness and never beside the OS keyring; a fresh state key never silently drops a registry, and neither a harness file nor a passphrase ever moves one; a session never goes to a `keys.enc`; a `keys.enc` is used wherever there is one, a registry without it is never given up for a new passphrase, and Argon2id never runs with a file's numbers outside the bounds ([D392](architecture.md#decision-records); ST-4, ST-8, ST-9 and ST-18 as amended and ST-19 to ST-22 specified, frozen and proved on 2026-12-22); one removal runs at a time, for one account, in a fixed order with the secrets first among the deletions and the registry entry last, a failed step ends it, and "Remove account" does not begin with the keys at stake unless the user confirmed ([D11](architecture.md#decision-records)); a folder of another user is refused, one that others can reach is mended once, and one they can still write to is not used, but on a drive that keeps no rights, where each is used as it is; an installation with accounts goes by where its keys are, whatever the setting says; no key is deleted from the keyring while that is the store in use, nor one that differs, nor one that the key file does not hold at that moment; and an old key file is put back where the keyring lost the state key, so that no registry beside one is set aside ([D633, D634](architecture.md#decision-records); ST-23 to ST-30 specified, audited, frozen again and proved on 2026-12-23) |
@@ -367,7 +367,7 @@ attempt, successful or not, is recorded in
 | 189 | Sharing a space's history ahead | `kyubi-core::history_ahead` | HA-1 to HA-17 | An invitation to a space lists the encrypted rooms that let in the members of this very space, that the space lists and whose history is open, at most 200; the keys of a ticked one go along only while everything holds that a share by hand asks for, by component 186's own function, to the identity that was invited, within seven days, and never after the invitation was declined, taken back, stopped or replaced by another account's, which the notes are asked once more for each device; the account notes what it sent, up to fixed limits at which it forgets and never sends more; a room's notice names only people the notes name, who came by the space and lack something, once each, and *Not now* holds; with *Ask me* a ticked room's keys can still go along or the notice asks; what goes by itself is a ticked room, on the occasion the user chose, once; a bundle is taken without a question only from who invited the account to a space it accepted, within a day of joining, on this device and without an invitation to it, a room that lets in that space, and only once the user opens the room, or within an hour of the joining while it is open ([D1104 to D1107](architecture.md#decision-records)); specified 2026-12-26, revised twice 2026-12-27 after its audits, proved the same day |
 | 191 | Letting go of old messages | `kyubi-core::history` | HL-1 to HL-10 | A message is deleted for its age only once it is older than the setting allows, and by a clock that an answer of the homeserver over a new connection vouches for; what makes room is the oldest, by whole days, and the newest day stays; the accounts of a profile share its space by one level, so that nobody gives way for somebody who has less; a cut goes back only where the settings allow more; and after any run of syncs, crashes, pages and deletions nothing is missing without a gap or a cut on record, and what the search claims about since when nothing is missing stays true ([D894](architecture.md#decision-records)); specified, audited, amended and proved 2026-12-27 |
 | 192 | Which account keeps a shared room | `kyubi-core::history` | KR-1 to KR-13 | In a room whose messages all its members may read, an account of the profile leaves what is older than it has followed the room to another one only if that one fetches it itself, wants all that it wants, keeps it as long and ignores nobody whom it doesn't; coming further doesn't change who does it; any other room each fetches for itself; and a search asks the other's index for exactly the moments that its own cannot answer for, brings back nothing that it knows to be deleted or changed, and claims exactly what one of the two covers, where they join ([D895](architecture.md#decision-records)); specified, audited twice, amended and proved 2026-12-27 |
-| 232 | SVG files the user sends | `kyubi-core::attachment` (`svg`) | SG-1 to SG-8 | Of an SVG that is sent as one, exactly the elements, attributes and style properties on fixed lists stay, those that kyubi draws; `id` and `class` stay only where something kept refers to them; an address stays only when it points into the file, and an embedded JPEG, PNG, GIF or WebP is cleaned as a file of its own; the picture sent in its place has twice the SVG's own side, at least 512 pixels, at most the setting and at most 8192; and a file somebody sent as a file claims to be a drawing exactly when its type is `image/svg+xml` or its name ends in `.svg`, and then claims to be a text too ([D1375, D1376](architecture.md#decision-records)); specified 2027-01-01, not proved |
+| 232 | SVG files the user sends | `kyubi-core::attachment` (`svg`) | SG-1 to SG-8 | Of an SVG that is sent as one, exactly the elements, attributes and style properties on fixed lists stay, those that kyubi draws; no style sheet and no `class` stays, and an `id` only where something kept refers to it; an address stays only when it points into the file, and an embedded JPEG, PNG, GIF or WebP is cleaned as a file of its own; the picture sent in its place has twice the SVG's own side, at least 512 pixels, at most the setting and at most 8192; and a file somebody sent as a file claims to be a drawing exactly when its type is `image/svg+xml` or its name ends in `.svg`, and then claims to be a text too ([D1375, D1376](architecture.md#decision-records)); specified, audited and revised 2027-01-01, not proved |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -16295,7 +16295,7 @@ pub enum Encoding { Jpeg, Webp }
 
 pub fn scaled_size(width: u32, height: u32, max_dimension: Option<u32>,
                    original_quality: bool) -> (size: Result<Pixels, ScaleRefusal>);
-pub fn image_encoding(transparent: bool) -> (encoding: Encoding);
+pub fn image_encoding(transparent: bool, drawing: bool) -> (encoding: Encoding); // `drawing` since 2027-01-01
 pub fn encoded_as(encoding: Encoding) -> (sniffed: Sniffed);
 ```
 
@@ -16351,7 +16351,12 @@ the decoded image has an alpha channel, and the second format `Png`.)
   was sniffed as, and never `image/png`. So a re-encoded image is sent
   as a JPEG exactly when none of its pixels is transparent. AT-23's last
   sentence holds of the two changed functions as it did: no
-  precondition, no panic, nothing but the arguments.
+  precondition, no panic, nothing but the arguments. *Extended on
+  2027-01-01 for [D1375](architecture.md#decision-records):*
+  `image_encoding` is also told whether the picture was drawn from an
+  SVG, and answers WebP for one that was, whatever its pixels are. It
+  stands on white and has no transparent pixel, and JPEG blurs its
+  lines. What is said above holds of every other image.
 
 Each rule is stated a second time, apart from the specification function
 its contract names (D77). AT-20: the clause of `scaled_size`'s `ensures`
@@ -16375,7 +16380,10 @@ the answers in values with the two neutral names as text; and
 `lemma_at32_jpeg_only_without_a_transparent_pixel`, which reads the rule
 back from the type sent to the pixels, says that `image/png` is never
 sent, and that two images get one format exactly when they agree on
-whether a pixel is transparent.
+whether a pixel is transparent. Since 2027-01-01 these speak of an image
+that is no drawing's; of a drawing's the first clause of
+`image_encoding` and `lemma_at32_a_drawing_is_webp` do, and two lines of
+`lemma_at32_formats`.
 
 The cases: 4000 by 3000 under 2048 becomes 2048 by 1536, and turned,
 1536 by 2048; 1920 by 1080 and 2048 by 2048 keep their size; 6000 by
@@ -57232,23 +57240,25 @@ which file that somebody else sent as a file claims to be a drawing
 
 **Status.** Specified with stub bodies on 2027-01-01 by the
 verus-specifier (ledger entry "SVG files the user sends, not verified").
-Not audited and not proved yet. The same change gave
+Audited by the verus-auditor and revised the same night, with the bodies
+still stubs; not proved yet. The same change gave
 [component 17](#17-attachment-decisions) a type for an SVG (AT-1, AT-9,
 AT-68), [component 96](#96-what-a-re-encoded-picture-is-written-with)
 one more extension (WR-6) and [component 124](#124-text-files) one more
-declared type (TF-3); those are proved.
+declared type (TF-3), and the revision a second argument to
+`image_encoding` (AT-32); those are proved.
 
-*Sketch (as frozen):*
+*Sketch (as frozen again):*
 
 ```rust
-pub const SVG_ELEMENTS: [&str; 53];
-pub const SVG_PRESENTATION: [&str; 66];
-pub const SVG_STYLE_ONLY: [&str; 3];
-pub const SVG_ATTRIBUTES: [&str; 141];
+pub const SVG_ELEMENTS: [&str; 52];
+pub const SVG_PRESENTATION: [&str; 63];
+pub const SVG_STYLE_ONLY: [&str; 6];
+pub const SVG_ATTRIBUTES: [&str; 98];
 pub const SVG_PICTURES: [&str; 5];
 pub const SVG_ADDRESSES: [&str; 4];
 pub const LEAST_SVG_SIDE: u32 = 512;
-pub enum SvgAttribute { Keep, Drop, Declarations, Picture }
+pub enum SvgAttribute { Keep, Drop, Empty, Declarations, Picture }
 pub fn svg_element_kept(name: &str) -> (kept: bool);
 pub fn svg_attribute(element: &str, name: &str, value: &str, referred: bool) -> (r: SvgAttribute);
 pub fn svg_property_kept(name: &str, value: &str) -> (kept: bool);
@@ -57256,43 +57266,59 @@ pub fn svg_picture_side(own: u32, most: u32) -> (side: u32);
 pub fn claims_drawing(name: &str, declared: &str) -> (claims: bool);
 ```
 
-**The lists** are the names that usvg 0.49.0 knows, which reads an SVG
-for kyubi: its `EId`, and its `AId` without `href`, `id`, `class` and
-`style`, in `src/parser/svgtree/names.rs`, and `is_presentation` in
-`src/parser/svgtree/mod.rs`, read from the locked source on 2027-01-01.
-`font` and `marker` are the shorthands that `parse.rs` beside them
-reads, and `background` is the ground kyubi draws itself
-([D933](architecture.md#decision-records)). What is on no list is not
-drawn here, so leaving it out changes no pixel. A new version of usvg
-that knows more names is a change of this component.
+**The lists** come from usvg 0.49.0, which reads an SVG for kyubi, in
+the locked source, read on 2027-01-01:
+
+- `SVG_ELEMENTS` is its `EId` in `src/parser/svgtree/names.rs`, without
+  `style`.
+- `SVG_PRESENTATION` is `is_presentation` in `mod.rs` beside it, without
+  `mix-blend-mode`, `isolation` and `font-kerning`, which `parse.rs`
+  passes over in an attribute.
+- `SVG_STYLE_ONLY` is these three, the shorthands `font` and `marker`
+  that `parse.rs` reads, and `background`, the ground kyubi draws itself
+  ([D933](architecture.md#decision-records)).
+- `SVG_ATTRIBUTES` is the rest of its `AId`, without `href`, `id`,
+  `class`, `style` and `requiredExtensions`, which have rules of their
+  own, and without 42 names that neither usvg nor resvg asks for
+  anywhere, such as `pathLength`, `mask-image` and `enable-background`.
+
+What is on no list is not drawn here, so leaving it out changes no
+pixel. A new version of usvg that reads more names is a change of this
+component.
 
 **The callers**, planned for the same feature: `kyubi-media` for the
 first four functions, and `kyubi-matrix` and `kyubi-ui` for
 `claims_drawing`. What the contracts leave to them:
 
 - **The names are local names, and the shell looks at the namespace.**
-  Only an element of `http://www.w3.org/2000/svg` is asked about. Of
-  attributes it asks about those without a namespace, `xlink:href` as
-  `href` and `xml:space` as `space`. Every other one goes unasked:
-  `inkscape:label`, `sodipodi:type` and `xml:base` are no attributes of
-  an SVG, though `type` is one.
+  Only an element of `http://www.w3.org/2000/svg`, or of no namespace,
+  which usvg reads as well, is asked about. Of attributes it asks about
+  those without a namespace, `xlink:href` as `href` and `xml:space` as
+  `space`. Every other one goes unasked: `inkscape:label`,
+  `sodipodi:type` and `xml:base` are no attributes of an SVG, though
+  `type` is one.
 - **An element that is not kept goes with all that is in it.** Comments,
   processing instructions, the document type, and characters that stand
-  outside every `text` and `style` go without a question: nothing draws
-  them.
+  outside every `text` go without a question: nothing draws them.
 - **`value` is what the parser reads**, with entities replaced, which is
   what usvg gets. What is written is the value asked about, escaped
   anew, and not the source text.
+- **No style sheet is written, and no class.** The shell reads the
+  sheets of the file with `simplecss`, asks `svg_property_kept` of each
+  declaration of a rule, and writes what is kept into the `style` of
+  each element that the rule matches, in the order usvg applies them, as
+  it does with the declarations of a `style` attribute. So a selector,
+  which can hold the name of a layer, is written nowhere, and neither is
+  what `simplecss` does not read.
 - **`referred` is counted over what is kept**, by the `#` names in the
-  kept `href`, attributes, declarations and rules, and for a class by
-  the selectors of the kept rules. An `id` that only a dropped element
-  names would otherwise stay, and would be a finding when the cleaned
-  file is read again. `class` is asked of one name at a time, and what
-  is kept is written with spaces between.
-- **A style sheet is taken apart by `simplecss`**, and each declaration
-  asked of `svg_property_kept`; a `style` attribute likewise. A rule
-  that matches nothing kept goes whole, since its selector can hold the
-  name of a layer. What `simplecss` does not read is not written.
+  `href`, the attributes and the declarations that are written, and it
+  counts for `id` alone. An `id` that only a dropped element names would
+  otherwise stay, and would be a finding when the cleaned file is read
+  again.
+- **`Empty`** is written as the name with an empty value. usvg leaves an
+  element of a `switch` out where it has `requiredExtensions`, whatever
+  that says. In a file that is read again, one that is empty already is
+  no finding, and one that is not is.
 - **`Picture`** is decoded and cleaned by its bytes, as a file of its
   own. What the address calls it does not count: bytes that are no PNG,
   JPEG, GIF or WebP, an SVG among them, go, and the attribute with them.
@@ -57300,7 +57326,12 @@ first four functions, and `kyubi-matrix` and `kyubi-ui` for
   the written file. What would not be kept is a finding (AT-6).
 - **`svg_picture_side`** gets the longer side that the decoding process
   says the SVG gives itself, 0 where it says none, and
-  `privacy.attachments.max_dimension` as it is set.
+  `privacy.attachments.max_dimension` as it is set. The picture that
+  comes back goes through `scaled_size` (AT-20 to AT-23) like any other,
+  which refuses a setting of 0 or one that could not be read. So the
+  side of 1 that stands for a setting of 0 is never sent.
+- **`image_encoding`** is told that the picture is a drawing's, so that
+  it is written as WebP also where nothing in it is transparent (AT-32).
 - **`claims_drawing`** is asked of an `m.file` with the two texts that
   `text_claim` gets ([component 124](#124-text-files)):
   `FileMessageEventContent::filename()` and `info.mimetype`, or the
@@ -57310,23 +57341,25 @@ first four functions, and `kyubi-matrix` and `kyubi-ui` for
 **Properties.** SG-1 to SG-5 are for the owner to read: what they let
 through leaves the machine.
 
-- SG-1. Which elements are kept. Exactly the 53 of `SVG_ELEMENTS`, as
-  they are written there. So no `script`, `foreignObject`, `metadata`,
-  `title`, `desc`, `animate`, `animateMotion`, `animateTransform` or
-  `set`. Second statements: the clause of `svg_element_kept` on the
-  places of the list, and `lemma_sg1_elements_in_values`, all 53 in
-  literal terms and 37 that go.
+- SG-1. Which elements are kept. Exactly the 52 of `SVG_ELEMENTS`, as
+  they are written there. So no `style`, `script`, `foreignObject`,
+  `metadata`, `title`, `desc`, `animate`, `animateMotion`,
+  `animateTransform` or `set`. Second statements: the clause of
+  `svg_element_kept` on the places of the list, and
+  `lemma_sg1_elements_in_values`, all 52 in literal terms and 38 that
+  go.
 - SG-2. Which attributes are kept. `style` is taken apart and not kept
-  whole. `id` and `class` are kept exactly where something kept refers
-  to them. Any other but `href` is kept exactly when its name is on
+  whole. `id` is kept exactly where something kept refers to it, and
+  `class` never. `requiredExtensions`, and it alone, is written with an
+  empty value. Any other but `href` is kept exactly when its name is on
   `SVG_PRESENTATION` or `SVG_ATTRIBUTES` and its value names nothing
-  outside the file (SG-4). Second statements: the three clauses of
+  outside the file (SG-4). Second statements: the five clauses of
   `svg_attribute` on these names, with the value by places;
-  `lemma_sg2_attributes_in_values`, 40 names that stay and 47 that go,
-  what runs (`onload`) and what Inkscape writes among them; and
-  `lemma_sg2_what_counts`, a relation: the element counts for `href`
-  alone, `referred` for `id` and `class` alone, and the value of those
-  two and of `style` for nothing.
+  `lemma_sg2_attributes_in_values`, 39 names that stay and 57 that go,
+  what runs (`onload`), what Inkscape writes and what nothing reads
+  among them; and `lemma_sg2_what_counts`, a relation: the element
+  counts for `href` alone, `referred` for `id` alone, and the value for
+  none of `id`, `class`, `requiredExtensions` and `style`.
 - SG-3. What becomes of `href`. It is kept exactly when its first
   character is `#`. It is a picture to clean exactly when the element is
   `image` or `feImage` and it begins, in any ASCII case, with
@@ -57348,20 +57381,20 @@ through leaves the machine.
   `lemma_sg4_by_places`, that the two are one for every value; and
   `lemma_sg4_values_in_values`, 16 values that stay and 19 that go.
 - SG-5. Which declaration of a style is kept. Exactly one whose property
-  is on `SVG_PRESENTATION`, or is `font`, `marker` or `background`, and
-  whose value names nothing outside the file (SG-4). `background-color`
-  is on the first list. Second statements: the clause of
-  `svg_property_kept`, with the value by places;
-  `lemma_sg5_properties_in_values`, 49 declarations; and
-  `lemma_sg5_an_attribute_and_its_property`, a relation: what is kept as
-  an attribute is kept as a declaration, for each of the 66.
+  is on `SVG_PRESENTATION`, or is `font`, `marker`, `background`,
+  `mix-blend-mode`, `isolation` or `font-kerning`, and whose value names
+  nothing outside the file (SG-4). `background-color` is on the first
+  list. Second statements: the clause of `svg_property_kept`, with the
+  value by places; `lemma_sg5_properties_in_values`, 50 declarations;
+  and `lemma_sg5_an_attribute_and_its_property`, a relation: what is
+  kept as an attribute is kept as a declaration, for each of the 63.
 - SG-6. The picture's longer side. Twice the side the SVG gives itself,
   at least 512, and at most the setting; and whatever the setting says
   at least 1 and at most 8,192, the most a drawing may be asked for
-  (DS-1). Second statements: the clauses of `svg_picture_side` on the
-  bounds and on what it answers between them;
-  `lemma_sg6_sides_in_values`, 16 pairs; and
-  `lemma_sg6_larger_gives_no_smaller`, a relation.
+  (DS-1): that is the bound of a drawing, also under a greater setting.
+  Second statements: the clauses of `svg_picture_side` on the bounds and
+  on what it answers between them; `lemma_sg6_sides_in_values`, 16
+  pairs; and `lemma_sg6_larger_gives_no_smaller`, a relation.
 - SG-7. Which file sent as a file claims to be a drawing. Exactly one
   whose declared type is a drawing's (DS-7), or whose name ends in
   `.svg` in any ASCII case. Everything that claims to be a drawing
@@ -57382,10 +57415,19 @@ through leaves the machine.
   `-webkit-image-set(`, goes too.
 - **A value is not checked for anything else**, neither for being valid
   nor for being known. A list of names cannot say that `fill` holds no
-  message: the free text of `font-family`, `result`, `in`,
-  `systemLanguage` and `requiredExtensions` stays, and the last one
-  names the program in a file of Illustrator's. usvg reads each of them,
-  so each can change what is drawn.
+  message: the free text of `font-family`, `result`, `in` and
+  `systemLanguage` stays. usvg reads each of them, so each can change
+  what is drawn. `requiredExtensions`, whose text names the program in a
+  file of Illustrator's, counts by being there and stays empty.
+- **A reference stays also where nothing has the name it points at.**
+  `url(#Bob)` or `href="#Bob"` is kept though no kept element is called
+  so, and with it the name. The core is asked about one value and knows
+  no other, and usvg draws something else for a reference that leads
+  nowhere than for none.
+- **Fifteen names stay that change nothing**: the nine presentation
+  attributes that usvg's list has and nothing asks for, such as
+  `vector-effect`, and six that it only fills in from a `font`, which
+  are `line-height` and five of `font-variant-`.
 - **A comment in a value makes it go**, as does any backslash: both can
   hide an address from a reader that knows neither. A font's name with
   an escape in it is lost.
@@ -57399,7 +57441,8 @@ through leaves the machine.
 - **`image/jpg` is taken for JPEG**, though it is no registered type,
   and so are parameters: `data:image/png;a=b,`.
 - **A setting of 0 gives a side of 1**, and an SVG that says no size
-  gives 512, both so that there is always a picture to ask for.
+  gives 512, both so that there is always a picture to ask for. That a
+  setting of 0 sends nothing is `scaled_size`'s to say.
 - **A name that is only `.svg` ends in it**, and one with a space or a
   full stop behind it does not, as in TF-1. `svgz` is none: a compressed
   file is not looked into.
@@ -57675,7 +57718,7 @@ island lands.
 | Log files | `kyubi` | Built 2026-12-25 by neither Verus role ([D77](architecture.md#decision-records)), in `core_rules_tests`, by an agent that read no specification function, written from D635, the format and the prose of LE-1 to LE-10 without reading `log_file`'s specification functions: files of random frames read back whole; each cut at every byte; each with one byte of a head changed, two frames swapped, one left out or doubled, and something behind the last; the writer's step over its sixteen inputs and random runs of the setting and the key that end at some moment, after which no file is begun; the kind of a file for a header cut at every byte and with each of its first eight bytes changed to every other value, for lines of JSON and for random bytes, against the standard library's `starts_with`; and the two limits on either side |
 | Asking to join (KN-1 to KN-14) | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of asking to join"), by neither Verus role ([D77](architecture.md#decision-records)), from D740 to D742: the way in for every rule and an unknown one, every membership and an unknown room, before and after a refused join, and what became of a request for every pair of memberships, made by the account, by somebody else and by nobody knows whom, as `match`es with no wildcard arm; the step for every membership, reasons around the limit, blanks of every kind and both answers to the question, with the room and the reason of its permit; whom a request is listed for and who is told, against `act_step`'s own answers, in a read-only room and outside one; which requests are listed, against a stable sort by time cut at 500, over random times with many ties; the wait before a list is read again, at the edges of the ten seconds and with a clock that went back; the watch against a naive model that remembers everybody it was handed, over random runs of lists, quiet, starts and looks by up to 2000 people, and at that limit; what is drawn of random texts, by code point; and against the mock homeserver, that nothing is sent without a permit and that the reason goes out as it is |
 | Received drawings | `kyubi-matrix`, and `kyubi-decoder` for what a process does | Built 2026-12-26 by the shell's author, neither Verus role ([D77](architecture.md#decision-records)), who had read the contracts and none of the specification functions or bodies, from D930 and D931. `tests/drawing_rules.rs`: `request_drawing` over lengths and sides at and around each limit; the size of answers at and around each edge, smaller ones among them; the limit in time; `is_drawing` for each kind of fetch over files of each picture format and over every first byte, with and without a byte order mark and white space; `declares_drawing` over the types clients send and near ones; and `preview_fetch`, `preview_limit` and `preview_over` for drawings with every kind of thumbnail and sizes either side of 1 MiB. All eight fail on the frozen spec's stubs. `kyubi-decoder`'s `tests/it/drawings.rs` and `client.rs`: drawings at 640 and 2,560 pixels through the process, files that hold it up, and stand-ins that answer another size, never answer or end at once, each asked once |
-| SVG files the user sends | `kyubi-media`, and `kyubi-matrix` for `claims_drawing` | Not built for SG-1 to SG-8, nor for what the same change added to AT-1, AT-9, AT-68, WR-6 and TF-3: owed by neither Verus role ([D77](architecture.md#decision-records)), an open item of [TODO.md](../TODO.md) ("The property test of what an SVG keeps"), from D1375, D1376 and the prose of section 232 without reading the specification functions: the lists against the names in usvg's own source, read by the test from the locked crate; random values against a reader of CSS that the test has apart; and real files of Inkscape, Illustrator and Figma through the whole step |
+| SVG files the user sends | `kyubi-media`, and `kyubi-matrix` for `claims_drawing` | Not built for SG-1 to SG-8, nor for what the same change added to AT-1, AT-9, AT-32, AT-68, WR-6 and TF-3: owed by neither Verus role ([D77](architecture.md#decision-records)), an open item of [TODO.md](../TODO.md) ("The property test of what an SVG keeps"), from D1375, D1376 and the prose of section 232 without reading the specification functions: the lists against the names in usvg's own source, read by the test from the locked crate; random values against a reader of CSS that the test has apart; and real files of Inkscape, Illustrator and Figma through the whole step |
 | Drawings in code blocks | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of drawings in code blocks"), by neither Verus role and by somebody who has not read `decoding::code_block`'s specification functions ([D77](architecture.md#decision-records)), from D932, D933 and the prose of DS-8 to DS-13: `draws_block` over languages in every case and near ones, texts at and around 1 MiB and with each first byte, and counts at and around eight; `block_shown`, `asks_by_itself`, `pressed` and `pressed_by_key` over all 16 facts and every press, built through a `match` with no wildcard arm; `key_press` over every message of up to three such blocks; `on_white` over all four; `drawing_place` over written drawings and over random ones, each side small, around 400, 600, 601, 640 and 3840 and up to the greatest number, against the steps of D932 in fractions with every place within a pixel or a row of them, cut exactly when they say so, and the same for the declared size and for the 2,560 pixels of a drawing in one shape; and `without_drawings` over written messages, and over random ones put together from lines, against a comparison that goes line by line with a state, among them fences of other languages, with other numbers of backticks, that nothing closes, and with line breaks of Windows |
 | The decoding process | `kyubi-media` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of the decoding process's decisions"), by neither Verus role and by somebody who has not read `decoding`'s specification functions ([D77](architecture.md#decision-records)), from D841, D850, D888 and the prose of DC-1 to DC-13: `started` with no report and with all 64 reports of kyubi's version and of others, built through a `match` with no wildcard arm; `request` over lengths and sides at and around each limit; `Request::answer_bytes` over sizes at and around each edge against a comparison in 128-bit numbers written from the two sentences on the bound, and over what `kyubi-media`'s own shrinking gives for random pictures and the sides kyubi asks for, all of which must fit; `request` for a file and `Request::file_fits` over lengths at and around 0, the bound, 32 MiB and 64 MiB, and each sort of answer against each sort of request; `after_unanswered` over every end of a first and of a second request; and random runs of starts and times against the waits of D850 written out as a table, among them starts that overlap, counted in the order they end. The doctests of DC-10 stand in `decoding` itself |
 | Previews of rooms not joined | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The tests of previews of rooms not joined"), by neither Verus role and by somebody who has not read `room_preview`'s specification functions ([D77](architecture.md#decision-records)), from D730, D731 and the prose of RV-1 to RV-13: `Preview` under random runs of acts and answers, those that fit no request among them, against a homeserver that answers at random and may send more than it was asked for, with the counts at and beside each bound, for what one act sends, what is held, what is offered and what the panel says, the lists of acts and answers built through a `match` with no wildcard; `drawn` over random lists of events, repeated, edited by their senders and by others, by edits of the same and of another class, deleted on one page and not on another, against a reference made with the standard library's maps; and, against a mock homeserver, that no request for messages goes out unless the summary says `world_readable`, that each carries the permit's limit, that no more than `page_room` is kept of a page, and that nothing goes out before the user's act |

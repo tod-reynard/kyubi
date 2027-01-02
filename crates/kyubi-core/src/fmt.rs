@@ -3824,6 +3824,7 @@ debug_variants!(crate::attachment::Action {
 debug_variants!(crate::attachment::SvgAttribute {
     Keep,
     Drop,
+    Empty,
     Declarations,
     Picture
 });

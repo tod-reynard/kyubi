@@ -89290,57 +89290,64 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   commit, since each needed a case more and no new argument: AT-1, AT-9
   and the new AT-68 of component 17, WR-6 of component 96, TF-3 of
   component 124, and a lemma on DS-7 of component 161, whose functions
-  and properties are as they were.
+  and properties are as they were. Revised after the audit and frozen
+  again in the commit "Revise the spec of what an SVG keeps after its
+  audit (component 232)", with AT-32 extended and proved; what follows
+  is of the revised one unless it says otherwise.
 
 - **Kind**: core (`kyubi-core`).
 
 - **Versions**: Verus `0.2026.11.22.1ce6a59`,
   `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
 
-- **Model and effort**: the specification, and the proofs of what was
-  added to components 17, 96 and 124, `claude-opus-5-6`, as the
-  verus-specifier, a subagent of the session that builds D1375 (Claude
-  Code harness, cloud container), at a reasoning-effort setting of 8. No
-  switch of model; no subagent was started.
+- **Model and effort**: the specification and its revision, and the
+  proofs of what was added to components 17, 96 and 124,
+  `claude-opus-5-6`, as the verus-specifier, a subagent of the session
+  that builds D1375 (Claude Code harness, cloud container), at a
+  reasoning-effort setting of 8. No switch of model; no subagent was
+  started.
 
-- **Size**: `attachment/svg.rs` 2,480 lines, 2,177 without blank and
+- **Size**: `attachment/svg.rs` 2,492 lines, 2,174 without blank and
   comment lines: six lists and a number, the specification functions, 12
   public lemmas with their helpers, and five exec functions, all stubs.
   Most of the lemmas' lines are names in literal terms.
 
 - **Effort**: one session; Verus ran on the cloud container. The whole
   crate with `--no-cheating`: 14,800 verified and 5 errors, which are
-  the five stubs, in 14 minutes. Failed runs on the way, all in the
-  lemmas of `svg`: a sequence literal in a trigger, which Verus refuses
-  ("triggers cannot contain array literals"), written as a string's view
-  instead; three lemmas in values over the resource limit, since each
-  name unfolded the lists of 66 and 141 and each value the reading of
-  addresses, split and given a hidden `spec_listed`, `spec_inside` and
-  `spec_picture`; the reading by places of a folded value, which needed
-  each character named in both directions; and two values whose reason
-  was given at the wrong place. No `rlimit` is raised. For the lemmas
-  alone the module was checked outside the crate with the few functions
-  it uses, which takes one minute instead of four.
+  the five stubs, in 14 minutes; and the same way after the revision,
+  which went through at the first run, 14,802 and 5. Failed runs on the
+  way, all in the lemmas of `svg`: a sequence literal in a trigger,
+  which Verus refuses ("triggers cannot contain array literals"),
+  written as a string's view instead; three lemmas in values over the
+  resource limit, since each name unfolded the lists of 66 and 141 and
+  each value the reading of addresses, split and given a hidden
+  `spec_listed`, `spec_inside` and `spec_picture`; the reading by places
+  of a folded value, which needed each character named in both
+  directions; and two values whose reason was given at the wrong place.
+  No `rlimit` is raised. For the lemmas alone the module was checked
+  outside the crate with the few functions it uses, which takes one
+  minute instead of four.
 
 - **Exec bugs a failed proof exposed**: none. No body is written.
 
 - **Second statements**: SG-1: the clause of `svg_element_kept` on the
-  places of the list, and `lemma_sg1_elements_in_values`. SG-2: the
-  three clauses of `svg_attribute` by name,
-  `lemma_sg2_attributes_in_values` and `lemma_sg2_what_counts`. SG-3:
-  the two clauses of `svg_attribute` on `href`, with `holds_picture`,
-  and `lemma_sg3_references_in_values`. SG-4: `names_nothing_outside` in
-  the contracts of `svg_attribute` and `svg_property_kept`,
-  `lemma_sg4_by_places` and `lemma_sg4_values_in_values`. SG-5: the
-  clause of `svg_property_kept`, `lemma_sg5_properties_in_values` and
+  places of the list, and `lemma_sg1_elements_in_values`. SG-2: the five
+  clauses of `svg_attribute` by name, `lemma_sg2_attributes_in_values`
+  and `lemma_sg2_what_counts`. SG-3: the two clauses of `svg_attribute`
+  on `href`, with `holds_picture`, and `lemma_sg3_references_in_values`.
+  SG-4: `names_nothing_outside` in the contracts of `svg_attribute` and
+  `svg_property_kept`, `lemma_sg4_by_places` and
+  `lemma_sg4_values_in_values`. SG-5: the clause of `svg_property_kept`,
+  `lemma_sg5_properties_in_values` and
   `lemma_sg5_an_attribute_and_its_property`. SG-6: the clauses of
   `svg_picture_side` after the first, `lemma_sg6_sides_in_values` and
   `lemma_sg6_larger_gives_no_smaller`. SG-7: the second and third clause
   of `claims_drawing`, `lemma_sg7_claims_in_values` and
   `lemma_sg7_a_drawing_is_a_text`. SG-8: the signatures. AT-9: both
-  lemmas of AT-9, with the SVG in literal terms. AT-68:
-  `lemma_at68_an_svg_is_saved_as_a_text` and the clause of `saved_name`
-  on `ends_in_svg`. WR-6: the clause with `image_tail`,
+  lemmas of AT-9, with the SVG in literal terms. AT-32: the clauses of
+  `image_encoding` on `drawing`, and `lemma_at32_a_drawing_is_webp`.
+  AT-68: `lemma_at68_an_svg_is_saved_as_a_text` and the clause of
+  `saved_name` on `ends_in_svg`. WR-6: the clause with `image_tail`,
   `lemma_wr6_every_extension` and `lemma_wr6_an_svg_in_values`. TF-3:
   `lemma_tf4_claims_in_values` and `lemma_a_drawing_is_a_text`.
 
@@ -89350,15 +89357,16 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   compared in any ASCII case, as in HTML: the clause by places, and
   `Svg` and `clippath` in values; (2) SG-1, a list of what goes
   (`script`, `foreignObject`, `metadata`) instead of one of what stays:
-  the same, and `namedview`; (3) SG-2, `id` and `class` always stay: the
-  clause on the two, and both values; (4) SG-2, a presentation attribute
-  counts only in a style: the third clause, and `fill`; (5) SG-2, only
-  the attributes that may hold an address (`fill`, `mask`, `filter`) are
-  read for one: the third clause; (6) SG-2, any attribute goes on when
-  nothing in its value leads out: `onload` and `data-name`; (7) SG-3, an
-  address with a `#` anywhere points into the file: the clause on
-  `Keep`, and `other.svg#a`; (8) SG-3, every `data:image/` is a picture,
-  an SVG among them: the clause on `Picture`, and the value; (9) SG-3, a
+  the same, and `namedview`; (3) SG-2, an `id` always stays, or a
+  `class` that a sheet names does: the clauses on the two, and both
+  values; (4) SG-2, a presentation attribute counts only in a style: the
+  clause on the lists, and `fill`; (5) SG-2, only the attributes that
+  may hold an address (`fill`, `mask`, `filter`) are read for one: the
+  clause on the lists; (6) SG-2, any attribute goes on when nothing in
+  its value leads out: `onload` and `data-name`; (7) SG-3, an address
+  with a `#` anywhere points into the file: the clause on `Keep`, and
+  `other.svg#a`; (8) SG-3, every `data:image/` is a picture, an SVG
+  among them: the clause on `Picture`, and the value; (9) SG-3, a
   picture is one in any element: the same, and `use` and `a`; (10) SG-3,
   the type may end anywhere: `data:image/pngx`; (11) SG-4, `url(` in
   small letters alone: `names_nothing_outside`, and `uRL(`; (12) SG-4,
@@ -89386,7 +89394,13 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   form feed is no white space; (30) SG-4, the last place of a value is
   not looked at; (31) SG-5, `spec_inside` asked of the name; (32) SG-6,
   `own * 2` wraps; (33) SG-6, a setting of 0 gives 0; (34) SG-7, the
-  first full stop instead of the last.
+  first full stop instead of the last. Added with the revision,
+  misreadings: (35) SG-2, `requiredExtensions` is kept with what it
+  says: the clause on `Empty`, and the value; (36) SG-2, what usvg takes
+  from a style alone is kept as an attribute too: the clause on the two
+  lists, and `isolation`; (37) AT-32, a drawing without a transparent
+  pixel is a JPEG: the first clause, and both lemmas on drawings. A
+  slip: (38) AT-32, `drawing` is not looked at.
 
 - **Second check**: missing. The test owed is described in the
   component's row in verification.md's *Property tests in the shell*,
@@ -89406,7 +89420,27 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   Stricter than the design's words in one place, which section 232 lists
   first among its readings: `src(`, `image(` and `image-set(` count as
   addresses. On the high-stakes list: the owner has not read the
-  top-level statements. Not audited yet (D89).
+  top-level statements. Audited by the verus-auditor at the first freeze
+  (D89); its model is not recorded here, since the specifier got the
+  findings and not the audit itself. The findings and the answers: (1)
+  the caller writes no style sheet and no class, so the core kept a
+  `style` element and classes that nobody writes: `style` is off the
+  list, `class` always goes, and `referred` counts for `id` alone. (2)
+  42 attributes on the list are read by neither usvg nor resvg, and
+  three are read from a style alone: each was looked for again in both
+  sources, with the same result, and all 45 no longer stay as
+  attributes; the three stay as properties. Six more that usvg only
+  writes stay, as a reading. (3) the picture of a drawing on white has
+  no transparent pixel and would have been a JPEG, against D1375:
+  `image_encoding` has a second argument, and
+  `lemma_wr6_an_svg_in_values` no longer speaks of an SVG sent as a
+  JPEG. (4) `requiredExtensions` holds another program's address and
+  counts only by being there: the new outcome `Empty`. (5) a reference
+  to an `id` that no kept element has keeps a name: the rule stays, and
+  is a declared reading. (6) a setting of 0, and one over 8,192: the
+  contract stays, and its comment and section 232 say that `scaled_size`
+  follows and refuses the first, and that 8,192 bounds a drawing
+  whatever the second says.
 
 - **Upgrade breakage**: none yet.
 

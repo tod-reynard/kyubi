@@ -37,8 +37,9 @@ use crate::text_file::{
 verus! {
 
 /// SG-1. The elements that are kept, by the name they have in SVG's namespace:
-/// those that usvg 0.49 knows, and so all that kyubi draws.
-pub const SVG_ELEMENTS: [&str; 53] = [
+/// those that usvg 0.49 knows, and so all that kyubi draws, but for `style`. What a
+/// style sheet says is written into the `style` of the elements it is about.
+pub const SVG_ELEMENTS: [&str; 52] = [
     "a",
     "circle",
     "clipPath",
@@ -83,7 +84,6 @@ pub const SVG_ELEMENTS: [&str; 53] = [
     "radialGradient",
     "rect",
     "stop",
-    "style",
     "svg",
     "switch",
     "symbol",
@@ -95,9 +95,9 @@ pub const SVG_ELEMENTS: [&str; 53] = [
 ];
 
 /// SG-2, SG-5. What both an attribute and a style property can say: the
-/// presentation attributes of usvg 0.49, and so all that kyubi reads from a style
-/// but for [`SVG_STYLE_ONLY`].
-pub const SVG_PRESENTATION: [&str; 66] = [
+/// presentation attributes of usvg 0.49 but for the three that it takes from a
+/// style alone, which are on [`SVG_STYLE_ONLY`].
+pub const SVG_PRESENTATION: [&str; 63] = [
     "alignment-baseline",
     "background-color",
     "baseline-shift",
@@ -117,7 +117,6 @@ pub const SVG_PRESENTATION: [&str; 66] = [
     "flood-color",
     "flood-opacity",
     "font-family",
-    "font-kerning",
     "font-optical-sizing",
     "font-size",
     "font-size-adjust",
@@ -129,7 +128,6 @@ pub const SVG_PRESENTATION: [&str; 66] = [
     "glyph-orientation-horizontal",
     "glyph-orientation-vertical",
     "image-rendering",
-    "isolation",
     "letter-spacing",
     "lighting-color",
     "marker-end",
@@ -137,7 +135,6 @@ pub const SVG_PRESENTATION: [&str; 66] = [
     "marker-start",
     "mask",
     "mask-type",
-    "mix-blend-mode",
     "opacity",
     "overflow",
     "paint-order",
@@ -166,21 +163,29 @@ pub const SVG_PRESENTATION: [&str; 66] = [
     "writing-mode",
 ];
 
-/// SG-5. What a style can say besides: the two shorthands that usvg reads, and
-/// the ground a drawing gives itself, which kyubi draws (D933; its other name,
-/// `background-color`, is a presentation attribute).
-pub const SVG_STYLE_ONLY: [&str; 3] = ["background", "font", "marker"];
+/// SG-5. What only a style can say: the two shorthands that usvg reads, the three
+/// properties that it passes over in an attribute, and the ground a drawing gives
+/// itself, which kyubi draws (D933; its other name, `background-color`, is a
+/// presentation attribute).
+pub const SVG_STYLE_ONLY: [&str; 6] = [
+    "background",
+    "font",
+    "font-kerning",
+    "isolation",
+    "marker",
+    "mix-blend-mode",
+];
 
-/// SG-2. The further attributes that are kept: what else usvg 0.49 knows, but for
-/// `class`, `href`, `id` and `style`, which have rules of their own.
-pub const SVG_ATTRIBUTES: [&str; 141] = [
+/// SG-2. The further attributes that are kept: what else usvg 0.49 knows, without
+/// those that neither it nor resvg ever asks for, such as `pathLength`, and
+/// without `class`, `href`, `id`, `requiredExtensions` and `style`, which have
+/// rules of their own.
+pub const SVG_ATTRIBUTES: [&str; 98] = [
     "amplitude",
     "azimuth",
     "baseFrequency",
     "bias",
-    "clip",
     "clipPathUnits",
-    "color-profile",
     "cx",
     "cy",
     "d",
@@ -190,12 +195,8 @@ pub const SVG_ATTRIBUTES: [&str; 141] = [
     "dy",
     "edgeMode",
     "elevation",
-    "enable-background",
     "exponent",
     "filterUnits",
-    "font",
-    "font-feature-settings",
-    "font-synthesis",
     "font-variant-caps",
     "font-variant-east-asian",
     "font-variant-ligatures",
@@ -209,14 +210,12 @@ pub const SVG_ATTRIBUTES: [&str; 141] = [
     "height",
     "in",
     "in2",
-    "inline-size",
     "intercept",
     "k1",
     "k2",
     "k3",
     "k4",
     "kernelMatrix",
-    "kernelUnitLength",
     "kerning",
     "lengthAdjust",
     "limitingConeAngle",
@@ -224,20 +223,6 @@ pub const SVG_ATTRIBUTES: [&str; 141] = [
     "markerHeight",
     "markerUnits",
     "markerWidth",
-    "mask-border",
-    "mask-border-mode",
-    "mask-border-outset",
-    "mask-border-repeat",
-    "mask-border-slice",
-    "mask-border-source",
-    "mask-border-width",
-    "mask-clip",
-    "mask-composite",
-    "mask-image",
-    "mask-mode",
-    "mask-origin",
-    "mask-position",
-    "mask-size",
     "maskContentUnits",
     "maskUnits",
     "mode",
@@ -246,8 +231,6 @@ pub const SVG_ATTRIBUTES: [&str; 141] = [
     "operator",
     "order",
     "orient",
-    "path",
-    "pathLength",
     "patternContentUnits",
     "patternTransform",
     "patternUnits",
@@ -262,7 +245,6 @@ pub const SVG_ATTRIBUTES: [&str; 141] = [
     "radius",
     "refX",
     "refY",
-    "requiredExtensions",
     "requiredFeatures",
     "result",
     "rotate",
@@ -270,12 +252,6 @@ pub const SVG_ATTRIBUTES: [&str; 141] = [
     "ry",
     "scale",
     "seed",
-    "shape-image-threshold",
-    "shape-inside",
-    "shape-margin",
-    "shape-padding",
-    "shape-subtract",
-    "side",
     "slope",
     "space",
     "specularConstant",
@@ -289,20 +265,8 @@ pub const SVG_ATTRIBUTES: [&str; 141] = [
     "tableValues",
     "targetX",
     "targetY",
-    "text-align",
-    "text-align-last",
-    "text-decoration-color",
-    "text-decoration-fill",
-    "text-decoration-line",
-    "text-decoration-stroke",
-    "text-decoration-style",
-    "text-indent",
-    "text-orientation",
-    "text-underline-position",
     "textLength",
-    "transform-box",
     "type",
-    "unicode-range",
     "values",
     "viewBox",
     "width",
@@ -503,10 +467,11 @@ pub open spec fn holds_picture(value: Seq<char>) -> bool {
 }
 
 /// SG-2, SG-3. What becomes of an attribute of a kept element. `style` is judged
-/// declaration by declaration. `id` and `class` stay where the file refers to
-/// them. `href` stays where it points into the file, and its picture is cleaned
-/// where the element shows one. Any other stays where it is on one of the two
-/// lists and names nothing outside the file.
+/// declaration by declaration. `id` stays where the file refers to it. Of
+/// `requiredExtensions` stays only that it is there. `href` stays where it points
+/// into the file, and its picture is cleaned where the element shows one. Any other
+/// stays where it is on one of the two lists and names nothing outside the file;
+/// `class` is on neither.
 pub closed spec fn spec_svg_attribute(
     element: Seq<char>,
     name: Seq<char>,
@@ -515,12 +480,14 @@ pub closed spec fn spec_svg_attribute(
 ) -> SvgAttribute {
     if name == "style"@ {
         SvgAttribute::Declarations
-    } else if name == "id"@ || name == "class"@ {
+    } else if name == "id"@ {
         if referred {
             SvgAttribute::Keep
         } else {
             SvgAttribute::Drop
         }
+    } else if name == "requiredExtensions"@ {
+        SvgAttribute::Empty
     } else if name == "href"@ {
         if value.len() > 0 && value[0] == '#' {
             SvgAttribute::Keep
@@ -597,6 +564,9 @@ pub enum SvgAttribute {
     Keep,
     /// It is left out, and is a finding where a cleaned file has it.
     Drop,
+    /// It is written with an empty value: that it is there changes the drawing, and
+    /// what it says does not. An empty one in a cleaned file is no finding.
+    Empty,
     /// It is a `style`: each of its declarations is judged by itself
     /// ([`svg_property_kept`]), and what is left is written.
     Declarations,
@@ -610,14 +580,14 @@ pub enum SvgAttribute {
 /// is one of the SVG namespace. One that is not kept goes with all that is in it.
 ///
 /// - SG-1: kept exactly when the name is on [`SVG_ELEMENTS`], as it is written
-///   there. So no `script`, `foreignObject`, `metadata`, `title`, `desc`,
+///   there. So no `style`, `script`, `foreignObject`, `metadata`, `title`, `desc`,
 ///   `animate`, `animateMotion`, `animateTransform` or `set`.
 /// - SG-8: no precondition, never panics.
 pub fn svg_element_kept(name: &str) -> (kept: bool)
     ensures
         kept == spec_svg_element(name@),
         // SG-1. By the places of the list.
-        kept <==> exists|i: int| 0 <= i < 53 && (#[trigger] SVG_ELEMENTS@[i])@ == name@,
+        kept <==> exists|i: int| 0 <= i < 52 && (#[trigger] SVG_ELEMENTS@[i])@ == name@,
 {
     let _ = name;
     false
@@ -625,14 +595,14 @@ pub fn svg_element_kept(name: &str) -> (kept: bool)
 
 /// Decides what becomes of an attribute of a kept element. `element` and `name`
 /// are local names; `value` is the attribute's as the parser reads it, with its
-/// entities replaced; of `class` it is one of the names in it. `referred` says
-/// whether something that is kept refers to this `id`, or whether a style sheet
-/// that is kept names this class; it counts for nothing else.
+/// entities replaced. `referred` says whether something that is kept refers to this
+/// `id`; it counts for nothing else.
 ///
-/// - SG-2: `style` is [`SvgAttribute::Declarations`]. `id` and `class` are kept
-///   exactly when `referred`. Any other name but `href` is kept exactly when it is
-///   on [`SVG_PRESENTATION`] or [`SVG_ATTRIBUTES`] and its value names nothing
-///   outside the file (SG-4).
+/// - SG-2: `style` is [`SvgAttribute::Declarations`]. `id` is kept exactly when
+///   `referred`. `class` is never kept, since no style sheet is written.
+///   `requiredExtensions`, and nothing else, is [`SvgAttribute::Empty`]. Any other
+///   name but `href` is kept exactly when it is on [`SVG_PRESENTATION`] or
+///   [`SVG_ATTRIBUTES`] and its value names nothing outside the file (SG-4).
 /// - SG-3: `href` is kept exactly when it begins with `#`. It is a
 ///   [`SvgAttribute::Picture`] exactly when the element is `image` or `feImage`
 ///   and it begins with `data:` and the type PNG, JPEG (`jpeg` or `jpg`), GIF or
@@ -643,11 +613,13 @@ pub fn svg_attribute(element: &str, name: &str, value: &str, referred: bool) -> 
         r == spec_svg_attribute(element@, name@, value@, referred),
         // SG-2. Each name's rule, with the value by places.
         r is Declarations <==> name@ == "style"@,
-        name@ == "id"@ || name@ == "class"@ ==> (r is Keep <==> referred),
-        name@ != "style"@ && name@ != "id"@ && name@ != "class"@ && name@ != "href"@ ==> (r is Keep
-            <==> names_nothing_outside(value@) && {
-            ||| exists|i: int| 0 <= i < 66 && (#[trigger] SVG_PRESENTATION@[i])@ == name@
-            ||| exists|i: int| 0 <= i < 141 && (#[trigger] SVG_ATTRIBUTES@[i])@ == name@
+        r is Empty <==> name@ == "requiredExtensions"@,
+        name@ == "id"@ ==> (r is Keep <==> referred),
+        name@ == "class"@ ==> r is Drop,
+        name@ != "style"@ && name@ != "requiredExtensions"@ && name@ != "id"@ && name@ != "href"@
+            ==> (r is Keep <==> names_nothing_outside(value@) && {
+            ||| exists|i: int| 0 <= i < 63 && (#[trigger] SVG_PRESENTATION@[i])@ == name@
+            ||| exists|i: int| 0 <= i < 98 && (#[trigger] SVG_ATTRIBUTES@[i])@ == name@
         }),
         // SG-3. In literal terms.
         name@ == "href"@ ==> (r is Keep <==> value@.len() > 0 && value@[0] == '#'),
@@ -672,10 +644,13 @@ pub fn svg_property_kept(name: &str, value: &str) -> (kept: bool)
         kept == spec_svg_property(name@, value@),
         // SG-4, SG-5. With the value by places.
         kept <==> names_nothing_outside(value@) && {
-            ||| exists|i: int| 0 <= i < 66 && (#[trigger] SVG_PRESENTATION@[i])@ == name@
+            ||| exists|i: int| 0 <= i < 63 && (#[trigger] SVG_PRESENTATION@[i])@ == name@
             ||| name@ == "background"@
             ||| name@ == "font"@
             ||| name@ == "marker"@
+            ||| name@ == "mix-blend-mode"@
+            ||| name@ == "isolation"@
+            ||| name@ == "font-kerning"@
         },
 {
     let _ = (name, value);
@@ -689,8 +664,13 @@ pub fn svg_property_kept(name: &str, value: &str) -> (kept: bool)
 ///
 /// - SG-6: twice `own`, but at least 512, and at most `most`; and always at least
 ///   1 and at most [`crate::decoding::MOST_LONGER_SIDE`], so that it may be asked
-///   for (DS-1).
+///   for (DS-1). That last bound holds whatever the setting says.
 /// - SG-8: no precondition, never panics, never overflows.
+///
+/// The picture that comes back is re-encoded as any other, so
+/// [`crate::attachment::scaled_size`] always follows with the setting as it was
+/// read. It refuses a setting of 0, or one that could not be read: the 1 that this
+/// answers for 0 is never sent.
 pub fn svg_picture_side(own: u32, most: u32) -> (side: u32)
     ensures
         side as int == spec_svg_side(own as int, most as int),
@@ -780,7 +760,6 @@ pub proof fn lemma_sg1_elements_in_values()
         spec_svg_element("radialGradient"@),
         spec_svg_element("rect"@),
         spec_svg_element("stop"@),
-        spec_svg_element("style"@),
         spec_svg_element("svg"@),
         spec_svg_element("switch"@),
         spec_svg_element("symbol"@),
@@ -789,6 +768,7 @@ pub proof fn lemma_sg1_elements_in_values()
         spec_svg_element("tref"@),
         spec_svg_element("tspan"@),
         spec_svg_element("use"@),
+        !spec_svg_element("style"@),
         !spec_svg_element("script"@),
         !spec_svg_element("foreignObject"@),
         !spec_svg_element("metadata"@),
@@ -871,15 +851,14 @@ pub proof fn lemma_sg1_elements_in_values()
     assert(SVG_ELEMENTS@[41]@ == "radialGradient"@);
     assert(SVG_ELEMENTS@[42]@ == "rect"@);
     assert(SVG_ELEMENTS@[43]@ == "stop"@);
-    assert(SVG_ELEMENTS@[44]@ == "style"@);
-    assert(SVG_ELEMENTS@[45]@ == "svg"@);
-    assert(SVG_ELEMENTS@[46]@ == "switch"@);
-    assert(SVG_ELEMENTS@[47]@ == "symbol"@);
-    assert(SVG_ELEMENTS@[48]@ == "text"@);
-    assert(SVG_ELEMENTS@[49]@ == "textPath"@);
-    assert(SVG_ELEMENTS@[50]@ == "tref"@);
-    assert(SVG_ELEMENTS@[51]@ == "tspan"@);
-    assert(SVG_ELEMENTS@[52]@ == "use"@);
+    assert(SVG_ELEMENTS@[44]@ == "svg"@);
+    assert(SVG_ELEMENTS@[45]@ == "switch"@);
+    assert(SVG_ELEMENTS@[46]@ == "symbol"@);
+    assert(SVG_ELEMENTS@[47]@ == "text"@);
+    assert(SVG_ELEMENTS@[48]@ == "textPath"@);
+    assert(SVG_ELEMENTS@[49]@ == "tref"@);
+    assert(SVG_ELEMENTS@[50]@ == "tspan"@);
+    assert(SVG_ELEMENTS@[51]@ == "use"@);
     lemma_sg1_no_element_1();
     lemma_sg1_no_element_2();
 }
@@ -887,6 +866,7 @@ pub proof fn lemma_sg1_elements_in_values()
 /// SG-1 in values, part 1 of what is not kept.
 proof fn lemma_sg1_no_element_1()
     ensures
+        !spec_svg_element("style"@),
         !spec_svg_element("script"@),
         !spec_svg_element("foreignObject"@),
         !spec_svg_element("metadata"@),
@@ -984,7 +964,7 @@ pub proof fn lemma_sg2_attributes_in_values(element: Seq<char>, referred: bool)
             &&& of("text-anchor") is Keep
             &&& of("stop-color") is Keep
             &&& of("marker-end") is Keep
-            &&& of("requiredExtensions") is Keep
+            &&& of("requiredExtensions") is Empty
             &&& of("onload") is Drop
             &&& of("onclick") is Drop
             &&& of("onmouseover") is Drop
@@ -1031,10 +1011,19 @@ pub proof fn lemma_sg2_attributes_in_values(element: Seq<char>, referred: bool)
             &&& of("Fill") is Drop
             &&& of("viewbox") is Drop
             &&& of("") is Drop
+            &&& of("class") is Drop
+            &&& of("clip") is Drop
+            &&& of("font") is Drop
+            &&& of("pathLength") is Drop
+            &&& of("mask-image") is Drop
+            &&& of("enable-background") is Drop
+            &&& of("unicode-range") is Drop
+            &&& of("mix-blend-mode") is Drop
+            &&& of("isolation") is Drop
+            &&& of("font-kerning") is Drop
             &&& of("style") is Declarations
             &&& of("href") is Drop
             &&& of("id") is Keep <==> referred
-            &&& of("class") is Keep <==> referred
         }),
 {
     hide(spec_listed);
@@ -1043,6 +1032,7 @@ pub proof fn lemma_sg2_attributes_in_values(element: Seq<char>, referred: bool)
     lemma_sg2_on_no_list_1();
     lemma_sg2_on_no_list_2();
     lemma_sg2_on_no_list_3();
+    lemma_sg2_on_no_list_4();
     reveal_strlit("1");
     lemma_plain_value("1"@);
 }
@@ -1089,51 +1079,49 @@ proof fn lemma_sg2_on_the_lists()
         on_the_lists("text-anchor"@),
         on_the_lists("stop-color"@),
         on_the_lists("marker-end"@),
-        on_the_lists("requiredExtensions"@),
 {
-    assert(SVG_ATTRIBUTES@[9]@ == "d"@);
-    assert(SVG_ATTRIBUTES@[132]@ == "x"@);
-    assert(SVG_ATTRIBUTES@[136]@ == "y"@);
-    assert(SVG_ATTRIBUTES@[131]@ == "width"@);
-    assert(SVG_ATTRIBUTES@[32]@ == "height"@);
-    assert(SVG_ATTRIBUTES@[130]@ == "viewBox"@);
-    assert(SVG_ATTRIBUTES@[77]@ == "points"@);
-    assert(SVG_ATTRIBUTES@[7]@ == "cx"@);
-    assert(SVG_ATTRIBUTES@[8]@ == "cy"@);
-    assert(SVG_ATTRIBUTES@[84]@ == "r"@);
-    assert(SVG_ATTRIBUTES@[92]@ == "rx"@);
-    assert(SVG_ATTRIBUTES@[93]@ == "ry"@);
-    assert(SVG_ATTRIBUTES@[133]@ == "x1"@);
-    assert(SVG_ATTRIBUTES@[134]@ == "x2"@);
-    assert(SVG_ATTRIBUTES@[137]@ == "y1"@);
-    assert(SVG_ATTRIBUTES@[138]@ == "y2"@);
-    assert(SVG_ATTRIBUTES@[68]@ == "offset"@);
-    assert(SVG_ATTRIBUTES@[31]@ == "gradientUnits"@);
-    assert(SVG_ATTRIBUTES@[30]@ == "gradientTransform"@);
-    assert(SVG_ATTRIBUTES@[76]@ == "patternUnits"@);
-    assert(SVG_ATTRIBUTES@[82]@ == "preserveAspectRatio"@);
-    assert(SVG_ATTRIBUTES@[108]@ == "stdDeviation"@);
-    assert(SVG_ATTRIBUTES@[33]@ == "in"@);
-    assert(SVG_ATTRIBUTES@[90]@ == "result"@);
-    assert(SVG_ATTRIBUTES@[127]@ == "type"@);
-    assert(SVG_ATTRIBUTES@[103]@ == "space"@);
-    assert(SVG_PRESENTATION@[58]@ == "transform"@);
+    assert(SVG_ATTRIBUTES@[7]@ == "d"@);
+    assert(SVG_ATTRIBUTES@[89]@ == "x"@);
+    assert(SVG_ATTRIBUTES@[93]@ == "y"@);
+    assert(SVG_ATTRIBUTES@[88]@ == "width"@);
+    assert(SVG_ATTRIBUTES@[26]@ == "height"@);
+    assert(SVG_ATTRIBUTES@[87]@ == "viewBox"@);
+    assert(SVG_ATTRIBUTES@[53]@ == "points"@);
+    assert(SVG_ATTRIBUTES@[5]@ == "cx"@);
+    assert(SVG_ATTRIBUTES@[6]@ == "cy"@);
+    assert(SVG_ATTRIBUTES@[60]@ == "r"@);
+    assert(SVG_ATTRIBUTES@[67]@ == "rx"@);
+    assert(SVG_ATTRIBUTES@[68]@ == "ry"@);
+    assert(SVG_ATTRIBUTES@[90]@ == "x1"@);
+    assert(SVG_ATTRIBUTES@[91]@ == "x2"@);
+    assert(SVG_ATTRIBUTES@[94]@ == "y1"@);
+    assert(SVG_ATTRIBUTES@[95]@ == "y2"@);
+    assert(SVG_ATTRIBUTES@[46]@ == "offset"@);
+    assert(SVG_ATTRIBUTES@[25]@ == "gradientUnits"@);
+    assert(SVG_ATTRIBUTES@[24]@ == "gradientTransform"@);
+    assert(SVG_ATTRIBUTES@[52]@ == "patternUnits"@);
+    assert(SVG_ATTRIBUTES@[58]@ == "preserveAspectRatio"@);
+    assert(SVG_ATTRIBUTES@[77]@ == "stdDeviation"@);
+    assert(SVG_ATTRIBUTES@[27]@ == "in"@);
+    assert(SVG_ATTRIBUTES@[65]@ == "result"@);
+    assert(SVG_ATTRIBUTES@[85]@ == "type"@);
+    assert(SVG_ATTRIBUTES@[72]@ == "space"@);
+    assert(SVG_PRESENTATION@[55]@ == "transform"@);
     assert(SVG_PRESENTATION@[12]@ == "fill"@);
-    assert(SVG_PRESENTATION@[46]@ == "stroke"@);
-    assert(SVG_PRESENTATION@[53]@ == "stroke-width"@);
-    assert(SVG_PRESENTATION@[40]@ == "opacity"@);
+    assert(SVG_PRESENTATION@[43]@ == "stroke"@);
+    assert(SVG_PRESENTATION@[50]@ == "stroke-width"@);
+    assert(SVG_PRESENTATION@[37]@ == "opacity"@);
     assert(SVG_PRESENTATION@[3]@ == "clip-path"@);
-    assert(SVG_PRESENTATION@[37]@ == "mask"@);
+    assert(SVG_PRESENTATION@[35]@ == "mask"@);
     assert(SVG_PRESENTATION@[15]@ == "filter"@);
     assert(SVG_PRESENTATION@[18]@ == "font-family"@);
-    assert(SVG_PRESENTATION@[21]@ == "font-size"@);
-    assert(SVG_PRESENTATION@[54]@ == "text-anchor"@);
-    assert(SVG_PRESENTATION@[44]@ == "stop-color"@);
-    assert(SVG_PRESENTATION@[34]@ == "marker-end"@);
-    assert(SVG_ATTRIBUTES@[88]@ == "requiredExtensions"@);
+    assert(SVG_PRESENTATION@[20]@ == "font-size"@);
+    assert(SVG_PRESENTATION@[51]@ == "text-anchor"@);
+    assert(SVG_PRESENTATION@[41]@ == "stop-color"@);
+    assert(SVG_PRESENTATION@[32]@ == "marker-end"@);
 }
 
-/// SG-2. Attributes that are on no list, part 1 of 3.
+/// SG-2. Attributes that are on no list, part 1 of 4.
 proof fn lemma_sg2_on_no_list_1()
     ensures
         !on_the_lists("onload"@),
@@ -1155,7 +1143,7 @@ proof fn lemma_sg2_on_no_list_1()
 {
 }
 
-/// SG-2. Attributes that are on no list, part 2 of 3.
+/// SG-2. Attributes that are on no list, part 2 of 4.
 proof fn lemma_sg2_on_no_list_2()
     ensures
         !on_the_lists("nodetypes"@),
@@ -1177,7 +1165,7 @@ proof fn lemma_sg2_on_no_list_2()
 {
 }
 
-/// SG-2. Attributes that are on no list, part 3 of 3.
+/// SG-2. Attributes that are on no list, part 3 of 4.
 proof fn lemma_sg2_on_no_list_3()
     ensures
         !on_the_lists("begin"@),
@@ -1197,9 +1185,26 @@ proof fn lemma_sg2_on_no_list_3()
 {
 }
 
+/// SG-2. Attributes that are on no list, part 4 of 4: the class, names that usvg
+/// knows and nothing reads, and what it takes from a style alone.
+proof fn lemma_sg2_on_no_list_4()
+    ensures
+        !on_the_lists("class"@),
+        !on_the_lists("clip"@),
+        !on_the_lists("font"@),
+        !on_the_lists("pathLength"@),
+        !on_the_lists("mask-image"@),
+        !on_the_lists("enable-background"@),
+        !on_the_lists("unicode-range"@),
+        !on_the_lists("mix-blend-mode"@),
+        !on_the_lists("isolation"@),
+        !on_the_lists("font-kerning"@),
+{
+}
+
 /// SG-2, SG-3. What counts for what: the element only for `href`, whether
-/// something refers to it only for `id` and `class`, and the value for neither
-/// of these nor for `style`.
+/// something refers to it only for `id`, and the value for neither of these, nor
+/// for `class`, `requiredExtensions` and `style`.
 pub proof fn lemma_sg2_what_counts(
     element: Seq<char>,
     another: Seq<char>,
@@ -1211,14 +1216,19 @@ pub proof fn lemma_sg2_what_counts(
     ensures
         name != "href"@ ==> spec_svg_attribute(element, name, value, referred)
             == spec_svg_attribute(another, name, value, referred),
-        name != "id"@ && name != "class"@ ==> spec_svg_attribute(element, name, value, referred)
-            == spec_svg_attribute(element, name, value, !referred),
-        name == "id"@ || name == "class"@ || name == "style"@ ==> spec_svg_attribute(
+        name != "id"@ ==> spec_svg_attribute(element, name, value, referred) == spec_svg_attribute(
             element,
             name,
             value,
+            !referred,
+        ),
+        name == "id"@ || name == "class"@ || name == "requiredExtensions"@ || name == "style"@
+            ==> spec_svg_attribute(element, name, value, referred) == spec_svg_attribute(
+            element,
+            name,
+            other,
             referred,
-        ) == spec_svg_attribute(element, name, other, referred),
+        ),
 {
 }
 
@@ -1619,6 +1629,7 @@ pub proof fn lemma_sg5_properties_in_values()
         spec_svg_property("transform"@, "1"@),
         spec_svg_property("mix-blend-mode"@, "1"@),
         spec_svg_property("isolation"@, "1"@),
+        spec_svg_property("font-kerning"@, "1"@),
         !spec_svg_property("-inkscape-font-specification"@, "1"@),
         !spec_svg_property("-inkscape-stroke"@, "1"@),
         !spec_svg_property("inkscape-collect"@, "1"@),
@@ -1655,23 +1666,24 @@ pub proof fn lemma_sg5_properties_in_values()
     lemma_plain_value("1"@);
     lemma_sg4_values_in_values();
     assert(SVG_PRESENTATION@[12]@ == "fill"@);
-    assert(SVG_PRESENTATION@[46]@ == "stroke"@);
-    assert(SVG_PRESENTATION@[53]@ == "stroke-width"@);
-    assert(SVG_PRESENTATION@[40]@ == "opacity"@);
+    assert(SVG_PRESENTATION@[43]@ == "stroke"@);
+    assert(SVG_PRESENTATION@[50]@ == "stroke-width"@);
+    assert(SVG_PRESENTATION@[37]@ == "opacity"@);
     assert(SVG_PRESENTATION@[10]@ == "display"@);
     assert(SVG_PRESENTATION@[18]@ == "font-family"@);
     assert(SVG_STYLE_ONLY@[1]@ == "font"@);
-    assert(SVG_STYLE_ONLY@[2]@ == "marker"@);
+    assert(SVG_STYLE_ONLY@[4]@ == "marker"@);
     assert(SVG_STYLE_ONLY@[0]@ == "background"@);
     assert(SVG_PRESENTATION@[1]@ == "background-color"@);
-    assert(SVG_PRESENTATION@[37]@ == "mask"@);
+    assert(SVG_PRESENTATION@[35]@ == "mask"@);
     assert(SVG_PRESENTATION@[15]@ == "filter"@);
     assert(SVG_PRESENTATION@[3]@ == "clip-path"@);
-    assert(SVG_PRESENTATION@[44]@ == "stop-color"@);
+    assert(SVG_PRESENTATION@[41]@ == "stop-color"@);
     assert(SVG_PRESENTATION@[5]@ == "color"@);
-    assert(SVG_PRESENTATION@[58]@ == "transform"@);
-    assert(SVG_PRESENTATION@[39]@ == "mix-blend-mode"@);
-    assert(SVG_PRESENTATION@[31]@ == "isolation"@);
+    assert(SVG_PRESENTATION@[55]@ == "transform"@);
+    assert(SVG_STYLE_ONLY@[5]@ == "mix-blend-mode"@);
+    assert(SVG_STYLE_ONLY@[3]@ == "isolation"@);
+    assert(SVG_STYLE_ONLY@[2]@ == "font-kerning"@);
     lemma_sg5_no_property_1();
     lemma_sg5_no_property_2();
 }

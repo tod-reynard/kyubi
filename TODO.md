@@ -6980,7 +6980,7 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       goes when the card does.
 
 - [ ] **The property test of what an SVG keeps** (SG-1 to SG-8, and what
-      the same change added to AT-1, AT-9, AT-68, WR-6 and TF-3,
+      the same change added to AT-1, AT-9, AT-32, AT-68, WR-6 and TF-3,
       [verification.md §232](docs/verification.md#232-svg-files-the-user-sends)),
       in `kyubi-media`, and in `kyubi-matrix` for `claims_drawing`, by
       neither Verus role (D77), from D1375, D1376 and the prose of the
@@ -6988,23 +6988,23 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       nothing checks the specification apart from its author, and the
       lists are a copy of names in usvg that a new version can change.
       Done when the test reads the names from the locked crate's source
-      and finds the lists equal to them, but for the four attributes
-      with rules of their own and the three that only a style has; every
-      listed name is asked about with its first letter in the other
-      case, a letter more and a letter less; random values, put together
-      from the pieces of an address in either case, white space, quotes,
-      backslashes and comments, are kept only where a reader of CSS that
-      the test has apart finds no address but `#` ones; `href` is asked
-      with every element and every type of picture; the picture's side
-      is compared with 128-bit arithmetic at and around each limit;
-      `claims_drawing` with the standard library's `rsplit_once`, and
-      never without a claim of `text_claim`; an SVG is saved, under
-      random names, as the same bytes sniffed as text are; made-up files
-      as Inkscape, Illustrator and Figma write them, with names, paths
-      and notes seeded in every place these programs have for them, go
-      through the whole step, and none of the seeds is in what comes
-      out, nor any finding; the table of property tests says so, and the
-      test fails on the frozen stubs.
+      and finds the lists equal to them, but for what section 232 takes
+      out, and finds no use in usvg or resvg of the 42 names it says
+      nothing asks for; every listed name is asked about with its first
+      letter in the other case, a letter more and a letter less; random
+      values, put together from the pieces of an address in either case,
+      white space, quotes, backslashes and comments, are kept only where
+      a reader of CSS that the test has apart finds no address but `#`
+      ones; `href` is asked with every element and every type of
+      picture; the picture's side is compared with 128-bit arithmetic at
+      and around each limit; `claims_drawing` with the standard
+      library's `rsplit_once`, and never without a claim of
+      `text_claim`; an SVG is saved, under random names, as the same
+      bytes sniffed as text are; made-up files as Inkscape, Illustrator
+      and Figma write them, with names, paths and notes seeded in every
+      place these programs have for them, go through the whole step, and
+      none of the seeds is in what comes out, nor any finding; the table
+      of property tests says so, and the test fails on the frozen stubs.
 
 - [ ] **The property test of shared history** (HX-1 to HX-20,
       [verification.md §186](docs/verification.md#186-sharing-history-with-somebody-already-in-the-room)),
