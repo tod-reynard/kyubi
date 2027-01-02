@@ -15843,7 +15843,7 @@ of a message's time.
 Reason: a clock time is enough while a room is read as it goes, and not
 when somebody looks for when something was said.
 
-### D703. Each of a row's notes has the place of what it is about (accepted; at which line the sending stands superseded by D1400; the choices listed as proposed are proposed)
+### D703. Each of a row's notes has the place of what it is about (accepted; at which line the sending stands superseded by D1400; where the encryption's column stands and its one icon by D1430; the choices listed as proposed are proposed)
 
 The owner saw on 2026-12-23 that the shields of messages under one name
 did not line up with the shield of the first, asked for the shield at
@@ -21864,7 +21864,7 @@ Reason: the user decided it on 2026-12-26. A theme might want another
 code font, and most code fonts tell those letters apart. A theme's own
 font files are asked about before their first use (D1006).
 
-### D1010. One way to tick several things, in every list (accepted; the choices listed as proposed are proposed)
+### D1010. One way to tick several things, in every list (accepted; the margin of a message superseded by D1430; the choices listed as proposed are proposed)
 
 The owner asked on 2026-12-26 to act on several messages at once, and
 found that the boxes of the member list did nothing when clicked and
@@ -24132,7 +24132,7 @@ Not taken: arti's RPC interface, which is a second listening socket with
 rights over every stream; and a push from the helper whenever a circuit
 changes, which would send relays over the pipe while nobody looks.
 
-### D1400. A message's readers stand at its end, on its last line (accepted; the choices listed as proposed are proposed)
+### D1400. A message's readers stand at its end, on its last line (accepted; the column kept free on every line superseded by D1431; the choices listed as proposed are proposed)
 
 The owner asked on 2027-01-01 for the readers' avatars at the end of a
 message of several lines, at the right edge as before, and said on
@@ -24228,7 +24228,7 @@ and archives of public events may keep it.
 - **What it can't do**: stop a program that talks to GitHub by itself,
   or a push from a clone that has no hooks and a name of another shape.
 
-### D1430. Both sides of a message are as wide, with its box in one and its encryption in the other (proposed)
+### D1430. Both sides of a message are as wide, with its box in one and its encryption in the other (accepted)
 
 The owner found on 2027-01-02 that the times looked out of line, since
 nothing stood to the right of most of them while the left side had no
@@ -24258,10 +24258,11 @@ exclamation mark, which read as "encrypted and well". The mark on the
 other side of the time, with the time at the edge, which left the two
 sides unequal.
 
-Reason: the owner's proposal. The room kept for a mark that is mostly
-absent reads as a margin once the other side has the same.
+Reason: the owner's proposal, which they chose from pictures of four
+layouts on 2027-01-02. The room kept for a mark that is mostly absent
+reads as a margin once the other side has the same.
 
-### D1431. The text of a message has its whole width, and its readers the end of the last line (proposed)
+### D1431. The text of a message has its whole width, and its readers the end of the last line (accepted)
 
 D1400 kept the readers' column free on every line. With D1430 that left
 an empty strip inside the message. This supersedes the third point of
@@ -24280,5 +24281,5 @@ D1400 and what it did not take.
 The cost: a message whose last line is nearly full is a line higher,
 also while nobody has read it.
 
-Reason: a strip on every line costs more room than a line on some
-messages.
+Reason: the owner chose it with D1430 on 2027-01-02. A strip on every
+line costs more room than a line on some messages.
