@@ -12469,6 +12469,23 @@ Backfilled on 2026-12-19 (issue 2).
   wider than its least.
 - **Model**: Claude Opus 5.6.
 
+### 2027-01-02, `no_reply_carries_planted_text_without_its_permit`, wrong check
+
+- **Check**: the walk over planted text in `kyubi-automation`, in CI job
+  `test` of landing run 53252784750, which held three features.
+- **Change under test**: two settings without effect left the editor
+  (B1553).
+- **What failed**: "SETTING was never seen in clear".
+- **Cause**: the test planted its setting's text in
+  `accounts.names.device`, one of the two. What the editor doesn't list,
+  no reply shows. The local runs before the landing had left out
+  `kyubi-automation`.
+- **Bug**: none.
+- **Follow-up**: the text stands in `messages.reactions.quick` now. All
+  tests of `kyubi-automation` pass with it. After a change to what the
+  editor lists, they belong to the local run.
+- **Model**: Claude Opus 5.6.
+
 ### 2027-01-02, packages tried with a newer commit's trials, wrong check
 
 - **Check**: `try-linux` and `try-windows` of `packages.yml`,
