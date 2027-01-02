@@ -2627,6 +2627,18 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
+    "controls.keyboard.which_key_delay": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 900,
+      "title": "Delay of the key list",
+      "description": "How long Kyubi waits after the first keys of a sequence, in\nmilliseconds, before it lists the keys that can follow. At 0 the list\nshows at once.",
+      "markdownDescription": "How long Kyubi waits after the first keys of a sequence, in\nmilliseconds, before it lists the keys that can follow. At 0 the list\nshows at once.",
+      "default": 300,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "controls.mouse.fast_scroll": {
       "type": "integer",
       "minimum": 1,
@@ -2993,38 +3005,28 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
-    "interface.network_map.count_space_rooms": {
-      "type": "boolean",
-      "title": "Count rooms in a space's size",
-      "description": "Whether a space is drawn larger for the members of the rooms in it too,\nand not for its own alone.",
-      "markdownDescription": "Whether a space is drawn larger for the members of the rooms in it too,\nand not for its own alone.",
-      "default": false,
-      "x-kyubi-max-scope": "profile",
-      "x-kyubi-merge": "replace",
-      "x-kyubi-sync": "never"
-    },
-    "interface.network_map.direct_chats": {
-      "description": "Whether a direct chat is a line between the people in it (lines), a\nroom like any other (rooms), or left out (hidden).",
+    "interface.navigator.tooltips": {
+      "description": "Where the pointer rests on a room in the list, show more of its\nlatest message than the list has room for. The message is read from\nthis computer; no server is asked for anything.",
       "type": "string",
       "enum": [
-        "lines",
-        "rooms",
-        "hidden"
+        "always",
+        "as-rows",
+        "never"
       ],
       "enumDescriptions": [
-        "As a line between the people in them. A chat of more than four people\nis a room.",
-        "As rooms.",
-        "Not at all."
+        "Every room, also while the list shows names alone.",
+        "The rooms that show the message in the list too, where it is cut to\nfit. While the list shows names alone, no tooltip shows a message.",
+        "None."
       ],
       "markdownEnumDescriptions": [
-        "As a line between the people in them. A chat of more than four people\nis a room.",
-        "As rooms.",
-        "Not at all."
+        "Every room, also while the list shows names alone.",
+        "The rooms that show the message in the list too, where it is cut to\nfit. While the list shows names alone, no tooltip shows a message.",
+        "None."
       ],
-      "title": "Direct chats",
-      "markdownDescription": "Whether a direct chat is a line between the people in it (`lines`), a\nroom like any other (`rooms`), or left out (`hidden`).",
-      "default": "lines",
-      "x-kyubi-max-scope": "profile",
+      "title": "Latest message in tooltips",
+      "markdownDescription": "Where the pointer rests on a room in the list, show more of its\nlatest message than the list has room for. The message is read from\nthis computer; no server is asked for anything.",
+      "default": "as-rows",
+      "x-kyubi-max-scope": "account",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
@@ -3099,60 +3101,6 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
-    "interface.network_map.node_colour": {
-      "description": "Whether a node's colour says which one it is (own) or what it is\n(type).",
-      "type": "string",
-      "enum": [
-        "own",
-        "type"
-      ],
-      "enumDescriptions": [
-        "Which one it is: everybody and every room has a colour of their own, as\neverywhere in Kyubi.",
-        "What it is: one colour for people, one for rooms, one for spaces and one\nfor your accounts."
-      ],
-      "markdownEnumDescriptions": [
-        "Which one it is: everybody and every room has a colour of their own, as\neverywhere in Kyubi.",
-        "What it is: one colour for people, one for rooms, one for spaces and one\nfor your accounts."
-      ],
-      "title": "Colours of nodes",
-      "markdownDescription": "Whether a node's colour says which one it is (`own`) or what it is\n(`type`).",
-      "default": "own",
-      "x-kyubi-max-scope": "profile",
-      "x-kyubi-merge": "replace",
-      "x-kyubi-sync": "never"
-    },
-    "interface.network_map.node_shape": {
-      "description": "Whether each type of node has a shape of its own (type), or all are\ncircles (circle).",
-      "type": "string",
-      "enum": [
-        "type",
-        "circle"
-      ],
-      "enumDescriptions": [
-        "What it is: a space is a hexagon, a room a square, a person a circle.",
-        "Nothing: every node is a circle."
-      ],
-      "markdownEnumDescriptions": [
-        "What it is: a space is a hexagon, a room a square, a person a circle.",
-        "Nothing: every node is a circle."
-      ],
-      "title": "Shapes of nodes",
-      "markdownDescription": "Whether each type of node has a shape of its own (`type`), or all are\ncircles (`circle`).",
-      "default": "type",
-      "x-kyubi-max-scope": "profile",
-      "x-kyubi-merge": "replace",
-      "x-kyubi-sync": "never"
-    },
-    "interface.network_map.pictures": {
-      "type": "boolean",
-      "title": "Pictures",
-      "description": "Show the pictures of people, rooms and spaces in their nodes, where they\nare stored on this device already. No server is asked for one.",
-      "markdownDescription": "Show the pictures of people, rooms and spaces in their nodes, where they\nare stored on this device already. No server is asked for one.",
-      "default": true,
-      "x-kyubi-max-scope": "profile",
-      "x-kyubi-merge": "replace",
-      "x-kyubi-sync": "never"
-    },
     "interface.network_map.show_hierarchy": {
       "type": "boolean",
       "title": "Show space hierarchy",
@@ -3165,9 +3113,9 @@ expression: s
     },
     "interface.network_map.show_hulls": {
       "type": "boolean",
-      "title": "Show outlines of spaces",
-      "description": "Draw an outline around everything in a space. Two outlines overlap only\naround what is in both spaces.",
-      "markdownDescription": "Draw an outline around everything in a space. Two outlines overlap only\naround what is in both spaces.",
+      "title": "Show space hulls",
+      "description": "Draw soft enclosures around each space's canonical children.",
+      "markdownDescription": "Draw soft enclosures around each space's canonical children.",
       "default": true,
       "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
@@ -3204,16 +3152,6 @@ expression: s
       "title": "Room sizing",
       "markdownDescription": "Whether rooms show memberships and message activity together\n(`dual`), memberships alone (`members`), or activity alone\n(`activity`).",
       "default": "dual",
-      "x-kyubi-max-scope": "profile",
-      "x-kyubi-merge": "replace",
-      "x-kyubi-sync": "never"
-    },
-    "interface.network_map.talk_lines": {
-      "type": "boolean",
-      "title": "Replies and mentions as lines",
-      "description": "Draw a line between two people where one answered the other or mentioned\nthem within the activity window.",
-      "markdownDescription": "Draw a line between two people where one answered the other or mentioned\nthem within the activity window.",
-      "default": true,
       "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
@@ -10832,6 +10770,18 @@ expression: s
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
+        "keyboard.which_key_delay": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 900,
+          "title": "Delay of the key list",
+          "description": "How long Kyubi waits after the first keys of a sequence, in\nmilliseconds, before it lists the keys that can follow. At 0 the list\nshows at once.",
+          "markdownDescription": "How long Kyubi waits after the first keys of a sequence, in\nmilliseconds, before it lists the keys that can follow. At 0 the list\nshows at once.",
+          "default": 300,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "mouse.fast_scroll": {
           "type": "integer",
           "minimum": 1,
@@ -10933,6 +10883,18 @@ expression: s
               "markdownDescription": "The keyboard shortcuts Kyubi starts from. Your own keymap file is\napplied over them.",
               "default": "kyubi",
               "x-kyubi-max-scope": "application",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "which_key_delay": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 900,
+              "title": "Delay of the key list",
+              "description": "How long Kyubi waits after the first keys of a sequence, in\nmilliseconds, before it lists the keys that can follow. At 0 the list\nshows at once.",
+              "markdownDescription": "How long Kyubi waits after the first keys of a sequence, in\nmilliseconds, before it lists the keys that can follow. At 0 the list\nshows at once.",
+              "default": 300,
+              "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             }
@@ -11539,38 +11501,28 @@ expression: s
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
-        "network_map.count_space_rooms": {
-          "type": "boolean",
-          "title": "Count rooms in a space's size",
-          "description": "Whether a space is drawn larger for the members of the rooms in it too,\nand not for its own alone.",
-          "markdownDescription": "Whether a space is drawn larger for the members of the rooms in it too,\nand not for its own alone.",
-          "default": false,
-          "x-kyubi-max-scope": "profile",
-          "x-kyubi-merge": "replace",
-          "x-kyubi-sync": "never"
-        },
-        "network_map.direct_chats": {
-          "description": "Whether a direct chat is a line between the people in it (lines), a\nroom like any other (rooms), or left out (hidden).",
+        "navigator.tooltips": {
+          "description": "Where the pointer rests on a room in the list, show more of its\nlatest message than the list has room for. The message is read from\nthis computer; no server is asked for anything.",
           "type": "string",
           "enum": [
-            "lines",
-            "rooms",
-            "hidden"
+            "always",
+            "as-rows",
+            "never"
           ],
           "enumDescriptions": [
-            "As a line between the people in them. A chat of more than four people\nis a room.",
-            "As rooms.",
-            "Not at all."
+            "Every room, also while the list shows names alone.",
+            "The rooms that show the message in the list too, where it is cut to\nfit. While the list shows names alone, no tooltip shows a message.",
+            "None."
           ],
           "markdownEnumDescriptions": [
-            "As a line between the people in them. A chat of more than four people\nis a room.",
-            "As rooms.",
-            "Not at all."
+            "Every room, also while the list shows names alone.",
+            "The rooms that show the message in the list too, where it is cut to\nfit. While the list shows names alone, no tooltip shows a message.",
+            "None."
           ],
-          "title": "Direct chats",
-          "markdownDescription": "Whether a direct chat is a line between the people in it (`lines`), a\nroom like any other (`rooms`), or left out (`hidden`).",
-          "default": "lines",
-          "x-kyubi-max-scope": "profile",
+          "title": "Latest message in tooltips",
+          "markdownDescription": "Where the pointer rests on a room in the list, show more of its\nlatest message than the list has room for. The message is read from\nthis computer; no server is asked for anything.",
+          "default": "as-rows",
+          "x-kyubi-max-scope": "account",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
@@ -11645,60 +11597,6 @@ expression: s
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
-        "network_map.node_colour": {
-          "description": "Whether a node's colour says which one it is (own) or what it is\n(type).",
-          "type": "string",
-          "enum": [
-            "own",
-            "type"
-          ],
-          "enumDescriptions": [
-            "Which one it is: everybody and every room has a colour of their own, as\neverywhere in Kyubi.",
-            "What it is: one colour for people, one for rooms, one for spaces and one\nfor your accounts."
-          ],
-          "markdownEnumDescriptions": [
-            "Which one it is: everybody and every room has a colour of their own, as\neverywhere in Kyubi.",
-            "What it is: one colour for people, one for rooms, one for spaces and one\nfor your accounts."
-          ],
-          "title": "Colours of nodes",
-          "markdownDescription": "Whether a node's colour says which one it is (`own`) or what it is\n(`type`).",
-          "default": "own",
-          "x-kyubi-max-scope": "profile",
-          "x-kyubi-merge": "replace",
-          "x-kyubi-sync": "never"
-        },
-        "network_map.node_shape": {
-          "description": "Whether each type of node has a shape of its own (type), or all are\ncircles (circle).",
-          "type": "string",
-          "enum": [
-            "type",
-            "circle"
-          ],
-          "enumDescriptions": [
-            "What it is: a space is a hexagon, a room a square, a person a circle.",
-            "Nothing: every node is a circle."
-          ],
-          "markdownEnumDescriptions": [
-            "What it is: a space is a hexagon, a room a square, a person a circle.",
-            "Nothing: every node is a circle."
-          ],
-          "title": "Shapes of nodes",
-          "markdownDescription": "Whether each type of node has a shape of its own (`type`), or all are\ncircles (`circle`).",
-          "default": "type",
-          "x-kyubi-max-scope": "profile",
-          "x-kyubi-merge": "replace",
-          "x-kyubi-sync": "never"
-        },
-        "network_map.pictures": {
-          "type": "boolean",
-          "title": "Pictures",
-          "description": "Show the pictures of people, rooms and spaces in their nodes, where they\nare stored on this device already. No server is asked for one.",
-          "markdownDescription": "Show the pictures of people, rooms and spaces in their nodes, where they\nare stored on this device already. No server is asked for one.",
-          "default": true,
-          "x-kyubi-max-scope": "profile",
-          "x-kyubi-merge": "replace",
-          "x-kyubi-sync": "never"
-        },
         "network_map.show_hierarchy": {
           "type": "boolean",
           "title": "Show space hierarchy",
@@ -11711,9 +11609,9 @@ expression: s
         },
         "network_map.show_hulls": {
           "type": "boolean",
-          "title": "Show outlines of spaces",
-          "description": "Draw an outline around everything in a space. Two outlines overlap only\naround what is in both spaces.",
-          "markdownDescription": "Draw an outline around everything in a space. Two outlines overlap only\naround what is in both spaces.",
+          "title": "Show space hulls",
+          "description": "Draw soft enclosures around each space's canonical children.",
+          "markdownDescription": "Draw soft enclosures around each space's canonical children.",
           "default": true,
           "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
@@ -11750,16 +11648,6 @@ expression: s
           "title": "Room sizing",
           "markdownDescription": "Whether rooms show memberships and message activity together\n(`dual`), memberships alone (`members`), or activity alone\n(`activity`).",
           "default": "dual",
-          "x-kyubi-max-scope": "profile",
-          "x-kyubi-merge": "replace",
-          "x-kyubi-sync": "never"
-        },
-        "network_map.talk_lines": {
-          "type": "boolean",
-          "title": "Replies and mentions as lines",
-          "description": "Draw a line between two people where one answered the other or mentioned\nthem within the activity window.",
-          "markdownDescription": "Draw a line between two people where one answered the other or mentioned\nthem within the activity window.",
-          "default": true,
           "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
@@ -12149,6 +12037,31 @@ expression: s
               "x-kyubi-max-scope": "space",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
+            },
+            "tooltips": {
+              "description": "Where the pointer rests on a room in the list, show more of its\nlatest message than the list has room for. The message is read from\nthis computer; no server is asked for anything.",
+              "type": "string",
+              "enum": [
+                "always",
+                "as-rows",
+                "never"
+              ],
+              "enumDescriptions": [
+                "Every room, also while the list shows names alone.",
+                "The rooms that show the message in the list too, where it is cut to\nfit. While the list shows names alone, no tooltip shows a message.",
+                "None."
+              ],
+              "markdownEnumDescriptions": [
+                "Every room, also while the list shows names alone.",
+                "The rooms that show the message in the list too, where it is cut to\nfit. While the list shows names alone, no tooltip shows a message.",
+                "None."
+              ],
+              "title": "Latest message in tooltips",
+              "markdownDescription": "Where the pointer rests on a room in the list, show more of its\nlatest message than the list has room for. The message is read from\nthis computer; no server is asked for anything.",
+              "default": "as-rows",
+              "x-kyubi-max-scope": "account",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
             }
           },
           "additionalProperties": false
@@ -12156,41 +12069,6 @@ expression: s
         "network_map": {
           "type": "object",
           "properties": {
-            "count_space_rooms": {
-              "type": "boolean",
-              "title": "Count rooms in a space's size",
-              "description": "Whether a space is drawn larger for the members of the rooms in it too,\nand not for its own alone.",
-              "markdownDescription": "Whether a space is drawn larger for the members of the rooms in it too,\nand not for its own alone.",
-              "default": false,
-              "x-kyubi-max-scope": "profile",
-              "x-kyubi-merge": "replace",
-              "x-kyubi-sync": "never"
-            },
-            "direct_chats": {
-              "description": "Whether a direct chat is a line between the people in it (lines), a\nroom like any other (rooms), or left out (hidden).",
-              "type": "string",
-              "enum": [
-                "lines",
-                "rooms",
-                "hidden"
-              ],
-              "enumDescriptions": [
-                "As a line between the people in them. A chat of more than four people\nis a room.",
-                "As rooms.",
-                "Not at all."
-              ],
-              "markdownEnumDescriptions": [
-                "As a line between the people in them. A chat of more than four people\nis a room.",
-                "As rooms.",
-                "Not at all."
-              ],
-              "title": "Direct chats",
-              "markdownDescription": "Whether a direct chat is a line between the people in it (`lines`), a\nroom like any other (`rooms`), or left out (`hidden`).",
-              "default": "lines",
-              "x-kyubi-max-scope": "profile",
-              "x-kyubi-merge": "replace",
-              "x-kyubi-sync": "never"
-            },
             "labels": {
               "description": "Which node labels are shown on the canvas (auto, all, or none).",
               "type": "string",
@@ -12262,60 +12140,6 @@ expression: s
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
-            "node_colour": {
-              "description": "Whether a node's colour says which one it is (own) or what it is\n(type).",
-              "type": "string",
-              "enum": [
-                "own",
-                "type"
-              ],
-              "enumDescriptions": [
-                "Which one it is: everybody and every room has a colour of their own, as\neverywhere in Kyubi.",
-                "What it is: one colour for people, one for rooms, one for spaces and one\nfor your accounts."
-              ],
-              "markdownEnumDescriptions": [
-                "Which one it is: everybody and every room has a colour of their own, as\neverywhere in Kyubi.",
-                "What it is: one colour for people, one for rooms, one for spaces and one\nfor your accounts."
-              ],
-              "title": "Colours of nodes",
-              "markdownDescription": "Whether a node's colour says which one it is (`own`) or what it is\n(`type`).",
-              "default": "own",
-              "x-kyubi-max-scope": "profile",
-              "x-kyubi-merge": "replace",
-              "x-kyubi-sync": "never"
-            },
-            "node_shape": {
-              "description": "Whether each type of node has a shape of its own (type), or all are\ncircles (circle).",
-              "type": "string",
-              "enum": [
-                "type",
-                "circle"
-              ],
-              "enumDescriptions": [
-                "What it is: a space is a hexagon, a room a square, a person a circle.",
-                "Nothing: every node is a circle."
-              ],
-              "markdownEnumDescriptions": [
-                "What it is: a space is a hexagon, a room a square, a person a circle.",
-                "Nothing: every node is a circle."
-              ],
-              "title": "Shapes of nodes",
-              "markdownDescription": "Whether each type of node has a shape of its own (`type`), or all are\ncircles (`circle`).",
-              "default": "type",
-              "x-kyubi-max-scope": "profile",
-              "x-kyubi-merge": "replace",
-              "x-kyubi-sync": "never"
-            },
-            "pictures": {
-              "type": "boolean",
-              "title": "Pictures",
-              "description": "Show the pictures of people, rooms and spaces in their nodes, where they\nare stored on this device already. No server is asked for one.",
-              "markdownDescription": "Show the pictures of people, rooms and spaces in their nodes, where they\nare stored on this device already. No server is asked for one.",
-              "default": true,
-              "x-kyubi-max-scope": "profile",
-              "x-kyubi-merge": "replace",
-              "x-kyubi-sync": "never"
-            },
             "show_hierarchy": {
               "type": "boolean",
               "title": "Show space hierarchy",
@@ -12328,9 +12152,9 @@ expression: s
             },
             "show_hulls": {
               "type": "boolean",
-              "title": "Show outlines of spaces",
-              "description": "Draw an outline around everything in a space. Two outlines overlap only\naround what is in both spaces.",
-              "markdownDescription": "Draw an outline around everything in a space. Two outlines overlap only\naround what is in both spaces.",
+              "title": "Show space hulls",
+              "description": "Draw soft enclosures around each space's canonical children.",
+              "markdownDescription": "Draw soft enclosures around each space's canonical children.",
               "default": true,
               "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
@@ -12367,16 +12191,6 @@ expression: s
               "title": "Room sizing",
               "markdownDescription": "Whether rooms show memberships and message activity together\n(`dual`), memberships alone (`members`), or activity alone\n(`activity`).",
               "default": "dual",
-              "x-kyubi-max-scope": "profile",
-              "x-kyubi-merge": "replace",
-              "x-kyubi-sync": "never"
-            },
-            "talk_lines": {
-              "type": "boolean",
-              "title": "Replies and mentions as lines",
-              "description": "Draw a line between two people where one answered the other or mentioned\nthem within the activity window.",
-              "markdownDescription": "Draw a line between two people where one answered the other or mentioned\nthem within the activity window.",
-              "default": true,
               "x-kyubi-max-scope": "profile",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"

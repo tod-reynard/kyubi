@@ -33,6 +33,7 @@ fn inventory_collects_every_first_setting() {
         "appearance.size.zoom",
         "controls.keyboard.preset",
         "controls.keyboard.hint_alphabet",
+        "controls.keyboard.which_key_delay",
         "accounts.names.tag",
         "accounts.connection.start_mode",
         "accounts.connection.idle_pause_minutes",
@@ -158,6 +159,7 @@ fn defaults_are_the_documented_ones() {
         ("appearance.identity_colours.timeline_mentions", json!(true)),
         ("appearance.identity_colours.account_marker", json!(true)),
         ("controls.keyboard.preset", json!("kyubi")),
+        ("controls.keyboard.which_key_delay", json!(300)),
         (
             "controls.keyboard.hint_alphabet",
             json!("asdfghjklqwertyuiop"),

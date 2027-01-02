@@ -32,7 +32,8 @@ pub use colour::{Colour, ColourError};
 pub use font::{FONTS_DIR, FontFiles, ThemeFont, read_font};
 pub(crate) use icon::ICONS_DIR;
 pub use icon::{ThemeIcon, ThemeIcons, read_icon};
-pub use parts::{Given, Part};
+use parts::FROM;
+pub use parts::{Given, Part, Taken};
 pub use picture::{IMAGES_DIR, MAX_PICTURE_BYTES, NO_PICTURE, PICTURE, read_picture};
 pub use platform::{Overlay, Platform};
 pub use recipe::{Recipe, RecipeError, Role};
@@ -299,6 +300,9 @@ pub struct Theme {
     pub growth: Growth,
     /// The settings it gives, by their keys (D886).
     pub settings: BTreeMap<&'static str, Value>,
+    /// The ids of the themes it takes parts from, each empty where it takes
+    /// the part from nobody, whatever a theme it extends says (D1210).
+    pub from: BTreeMap<Taken, String>,
     /// What it has of its own for some systems, which goes before the rest
     /// there (D1221).
     pub platforms: BTreeMap<Platform, Overlay>,
@@ -451,6 +455,7 @@ impl Reader<'_> {
                 "licence" => theme.licence = self.words(entry, MAX_NAME),
                 "extends" => theme.extends = self.extends(value),
                 IDENTITY => theme.growth = self.growth(value),
+                FROM => theme.from = self.from(value),
                 _ => self.unknown(entry, "a theme"),
             }
         }
@@ -491,6 +496,30 @@ impl Reader<'_> {
             "extends wants the name of another theme's folder",
         );
         None
+    }
+
+    /// The `[from]` table (D1210).
+    fn from(&mut self, node: &Node) -> BTreeMap<Taken, String> {
+        let mut from = BTreeMap::new();
+        for entry in self.table(node, FROM) {
+            let Some(taken) = Taken::ALL.into_iter().find(|t| t.name() == entry.key) else {
+                self.unknown(entry, FROM);
+                continue;
+            };
+            match &entry.value.value {
+                NodeValue::String(id) if id.is_empty() || valid_theme_id(id) => {
+                    from.insert(taken, id.clone());
+                }
+                _ => {
+                    let message = format!(
+                        "{} wants the name of another theme's folder, or \"\" for none",
+                        entry.key
+                    );
+                    self.error(entry.value.span.clone(), "type", &message);
+                }
+            }
+        }
+        from
     }
 
     fn read_palette(&mut self, node: &Node) {
