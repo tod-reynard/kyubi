@@ -11734,6 +11734,47 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: it came back once; see the entry of 2027-01-02.
 - **Model**: Claude Opus 5.6 in T3 Code.
 
+### 2027-01-01, a test goes by the order in which people were numbered, wrong check
+
+- **Check**: the map's tests of `kyubi-matrix` in a cloud container.
+- **Change under test**: members that are kept while the map is open
+  (D1282).
+- **What failed**: `what_is_known_of_members_follows_every_sync`, which
+  is new, passed once and failed the next time. It listed names in the
+  order of the people's numbers.
+- **Cause**: the store names a room's members in no set order, and the
+  numbers are given as they come.
+- **Bug**: none.
+- **Follow-up**: the test sorts the names, and passed 30 times in a row.
+- **Model**: Claude Opus 5.6 in a Claude project.
+
+### 2027-01-01, `a_faded_element_asks_the_theme` on the map's drawing, slip
+
+- **Check**: the unit test of that name in `kyubi-ui`, in a cloud
+  container, as part of the crate's whole suite.
+- **Change under test**: the network map's drawing in passes (D1280,
+  D1281).
+- **What failed**: "`workspace/network_map/draw.rs` fades an element in
+  every theme".
+- **Cause**: the test reads the source for `t.fade(`, and the drawing,
+  now a struct's methods, says `self.t.fade(`. What it draws was right.
+- **Bug**: none.
+- **Follow-up**: the drawing names the theme `t` where it fades. The
+  map's own tests, which ran after each step, don't read the source.
+- **Model**: Claude Opus 5.6 in a Claude project.
+
+### 2027-01-02, clippy on the map's layers, slip
+
+- **Check**: `cargo clippy --workspace --all-targets --all-features` in
+  a cloud container.
+- **Change under test**: a layer of its own for the rims (B1646).
+- **What failed**: `semicolon_if_nothing_returned`, once.
+- **Cause**: a closure that now has braces kept a last call without a
+  semicolon.
+- **Bug**: none.
+- **Follow-up**: this entry's commit.
+- **Model**: Claude Opus 5.6 in a Claude project.
+
 ### 2027-01-01, "Show in network map" in the menus and the palette, slip
 
 - **Check**: the view tests of `kyubi-ui`, run whole before the landing
