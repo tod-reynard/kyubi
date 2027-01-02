@@ -68,7 +68,7 @@ fn a_rooms_tooltip_has_more_of_its_latest_message(cx: &mut TestAppContext) {
     change(&ws, cx, 1, |e| {
         e.latest = Some(wrote(LatestKind::Text, &says(1)));
     });
-    let _ = take(&heard);
+    drop(take(&heard));
     for (rows, tips, has) in [
         (RoomRows::Compact, RoomTips::AsRows, false),
         (RoomRows::Compact, RoomTips::Always, true),
