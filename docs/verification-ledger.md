@@ -92342,3 +92342,126 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Notes**: the specifier's hint, an `assert` with an `exists`, did not
   carry the proof in either of the two forms above.
+
+### 2027-01-02, VPN exits, not verified
+
+- **Component and properties**:
+  [234. VPN exits](verification.md#234-vpn-exits), a new component, VX-1
+  to VX-10, in a new module, `kyubi-core::vpn_exits`, for D1390 and
+  D1391 ([decision records](architecture.md#decision-records)). This is
+  the frozen specification with stub bodies, frozen twice, the second
+  time after its audit. Nothing is proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification: `claude-opus-5-6`, `high` as
+  its definition sets it (Claude Code harness, cloud container), as the
+  verus-specifier.
+
+- **Size**: `vpn_exits.rs` with stubs: 713 lines, 19 specification
+  functions, eight lemmas and eight exec functions.
+
+- **Effort**: one session, and a second turn of it after the audit.
+  Verus takes the module as well formed: of its 29 functions 17 pass and
+  12 fail, the eight public functions with a stub, each by its own
+  contract, and four of the lemmas, whose bodies are empty. To see that
+  the lemmas are true, they were proved once in a copy outside the
+  repository, each with a few `assert`s; that proof is not kept, and the
+  prover starts from the empty bodies. The audit changed no lemma.
+
+- **Exec bugs a failed proof exposed**: none; there is no code yet.
+
+- **Second statements**: VX-1: `lemma_vx1_in_octets`. VX-2:
+  `lemma_vx2_in_values`, and that a gateway never belongs to its list.
+  VX-3: `lemma_vx3_in_values`, the clauses of `draw` under VX-3 and two
+  of `Country::new`. VX-4: the clauses of `draw` under VX-4, the last of
+  `still_free`, and `lemma_vx4_two_accounts`. VX-5:
+  `lemma_vx5_in_other_words` and `lemma_vx5_in_values`. VX-6:
+  `lemma_vx6_each_can_be_drawn` and `lemma_vx6_in_values`. VX-7 and
+  VX-8: the clauses case by case. VX-9: the signatures. VX-10: the
+  clauses at the limits.
+
+- **Mutants**: planned, for the independent pass (D84); each misreading
+  is applied to the body and the specification function together.
+  - VX-1. Misreadings: 100.64.0.0/10 is all of 100.0.0.0/8; IVPN's list
+    may hold 10.1.0.1; Mullvad's range is 10.124.0.0 to 10.124.3.255, as
+    far as its list goes today. Slip: `<` for `<=` at the end of a
+    range.
+  - VX-2. Misreading: Mullvad's gateway is 10.124.0.1. Slip: the two
+    gateways switched.
+  - VX-3. Misreadings: an unknown country is allowed as long as *only*
+    is empty; a country in *only* is allowed though it is in *never*; an
+    exit that another account had before doesn't fit. Slip: `up` is not
+    looked at.
+  - VX-4. Misreading: an exit is another account's only by its address,
+    without the port. Slips: only the first of `others` is looked at;
+    `own` is not.
+  - VX-5. Misreadings: the country goes before who had the exit; an
+    unknown country counts as a different one; a country counts as used
+    where another account had an exit before. Slip: the preference is
+    applied when it is off.
+  - VX-6. Misreading: the seed modulo the length of the list, and the
+    first of the best from there. Slip: the seed modulo *n* counts from
+    the end.
+  - VX-7. Misreadings: any start counts as its profile's; a setting that
+    could not be read counts as `when-connecting`. Slip: `from_list` is
+    not looked at.
+  - VX-8. Misreadings: a press goes before `never`; the user's own list
+    is fetched by Mullvad's gateway; a permit for the homeserver by the
+    proxy is enough. Slips: `pressed` is not looked at; the permit is
+    not.
+  - VX-9. Slip: the seed modulo *n* is taken before *n* is known not to
+    be 0.
+  - VX-10. Misreadings: the limits are those of the usable entries; 4
+    MiB are 4,000,000 bytes. Slip: `>=` for `>` at a limit.
+
+  Eleven misreadings of VX-1 to VX-6 were tried by the specifier on the
+  copy with the proved lemmas, in the specification functions alone. Ten
+  failed a lemma: the first two of VX-1, that of VX-2, those of VX-3 and
+  VX-5, and for VX-6 the other modulus alone. The one of VX-4 fails no
+  lemma, only the last clause of `still_free`.
+
+- **Second check**: missing. An item of [TODO.md](../TODO.md), "The
+  property test of VPN exits", asks for it; its row is in
+  [Property tests in the shell](verification.md#property-tests-in-the-shell).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none, and none needed.
+
+- **Spec review**: the specifier checked it against D1390 and D1391, and
+  the ranges against both providers' lists as they were on 2027-01-02.
+  That the two write their countries differently came out there, and is
+  why `Country` has a checked constructor. The verus-auditor (Fable 5.2)
+  read the first frozen spec, `04cdab35`, the same day. Its findings, as
+  the author of the two records passed them on, and the answers, which
+  that author gave and the specifier carried out:
+  1. VX-7 kept the exit of an account that rests or is locked when its
+     profile is activated. Changed: every account of the profile with an
+     exit from a list gets another. `changes_itself` no longer asks how
+     the account begins, and D1390 says so now.
+  2. 100.64.0.0/10 in the user's own list was not in D1391. The spec
+     stays, and D1391 names the range now.
+  3. `fetch_route` was not tied to the egress decision. Changed: it
+     takes the permit, which `network.require_tor` refuses.
+  4. D1391's limits, 4 MiB and 20,000 entries, were left to the shell.
+     Changed: VX-10, `take_list`, for files too.
+  5. and 6., on what the shell makes of the lists' fields (country, port
+     and whether an exit is up) and on what it says of a refused address
+     of the user's own list: no change of the spec. Section 234 says how
+     the fields are read. The message is to name the addresses that are
+     taken and not to say that the refused one is public.
+
+  The changed spec has not been audited again. The component is on the
+  high-stakes list, and the owner has not read its top-level statements.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 234 lists under *Not proved*.
+
+- **Notes**: none.
