@@ -87,6 +87,7 @@ found is answered under I or V, which would have come before it.
 | Y. Accessibility contract | every frame any view test or the workspace walk draws, in a window with a screen reader connected | the tree GPUI makes for the reader: every element with a role has a name, what can be selected or pressed has a Click, no label holds an identifier, and a selection the keys move is the focused element or is spoken; and each announcement changes what the platform's adapter reads | 11: B178, B340, B341, B342, B343, B348, B680, B1160, B1163, B1183, B1611 | yes, since 2026-12-22: `kyubi-ui`'s `workspace/contract_tests.rs`; that every announcement is a change is a unit test of the live region, not judged over every frame |
 | H. Load | the workspace over synthetic accounts of the largest sizes there are (a room of 200,000 members, 5,000 rooms, a day's messages in a minute), with every view opened and every kind of event arriving | the window's thread never works longer than a set time on one event or frame | 7: B1030, B1207, B1243, B1250, B1460, B1461, B1631 | no; `TODO.md`, "Performance at scale, DWIM input composition and CI benchmarks" |
 | J. Read scopes | nothing run: every place in the shell that reads a setting | every registered setting is read somewhere; a setting whose max scope is `room` is read for its room, except at listed sites with a reason | 5: B98, B651, B743, B1180, B1186, B1552 | in part, since 2026-12-26: a view test that hands the workspace a room's setting which no watch asks for stops (`only_asked_for`), and since 2027-01-02 a test that each setting has a reader (`readers.rs` in `kyubi-settings`); the rest: `TODO.md`, "A lint for settings read in too broad a place" |
+| B. Two places of one thing | nothing run: the buttons, menu entries, palette rows and keys of two places that show the same kind of thing (a message in a room and in a thread) | each list is the other's, but for differences named with a reason | 1: B1840 | in part, since 2027-01-02: `kyubi-ui`'s `view_tests/thread_messages.rs` and `palette_tests.rs`, for messages in rooms and threads |
 
 ## Entries
 
@@ -20373,3 +20374,28 @@ found is answered under I or V, which would have come before it.
   zones and `gh`) and `test_a_threads_name_stays_out` of
   `just land-test`.
 - **Fixed by**: this entry's commit (D1402).
+
+### B1840. 2027-01-02, most actions on a message do nothing in a thread
+
+- **Found by**: the owner, using the app.
+- **Where**: `kyubi-ui`'s `workspace`, `keymap.rs` and
+  `palette/catalogue.rs`, and the pins, reporting and threads modules,
+  unverified shell.
+- **What goes wrong**: a message in a thread had the one button that
+  reacts, and `enter` started no reply. Quoting, mentioning, copying a
+  link or the source, selecting a part of the text, pinning, reporting,
+  ticking several and listing who has read it were missing as well, from
+  the menu, the keys and the palette. The actor could send no reply that
+  names a message and stays in a thread, except for files.
+- **Since**: thread panels were built (2026-12-03). Reactions and a few
+  more came later, one by one (D382, D614).
+- **Would have caught it first**: a comparison of two places that show
+  the same kind of thing ([B](#checks-the-entries-call-for)), over the
+  lists of buttons, menu entries, palette rows and keys, in which every
+  difference has to be named with its reason. Nothing in it has to know
+  which action is missing.
+- **Regression test**: `a_threads_messages_offer_what_a_rooms_do`,
+  `what_acts_on_a_rooms_message_acts_on_a_threads`, the other tests of
+  `view_tests/thread_messages.rs`, and
+  `an_answer_in_a_thread_names_its_message`.
+- **Fixed by**: this entry's commit (D1436 to D1438).

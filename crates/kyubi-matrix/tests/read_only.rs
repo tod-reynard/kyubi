@@ -322,6 +322,23 @@ async fn writes_in(r: &Rooms, gate: &ReadOnly, room: RoomKey) -> Vec<(&'static s
             }),
         ),
         (
+            "reply to a thread's message",
+            put!(r, gate, |done| Command::SendReply {
+                send_as,
+                room,
+                thread: Some(ToThread {
+                    thread,
+                    confirmed: true,
+                }),
+                row,
+                target,
+                body: body(),
+                notify: true,
+                confirmed: true,
+                done
+            }),
+        ),
+        (
             "thread reply",
             put!(r, gate, |done| Command::Threads(ThreadCommand::Send {
                 send_as,
