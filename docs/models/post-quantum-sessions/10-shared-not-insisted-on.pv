@@ -1,0 +1,13 @@
+(* SPDX-FileCopyrightText: 2027 The Kyubi contributors *)
+(* SPDX-License-Identifier: GPL-3.0-or-later *)
+
+(* curve: public *)
+(* expect: false false *)
+(* As 09, but a device goes on without the secret when the other
+   says it has none. An attack has to be found. *)
+
+query attacker(fromOfferer).
+query attacker(fromAnswerer).
+
+process
+  Pair(shared, false)

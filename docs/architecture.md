@@ -25921,6 +25921,37 @@ Reason: a wrong refusal of the own identity stops every encrypted
 message under the default `send_to`, so there has to be a way on that
 doesn't need a new version of Kyubi.
 
+### D1420. Kyubi builds post-quantum sessions between its own devices, in steps, before Matrix has them (accepted; the choices listed as proposed are proposed)
+
+Messages between people rest on Curve25519, and Matrix has neither a
+specification nor a date for anything else. The owner chose on
+2027-01-02 to build the
+[plan](plans/post-quantum-sessions.md#steps-each-with-a-place-to-stop)
+in steps, any of which can be the last, over fixing the key backup alone
+and over waiting.
+
+- **What it is:** an ML-KEM secret that two devices exchange inside
+  their Olm session and mix with it for a new one. It never replaces
+  what is there, publishes nothing, and is off by default as
+  `labs.post_quantum` (D651).
+- **The order:** the formal model and the specification of the core's
+  rules; the key backup; the account's own devices; then a look at what
+  Matrix has before anybody else is involved. If there is a draft MSC
+  with test vectors before the third, that is built instead.
+- **The exchange** is
+  [version 1](plans/post-quantum-sessions-protocol.md), and a change to
+  it is tried in the [model](models/post-quantum-sessions/README.md)
+  first.
+- **Proposed:** ML-KEM-1024 from aws-lc-rs (D720 has it in the build);
+  that own devices mix in a secret derived from their self-signing key's
+  seed and insist on it; that starting over after lost state asks; that
+  rooms with the switch on are left out of the key backup.
+- **On by default** is another decision, and needs a review from outside
+  (Q1611).
+
+Until a room meets what the core will call protected, D720's rule
+stands: nothing suggests that messages have post-quantum protection.
+
 ### D1432. An old message without a key is not tried, and the log says once how many there are (accepted; the choices listed as proposed are proposed)
 
 The owner asked on 2027-01-02 why their log held hundreds of thousands
