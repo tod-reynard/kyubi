@@ -117,8 +117,7 @@ pub fn looks_for_formatting(into: PasteInto) -> (looks: bool)
             code: false,
         }),
 {
-    let _ = into;
-    false
+    !into.plain && into.composer && into.markdown && !into.command && !into.code
 }
 
 /// What a paste puts in, by where it goes and what came of the clipboard's
@@ -152,8 +151,16 @@ pub fn puts_in(into: PasteInto, found: Found) -> (put: PutIn)
             code: false,
         }) && found == (Found::Read { formatted: true, faithful: true }) ==> put is Markdown,
 {
-    let _ = (into, found);
-    PutIn::Text
+    match found {
+        Found::Read { formatted: true, faithful: true } => {
+            if looks_for_formatting(into) {
+                PutIn::Markdown
+            } else {
+                PutIn::Text
+            }
+        },
+        _ => PutIn::Text,
+    }
 }
 
 /// How many line ends are written before and after pasted Markdown. `blocks`
@@ -179,8 +186,23 @@ pub fn line_gaps(blocks: bool, before: Beside, after: Beside) -> (gaps: (u8, u8)
         // PM-4.
         !blocks ==> gaps == (0u8, 0u8),
 {
-    let _ = (blocks, before, after);
-    (0, 0)
+    (gap(blocks, before), gap(blocks, after))
+}
+
+/// PM-3 and PM-4 on one side.
+fn gap(blocks: bool, side: Beside) -> (gap: u8)
+    ensures
+        gap == spec_gap(blocks, side),
+{
+    if !blocks || !side.text {
+        0
+    } else {
+        match side.ends {
+            0 => 2,
+            1 => 1,
+            _ => 0,
+        }
+    }
 }
 
 } // verus!

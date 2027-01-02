@@ -12001,6 +12001,97 @@ Backfilled on 2026-12-19 (issue 2).
   D1202 says.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
+### 2027-01-01, the build of `kyubi-ui`'s tests on Windows, slip
+
+- **Check**: `on-ci.yml` on Windows, run 53216703206.
+- **Change under test**: formatted copies and pastes (D1330 to D1332).
+- **What failed**: `unnecessary qualification` in `clipboard.rs`, in a
+  function that only Windows and macOS compile.
+- **Cause**: a new `use` of the module made the longer path needless.
+  Linux doesn't compile the line.
+- **Bug**: none.
+- **Follow-up**: this entry's commit.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-01, clippy on `kyubi-ui`, slip
+
+- **Check**: `cargo clippy -p kyubi-ui --all-targets`, in a cloud
+  container.
+- **Change under test**: the same.
+- **What failed**: `cfg_not_test` in `clipboard.rs`, and
+  `match_same_arms` and `map_unwrap_or` in `edit_source/pasted.rs`.
+- **Cause**: clippy had not been run on the change before.
+- **Bug**: none.
+- **Follow-up**: this entry's commit.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, the clipboard read back on X11 and Wayland, wrong check
+
+- **Check**: `secret_clipboard::readback_tests` on `on-ci.yml` on Linux,
+  run 53216700521.
+- **Change under test**: the same. It adds two tests to the one there
+  was.
+- **What failed**: all three under Xvfb and two of three under sway:
+  another test's copy was read, or a copy was refused.
+- **Cause**: nextest runs them side by side, and the system has one
+  clipboard. In a cloud container the last read of
+  `kyubi_reads_its_own_html` failed too, as Xvfb starts over when its
+  last client leaves.
+- **Bug**: none.
+- **Follow-up**: this entry's commit: a test group lets one run at a
+  time, and CI starts Xvfb with `-noreset`.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, `no_other_gesture_pastes_unasked`, wrong check
+
+- **Check**: view test of `kyubi-ui`, after merging `origin/master`.
+- **Change under test**: the composer's menu entry "Paste as plain text"
+  (D1331), written while the test was written on another branch.
+- **What failed**: the test wants no entry that pastes.
+- **Cause**: there is one now. It goes through the same question.
+- **Bug**: none.
+- **Follow-up**: the test presses the entry and wants the question.
+- **Model**: Claude Opus 5.6.
+
+### 2027-01-02, the documentation of `kyubi-ui`, slip
+
+- **Check**: `cargo doc` in `just clippy`, in `ci-macos.yml`, run
+  53229069893.
+- **Change under test**: formatted copies (D1332).
+- **What failed**: the public documentation of `secret_clipboard` links
+  to its private `html`.
+- **Cause**: clippy had been run by itself, without the documentation.
+- **Bug**: none.
+- **Follow-up**: no link; the documentation builds.
+- **Model**: Claude Opus 5.6.
+
+### 2027-01-02, the build of `kyubi-ui` on macOS, slip
+
+- **Check**: `test` and `clippy` of `ci-macos.yml`, run 53216705738.
+- **Change under test**: the same.
+- **What failed**: the needless path of the Windows entry above, a
+  function that nothing but tests used there, and clippy's
+  `unnecessary_wraps` and `no_effect_underscore_binding` in
+  `secret_clipboard.rs`. Two warnings in `taskbar.rs` are older than the
+  change.
+- **Cause**: code that Linux compiles in another form.
+- **Bug**: none.
+- **Follow-up**: this entry's commit.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, a formatted copy read back on Windows, wrong check
+
+- **Check**: `secret_clipboard::readback_tests::readback_windows` on
+  `on-ci.yml`, run 53220242345.
+- **Change under test**: the same.
+- **What failed**: the HTML that PowerShell read had each byte of the
+  "ö" as a letter of its own. Header, offsets and text were right.
+- **Cause**: Windows PowerShell's .NET Framework decodes the format,
+  which is UTF-8 by its definition, in the system's encoding.
+- **Bug**: none.
+- **Follow-up**: this entry's commit: the test undoes that.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
 ### 2027-01-01, two tests of whole crates on a cloud thread's machine, environment
 
 - **Check**: all tests of `kyubi-settings` and of `kyubi-matrix`, one

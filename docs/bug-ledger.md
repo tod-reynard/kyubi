@@ -20050,6 +20050,85 @@ found is answered under I or V, which would have come before it.
 - **Regression test**: none yet.
 - **Fixed by**: open (`TODO.md`, "A 4K video with a slow sound card").
 
+### B1690. 2027-01-01, text with Windows line ends, copied as one account, is pasted as another without the question
+
+- **Found by**: the shell-reviewer, reviewing formatted copies (D1330).
+- **Where**: `kyubi_ui::paste_check`, unverified shell.
+- **What goes wrong**: the note of a copy keeps a hash of its text as it
+  was handed over. GPUI gives `\r\n` back as `\n` on Windows, and on
+  Wayland for text that is not its own. So a message whose text has
+  `\r\n`, copied as one account, matched no note, and pasting it as an
+  account of another profile asked nothing (D351).
+- **Since**: D351, on Windows. On Wayland formatted copies would have
+  brought it.
+- **Would have caught it first**: a round trip of random texts through
+  each system's real clipboard, judged by "the last copy is known as the
+  account's" ([O](#checks-the-entries-call-for)). It doesn't exist: the
+  read-back tests know nothing of the note.
+- **Regression test**: `a_copy_is_known_by_its_lines`.
+- **Fixed by**: this entry's commit: both texts are hashed with the line
+  ends GPUI gives back.
+
+### B1691. 2027-01-01, text a web page hides is pasted with the rest
+
+- **Found by**: the shell-reviewer, reviewing formatted pastes (D1331)
+  before they landed.
+- **Where**: `kyubi_ui::edit_source::pasted`, unverified shell.
+- **What goes wrong**: only `display: none` and `visibility: hidden`,
+  written exactly so, counted as hidden. A `hidden` attribute,
+  `!important`, `opacity: 0` and a font size of 0 did not, so a page
+  could add words to a copy that its reader had not seen. They stood in
+  the draft, and nothing was sent.
+- **Since**: this branch.
+- **Would have caught it first**: a fuzzer that wraps a marked word in
+  every way HTML can hide it and looks for the word in the draft
+  ([F](#checks-the-entries-call-for)). It doesn't exist.
+- **Regression test**: `hidden_text_is_left_out`.
+- **Fixed by**: this entry's commit.
+
+### B1692. 2027-01-01, a long formatted copy can arrive cut off on Wayland
+
+- **Found by**: the shell-reviewer, reviewing formatted copies before
+  they landed.
+- **Where**: `kyubi_ui::secret_clipboard`'s Wayland side, unverified
+  shell.
+- **What goes wrong**: the reader makes the pipe a copy is written to.
+  Where it made both ends non-blocking, the write stopped once the pipe
+  was full, at about 64 KiB, and the reader took the part for the whole.
+  A reader that asked and did not read kept every later one waiting.
+- **Since**: this branch. The secret copy that used the same code is too
+  short to fill a pipe.
+- **Would have caught it first**: the read-back tests with texts of
+  random lengths and a reader of each kind
+  ([O](#checks-the-entries-call-for)).
+- **Regression test**: `a_full_pipe_is_waited_for`.
+- **Fixed by**: this entry's commit: a full pipe is tried again, and
+  each reader has a thread of its own.
+
+### B1693. 2027-01-02, a copy from a text field is not noted on Wayland while the clipboard still gives the text before it
+
+- **Found by**: the shell-reviewer, reviewing formatted copies before
+  they landed.
+- **Where**: `Workspace::field_copies`, unverified shell.
+- **What goes wrong**: a text field writes the clipboard itself, and
+  what it copied was learned by reading the clipboard back. On Wayland
+  GPUI gives what another connection offered until the compositor has
+  told it of the new copy. After a copy made in another program, or a
+  formatted one, which Kyubi makes over a connection of its own, the
+  read gave the old text. The new one was not noted, and pasting it as
+  an account of another profile asked nothing (D351).
+- **Since**: D351, after a copy made in another program. Formatted
+  copies would have brought it after Kyubi's own.
+- **Would have caught it first**: copies and pastes of random texts by
+  random accounts over a clipboard that gives each copy late, judged by
+  "the last copy is known as the account's"
+  ([O](#checks-the-entries-call-for)). It doesn't exist: the tests'
+  clipboard gives a copy at once.
+- **Regression test**:
+  `a_fields_copy_is_known_before_the_clipboard_tells`.
+- **Fixed by**: this entry's commit: what the field has selected is
+  noted where the clipboard gives nothing new.
+
 ### B1700. 2027-01-01, a wish for the list of profiles comes too late for a start that has taken it
 
 - **Found by**: the `shell-reviewer`, before the feature landed.

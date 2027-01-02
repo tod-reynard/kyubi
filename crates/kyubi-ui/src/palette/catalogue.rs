@@ -21,7 +21,7 @@ use kyubi_matrix::markdown::NO_NAME;
 use kyubi_settings::groups::{RoomRows, RoomSort};
 
 use super::Offer;
-use crate::accounts::{self, Text, navigator};
+use crate::accounts::{self, CopyPlain, Text, navigator};
 use crate::actions::{self, RegionArg, Side, Towards, appearance};
 use crate::notify::actions::DoNotDisturb;
 use crate::workspace::layouts::Preset;
@@ -953,6 +953,13 @@ pub(crate) const ROWS: &[Row] = &[
     ),
     found_by(
         ROOM,
+        "Timeline || Composer || Input",
+        "composer::PastePlain",
+        "Paste as plain text",
+        "without formatting markdown clipboard",
+    ),
+    found_by(
+        ROOM,
         "Composer",
         "composer::PickEmoji",
         "Insert an emoji",
@@ -1073,6 +1080,12 @@ pub(crate) const ROWS: &[Row] = &[
         "Timeline || ThreadPanel",
         "timeline::CopyText",
         "Copy the selected message's text",
+    ),
+    each(
+        MESSAGE,
+        "Timeline || ThreadPanel",
+        "timeline::CopyPlain",
+        copy_plain,
     ),
     found_by(
         MESSAGE,
@@ -2875,6 +2888,16 @@ fn why(offer: &Offer) -> Vec<Filled> {
         .mutable
         .then(|| filled(Why { room: true }, "Does this room notify, and why?"));
     message.into_iter().chain(room).collect()
+}
+
+fn copy_plain(offer: &Offer) -> Vec<Filled> {
+    let copy = || {
+        filled(
+            CopyPlain { message: true },
+            "Copy the selected message as plain text",
+        )
+    };
+    offer.message.then(copy).into_iter().collect()
 }
 
 fn levels(offer: &Offer) -> Vec<Filled> {

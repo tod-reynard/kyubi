@@ -1960,6 +1960,9 @@ mod copies;
 /// (`view_tests/rich.rs`).
 pub(super) mod rich;
 
+/// Pasting formatted text into a composer (D1331).
+mod rich_paste;
+
 /// The previews of images in messages (`view_tests/previews.rs`, D190).
 mod previews;
 

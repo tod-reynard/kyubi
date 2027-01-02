@@ -44,18 +44,27 @@
 //! installs one, and through the platform otherwise, so a view test never
 //! touches the real clipboard. The plain copy ([`crate::clipboard`]) uses the
 //! same Windows and macOS calls without the markers (`copy_unmarked`), since
-//! GPUI's own copy does not say whether it was made. The read-back tests (`readback_tests.rs`)
+//! GPUI's own copy does not say whether it was made. A copy of formatted
+//! text, and the reading of one, use the same calls on every platform, with
+//! HTML in the markers' place (`copy_formatted` and `html`, D1332): GPUI
+//! carries none. The read-back tests (`readback_tests.rs`)
 //! do, and run only where CI starts them by name.
 
 use std::rc::Rc;
 
+mod html_format;
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(all(
     test,
-    any(target_os = "linux", target_os = "freebsd", target_os = "macos")
+    any(
+        target_os = "linux",
+        target_os = "freebsd",
+        target_os = "macos",
+        windows
+    )
 ))]
 mod readback_tests;
 
@@ -205,22 +214,69 @@ pub(crate) fn copy_unmarked(text: &str) -> Result<(), ClipboardError> {
     platform::copy_unmarked(text)
 }
 
+/// The longest HTML that is put on the clipboard or read from it, in bytes.
+pub(crate) const HTML_MOST: usize = 1024 * 1024;
+
+/// Places `text` on the clipboard with `html` beside it and no marker.
+///
+/// # Errors
+///
+/// [`ClipboardError::Unsupported`] where this clipboard takes no HTML from
+/// kyubi, and [`ClipboardError::Os`] when the copy was not made.
+#[cfg_attr(
+    not(any(target_os = "linux", target_os = "freebsd")),
+    expect(unused_variables, reason = "only there is the display a choice")
+)]
+pub(crate) fn copy_formatted(text: &str, html: &str, cx: &gpui::App) -> Result<(), ClipboardError> {
+    if html.len() > HTML_MOST {
+        return Err(ClipboardError::Os);
+    }
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    return platform::copy_formatted(linux::Display::of(cx).as_ref(), text, html);
+    #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
+    platform::copy_formatted(text, html)
+}
+
+/// The HTML on the clipboard, if it holds any that is not too long and, on
+/// Linux, where another program hands it over, arrives in time. `None` too
+/// where kyubi cannot read HTML from this clipboard, or a call fails.
+#[cfg_attr(
+    not(any(target_os = "linux", target_os = "freebsd")),
+    expect(unused_variables, reason = "only there is the display a choice")
+)]
+pub(crate) fn html(cx: &gpui::App) -> Option<String> {
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    let bytes = {
+        let until = std::time::Instant::now() + std::time::Duration::from_millis(200);
+        platform::html(linux::Display::of(cx).as_ref(), until).ok()?
+    };
+    #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
+    let bytes = platform::html();
+    html_format::decoded(&bytes?)
+}
+
 #[cfg(windows)]
 #[expect(
     unsafe_code,
-    reason = "Win32 clipboard calls that mark a secret copy and say whether a copy was made (D35; privacy-and-security.md, Clipboard)"
+    reason = "Win32 clipboard calls that mark a secret copy, carry HTML and say whether a copy was made (D35, D1332; privacy-and-security.md, Clipboard)"
 )]
 mod platform {
-    use windows::Win32::Foundation::HANDLE;
+    use windows::Win32::Foundation::{HANDLE, HGLOBAL};
     use windows::Win32::System::DataExchange::{
-        CloseClipboard, EmptyClipboard, GetClipboardSequenceNumber, OpenClipboard,
-        RegisterClipboardFormatW, SetClipboardData,
+        CloseClipboard, EmptyClipboard, GetClipboardData, GetClipboardSequenceNumber,
+        OpenClipboard, RegisterClipboardFormatW, SetClipboardData,
     };
-    use windows::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
+    use windows::Win32::System::Memory::{
+        GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock,
+    };
     use windows::Win32::System::Ole::CF_UNICODETEXT;
     use windows::core::{Owned, PCWSTR, w};
 
-    use super::ClipboardError;
+    use super::{ClipboardError, HTML_MOST, html_format};
+
+    /// The registered format that holds HTML (learn.microsoft.com, HTML
+    /// Clipboard Format).
+    const HTML: PCWSTR = w!("HTML Format");
 
     /// The registered formats that mark a copy, each with a DWORD 0
     /// (learn.microsoft.com, Clipboard Formats, "Cloud Clipboard and
@@ -284,9 +340,19 @@ mod platform {
         Ok(())
     }
 
-    /// Replaces the clipboard's content with `text` and the formats of
-    /// `marks`.
-    fn write(text: &str, marks: &[PCWSTR]) -> Result<(), ClipboardError> {
+    /// The number of the registered format `name`, a static NUL-terminated
+    /// wide string.
+    fn registered(name: PCWSTR) -> Result<u32, ClipboardError> {
+        // SAFETY: every caller passes a static NUL-terminated wide string.
+        match unsafe { RegisterClipboardFormatW(name) } {
+            0 => Err(ClipboardError::Os),
+            format => Ok(format),
+        }
+    }
+
+    /// Replaces the clipboard's content with `text`, the formats of `marks`
+    /// and `html`.
+    fn write(text: &str, marks: &[PCWSTR], html: Option<&[u8]>) -> Result<(), ClipboardError> {
         let mut wide: Vec<u16> = text.encode_utf16().chain(Some(0)).collect();
         let put_all = (|| {
             let _open = Open::new()?;
@@ -295,12 +361,10 @@ mod platform {
             let placed = (|| {
                 put(u32::from(CF_UNICODETEXT.0), &wide)?;
                 for &name in marks {
-                    // SAFETY: `name` is a static NUL-terminated wide string.
-                    let format = unsafe { RegisterClipboardFormatW(name) };
-                    if format == 0 {
-                        return Err(ClipboardError::Os);
-                    }
-                    put(format, &[0_u32])?;
+                    put(registered(name)?, &[0_u32])?;
+                }
+                if let Some(html) = html {
+                    put(registered(HTML)?, html)?;
                 }
                 Ok(())
             })();
@@ -319,11 +383,41 @@ mod platform {
     }
 
     pub(super) fn copy_unmarked(text: &str) -> Result<(), ClipboardError> {
-        write(text, &[])
+        write(text, &[], None)
+    }
+
+    pub(super) fn copy_formatted(text: &str, html: &str) -> Result<(), ClipboardError> {
+        write(text, &[], Some(&html_format::written(html)))
+    }
+
+    /// The HTML on the clipboard, if it holds any.
+    pub(super) fn html() -> Option<Vec<u8>> {
+        let format = registered(HTML).ok()?;
+        let _open = Open::new().ok()?;
+        // SAFETY: this thread holds the clipboard open. The handle is the
+        // clipboard's and is only read, before the clipboard is closed.
+        let global = HGLOBAL(unsafe { GetClipboardData(format) }.ok()?.0);
+        // SAFETY: `global` is a live block for as long as the clipboard is
+        // open.
+        let size = unsafe { GlobalSize(global) };
+        if size == 0 || size > HTML_MOST {
+            return None;
+        }
+        // SAFETY: as above; the lock is undone below.
+        let ptr = unsafe { GlobalLock(global) };
+        if ptr.is_null() {
+            return None;
+        }
+        // SAFETY: the block is locked and holds `size` bytes, which nothing
+        // writes while the clipboard is open.
+        let bytes = unsafe { std::slice::from_raw_parts(ptr.cast::<u8>(), size) }.to_vec();
+        // SAFETY: the block was locked once above.
+        let _unlocked = unsafe { GlobalUnlock(global) };
+        html_format::fragment(&bytes).map(<[u8]>::to_vec)
     }
 
     pub(super) fn copy(text: &str) -> Result<u64, ClipboardError> {
-        write(text, &MARKS)?;
+        write(text, &MARKS, None)?;
         // Read once the clipboard is closed, so it counts every change this
         // copy made. A copy by another program in the moment between the
         // close and this read would be taken for kyubi's, and cleared later.
@@ -361,5 +455,13 @@ mod platform {
 
     pub(super) fn clear_if_current(_sequence: u64) -> Result<bool, ClipboardError> {
         Err(ClipboardError::Unsupported)
+    }
+
+    pub(super) fn copy_formatted(_text: &str, _html: &str) -> Result<(), ClipboardError> {
+        Err(ClipboardError::Unsupported)
+    }
+
+    pub(super) fn html() -> Option<Vec<u8>> {
+        None
     }
 }

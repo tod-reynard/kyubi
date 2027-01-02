@@ -132,6 +132,7 @@ What a change to the interface is asked, before it is done:
 | Pointing at a message shows its buttons | built (D206, [Buttons on pointing](#buttons-on-pointing-and-scroll-bars)) |
 | A scroll bar on the timeline, the rooms and the members | built (D206), on every list that scrolls but the pinned messages, the menus and the pickers |
 | Dragging over a message's text selects it | built (D207, [Selecting text](#selecting-text)) |
+| A copy keeps its formatting, and a paste becomes Markdown | built (D1330, D1331, [Selecting text](#selecting-text), [Pasting](#pasting-into-the-composer)) |
 | The mouse's back and forward buttons | built (D205) |
 | A click on a thread in the list opens it, and a thread has buttons | built (D260) |
 | A question is answered with a button | built (D261) |
@@ -3903,7 +3904,8 @@ Context `TimelineEvent`, on the selected row. The row's context carries
 | `g f` | forward the message: choose a room of any account, where it waits in the composer, or its file in the attachment review, to be sent (`timeline::Forward`, D252; [Forwarding a message](#forwarding-a-message)) | yes |
 | `+` | open the [emoji picker](#the-emoji-picker) for a reaction (`timeline::PickReaction`) | yes |
 | `1` … `9`, not with Vim keys, where digits are a count | toggle the nth existing reaction | yes |
-| `y` / `shift-y` | copy the plain text, or the part of it that is selected (`timeline::CopyText`, D207) / copy a permalink | yes |
+| `y` / `shift-y` | copy the text with its formatting, or the part of it that is selected (`timeline::CopyText`, D207, D1330) / copy a permalink | yes |
+| `secondary-shift-c` | copy the same as plain text (`timeline::CopyPlain`, D1330) | yes |
 | `o`; `enter` in the `standard` preset | open what the message holds (`media::Open`, D301): an image, a [drawing](#drawings), a text file or a video in the [media viewer](#media-viewer), a sound where it is, another file in the save dialog, else the message's first link. In the `kyubi` preset `enter` replies (D101) | yes |
 | `s`, `secondary-s` | save the message's file, or give up fetching it (`media::Save`, D300; [Files in messages](#files-in-messages)); the `standard` preset has `secondary-s` alone. In a thread panel and an event panel too, as `o` is | yes |
 | `shift-o`; `shift-enter` in the standard preset | open the message's first link and ask which browser does, whatever is set (`timeline::OpenLink` with `ask`, D900; [Links and mentions](#rich-text-formatted_body-to-kyubis-span-model)) | yes |
@@ -4367,6 +4369,8 @@ answered by a test on 2026-12-14;
 | `secondary-shift-enter` | `Composer` | send the draft to several rooms (`broadcast::Open`; broadcast module): opens the [picker](#sending-to-several-rooms) |
 | `secondary-u` | `Composer` | attach a file through the platform's file dialog (`composer::Attach`), then review it before it is sent |
 | `secondary-l` | `Composer` | open the dialog that drafts a poll, or close it and keep the draft (`composer::TogglePoll`, D1050); in a room, where polls are offered |
+| `secondary-v` | `Input` (gpui-base default) | paste; in a composer, formatted text [as Markdown](#pasting-into-the-composer) |
+| `secondary-shift-v` | `Input` | paste as plain text (`composer::PastePlain`, D1331); in every text input |
 | `alt-o` (`ctrl-alt-o` on macOS) | `Composer` | go to the message that the reply answers (`composer::GoToReplied`, [D1251](architecture.md#decision-records)) |
 | `alt-i` (`ctrl-alt-i` on macOS) | `Composer` | have the reply notify the person it answers, or not (`composer::ToggleReplyBell`, [D695](architecture.md#decision-records)) |
 | `secondary-shift-a` | `Composer` | send as (`composer::SwitchAccount`): replace this panel, in place, with the same room seen through the next local account that has joined it, or focus that account's panel if one is open ([accounts-and-crypto.md](accounts-and-crypto.md#choosing-send-as)); the layout edit is `replace_context` |
@@ -4398,7 +4402,7 @@ hosted by `kyubi-ui`.
 | `g l` | load the message the selected reply answers, after that failed, as in a [timeline](#timelineevent) (D691) | yes |
 | `g shift-k` | look for the selected message's key in the backup, as in a [timeline](#timelineevent) (D773) | yes |
 | `g o` | go to the message the selected one answers, as in a [timeline](#timelineevent) (D693) | yes |
-| `y` | copy the selected message's text (`timeline::CopyText`) | yes |
+| `y`; `secondary-shift-c` | copy the selected message's text with its formatting (`timeline::CopyText`); as plain text (`timeline::CopyPlain`, D1330) | yes |
 | `.` | the menu of the selected message | yes |
 | `+`; `1` … `9`; `g +` | pick a reaction to the selected message, toggle its nth reaction, show who reacted, as in a [timeline](#timelineevent); the `kyubi` preset's quick reactions `l`, `h` and `d` too (built 2026-12-23, D614). `r` writes in the thread here | yes |
 | `o`, `g h`, `g d`, `g z` | on the selected message, as in a timeline panel: open what it holds, an image, a drawing, another file or its first link (`media::Open`, D301), reveal or mask its spoilers, open or close its `details`, show the code of its [drawings](#drawings) (`timeline::ToggleDrawing`, D932) (`timeline::ToggleSpoilers`, `ToggleDetails`; built 2026-12-22, D382; also a click). The link's question waits in this panel and is answered with the timeline's keys | yes |
@@ -5403,6 +5407,7 @@ to it, or nothing. The keys chosen are **proposed**.
 | `secondary-n` | new window, new message | create or join a room, or start a chat |
 | `secondary-,` | settings | the same |
 | `secondary-c`, `-x`, `-v`, `-z`, `-a` | copy, cut, paste, undo, select all | the same; `secondary-v` outside a field pastes into the composer |
+| `secondary-shift-c`, `secondary-shift-v` | copy, paste as plain text | the same (D1330, D1331); `secondary-shift-v` in a text field |
 | `secondary-s` | save | save the message's file |
 | `secondary-e` / `secondary-u` | emoji / attach a file | the same in the composer, `secondary-u` among the messages too |
 | `up` in an empty composer | edit the last message | the same; without one to edit, go to the messages |
@@ -5456,7 +5461,8 @@ Since no printable key does anything by itself, one that is typed
 outside a text field is the beginning of a message
 ([D1060](architecture.md#decision-records)). It goes into the composer
 of the room or thread in view, its first character included, and the
-focus goes with it. A paste does the same (`composer::Paste`).
+focus goes with it. A paste does the same (`composer::Paste`), with its
+[formatting](#pasting-into-the-composer).
 
 - **Which composer.** The focused panel's. From a dock whose panel shows
   no messages, such as the navigator, the room or thread in front where
@@ -6150,9 +6156,24 @@ Nothing looks different for it. A new button in the window bar is a
   through no selection. Once revealed it is copied as text. The core
   decides which part is which
   ([component 86](verification.md#86-copied-text)).
+- **Its formatting goes with it**
+  ([D1330](architecture.md#decision-records), built 2027-01-01). Beside
+  the plain text the clipboard gets the same text as HTML, and the
+  program it is pasted into takes the one it wants. Bold, italic,
+  underlined and struck text, code, links, headings, quotes, lists, code
+  blocks and tables are kept, and of a part of one block only the
+  formatting inside it. Text in which nothing is formatted is copied as
+  plain text alone. The HTML says nothing more than the plain text but
+  the address of a link that has a label, and not that one where a
+  masked spoiler hides any of the link
+  ([component 224](verification.md#224-the-shape-of-a-formatted-copy)).
 - **What copies it:** `ctrl-c` from anywhere, `y` and the menu's
   *Copy selected text* where it takes in some of the message they act
   on. The right click that opens the menu keeps the selection.
+  `ctrl-shift-c` and *Copy as plain text* in the menu
+  (`timeline::CopyPlain`) copy the same without formatting. What
+  `shift-v` shows, several ticked messages, links, sources and log lines
+  are always copied plain.
 - **What ends it:** a press elsewhere, or a scroll so far that the
   message at one of its ends is no longer drawn.
 - **A drag presses nothing:** one that ends on the link, spoiler or
@@ -8149,7 +8170,10 @@ handling, and stable accessibility IDs.
   its buttons and, in `paste_asking && !Input`, `enter`
   (`paste::Confirm`) and `escape` (`paste::Cancel`) answer it, and the
   focus goes back to the field. It is answered before any other question
-  the panel holds. Snapshots carry it as the panel's `paste`.
+  the panel holds. Snapshots carry it as the panel's `paste`. It goes by
+  the plain text, whether the paste is formatted or plain.
+- **Formatted text** is pasted as Markdown
+  ([Pasting into the composer](#pasting-into-the-composer)).
 - **Height** (built 2026-12-21). Both composers are one line tall and
   grow with the draft, wrapped lines counted, up to ten lines; a longer
   draft scrolls.
@@ -8349,6 +8373,34 @@ picker at the stickers. Which pictures show at all follows the media
 settings, as
 [below](#custom-emoji-and-stickers).
 
+### Pasting into the composer
+
+**Decided** ([D1331](architecture.md#decision-records)), built on
+2027-01-01 (`kyubi-ui` `workspace/rich_paste.rs`,
+`edit_source/pasted.rs`).
+
+- **`secondary-v`** pastes formatted text, such as a part of a web page,
+  a document or a message, as the Markdown that gives the same
+  formatting when it is sent. Bold, italic, struck text, code, links,
+  headings, quotes, lists, code blocks and tables are kept. Colours,
+  fonts and sizes are not, and a picture leaves its description. What no
+  Markdown gives is pasted as its text.
+- **`secondary-shift-v`**, *Paste as plain text* in the composer's menu
+  and in the palette (`composer::PastePlain`), paste the plain text. So
+  do `/paste` and Vim's `p`.
+- **Where it is plain anyway:** with `composer.markdown` off, in a slash
+  command, inside code, and in every field but a composer. Text copied
+  from a code editor, whose only formatting is its colours, is pasted as
+  typed.
+- **Where it goes:** a single line of text goes in at the caret. A
+  heading, a list, a table or several paragraphs are set apart from the
+  text around them by an empty line
+  ([component 223](verification.md#223-what-a-paste-puts-in)).
+- **Undo** takes the whole paste back in one step. Nothing is sent by
+  it, and nobody is mentioned by a name in it.
+- **The source is untrusted**, and nothing in it is loaded
+  ([privacy-and-security.md](privacy-and-security.md#clipboard)).
+
 ### Long messages
 
 **Decided** ([D670](architecture.md#decision-records)), built on
@@ -8386,12 +8438,13 @@ says what is lost: the text it hides, or that it is an emote or a
 notice.
 
 **`/paste`** sends a file without asking: `/paste --as rs <text>`, or
-`/paste` alone, which first puts the clipboard's text behind the command
-to be looked at, through the [check of every paste](#the-composer). Run
-by its action (`composer::RunCommand`) while the composer holds a draft
-or an edit, it is refused and writes over neither. Text that begins on a
-line of its own keeps its indentation, and text that begins with a dash
-gets the `--` that says it is no flag.
+`/paste` alone, which first puts the clipboard's plain text behind the
+command to be looked at, through the
+[check of every paste](#the-composer). Run by its action
+(`composer::RunCommand`) while the composer holds a draft or an edit, it
+is refused and writes over neither. Text that begins on a line of its
+own keeps its indentation, and text that begins with a dash gets the
+`--` that says it is no flag.
 
 **An edit** too long for one event is not sent, and one message for
 [several rooms](#sending-to-several-rooms) that is too long for any of

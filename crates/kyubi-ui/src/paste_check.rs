@@ -11,6 +11,7 @@
 //! goes on the clipboard, and nothing here is logged or written to disk.
 //! When to ask is the core's (`CopyNote`, WA-5 to WA-8).
 
+use std::borrow::Cow;
 use std::hash::{BuildHasher as _, RandomState};
 
 use gpui::{App, Global};
@@ -85,8 +86,19 @@ impl Kept {
 
     /// The note, where the clipboard still holds its text.
     fn holding(&mut self, text: &str) -> Option<&mut Last> {
-        let hash = self.key.hash_one(text);
+        let hash = self.key.hash_one(read_back(text).as_ref());
         self.last.as_mut().filter(|last| last.hash == hash)
+    }
+}
+
+/// `text` as GPUI gives it when it is read from the clipboard: on Windows,
+/// and on Wayland where a connection of Kyubi's own made the copy, a line
+/// end of two characters comes back as one.
+pub(crate) fn read_back(text: &str) -> Cow<'_, str> {
+    if text.contains("\r\n") {
+        Cow::Owned(text.replace("\r\n", "\n"))
+    } else {
+        Cow::Borrowed(text)
     }
 }
 
@@ -98,7 +110,7 @@ pub fn note(text: &str, from: Option<&Origin>, cx: &mut App) {
         let place = kept.place(origin);
         Last {
             number: kept.copies,
-            hash: kept.key.hash_one(text),
+            hash: kept.key.hash_one(read_back(text).as_ref()),
             note: CopyNote::new(place),
         }
     });

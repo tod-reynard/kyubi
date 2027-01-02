@@ -109,6 +109,7 @@ use crate::syntax::{self, Syntax};
 use crate::theme::{OUTLINE, TEXT, Tokens, fonts, scaled, spaced};
 
 pub(super) mod document;
+pub(super) mod formatted;
 mod topic_text;
 
 /// The rich-text actions: core timeline actions.
@@ -270,6 +271,8 @@ struct Block {
     cell: Option<TableCell>,
     /// Whether it begins with the marker of a list's item.
     item: bool,
+    /// The quotes, lists and tables it stands in, for a copy of it (D1330).
+    within: Vec<formatted::Holder>,
     /// What a code block is drawn as, where it is (D932).
     drawing: Option<CodeDrawing>,
 }
@@ -370,6 +373,7 @@ impl Block {
             actor: None,
             cell: None,
             item: false,
+            within: Vec::new(),
             drawing: None,
         }
     }
@@ -401,6 +405,7 @@ impl Block {
             actor: Some(ACTION_MARK.len()..by.saturating_sub(1)),
             cell: self.cell,
             item: self.item,
+            within: self.within.clone(),
             drawing: self.drawing.clone(),
         }
     }
@@ -539,6 +544,7 @@ impl Block {
         out.fold.clone_from(&self.fold);
         out.cell = self.cell;
         out.item = self.item;
+        out.within.clone_from(&self.within);
         out.drawing.clone_from(&self.drawing);
         for piece in copied_pieces(0, self.text.len(), &self.spoilers) {
             let start = out.text.len();
@@ -593,6 +599,8 @@ impl Block {
         out.fold.clone_from(&self.fold);
         out.actor.clone_from(&self.actor);
         out.cell = self.cell;
+        out.item = self.item;
+        out.within.clone_from(&self.within);
         let is_gone = |picture: &&InlinePicture| gone.contains(&picture.range.start);
         let mut from = 0;
         for picture in self.pictures.iter().filter(is_gone) {
@@ -1263,6 +1271,7 @@ fn prepare_tokens(
         let mut done = std::mem::replace(current, Block::new(kind, indent));
         // The cell a block is in lasts until the walk leaves it.
         current.cell = done.cell;
+        current.within.clone_from(&done.within);
         done.fold = fold;
         if !plain {
             done.trim_end();
@@ -1324,7 +1333,13 @@ fn prepare_tokens(
             }
         };
 
+    // The containers a copy of a block names.
+    let mut within = formatted::Within::default();
+
     for token in rich {
+        if let Some(path) = within.step(Some(token)) {
+            current.within = path.to_vec();
+        }
         match token {
             RichToken::Open { kind, .. } => {
                 let block_kind = match kind {
@@ -1602,6 +1617,9 @@ fn prepare_tokens(
                 }
             }
         }
+    }
+    if let Some(path) = within.step(None) {
+        current.within = path.to_vec();
     }
     let level = indent(&stack, quote);
     finish(
@@ -2540,7 +2558,8 @@ impl Workspace {
                 crate::emoji::styled(text.clone(), named.into_iter().collect(), Vec::new());
             let tips = tips.map(|tips| tips(styled.layout().clone()));
             let whole = text.clone();
-            let said: Said = Rc::new(move |r| whole.get(r.clone()).unwrap_or_default().to_owned());
+            let said: Said =
+                Rc::new(move |r| whole.get(r.clone()).unwrap_or_default().to_owned().into());
             let over = selectable(0, text, &styled, said);
             self.body_ends((p, row.key), Some(styled.layout().clone()));
             div()
@@ -2971,7 +2990,16 @@ impl Workspace {
         let said: Said = {
             let rich = Arc::clone(rich);
             let changed = changed.clone();
-            Rc::new(move |r| rich.said(at, changed.as_deref(), r, revealed))
+            Rc::new(move |r| text_select::Words {
+                text: rich.said(at, changed.as_deref(), r, revealed),
+                part: Some(formatted::make_part(
+                    &rich,
+                    at,
+                    changed.as_ref(),
+                    r,
+                    revealed,
+                )),
+            })
         };
         let over = text_select::overlay(
             Selectable {
