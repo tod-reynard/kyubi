@@ -30,6 +30,7 @@ use kyubi_core::changes::Place;
 use kyubi_core::key_pool::RowKind;
 use kyubi_core::layout::{NodeView, PanelId};
 use kyubi_core::room_sidebar::SidebarList;
+use kyubi_core::window_chrome::Edge;
 use kyubi_matrix::account::actor::AccountState;
 use kyubi_matrix::account::room_settings::LookupFor;
 use kyubi_matrix::account::rows::{
@@ -361,7 +362,10 @@ impl Workspace {
                 .flex()
                 .flex_col()
                 .size_full()
-                .child(self.render_timeline_header(panel, account, room, model, &room_name, cx))
+                .children(
+                    (self.merged != Some(panel))
+                        .then(|| self.render_timeline_header(panel, account, room, model, cx)),
+                )
                 .child(self.render_not_joined(p, account, room))
                 .children(self.render_knock(p, "timeline"))
                 .children(self.render_paste_ask("timeline", panel))
@@ -536,7 +540,10 @@ impl Workspace {
             .flex()
             .flex_col()
             .size_full()
-            .child(self.render_timeline_header(panel, account, room, model, &room_name, cx))
+            .children(
+                (self.merged != Some(panel))
+                    .then(|| self.render_timeline_header(panel, account, room, model, cx)),
+            )
             .child(
                 div()
                     .flex_1()
@@ -662,17 +669,21 @@ impl Workspace {
     /// keeps it (D99), and dragging it moves the panel (D100).
     ///
     /// While messages are ticked, their bar takes its place.
-    fn render_timeline_header(
+    ///
+    /// It stands in the window bar where [`Workspace::merging`] says so, and
+    /// then moves the window instead of the panel (D1223).
+    pub(super) fn render_timeline_header(
         &self,
         panel: PanelId,
         account: usize,
         room: RoomKey,
         model: &AccountModel,
-        room_name: &str,
         cx: &Context<'_, Self>,
     ) -> AnyElement {
         let t = &self.tokens;
         let p = panel.raw();
+        let room_name = &model.room_name(room);
+        let merged = self.merged == Some(panel);
         if let Some(bar) = self.render_messages_bar(p) {
             return bar;
         }
@@ -733,7 +744,7 @@ impl Workspace {
             .flex_row()
             .items_center()
             .gap(scaled(9.));
-        let grip = if alone {
+        let grip = if alone && !merged {
             let keep = keep.clone();
             self.draggable(grip, What::Panel(p), room_name.to_owned())
                 .on_click(move |event, window, cx| {
@@ -938,8 +949,14 @@ impl Workspace {
             .child(topic);
         let divider = t.divider;
         div()
-            .flex_none()
-            .h(scaled(HEADER))
+            .relative()
+            .map(|d| {
+                if merged {
+                    d.size_full()
+                } else {
+                    d.flex_none().h(scaled(HEADER))
+                }
+            })
             .child(container_query(move |size, window, _| {
                 let badge = badge.map(|(words, lock)| {
                     if header_fit::badge_words(size.width, window) {
@@ -957,9 +974,9 @@ impl Workspace {
                     .gap(scaled(9.))
                     .pl(scaled(12.))
                     .pr(scaled(8.))
-                    .border_b(OUTLINE)
-                    .border_color(divider)
-                    .child(accent)
+                    .when(!merged, |d| {
+                        d.border_b(OUTLINE).border_color(divider).child(accent)
+                    })
                     .child(grip)
                     .child(sync)
                     .children(badge)
@@ -969,9 +986,15 @@ impl Workspace {
                             .flex()
                             .flex_row()
                             .gap(scaled(3.))
+                            .occlude()
                             .children(buttons.fitting(size.width, more, window)),
                     )
             }))
+            .children(
+                self.layout
+                    .group_of(panel)
+                    .and_then(|group| self.bar_veil(group)),
+            )
             .into_any_element()
     }
 
@@ -2124,6 +2147,14 @@ impl Workspace {
         let card = shape::message_cards();
         let (first, last) = (run.head || card.is_some(), !run.goes_on || card.is_some());
         let back = back.or_else(|| card.map(|_| Token::SurfaceRaised));
+        // What a card keeps free inside grows with its setting on all sides.
+        let padding = shape::card_padding();
+        let inside = |end: bool| match (card, end) {
+            (Some(_), _) => ROW_PAD * padding / 10.,
+            (None, true) => ROW_PAD,
+            (None, false) => RUN_PAD,
+        };
+        let (over_row, under_row) = (inside(first), inside(last));
         let corner = if card.is_some() {
             RADIUS_PANEL
         } else {
@@ -2176,20 +2207,22 @@ impl Workspace {
                     .group(group)
                     .relative()
                     .w_full()
-                    .px(scaled(10.))
-                    .pt(spaced(if first { ROW_PAD } else { RUN_PAD }))
-                    .pb(spaced(if last { ROW_PAD } else { RUN_PAD }))
+                    .px(scaled(if card.is_some() { padding } else { 10. }))
+                    .pt(spaced(over_row))
+                    .pb(spaced(under_row))
                     .flex()
                     .flex_row()
                     .when(first, |d| d.rounded_t(corner))
                     .when(last, |d| d.rounded_b(corner))
                     .when(card.is_some(), |d| {
-                        d.border(OUTLINE).border_color(if marked || edited {
-                            t.link
-                        } else if r.mention {
-                            t.accent
-                        } else {
-                            t.divider
+                        let told = marked || edited || r.mention;
+                        let edge = shape::card_edge(told, t.high_contrast);
+                        d.border(OUTLINE).border_color(match edge {
+                            Edge::Focus if marked || edited => t.link,
+                            Edge::Focus => t.accent,
+                            Edge::Strong => t.border,
+                            Edge::Faint => t.divider,
+                            Edge::Nothing => gpui::transparent_black(),
                         })
                     })
                     .when_some(back, |d, token| d.bg(t.colour(token)).shows(token))

@@ -37,7 +37,9 @@ use crate::assets::{Icon, icon};
 use crate::features::{self, PaletteOffer};
 use crate::live_region;
 use crate::theme::{
-    OUTLINE, RADIUS_CONTROL, RADIUS_OVERLAY, Tokens, row_height, scaled, shape::Depth as _, spaced,
+    OUTLINE, RADIUS_CONTROL, RADIUS_OVERLAY, Tokens, row_height, scaled,
+    shape::{Chosen as _, Depth as _},
+    spaced,
 };
 use crate::workspace::Workspace;
 use crate::workspace::buttons_actions::PressButton;
@@ -851,7 +853,7 @@ impl Palette {
             .px(scaled(9.))
             .rounded(RADIUS_CONTROL)
             .cursor_pointer()
-            .when(selected, |d| d.bg(t.selection))
+            .when(selected, |d| d.chosen(t))
             .when(!selected, |d| d.hover(|d| d.bg(t.hover)))
     }
 

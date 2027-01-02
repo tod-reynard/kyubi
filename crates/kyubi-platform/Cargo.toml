@@ -64,7 +64,8 @@ windows-registry.workspace = true
 libc.workspace = true
 
 # "Increase contrast" (D401), "Reduce transparency" and the accent colour
-# (D1001), the screen's lock and sleep (D636), the Dock's icon (D832), and
+# (D1001), the screen's lock and sleep (D636), the Dock's icon (D832), the
+# window's three lights (D1223), and
 # the browsers and their icons (D901).
 [target.'cfg(target_os = "macos")'.dependencies]
 block2.workspace = true
@@ -72,11 +73,15 @@ objc2-app-kit = { workspace = true, features = [
   "NSAccessibility",
   "NSAppearance",
   "NSApplication",
+  "NSButton",
   "NSColor",
   "NSColorSpace",
+  "NSControl",
   "NSDockTile",
   "NSImage",
   "NSResponder",
+  "NSView",
+  "NSWindow",
   "NSWorkspace",
   "block2",
   "objc2-core-foundation",
@@ -85,6 +90,7 @@ objc2-foundation = { workspace = true, features = [
   "NSArray",
   "NSBundle",
   "NSDistributedNotificationCenter",
+  "NSEnumerator",
   "NSNotification",
   "NSOperation",
   "NSURL",

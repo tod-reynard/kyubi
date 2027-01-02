@@ -37,7 +37,8 @@ use crate::change_kinds::{CHANGE_KINDS, ChangeKind};
 use crate::scroll::{Scrolled, list_scroll_bar_telling, scrolled};
 use crate::theme::{
     FOCUS, OUTLINE, RADIUS_CONTROL, RADIUS_SMALL, Tokens, field_frame, fonts, scaled,
-    shape::Depth as _, spaced,
+    shape::{Chosen as _, Depth as _},
+    spaced,
 };
 use crate::workspace::Arranged;
 use crate::workspace::link_settings::BROWSERS;
@@ -851,7 +852,7 @@ impl Drawing {
                 .rounded(RADIUS_CONTROL)
                 .map(|d| {
                     if selected {
-                        d.bg(t.selection).text_color(t.text)
+                        d.chosen(t).text_color(t.text)
                     } else {
                         d.text_color(t.text_muted)
                             .hover(|d| d.bg(t.hover).text_color(t.text))

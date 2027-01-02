@@ -168,6 +168,8 @@ pub(crate) struct Wanted {
     own_effect: bool,
     /// The same of `appearance.window.overlays_opacity` (D1133).
     own_overlays: bool,
+    /// The same of the edges of panels and of cards (WC-6).
+    own_edges: shape::OwnEdges,
     /// What the theme editor changed, which is in all of the above but the
     /// colours (D889).
     draft: Draft,
@@ -197,6 +199,10 @@ impl Wanted {
             accessibility: stack.group().unwrap_or_default(),
             own_effect: draft.setting(EFFECT).is_none() && is_set(&stack, EFFECT),
             own_overlays: draft.setting(OVERLAYS).is_none() && is_set(&stack, OVERLAYS),
+            own_edges: shape::OwnEdges {
+                panels: draft.setting(PANEL_EDGES).is_none() && is_set(&stack, PANEL_EDGES),
+                cards: draft.setting(CARD_EDGES).is_none() && is_set(&stack, CARD_EDGES),
+            },
             draft: draft.clone(),
         }
     }
@@ -225,6 +231,12 @@ impl Wanted {
             return (Self::drawn(profile, draft, cx), faults);
         }
         (wanted, faults)
+    }
+
+    /// Draws in their shape from now on, and says whether that is another
+    /// than before.
+    pub(crate) fn draw_shape(&self) -> bool {
+        shape::set(&self.shape, self.own_edges)
     }
 
     /// Has text drawn in the fonts they name from now on, those that a theme
@@ -382,6 +394,10 @@ impl Wanted {
 pub(crate) const EFFECT: &str = "appearance.window.effect";
 /// `appearance.window.overlays_opacity`.
 const OVERLAYS: &str = "appearance.window.overlays_opacity";
+/// `appearance.shape.panel_borders`.
+const PANEL_EDGES: &str = "appearance.shape.panel_borders";
+/// `appearance.shape.card_borders`.
+const CARD_EDGES: &str = "appearance.shape.card_borders";
 
 /// Whether a file, the session or a policy sets `key` here, and not only a
 /// theme or the default.

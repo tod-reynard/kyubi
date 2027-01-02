@@ -28,6 +28,8 @@ pub mod dock;
 mod handover;
 mod harden;
 mod instance;
+#[cfg(target_os = "macos")]
+pub mod lights;
 mod opener;
 mod received;
 pub mod secret_mem;

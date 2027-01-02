@@ -87,6 +87,9 @@ pub enum FocusMark {
     /// No border. Every other panel is dimmed, and all of them while the
     /// navigator or another dock has the focus.
     Dim,
+    /// No border. The bar over every other panel is paler, and nothing else
+    /// of them is (D1223).
+    TabOnly,
     /// No border, and nothing is dimmed.
     Off,
 }
@@ -589,6 +592,88 @@ impl Default for AppearanceFonts {
     }
 }
 
+/// The line round a panel or a card (D1223).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum Edges {
+    /// No line.
+    None,
+    /// A faint one.
+    #[default]
+    Hairline,
+    /// As strong a one as a button has.
+    Solid,
+}
+
+/// How the navigator stands in the window (D1223).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum NavigatorStyle {
+    /// As every other panel.
+    #[default]
+    Panel,
+    /// On the window itself, without an edge or a colour of its own.
+    Embedded,
+    /// On a card of its own, where the other panels have no gaps either.
+    Floating,
+}
+
+/// How what is chosen in a list is marked (D1223).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum SelectionStyle {
+    /// By the colour behind it.
+    #[default]
+    Fill,
+    /// By a short bar in the accent colour at its start as well.
+    Bar,
+    /// By the colour behind it, with round ends.
+    Pill,
+    /// By the colour behind it and a line in the accent colour round it.
+    Outline,
+}
+
+/// The look of tabs (D1223).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum TabStyle {
+    /// Kyubi's: a line in the room's colour over the one shown.
+    #[default]
+    Kyubi,
+    /// As in Windows 11: the one shown grows out of the panel under it.
+    Fluent,
+    /// As in macOS: the one shown is a raised pill, and all fill the bar.
+    Macos,
+    /// As in GNOME: the one shown has a quiet ground, and all fill the bar.
+    Adwaita,
+    /// As in KDE: a line over the one shown, and a frame round it.
+    Breeze,
+}
+
+/// The side of a tab that its button to close it is on (D1223).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum TabCloseSide {
+    /// The side the look of the tabs has it on.
+    #[default]
+    Auto,
+    /// The left.
+    Left,
+    /// The right.
+    Right,
+}
+
+/// How a panel that is dimmed is drawn (D1223).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum DimStyle {
+    /// It fades into its own ground.
+    #[default]
+    Fade,
+    /// It lies in a shade of black.
+    Shade,
+}
+
 /// # Shape
 /// The corners, spacing, lines and shadows of everything Kyubi draws. What
 /// you don't set comes from the theme (D886, D1008).
@@ -667,6 +752,74 @@ pub struct AppearanceShape {
     /// stood out, and fields one as if they were sunk in.
     #[setting(max_scope = "profile", keywords = ["theme", "bevel", "3d", "retro", "classic", "sunken"])]
     pub raised: bool,
+
+    /// # Edges of panels
+    /// The line round a panel where there are gaps between panels. The frame
+    /// that marks the focused one is there all the same. In high contrast a
+    /// theme can't leave the line out, and you can.
+    #[setting(max_scope = "profile", keywords = ["theme", "border", "outline", "line", "panel", "card", "stroke"])]
+    pub panel_borders: Edges,
+
+    /// # Edges of message cards
+    /// The line round a message that lies on a card.
+    #[setting(max_scope = "profile", keywords = ["theme", "border", "outline", "line", "cards", "stroke", "timeline"])]
+    pub card_borders: Edges,
+
+    /// # Space in message cards
+    /// The room between the edge of a message's card and what is in it, from
+    /// 4 to 24.
+    #[setting(max_scope = "profile", keywords = ["theme", "padding", "space", "cards", "density", "timeline"])]
+    pub card_padding: Within<4, 24, 10>,
+
+    /// # Navigator
+    /// Whether the navigator is a panel like the others, lies on the window
+    /// itself, or floats on a card of its own.
+    #[setting(max_scope = "profile", keywords = ["theme", "sidebar", "rooms", "border", "floating", "glass", "borderless"])]
+    pub navigator_style: NavigatorStyle,
+
+    /// # Mark of the chosen row
+    /// How the chosen room, setting or other row of a list is marked.
+    #[setting(max_scope = "profile", keywords = ["theme", "selection", "selected", "active", "highlight", "indicator", "pill", "rooms"])]
+    pub selection_style: SelectionStyle,
+
+    /// # Second outline of the focus
+    /// Whether the field with the keys has a second outline inside the
+    /// first, in the colour of its ground, so that one of the two stands out
+    /// on anything.
+    #[setting(max_scope = "profile", keywords = ["theme", "border", "outline", "focus", "ring", "double", "field"])]
+    pub focus_line_double: bool,
+
+    /// # Line under the window bar
+    /// Whether a line divides the window bar from what is under it.
+    #[setting(max_scope = "profile", keywords = ["theme", "title bar", "border", "line", "divider", "separator"])]
+    pub window_bar_line: bool,
+
+    /// # Look of tabs
+    /// Whether tabs look as Kyubi has them, or as those of a system do.
+    #[setting(max_scope = "profile", keywords = ["theme", "tabs", "windows", "macos", "gnome", "kde"])]
+    pub tab_style: TabStyle,
+
+    /// # Side of a tab's close button
+    /// `auto` is the left for tabs as in macOS, and the right for others.
+    #[setting(max_scope = "profile", keywords = ["theme", "tabs", "close", "left", "right", "button"])]
+    pub tab_close_side: TabCloseSide,
+
+    /// # How dimmed panels look
+    /// Whether the panels that `appearance.focus_mark` dims fade or lie in a
+    /// shade.
+    #[setting(max_scope = "profile", keywords = ["theme", "dim", "focus", "fade", "shade", "smoke", "scrim"])]
+    pub dim_style: DimStyle,
+
+    /// # Strength of dimming
+    /// How much dimmed panels fade or are shaded, in percent, from 0 to 80.
+    #[setting(max_scope = "profile", keywords = ["theme", "dim", "focus", "fade", "shade", "smoke", "scrim", "opacity"])]
+    pub dim_strength: Within<0, 80, 35>,
+
+    /// # Shade behind dialogs
+    /// How much black lies over the window while a dialog is open, in
+    /// percent, from 0 for none to 80.
+    #[setting(max_scope = "profile", keywords = ["theme", "dialog", "modal", "backdrop", "shade", "smoke", "scrim", "dim"])]
+    pub dialog_shade: Within<0, 80, 0>,
 }
 
 impl Default for AppearanceShape {
@@ -684,6 +837,18 @@ impl Default for AppearanceShape {
             shadows: Within::default(),
             panel_shadows: Within::default(),
             raised: false,
+            panel_borders: Edges::default(),
+            card_borders: Edges::default(),
+            card_padding: Within::default(),
+            navigator_style: NavigatorStyle::default(),
+            selection_style: SelectionStyle::default(),
+            focus_line_double: false,
+            window_bar_line: true,
+            tab_style: TabStyle::default(),
+            tab_close_side: TabCloseSide::default(),
+            dim_style: DimStyle::default(),
+            dim_strength: Within::default(),
+            dialog_shade: Within::default(),
         }
     }
 }
@@ -812,6 +977,62 @@ pub enum PictureFit {
     Tile,
 }
 
+/// Whose look the window's own buttons have (D1223).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum ControlsStyle {
+    /// Kyubi's own, in the theme's colours.
+    #[default]
+    Theme,
+    /// That of your system.
+    System,
+    /// As in Windows 11.
+    Fluent,
+    /// The three lights of macOS.
+    Macos,
+    /// As in GNOME.
+    Adwaita,
+    /// As in KDE.
+    Breeze,
+}
+
+/// Where the window's own buttons are (D1223).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum ControlsPlacement {
+    /// Where your system has them.
+    #[default]
+    System,
+    /// All at the left.
+    Left,
+    /// All at the right.
+    Right,
+    /// Nowhere.
+    None,
+}
+
+/// Where the header of a room that is alone in the window is (D1223).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum HeaderMerge {
+    /// Under the window bar.
+    #[default]
+    Separate,
+    /// In the window bar, where it has room.
+    Unified,
+}
+
+/// Who draws the top of the window (D1223).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum WindowFrame {
+    /// Kyubi, with the window's buttons in its own bar.
+    #[default]
+    Integrated,
+    /// The system, in a title bar above Kyubi's.
+    System,
+}
+
 /// # Window
 /// What the window is made of. What you don't set comes from the theme
 /// (D884, D1000 to D1002, D1008).
@@ -890,6 +1111,38 @@ pub struct AppearanceWindow {
     /// Whether the picture fills the window or is repeated.
     #[setting(max_scope = "profile", keywords = ["theme", "background", "image", "tile", "repeat", "pattern", "cover"])]
     pub picture_fit: PictureFit,
+
+    /// # Look of the window's buttons
+    /// Whether the buttons that minimize, maximize and close the window look
+    /// as the theme has them, as your system's do, or as another system's.
+    #[setting(max_scope = "profile", keywords = ["theme", "title bar", "close", "minimize", "maximize", "traffic lights", "caption", "controls"])]
+    pub controls_style: ControlsStyle,
+
+    /// # Place of the window's buttons
+    /// `system` is where your system has them, on Linux as your desktop's
+    /// settings say. With `none` the window has none, and keys, the menu of
+    /// Kyubi's mark and your system still close it.
+    #[setting(max_scope = "profile", keywords = ["theme", "title bar", "close", "minimize", "maximize", "left", "right", "hide", "controls"])]
+    pub controls_placement: ControlsPlacement,
+
+    /// # Header in the window bar
+    /// Whether the header of a room that is alone in the window stands in
+    /// the window bar, which saves a row.
+    #[setting(max_scope = "profile", keywords = ["theme", "title bar", "header", "unified", "toolbar", "compact", "merge"])]
+    pub header_merge: HeaderMerge,
+
+    /// # Kyubi's name
+    /// Whether the window bar says "Kyubi" beside its mark, where it has
+    /// room.
+    #[setting(max_scope = "profile", keywords = ["theme", "title bar", "name", "logo", "brand", "title"])]
+    pub show_app_name: bool,
+
+    /// # Title bar
+    /// Whether Kyubi draws the top of the window or your system puts a title
+    /// bar of its own there. On Windows and macOS a change counts for
+    /// windows that open later. Some Linux desktops offer none.
+    #[setting(max_scope = "profile", keywords = ["title bar", "decorations", "frame", "csd", "ssd", "native", "window manager"])]
+    pub frame: WindowFrame,
 }
 
 impl Default for AppearanceWindow {
@@ -906,6 +1159,11 @@ impl Default for AppearanceWindow {
             grain: Within::default(),
             picture: String::new(),
             picture_fit: PictureFit::default(),
+            controls_style: ControlsStyle::default(),
+            controls_placement: ControlsPlacement::default(),
+            header_merge: HeaderMerge::default(),
+            show_app_name: true,
+            frame: WindowFrame::default(),
         }
     }
 }
