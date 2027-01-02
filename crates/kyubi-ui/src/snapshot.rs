@@ -566,6 +566,8 @@ pub enum ModelSnap {
         questions: Vec<&'static str>,
         /// How many reasons are shown why something was not saved.
         problems: usize,
+        /// What moderators did, while that is shown in place of the lines.
+        history: Option<ManageHistorySnap>,
     },
     /// A page that sets several rooms together (D1020): its lines, or the
     /// list of changes that waits for an answer. No value somebody wrote is
@@ -975,6 +977,24 @@ pub struct ManageLineSnap {
     pub changed: bool,
     /// Whether the account may not change it.
     pub locked: bool,
+}
+
+/// What a Manage view shows of what moderators did, `ModelSnap::Manage`.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+pub struct ManageHistorySnap {
+    /// What is shown: `everything`, `people`, `messages` or `room`.
+    pub kind: &'static str,
+    /// The entries, the newest first: the type of a change, or `deleted` with
+    /// the number of messages.
+    pub entries: Vec<String>,
+    /// The selected entry's place, from 0.
+    pub selected: usize,
+    /// Whether the account is reading.
+    pub reading: bool,
+    /// Whether there is more to read.
+    pub more: bool,
+    /// Whether the last read failed.
+    pub failed: bool,
 }
 
 /// One line of a page for several rooms, `ModelSnap::SeveralRooms`.

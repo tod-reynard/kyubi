@@ -254,6 +254,7 @@ mod message_edit;
 mod message_tasks;
 mod message_ticks;
 mod messages_at;
+mod moderation_history;
 mod motions;
 #[cfg(test)]
 mod mouse_alone_tests;
@@ -555,6 +556,7 @@ pub use media_viewer::actions as media_viewer_actions;
 pub use members::actions as members_actions;
 pub use message_edit::actions as message_edit_actions;
 pub use message_ticks::actions as message_ticks_actions;
+pub use moderation_history::actions as moderation_history_actions;
 pub(crate) use motions::Scene;
 pub use motions::actions as motion_actions;
 use navigator::OpenRoom;
@@ -4260,6 +4262,7 @@ impl Workspace {
                 }
                 PanelKind::Manage(..) if self.manage.asking(panel.raw()) => "Manage manage_asking",
                 PanelKind::Manage(..) if self.manage.busy(panel.raw()) => "Manage manage_saving",
+                PanelKind::Manage(..) if self.shows_history(panel) => "Manage manage_history",
                 PanelKind::Manage(..) => "Manage",
                 PanelKind::Search(..) if self.search_asks_depth(panel.raw()) => {
                     "Navigation MessageSearch depth_asking"
@@ -6934,6 +6937,7 @@ impl Render for Workspace {
             .map(|d| share_ahead::on_actions(d, cx))
             .map(|d| manage::on_actions(d, cx))
             .map(|d| upgrade::on_actions(d, cx))
+            .map(|d| moderation_history::on_actions(d, cx))
             .map(|d| several::on_actions(d, cx))
             .map(|d| members::on_acts(d, cx))
             .on_action(cx.listener(|this, _: &invites::actions::OpenSpace, w, cx| {

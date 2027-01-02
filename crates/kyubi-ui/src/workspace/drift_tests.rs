@@ -256,6 +256,16 @@ pub(super) const UNREACHED: &[(&str, &str, &[&str])] = &[
         &["manage::NextVersion", "manage::PrevVersion"],
     ),
     (
+        "manage::ChooseKind",
+        "what a click on a kind does",
+        &["manage::NextKind", "manage::PrevKind"],
+    ),
+    (
+        "manage::OpenNamed",
+        "what a click on a name does",
+        &["person::Open", "manage::GoToEntry"],
+    ),
+    (
         "manage::ToggleCreator",
         "what a click on one person's box does",
         &["manage::ToggleCreators"],

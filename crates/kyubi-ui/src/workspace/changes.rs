@@ -26,7 +26,7 @@ use kyubi_matrix::account::changes::{Change, DELETION, Difference, MEMBER, What}
 use kyubi_matrix::account::room_settings::LookupFor;
 use kyubi_matrix::account::rows::{RoomKey, RowContent, RowKey, TimelineRow};
 
-use super::change_lines::{Learnt, Lines, NameSpot};
+use super::change_lines::{Learnt, Lines, NameSpot, press_link};
 use super::change_words::{self, Said};
 use super::context_menu::HasMenu as _;
 use super::context_menu::actions::Subject;
@@ -557,6 +557,7 @@ impl Workspace {
             chosen: marked,
             workspace: &workspace,
             next: Cell::new(0),
+            press: press_link,
         };
         let mut lines: Vec<AnyElement> = Vec::new();
         if let Some(run) = &said.run {
@@ -752,6 +753,7 @@ impl Workspace {
             chosen,
             workspace: &cx.weak_entity(),
             next: Cell::new(0),
+            press: press_link,
         };
         let muted = self.tokens.text_muted;
         div()

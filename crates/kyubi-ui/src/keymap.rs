@@ -1880,11 +1880,14 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     // `escape` goes back to the lines, and saving works from everywhere.
     {
         use crate::workspace::manage_actions as manage;
+        use crate::workspace::moderation_history_actions as history;
+        use crate::workspace::person_actions as person;
         use crate::workspace::tasks_actions as tasks;
         use crate::workspace::upgrade_actions as upgrade;
         const LINES: &str = "Manage && !Input && !manage_asking && !manage_saving \
-                             && !link_asking";
-        const OPEN: &str = "Manage && !manage_asking && !manage_saving";
+                             && !link_asking && !manage_history";
+        const HISTORY: &str = "Manage && manage_history && !link_asking";
+        const OPEN: &str = "Manage && !manage_asking && !manage_saving && !manage_history";
         const ASKING: &str = "Manage && manage_asking && !Input";
         const SAVING: &str = "Manage && manage_saving && !Input";
         const UPGRADING: &str = "Manage && manage_upgrading && !Input";
@@ -1915,6 +1918,24 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare("r", manage::Refresh, LINES),
             bare("s", manage::ResendState, LINES),
             bare("v", upgrade::Upgrade, LINES),
+            bare("shift-h", history::ToggleHistory, LINES),
+            all("alt-h", history::ToggleHistory, LINES),
+            bare("shift-h", history::ToggleHistory, HISTORY),
+            all("alt-h", history::ToggleHistory, HISTORY),
+            all("escape", history::ToggleHistory, HISTORY),
+            bare("j", manage::SelectNext, HISTORY),
+            all("down", manage::SelectNext, HISTORY),
+            bare("k", manage::SelectPrev, HISTORY),
+            all("up", manage::SelectPrev, HISTORY),
+            bare("l", history::NextKind, HISTORY),
+            all("right", history::NextKind, HISTORY),
+            bare("h", history::PrevKind, HISTORY),
+            all("left", history::PrevKind, HISTORY),
+            all("enter", history::GoToEntry::default(), HISTORY),
+            bare("u", person::Open::default(), HISTORY),
+            bare("b", history::LoadOlder, HISTORY),
+            all("alt-b", history::LoadOlder, HISTORY),
+            bare("r", manage::Refresh, HISTORY),
             bare("l", upgrade::NextVersion, UPGRADING),
             all("right", upgrade::NextVersion, UPGRADING),
             bare("h", upgrade::PrevVersion, UPGRADING),

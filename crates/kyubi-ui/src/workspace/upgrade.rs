@@ -279,6 +279,8 @@ impl PanelState {
             Some("Refused: answer the question about the room's version first")
         } else if self.saving.is_some() {
             Some("Refused: the changes are being saved")
+        } else if self.history.is_some() {
+            Some("Refused: go back from the history to the settings first")
         } else {
             None
         }

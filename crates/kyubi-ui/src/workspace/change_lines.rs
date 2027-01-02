@@ -103,6 +103,19 @@ pub(super) struct NameSpot<'a> {
     pub(super) workspace: &'a WeakEntity<Workspace>,
     /// The place of the next name among the row's links.
     pub(super) next: Cell<usize>,
+    /// What a press on a name does, by the panel, the row and the name's
+    /// place.
+    pub(super) press: fn(u64, RowKey, usize) -> Box<dyn gpui::Action>,
+}
+
+/// What a press on a name in a row of a timeline does.
+pub(super) fn press_link(panel: u64, row: RowKey, link: usize) -> Box<dyn gpui::Action> {
+    Box::new(OpenLink {
+        panel: Some(panel),
+        row: Some(row.0),
+        link,
+        ask: false,
+    })
 }
 
 impl Workspace {
@@ -255,7 +268,20 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        let (panel, account) = (found.at.panel, found.at.account);
+        let at = (found.at.panel, Some(found.row));
+        self.open_named_from(at, found.at.account, named, window, cx);
+    }
+
+    /// [`Self::open_named`] for a line of panel `panel`, which is that of row
+    /// `row` where it is in a timeline.
+    pub(super) fn open_named_from(
+        &mut self,
+        (panel, row): (u64, Option<RowKey>),
+        account: usize,
+        named: &Named,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
         let href = named.href.to_string();
         let room = named.room.as_ref().map(|room| room.room);
         let standing = room.map_or(Standing::Outside, |room| self.standing(account, room));
@@ -267,8 +293,7 @@ impl Workspace {
                 self.preview_named(account, room, PreviewOf::Link(href), window, cx);
             }
             (Opens::Message | Opens::Info | Opens::Page | Opens::Preview, _) => {
-                let at = (panel, Some(found.row));
-                self.send_link_from(at, account, href, Agreed::No, window, cx);
+                self.send_link_from((panel, row), account, href, Agreed::No, window, cx);
             }
         }
     }
@@ -325,17 +350,12 @@ impl Workspace {
         let layout = text.layout().clone();
         let id = format!("{}-{}-{first}", spot.p, spot.key.0);
         let (p, key) = (spot.p, spot.key.0);
-        let open = move |link: usize| OpenLink {
-            panel: Some(p),
-            row: Some(key),
-            link,
-            ask: false,
-        };
+        let (press, row) = (spot.press, spot.key);
+        let open = move |link: usize| press(p, row, link);
         let base = format!("kyubi.panel.{}.{p}.row.{key}.link", spot.view);
         let pressed = places.iter().enumerate().map(|(at, range)| {
             let link = first + at;
-            let action: Box<dyn gpui::Action> = Box::new(open(link));
-            (format!("{base}.{link}"), range.clone(), action)
+            (format!("{base}.{link}"), range.clone(), open(link))
         });
         let targets = rich_targets(layout.clone(), drawn.text.clone(), pressed.collect());
         let tips = said.named().iter().zip(&places);
@@ -357,7 +377,7 @@ impl Workspace {
                 }
                 // The press is the name's, and not the line's too.
                 cx.stop_propagation();
-                window.dispatch_action(Box::new(open(first + at)), cx);
+                window.dispatch_action(open(first + at), cx);
             },
         );
         // The same text twice where the pointer changes its colours: GPUI

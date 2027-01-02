@@ -302,9 +302,31 @@ fn counted(n: usize, one: &str, many: &str) -> String {
 /// The line of `change`, which `row` holds, with what `rooms` calls the rooms
 /// it names.
 pub(super) fn line(row: &TimelineRow, change: &Change, rooms: Rooms<'_>) -> Said {
+    line_by(sender(row).as_ref(), change, rooms)
+}
+
+/// That `by` deleted `messages` messages of `of`, where that is known.
+pub(super) fn deletions(
+    by: &Person,
+    of: Option<&Person>,
+    messages: usize,
+    reason: Option<&str>,
+) -> Said {
     let mut said = Said::default();
-    let by = sender(row);
-    let by = by.as_ref();
+    said.name(by)
+        .say(" deleted ")
+        .say(&counted(messages, "message", "messages"));
+    match of {
+        Some(of) => said.say(" of ").name(of),
+        None => said.say(" (author not known)"),
+    };
+    said.reason(reason);
+    said
+}
+
+/// The line of `change`, which `by` made, as [`line`] has it.
+pub(super) fn line_by(by: Option<&Person>, change: &Change, rooms: Rooms<'_>) -> Said {
+    let mut said = Said::default();
     let actor = |said: &mut Said| match by {
         Some(by) => {
             said.name(by).say(" ");

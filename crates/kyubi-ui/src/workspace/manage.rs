@@ -61,6 +61,7 @@ use kyubi_matrix::account::rows::{RoomKey, may_hold_spoiler};
 use super::acting::{ROLES, counted};
 use super::create_join::ENCRYPTED_STATE;
 use super::manage_picture::{PictureChange, value as picture_value};
+use super::moderation_history::HistoryPage;
 use super::people::listed;
 use super::room_commands::SPOILER_TOO_LONG;
 use super::several::Side;
@@ -215,7 +216,9 @@ pub(super) fn on_actions<E: InteractiveElement>(root: E, cx: &mut Context<'_, Wo
         this.step_section(false, cx);
     }))
     .on_action(cx.listener(|this, a: &actions::Select, _, cx| {
-        this.select_line(a.line, cx);
+        if !this.select_deed(a.line, cx) {
+            this.select_line(a.line, cx);
+        }
     }))
     .on_action(cx.listener(|this, a: &actions::Choose, w, cx| {
         this.select_line(a.line, cx);
@@ -275,6 +278,9 @@ pub(super) fn on_actions<E: InteractiveElement>(root: E, cx: &mut Context<'_, Wo
         },
     ))
     .on_action(cx.listener(|this, _: &actions::Refresh, _, cx| {
+        if this.refresh_history(cx) {
+            return;
+        }
         if let Some((_, account, room)) = this.managed() {
             this.follow_manage(account, room);
             cx.notify();
@@ -796,6 +802,9 @@ pub(super) struct PanelState {
     pub(super) saving: Option<Saving>,
     /// The upgrade that is asked about or under way (`upgrade.rs`).
     pub(super) upgrading: Option<Upgrading>,
+    /// What moderators did, while that is shown in place of the lines
+    /// (`moderation_history.rs`).
+    pub(super) history: Option<HistoryPage>,
     /// Why the last save did not do everything.
     pub(super) problems: Vec<String>,
     /// The panel's number, for what listens to the fields: another panel
@@ -876,6 +885,9 @@ impl PanelState {
         if let Some(upgrading) = &self.upgrading {
             upgrading.drop_check();
         }
+        if let Some(history) = &self.history {
+            history.stop();
+        }
     }
 
     /// Every change of `saving` has its answer: notes those of this room
@@ -945,6 +957,7 @@ impl ManageUi {
             state.saving.take_if(|s| s.stage != Stage::Saving);
             // An upgrade under way goes on as its task.
             state.upgrading = None;
+            state.history = None;
             self.aside.insert(state.at, state);
         }
     }
@@ -1498,6 +1511,7 @@ impl Workspace {
             return;
         };
         if let Some(state) = self.manage.panels.get_mut(&panel) {
+            state.close_history();
             state.writes_topic = true;
             if !state.lines.is_empty() {
                 self.write_topic_now(window, cx);
@@ -1599,6 +1613,9 @@ impl Workspace {
     }
 
     fn step_line(&mut self, step: Step, cx: &mut Context<'_, Self>) {
+        if self.step_deed(step, cx) {
+            return;
+        }
         let Some((panel, ..)) = self.managed() else {
             return;
         };
@@ -2670,6 +2687,10 @@ impl Workspace {
         else {
             return Offers::default();
         };
+        // The lines are not shown.
+        if state.history.is_some() {
+            return Offers::default();
+        }
         let line = state
             .lines
             .get(state.selected)
@@ -2756,6 +2777,9 @@ impl Workspace {
                 .filter(|s| s.stage == Stage::Asked)
                 .map_or_default(|s| s.questions().map(|(_, q)| q.name()).collect()),
             problems: state.map_or(0, |s| s.problems.len()),
+            history: state
+                .and_then(|s| s.history.as_ref())
+                .map(HistoryPage::snap),
         })
     }
 
@@ -3318,6 +3342,7 @@ fn new_panel(
         cleaning: None,
         saved: Vec::new(),
         saving: None,
+        history: None,
         upgrading: None,
         problems: Vec::new(),
         panel: shown_in,

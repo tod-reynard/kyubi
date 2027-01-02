@@ -7,6 +7,7 @@
 //! only once the user agreed to what was asked.
 
 mod addresses;
+mod history;
 mod upgrade;
 
 use std::collections::BTreeMap;
@@ -18,6 +19,7 @@ use kyubi_core::attachment::Unstrippable;
 use kyubi_core::layout::OpenKind;
 use kyubi_core::membership::JoinRule;
 use kyubi_core::moderation::{self, Act, ActQuestion, History, Own, Refusal, RoomNow, Warning};
+use kyubi_core::moderation_log;
 use kyubi_core::room_tree::SpaceChildren;
 use kyubi_core::room_upgrade;
 use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command};
@@ -29,6 +31,7 @@ use kyubi_matrix::account::members::{
 use kyubi_matrix::account::moderation::{
     Answer, Batch, Failure, ModerationCommand, ModerationEvent, Pair, Stop,
 };
+use kyubi_matrix::account::moderation_log::Done;
 use kyubi_matrix::account::read_only::HeldBack;
 use kyubi_matrix::account::resend_state::Resent;
 use kyubi_matrix::account::room_addresses::{AddressRefusal, Addresses};
@@ -89,7 +92,16 @@ pub(super) struct Heard {
     changed: bool,
     /// The links opened, and whether the user was asked first.
     opened: Vec<(String, bool)>,
+    /// What each step of reading what moderators did finds, in order.
+    steps: Vec<Found>,
+    /// What was shown and how many entries there were when a step was asked
+    /// for.
+    read: Vec<(moderation_log::Choice, usize)>,
 }
+
+/// What one step of reading what moderators did finds: the events, and
+/// whether there is more.
+type Found = Result<(Vec<Done>, bool), Failure>;
 
 /// What an answer that was held back would go through.
 type Channel = Box<dyn std::any::Any + Send>;
@@ -122,6 +134,11 @@ impl AccountHandle for Moderating {
                 heard.opened.push((href, confirmed));
                 return Ok(());
             }
+            Command::Links(LinkCommand::Person { href, done }) => {
+                heard.opened.push((href, false));
+                let _sent = done.send(Ok(UserKey(3)));
+                return Ok(());
+            }
             _ => return Ok(()),
         };
         if heard.hold {
@@ -133,6 +150,10 @@ impl AccountHandle for Moderating {
                 }
                 ModerationCommand::Edit { stop, answers, .. } => {
                     heard.held.push((stop, Box::new(answers)));
+                    return Ok(());
+                }
+                ModerationCommand::ReadHistory { stop, done, .. } => {
+                    heard.held.push((stop, Box::new(done)));
                     return Ok(());
                 }
                 ModerationCommand::LookUpgrade { stop, done, .. } => {
@@ -205,6 +226,20 @@ impl AccountHandle for Moderating {
             }
             ModerationCommand::CleanPicture { bytes, done } => {
                 let _sent = done.send(a_cleaned_picture(self.acct, bytes));
+            }
+            ModerationCommand::ReadHistory { mut log, done, .. } => {
+                heard.read.push((log.choice(), log.entries().len()));
+                let found = if heard.steps.is_empty() {
+                    Ok((Vec::new(), false))
+                } else {
+                    heard.steps.remove(0)
+                };
+                let _sent = done.send(found.map(|(found, more)| {
+                    let oldest = found.last().map(|done| done.time);
+                    log.add(found);
+                    log.reached(oldest.or(log.oldest()), more);
+                    log
+                }));
             }
             ModerationCommand::LookUpgrade { done, .. } => {
                 heard.looked += 1;

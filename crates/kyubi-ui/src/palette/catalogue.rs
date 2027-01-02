@@ -2024,6 +2024,24 @@ pub(crate) const ROWS: &[Row] = &[
     ),
     one(
         ROOM,
+        IN_MANAGE,
+        "manage::ToggleHistory",
+        "Show what moderators did, or go back to the settings",
+    ),
+    one(
+        ROOM,
+        IN_MANAGE,
+        "manage::LoadOlder",
+        "Read further back what moderators did",
+    ),
+    one(
+        ROOM,
+        IN_MANAGE,
+        "manage::GoToEntry",
+        "Show the selected entry of the history in the timeline",
+    ),
+    one(
+        ROOM,
         ANYWHERE,
         "timeline::GoToNewRoom",
         "Go to the room that replaced this one",

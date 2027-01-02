@@ -570,6 +570,10 @@ impl Workspace {
         needs(manage.picture, &["manage::SetPicture"]);
         needs(manage.resend, &["manage::ResendState"]);
         needs(manage.upgrade, &["manage::Upgrade"]);
+        let history = self.history_offers();
+        needs(history.toggle, &["manage::ToggleHistory"]);
+        needs(history.older, &["manage::LoadOlder"]);
+        needs(history.entry, &["manage::GoToEntry"]);
         let (newer, older) = self.leads_on();
         needs(newer, &["timeline::GoToNewRoom"]);
         needs(older, &["timeline::GoToOldRoom"]);

@@ -104,6 +104,17 @@ impl Workspace {
         let p = panel.raw();
         let base = format!("kyubi.panel.{MANAGE_VIEW}.{p}");
         let column = div().flex().flex_col().flex_grow(1.).min_h_0();
+        if let Some(history) = self.manage.history(p) {
+            return column
+                .child(self.render_manage_head(p, &base, account, room))
+                .children(self.render_history(p, history, (account, room), cx))
+                // Of the way to an entry.
+                .children(
+                    self.render_link_ask(p, false)
+                        .map(|ask| div().flex_none().px(scaled(14.)).child(ask)),
+                )
+                .into_any_element();
+        }
         let (Some(state), Some(admin)) = (self.manage.panel(p), self.admin_of(account, room))
         else {
             let text = match self.admin_failed(account, room) {
@@ -300,6 +311,14 @@ impl Workspace {
                     ),
             )
             .children(self.requests_button(p, format!("{base}.requests"), account, room))
+            .child(self.icon_button(
+                format!("{base}.show_history"),
+                Icon::Late,
+                "What moderators did",
+                self.manage.history(p).is_some(),
+                Some(p),
+                Box::new(super::moderation_history::actions::ToggleHistory),
+            ))
             .child(self.icon_button(
                 format!("{base}.members"),
                 Icon::Members,

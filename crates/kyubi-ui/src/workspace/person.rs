@@ -523,6 +523,9 @@ impl Workspace {
                 .map(|m| m.user)
                 .ok_or("Refused: select a member first")?;
             Ok((account, PersonIn { room, user }))
+        } else if self.shows_history(id) {
+            self.person_in_history(id.raw())
+                .ok_or("Refused: select an entry first")
         } else if self.panel_kind(id) == PanelKind::View(ViewKind::Notifications) {
             let ((account, room), user) = self
                 .asker_in_inbox()

@@ -389,6 +389,8 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("manage::Cancel", &[]),
     ("manage::NextVersion", &[]),
     ("manage::PrevVersion", &[]),
+    ("manage::NextKind", &[]),
+    ("manage::PrevKind", &[]),
     ("manage::ToggleCreators", &[]),
     ("manage::ToggleInvite", &[]),
     ("manage::ToggleSpaces", &[]),
