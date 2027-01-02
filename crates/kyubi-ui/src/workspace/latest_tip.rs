@@ -67,7 +67,7 @@ const fn tips(setting: RoomTips) -> LatestTips {
 impl Workspace {
     /// The latest message of a room or a space of account `account`. What
     /// happened in a space is none: only what somebody wrote there (D454).
-    fn message_of(&self, account: usize, room: RoomKey, space: bool) -> Option<&Latest> {
+    fn latest_message_of(&self, account: usize, room: RoomKey, space: bool) -> Option<&Latest> {
         let model = self.accounts.get(account)?;
         let mut entries = model.tab_rooms.iter().chain(model.rooms.iter());
         let latest = entries.find(|e| e.room == room)?.latest.as_ref()?;
@@ -87,7 +87,7 @@ impl Workspace {
         if !tip_shows(tips(setting), row_shows) {
             return None;
         }
-        self.message_of(account, room, space)?;
+        self.latest_message_of(account, room, space)?;
         let me = me.clone();
         Some(move |window: &mut Window, cx: &mut App| {
             let me = me.clone();
@@ -95,7 +95,7 @@ impl Workspace {
             let tooltip = Tooltip::element(move |_, cx| {
                 let drawn = me.upgrade().and_then(|workspace| {
                     let workspace = workspace.read(cx);
-                    let latest = workspace.message_of(account, room, space)?;
+                    let latest = workspace.latest_message_of(account, room, space)?;
                     let line = LatestLine::whole(latest, LONGEST);
                     let text = |text: Div| text.line_clamp(LINES).text_ellipsis();
                     Some(workspace.draw_latest((account, room), latest, line, text))
@@ -167,7 +167,7 @@ impl Workspace {
     fn selected_latest(&self) -> Option<(RoomKey, Option<&Latest>)> {
         let rows = self.nav_rows();
         let row = rows.get(self.nav.selection)?;
-        let latest = self.message_of(self.nav.account, row.room, row.space);
+        let latest = self.latest_message_of(self.nav.account, row.room, row.space);
         Some((row.room, latest))
     }
 
