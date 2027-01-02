@@ -2829,8 +2829,11 @@ question itself:
 4. Where every key stays, it remembers that until a key is saved, the
    state of the backup is reset or the settings change (BK-6). The SDK
    asks after every sync, and reading thousands of keys that stay each
-   time would cost too much. A room whose settings could not be read is
-   asked about again after every sync.
+   time would cost too much. A new key has them read once more: with the
+   encrypted SQLite store, 9 ms for 1,000 keys that stay, 86 ms for
+   10,000 and 254 ms for 30,000 (a release build on a cloud machine,
+   2027-01-02). A room whose settings could not be read is asked about
+   again after every sync.
 
 What follows from that:
 

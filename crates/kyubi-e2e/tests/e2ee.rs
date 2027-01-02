@@ -244,7 +244,13 @@ impl Account {
             .await
             .expect("kyubi logs in to the harness through its own constructors");
         // As the account manager does it: sharing and the key backup need the
-        // store that the client holds.
+        // store that the client holds. The first client makes the account's
+        // key backup, and one cut off there would leave a backup that the
+        // second knows nothing of.
+        client
+            .encryption()
+            .wait_for_e2ee_initialization_tasks()
+            .await;
         drop(client);
         let (client, beside) = restore(&spec, session).await.expect("the session restores");
         let mut history = None;
@@ -1956,9 +1962,11 @@ async fn a_room_left_out_of_the_backup_is_read_from_a_file_alone() {
         format!("goes up {}", fixture.run_id),
     );
     let (_a, stays_id, stays_room) =
-        room_with_history(&fixture, &mut first, &user, "keep-stays", &[&stays]).await;
-    let _goes = room_with_history(&fixture, &mut first, &user, "keep-goes", &[&goes]).await;
+        room_with_history(&fixture, &mut first, &user, "keep-stays", &[]).await;
+    // Before its first key, which would go to the backup at once.
     kept.set(&[&stays_id]);
+    first.send(stays_room, &stays).await;
+    let _goes = room_with_history(&fixture, &mut first, &user, "keep-goes", &[&goes]).await;
     let key: Result<RecoveryKey, CryptoError> =
         first.ask(|done| Command::EnableRecovery { done }).await;
     let key = key.expect("recovery is set up");
