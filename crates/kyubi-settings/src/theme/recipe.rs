@@ -142,7 +142,7 @@ pub enum RecipeError {
     /// `mix(…)` without its three parts.
     #[error("mix wants two colours and how much of the first: mix(#000000, #ffffff, 6%)")]
     Mix,
-    /// More than [`MOST_DEEP`].
+    /// More than `MOST_DEEP`.
     #[error("there are more than {MOST_DEEP} forms in one another")]
     Deep,
 }

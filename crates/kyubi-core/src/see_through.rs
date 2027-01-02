@@ -1067,7 +1067,7 @@ pub fn window_effect(
 /// system's setting, and what the system can draw.
 ///
 /// - TW-17: it is as asked exactly where what is drawn is what was asked for
-///   ([`spec_is_asked`]). A reason that forbids every effect is named only
+///   (`spec_is_asked`). A reason that forbids every effect is named only
 ///   where it holds, and that the system can't draw one only where nothing
 ///   forbids it.
 pub fn why_drawn(
