@@ -12154,7 +12154,22 @@ Backfilled on 2026-12-19 (issue 2).
   give the receipt that the homeserver would send.
 - **Model**: Claude Opus 5.6.
 
-### 2027-01-02, four tests held what the inbox was before, slip
+### 2027-01-02, clippy refuses a list taken by value, slip
+
+- **Check**: `just clippy`, in a cloud thread's own run before the
+  landing.
+- **Change under test**: the entry that goes on to another account
+  (IB-46).
+- **What failed**: `needless_pass_by_value` on `handed_on`, which took
+  the list whole and only read it.
+- **Cause**: written like its neighbours, which change the list they are
+  given.
+- **Bug**: none.
+- **Follow-up**: this entry's commit borrows the list; the module was
+  verified again.
+- **Model**: Claude Opus 5.6.
+
+### 2027-01-02, five tests held what the inbox was before, slip
 
 - **Check**: view and integration tests of `kyubi-ui` and
   `kyubi-matrix`, in the thread's own runs.
@@ -12165,7 +12180,10 @@ Backfilled on 2026-12-19 (issue 2).
   of before; `what_can_be_gone_to_is_offered_by_name` looked for the
   first tab's old title; `a_look_ends_once_the_user_reads_the_room`
   expected no failed request, and there was one.
-- **Cause**: the first three were not changed with the behaviour. The
+  `a_mention_is_listed_under_the_account_it_mentions` expected a message
+  that one account has read to be gone, though the other has not read it
+  (B1604).
+- **Cause**: all but the fourth were not changed with the behaviour. The
   fourth was right: a look that had nothing left to ask for was told as
   failed to whoever waited for it.
 - **Bug**: none; none of it reached `master`.

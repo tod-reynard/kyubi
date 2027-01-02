@@ -644,7 +644,8 @@ fn a_room_stops_waiting_for_a_message_that_cannot_be_gone_to(cx: &mut TestAppCon
 
 /// Two accounts are in one room. A message is listed under the one that
 /// heard of it first, unless it mentions the other: then under that one, as
-/// a mention, though the first has read it.
+/// a mention, though the first has read it. What the first has read and the
+/// other has not is under the other too (IB-46).
 #[gpui::test]
 fn a_mention_is_listed_under_the_account_it_mentions(cx: &mut TestAppContext) {
     let (handles, _) = accounts(2);
@@ -664,7 +665,10 @@ fn a_mention_is_listed_under_the_account_it_mentions(cx: &mut TestAppContext) {
     let mut mention = message(1, 11, "for one");
     mention.push_highlight = true;
     arrive(&workspace, cx, 0, mention);
-    assert_eq!(rows(&workspace, cx), ["1 room general", "  for one"]);
+    assert_eq!(
+        rows(&workspace, cx),
+        ["1 room general", "  for one", "  for all"]
+    );
     let all = inbox(&workspace, cx).rows;
     assert!(all.get(1).is_some_and(|row| row.mention));
 }

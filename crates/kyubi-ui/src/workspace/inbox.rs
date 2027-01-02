@@ -1279,8 +1279,7 @@ impl Workspace {
             .copied()
             .collect();
         if !heard.is_empty() {
-            let notes = std::mem::take(&mut self.inbox.notes);
-            self.inbox.notes = handed_on(rooms, notes, &heard);
+            self.inbox.notes = handed_on(rooms, &self.inbox.notes, &heard);
         }
     }
 

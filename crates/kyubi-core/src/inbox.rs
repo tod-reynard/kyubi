@@ -1093,7 +1093,7 @@ pub enum Tab {
     /// It lists no groups: its rows are the shell's lists of who asks.
     Requests,
     /// What others did to the user (D1247): the removals, the bans and the
-    /// deletions of the user's messages, which [`parts::of_removals`] picks, and
+    /// deletions of the user's messages, which [`parts::notes_on`] picks, and
     /// the bans from rooms that they were never in.
     Removals,
 }

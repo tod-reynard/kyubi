@@ -256,7 +256,7 @@ fn first_waits(rooms: &[InboxRoom], heard: &[Note], event: u64, mention: bool) -
 ///   place and its time.
 /// - IB-13: the function has no precondition and never panics, and the
 ///   contract allows one answer.
-pub fn handed_on(rooms: &[InboxRoom], notes: Vec<Note>, heard: &[Note]) -> (list: Vec<Note>)
+pub fn handed_on(rooms: &[InboxRoom], notes: &[Note], heard: &[Note]) -> (list: Vec<Note>)
     ensures
         list@.len() == notes@.len(),
         forall|i: int|
@@ -308,7 +308,7 @@ pub fn handed_on(rooms: &[InboxRoom], notes: Vec<Note>, heard: &[Note]) -> (list
     {
         let note = notes[at];
         let mut now = note;
-        if !note.stands && !note.out && note_read(rooms, notes.as_slice(), at) {
+        if !note.stands && !note.out && note_read(rooms, notes, at) {
             let called = first_waits(rooms, heard, note.event, true);
             let to = if called.is_some() {
                 called
