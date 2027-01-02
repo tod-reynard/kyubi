@@ -6461,9 +6461,9 @@ document in brackets at the end of an entry is the one that raised it.
 - **Q1610. Whether Kyubi builds post-quantum sessions of its own before
   Matrix has PQXDH.** (a) In steps: a formal model and the key backup
   first, then the account's own devices, and a look at upstream before
-  anybody else is involved. (b) The model and the backup alone, and
-  PQXDH when it is out. (c) Nothing until then. Recommended: (a), since
-  its first two steps are (b). Nothing is built until this is answered.
+  anybody else is involved. (b) The key backup alone, and PQXDH when it
+  is out. (c) Nothing until then. Recommended: (a), which can stop after
+  the backup and then is (b). Nothing is built until this is answered.
   Raised 2027-01-02.
   [plans/post-quantum-sessions.md](plans/post-quantum-sessions.md#steps-each-with-a-place-to-stop)
 
