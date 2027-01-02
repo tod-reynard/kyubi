@@ -1267,7 +1267,6 @@ impl Workspace {
     }
 
     /// Members panel `panel`'s filter field, once made.
-    #[cfg(test)]
     pub(super) fn member_filter(&self, panel: u64) -> Option<Entity<InputState>> {
         self.members.filters.get(&panel).map(|f| f.input.clone())
     }
@@ -1794,7 +1793,7 @@ impl Workspace {
                     Ok(Ok(_)) if !this.still_asking(asked) => {}
                     Ok(Ok(room)) => {
                         this.status = None;
-                        this.show_room(account, room, window, cx);
+                        this.show_room_later(account, room, window, cx);
                     }
                     // The question is of the panel's account.
                     Ok(Err(ChatError::NoChat(_))) if !this.still_shows(asked.at, cx) => {}
@@ -1926,7 +1925,7 @@ impl Workspace {
                     }
                     Ok(Ok(room)) => {
                         this.status = None;
-                        this.show_room(account, room, window, cx);
+                        this.show_room_later(account, room, window, cx);
                     }
                     // The member became an account of the user's own since
                     // the question was shown.

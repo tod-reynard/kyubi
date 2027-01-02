@@ -51,6 +51,10 @@ mod device_block;
 mod device_name;
 #[path = "../device_rename.rs"]
 mod device_rename;
+#[path = "../device_trust_props.rs"]
+mod device_trust_props;
+#[path = "../direct_faces.rs"]
+mod direct_faces;
 #[path = "../downloads.rs"]
 mod downloads;
 #[path = "../drawing_rules.rs"]
@@ -89,6 +93,8 @@ mod kept_read_rules;
 mod key_lookup;
 #[path = "../latest_names.rs"]
 mod latest_names;
+#[path = "../limits_rules.rs"]
+mod limits_rules;
 #[path = "../links.rs"]
 mod links;
 #[path = "../log_events.rs"]
@@ -151,6 +157,8 @@ mod pausing;
 mod permalink;
 #[path = "../person.rs"]
 mod person;
+#[path = "../person_block_props.rs"]
+mod person_block_props;
 #[path = "../person_props.rs"]
 mod person_props;
 #[path = "../person_props_library.rs"]
@@ -185,6 +193,8 @@ mod quotes;
 mod rail;
 #[path = "../read_only.rs"]
 mod read_only;
+#[path = "../read_only_acts.rs"]
+mod read_only_acts;
 #[path = "../readers.rs"]
 mod readers;
 #[path = "../receipt_goes_rules.rs"]
@@ -211,6 +221,8 @@ mod room_list_whole;
 mod room_settings;
 #[path = "../saved_find.rs"]
 mod saved_find;
+#[path = "../sealed_changes.rs"]
+mod sealed_changes;
 #[path = "../search.rs"]
 mod search;
 #[path = "../send.rs"]

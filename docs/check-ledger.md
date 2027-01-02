@@ -7622,6 +7622,39 @@ Backfilled on 2026-12-19 (issue 2).
   commit.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-25, `opening_and_closing_ask_nothing_until_told_to_fetch` counts a page too many, real bug
+
+- **Check**: `kyubi-matrix`'s tests, all at once in a cloud container.
+- **Change under test**: rooms open without asking (B472), merged with
+  the features landed since.
+- **What failed**: after a second `FetchTimelines`, which is to ask for
+  nothing, the homeserver had one more request for older messages. Alone
+  the test passed eight times of eight; with 16 at once it failed 34
+  times of 48.
+- **Cause**: not the command: the timeline had filled itself again.
+- **Bug**: B687, older than the change.
+- **Follow-up**: the test counts the lists given again, and allows one
+  request for each. It passed 64 times with 16 at once.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2027-01-02, `a_sound_plays_in_its_message`, wrong check
+
+- **Check**: view test of `kyubi-ui`, in a cloud thread's own container
+  while two other builds ran: once in the run of all, and in each of
+  three runs looked at beside clippy and another suite. Alone it passed
+  six times in six.
+- **Change under test**: rooms that wait for their account's turn
+  (D333), which the test doesn't reach.
+- **What failed**: the sound that a video paused was "waiting", where
+  "paused" was expected.
+- **Cause**: a player that stands for 300 ms says that it loads, and the
+  player's page read the system's clock for it. The test's sound stands
+  after a jump, and on a busy machine the steps that follow take longer.
+- **Bug**: none.
+- **Follow-up**: the page reads the executor's clock, which a test moves
+  by hand.
+- **Model**: not known for the test.
+
 ### 2026-12-25, `merged` of the room order runs out of its rlimit, wrong check
 
 - **Check**: Verus, the gate of `kyubi-core` with `--no-cheating`, in a
@@ -11705,6 +11738,21 @@ Backfilled on 2026-12-19 (issue 2).
   took 10 minutes when started again, so nothing is known to be wrong.
 - **Model**: Claude Opus 5.6 in T3 Code.
 
+### 2027-01-02, a test of the wheel presses a section that lies below the window's edge, slip
+
+- **Check**: `a_notch_scrolls_the_settings_as_far_as_a_room`, in
+  `cargo nextest run -p kyubi-ui` on a merge of two features.
+- **Change under test**: D1192's headings in the list of sections,
+  merged with the test of D1310, which pressed "Mouse" there.
+- **What failed**: no entry of that name was drawn: the section's name
+  is `controls.mouse` now, and with the headings above it the entry lies
+  below the edge of a test's window.
+- **Cause**: each side was right by itself. The first repair changed the
+  name alone.
+- **Bug**: none.
+- **Follow-up**: the test presses a section near the top.
+- **Model**: Claude Opus 5.6.
+
 ### 2027-01-01, a desktop test holds the old label of a room, slip
 
 - **Check**: `gui-linux` of `ci-e2e.yml` and `gui-windows` of
@@ -11731,9 +11779,170 @@ Backfilled on 2026-12-19 (issue 2).
   after 161 seconds, as the last of 59 tests.
 - **Cause**: not found. It passed on the next master, run 53161821215.
 - **Bug**: none known.
-- **Follow-up**: none yet. If it comes back, look at what the second
-  room waits for.
+- **Follow-up**: it came back once; see the entry of 2027-01-02.
 - **Model**: Claude Opus 5.6 in T3 Code.
+
+### 2027-01-01, a test goes by the order in which people were numbered, wrong check
+
+- **Check**: the map's tests of `kyubi-matrix` in a cloud container.
+- **Change under test**: members that are kept while the map is open
+  (D1282).
+- **What failed**: `what_is_known_of_members_follows_every_sync`, which
+  is new, passed once and failed the next time. It listed names in the
+  order of the people's numbers.
+- **Cause**: the store names a room's members in no set order, and the
+  numbers are given as they come.
+- **Bug**: none.
+- **Follow-up**: the test sorts the names, and passed 30 times in a row.
+- **Model**: Claude Opus 5.6 in a Claude project.
+
+### 2027-01-01, `a_faded_element_asks_the_theme` on the map's drawing, slip
+
+- **Check**: the unit test of that name in `kyubi-ui`, in a cloud
+  container, as part of the crate's whole suite.
+- **Change under test**: the network map's drawing in passes (D1280,
+  D1281).
+- **What failed**: "`workspace/network_map/draw.rs` fades an element in
+  every theme".
+- **Cause**: the test reads the source for `t.fade(`, and the drawing,
+  now a struct's methods, says `self.t.fade(`. What it draws was right.
+- **Bug**: none.
+- **Follow-up**: the drawing names the theme `t` where it fades. The
+  map's own tests, which ran after each step, don't read the source.
+- **Model**: Claude Opus 5.6 in a Claude project.
+
+### 2027-01-02, clippy on the map's layers, slip
+
+- **Check**: `cargo clippy --workspace --all-targets --all-features` in
+  a cloud container.
+- **Change under test**: a layer of its own for the rims (B1646).
+- **What failed**: `semicolon_if_nothing_returned`, once.
+- **Cause**: a closure that now has braces kept a last call without a
+  semicolon.
+- **Bug**: none.
+- **Follow-up**: this entry's commit.
+- **Model**: Claude Opus 5.6 in a Claude project.
+
+### 2027-01-01, "Show in network map" in the menus and the palette, slip
+
+- **Check**: the view tests of `kyubi-ui`, run whole before the landing
+  (`context_menu_tests`, and eight parts of
+  `palette_tests::every_entry_does_something`).
+- **Change under test**: the ways from a room, a space and a person to
+  their node of the network map (D1293).
+- **What failed**: three tests list what a menu holds. The palette
+  offered the two new entries where they could only refuse: in a dock,
+  on a message without a sender, and before the account is connected.
+- **Cause**: the tests run while working were chosen by the names
+  "network_map", "keymap" and "palette" without the slow ones.
+- **Bug**: none, it never landed.
+- **Follow-up**: the entries are offered where they find something
+  (`map_offers`), by the rule the actions themselves go by.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-01, `the_bars_field_covers_nothing_in_a_narrow_window`, bug
+
+- **Check**: `kyubi-ui`'s `workspace::zoom_tests`, a view test, in a
+  cloud thread's container.
+- **Change under test**: the window bar has every dock's button in every
+  profile (D1211).
+- **What failed**: at 800 pixels the field ends where the privacy button
+  has begun.
+- **Cause**: what stays free beside the field was a fixed 240 pixels,
+  less than the right end takes with all five buttons and the window's
+  own. Before the change that needed a panel in every dock, which the
+  test did not have.
+- **Bug**: B1573.
+- **Follow-up**: this entry's commit.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, `a_theme_with_gaps_is_arranged_too`, wrong check
+
+- **Check**: `kyubi-ui`'s `workspace::walk_tests`, in a cloud thread's
+  container.
+- **Change under test**: the themes stand in a list that opens from one
+  line, merged with a test that landed the same night.
+- **What failed**: the theme had no gaps.
+- **Cause**: the test pressed the place where the theme's button was,
+  which is the list's head now.
+- **Bug**: none.
+- **Follow-up**: the test chooses the theme by its action.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, clippy on the theme file's tests, slip
+
+- **Check**: `cargo clippy` of the workspace with warnings denied, in a
+  cloud thread's container.
+- **Change under test**: a theme's former names are read, and what is
+  saved passes the schema (B1570).
+- **What failed**: `ok_expect` and `zero_repeat_side_effects` in
+  `kyubi-settings`' tests.
+- **Cause**: clippy had run without `CARGO_BUILD_WARNINGS=deny` before,
+  where warnings end with success.
+- **Bug**: none.
+- **Follow-up**: both are written otherwise.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-01, clippy on a new test of the Tor helper
+
+- **Check**: `cargo clippy` in `tor/`, warnings denied, on a cloud
+  thread's machine.
+- **Change under test**: the helper tells which circuits an account's
+  connections use (D1351).
+- **What failed**: `clippy::assert_is_empty` on a test's
+  `assert!(circuits.is_empty())`.
+- **Cause**: the lint was not known to the author.
+- **Bug**: none.
+- **Follow-up**: the test compares with an empty list.
+- **Model**: Claude Opus 5.6.
+
+### 2027-01-01, the first runs of an account's Tor circuit in the window
+
+- **Check**: `kyubi-ui`'s new view tests, `kyubi-settings`'
+  `the_generated_schemas_are_pinned` and clippy, on a cloud thread's
+  machine.
+- **Change under test**: the Tor circuit on an account's page and
+  `privacy.tor_circuit` (D1350).
+- **What failed**: the view test of the setting, first because its
+  account was not in the settings, then because a value that cannot be
+  read, `7`, showed the relays' countries. The schema test, with
+  `-p kyubi-settings` alone, on the order of every key. And clippy's
+  `map_unwrap_or`.
+- **Cause**: the setting was declared without `safe = "variants"`, so
+  deriving `SafeOrder` alone had no effect and no safest value stood in.
+  Keys keep their order only where `kyubi-ui` is built too.
+- **Bug**: none landed.
+- **Follow-up**: the setting has its order, and the view test holds the
+  value that cannot be read. The snapshots are made with both crates
+  named.
+- **Model**: Claude Opus 5.6.
+
+### 2027-01-01, `the_settings_editor_follows_the_zoom` holds that a zoom key writes to the profile, wrong check
+
+- **Check**: a view test of `kyubi-ui`, on a cloud thread's machine.
+- **Change under test**: the zoom keys change the zoom where it is set
+  (D1311).
+- **What failed**: no reset button was drawn on the zoom's row.
+- **Cause**: the editor opens on the profile's values, and the test
+  relied on the keys having written one there. They now write the
+  application's.
+- **Bug**: none.
+- **Follow-up**: this entry's commit gives the profile a zoom of its
+  own.
+- **Model**: Claude Opus 5.6 in a Claude cloud thread.
+
+### 2027-01-01, `a_notch_goes_as_far_as_in_a_browser` with the wheel's way taken from the window's text size, wrong change
+
+- **Check**: a view test of `kyubi-ui`, on a cloud thread's machine.
+- **Change under test**: the wheel scrolls further with everything that
+  makes the text larger and not with the zoom alone (D1310).
+- **What failed**: 100 pixels at a zoom of 150 %, not 150.
+- **Cause**: the change read `Window::rem_size`, which gpui-component's
+  `Root` sets in the app. A view test draws without a `Root`.
+- **Bug**: none; the change had not been committed.
+- **Follow-up**: this entry's commit reads the theme's text size, which
+  `Root` takes too.
+- **Model**: Claude Opus 5.6 in a Claude cloud thread.
 
 ### 2027-01-01, the test of the HTTP/2 pings did not compile, slip
 
@@ -11763,6 +11972,65 @@ Backfilled on 2026-12-19 (issue 2).
   `every_lint_exception_is_a_sanctioned_site` failed.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
+### 2026-12-31, the nightly macOS run got no machine, environment
+
+- **Check**: `ci-macos.yml`, nightly, run 52897759137.
+- **Change under test**: `master` of that night.
+- **What failed**: both jobs ended without a step: GitHub had no macOS
+  runner for them.
+- **Cause**: GitHub's capacity. It says nothing of the code.
+- **Bug**: none.
+- **Follow-up**: none.
+- **Model**: none.
+
+### 2027-01-01, `ci-macos` does not build, slip
+
+- **Check**: `ci-macos.yml`, nightly, run 53085537865, clippy and test.
+- **Change under test**: `master` of that night.
+- **What failed**: clippy's `default_constructed_unit_structs` for
+  `Place::default()` in `kyubi-ui`'s `taskbar.rs`, and two fields of
+  `Wants` in `kyubi`'s `links.rs` that are never read. Warnings are
+  errors there.
+- **Cause**: both are so on macOS alone, where the taskbar's place holds
+  nothing and no pass registers link types yet. No other job builds for
+  macOS.
+- **Bug**: none.
+- **Follow-up**: mended in this entry's commit.
+- **Model**: not known.
+
+### 2027-01-01, 106 tests on macOS, wrong check and bug
+
+- **Check**: `ci-macos.yml` started by hand, run 53201570077, job
+  164749686165, with warnings allowed: 106 of 5,891 tests failed.
+- **Change under test**: the two slips above, mended. No macOS run had
+  got as far as the tests since the repository was made anew.
+- **What failed**: 95 tests of `kyubi-ui`, 10 of `kyubi-platform` and
+  one of `kyubi`.
+- **Cause**: most tests of `kyubi-ui` press `ctrl-` where the binding is
+  `secondary-`, which is Command there, or expect keys and a corner of
+  the window that macOS has otherwise. One test of `kyubi-platform` is
+  about desktop entries, which macOS has not. The others found five
+  bugs.
+- **Bug**: B1540, B1541, B1542, B1543, B1544.
+- **Follow-up**: this entry's commit. The tests press `secondary-`, and
+  [gpui.md](implementation/gpui.md#testing) says so.
+- **Model**: several.
+
+### 2027-01-01, the shortcut of app-install has no name, bug
+
+- **Check**: a run of `menu_entry` of `scripts/app-install.py` on
+  `on-ci.yml`, Windows, run 53207155157, and a look at the shortcut's
+  `System.AppUserModel.ID`.
+- **Change under test**: the entry in the menu of the taskbar's icon
+  (D1341).
+- **What failed**: the ID was empty. The run itself passed.
+- **Cause**: PowerShell takes a script on its standard input line by
+  line, and the call after the C# text was never made.
+- **Bug**: B1702.
+- **Follow-up**: the script is given whole. Run 53210211604 reads
+  `Kyubi` from the shortcut and from `Get-StartApps`.
+- **Model**: Claude Opus 5.6.
+
 ### 2027-01-01, opening an inbox entry whose message has no line, bug
 
 - **Check**: the view test
@@ -11780,3 +12048,623 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: B1510.
 - **Follow-up**: this entry's commit.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-01, the build of `kyubi-ui`'s tests on Windows, slip
+
+- **Check**: `on-ci.yml` on Windows, run 53216703206.
+- **Change under test**: formatted copies and pastes (D1330 to D1332).
+- **What failed**: `unnecessary qualification` in `clipboard.rs`, in a
+  function that only Windows and macOS compile.
+- **Cause**: a new `use` of the module made the longer path needless.
+  Linux doesn't compile the line.
+- **Bug**: none.
+- **Follow-up**: this entry's commit.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-01, clippy on `kyubi-ui`, slip
+
+- **Check**: `cargo clippy -p kyubi-ui --all-targets`, in a cloud
+  container.
+- **Change under test**: the same.
+- **What failed**: `cfg_not_test` in `clipboard.rs`, and
+  `match_same_arms` and `map_unwrap_or` in `edit_source/pasted.rs`.
+- **Cause**: clippy had not been run on the change before.
+- **Bug**: none.
+- **Follow-up**: this entry's commit.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, the clipboard read back on X11 and Wayland, wrong check
+
+- **Check**: `secret_clipboard::readback_tests` on `on-ci.yml` on Linux,
+  run 53216700521.
+- **Change under test**: the same. It adds two tests to the one there
+  was.
+- **What failed**: all three under Xvfb and two of three under sway:
+  another test's copy was read, or a copy was refused.
+- **Cause**: nextest runs them side by side, and the system has one
+  clipboard. In a cloud container the last read of
+  `kyubi_reads_its_own_html` failed too, as Xvfb starts over when its
+  last client leaves.
+- **Bug**: none.
+- **Follow-up**: this entry's commit: a test group lets one run at a
+  time, and CI starts Xvfb with `-noreset`.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, `no_other_gesture_pastes_unasked`, wrong check
+
+- **Check**: view test of `kyubi-ui`, after merging `origin/master`.
+- **Change under test**: the composer's menu entry "Paste as plain text"
+  (D1331), written while the test was written on another branch.
+- **What failed**: the test wants no entry that pastes.
+- **Cause**: there is one now. It goes through the same question.
+- **Bug**: none.
+- **Follow-up**: the test presses the entry and wants the question.
+- **Model**: Claude Opus 5.6.
+
+### 2027-01-02, the documentation of `kyubi-ui`, slip
+
+- **Check**: `cargo doc` in `just clippy`, in `ci-macos.yml`, run
+  53229069893.
+- **Change under test**: formatted copies (D1332).
+- **What failed**: the public documentation of `secret_clipboard` links
+  to its private `html`.
+- **Cause**: clippy had been run by itself, without the documentation.
+- **Bug**: none.
+- **Follow-up**: no link; the documentation builds.
+- **Model**: Claude Opus 5.6.
+
+### 2027-01-02, the build of `kyubi-ui` on macOS, slip
+
+- **Check**: `test` and `clippy` of `ci-macos.yml`, run 53216705738.
+- **Change under test**: the same.
+- **What failed**: the needless path of the Windows entry above, a
+  function that nothing but tests used there, and clippy's
+  `unnecessary_wraps` and `no_effect_underscore_binding` in
+  `secret_clipboard.rs`. Two warnings in `taskbar.rs` are older than the
+  change.
+- **Cause**: code that Linux compiles in another form.
+- **Bug**: none.
+- **Follow-up**: this entry's commit.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, a formatted copy read back on Windows, wrong check
+
+- **Check**: `secret_clipboard::readback_tests::readback_windows` on
+  `on-ci.yml`, run 53220242345.
+- **Change under test**: the same.
+- **What failed**: the HTML that PowerShell read had each byte of the
+  "ö" as a letter of its own. Header, offsets and text were right.
+- **Cause**: Windows PowerShell's .NET Framework decodes the format,
+  which is UTF-8 by its definition, in the system's encoding.
+- **Bug**: none.
+- **Follow-up**: this entry's commit: the test undoes that.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, `readers::the_readers_stand_on_the_last_line`, slip
+
+- **Check**: the new view test, on its first run in a cloud container.
+- **Change under test**: the readers on a message's last line (D1400).
+- **What failed**: "the reactions": nothing was drawn under the name the
+  test looked for.
+- **Cause**: the test took a reaction's accessibility ID for its debug
+  selector, and a reaction had no selector.
+- **Bug**: none in Kyubi.
+- **Follow-up**: this entry's commit gives a reaction one.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, clippy on the readers' branch after a merge, slip
+
+- **Check**: clippy of the workspace, in a cloud container.
+- **Change under test**: D1400 with the newest `origin/master` merged
+  in, which went without a conflict in the code.
+- **What failed**: a new view test named the field `others` of a
+  reaction, which master had renamed to `people`.
+- **Cause**: two features, one field; text that merges need not compile.
+- **Bug**: none in Kyubi.
+- **Follow-up**: this entry's commit.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-01, a test of the homeserver's small copy disagrees with the core, real
+
+- **Check**: `limits_rules::a_small_copy_of_the_server_stays_small` of
+  `kyubi-matrix`, a new property test, on a cloud machine.
+- **Change under test**: the limits of received media as settings
+  (D1202).
+- **What failed**: with `auto_mb` over 8 the core accepted more than 8
+  MB for the homeserver's small copy of a picture, which D1202 rules
+  out.
+- **Cause**: the specification left that half sentence out. The fetcher
+  refuses such a body, so nobody would have met it. The test was first
+  made to fit the core, until the verus-auditor named the same gap.
+- **Bug**: none that showed; the finding is in the verification ledger.
+- **Follow-up**: the core holds the 8 MB itself, and the test says what
+  D1202 says.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-01, two tests of whole crates on a cloud thread's machine, environment
+
+- **Check**: all tests of `kyubi-settings` and of `kyubi-matrix`, one
+  crate at a time, as "Cloud threads" in
+  [testing-and-automation.md](testing-and-automation.md#cloud-threads)
+  asks for before a landing.
+- **Change under test**: the reasons in two log events (B1500).
+- **What failed**: `schema::the_generated_schemas_are_pinned`, 1 of 287,
+  and `restore::each_account_keeps_to_ipv4_by_its_own_setting`, 1 of
+  1,777.
+- **Cause**: neither is about the change. Built alone, `kyubi-settings`
+  sorts the keys of its schemas, as in the entry "the pinned protocol
+  schema after a build of one crate". And the machine has no IPv6, whose
+  loopback address the second test opens.
+- **Bug**: none.
+- **Follow-up**: the first passes with
+  `--features serde_json/preserve_order,schemars/preserve_order`. The
+  second is left to CI.
+- **Model**: Claude Opus 5.6, in a cloud thread.
+
+### 2027-01-01, `readers::a_form_that_is_not_taken_back_is_shown_again` expects nobody's name, wrong check
+
+- **Check**: an integration test of `kyubi-matrix`, run with the whole
+  crate's on a cloud thread's machine before the landing.
+- **Change under test**: a reaction's people hold the account itself too
+  (D1230).
+- **What failed**: it waited 30 seconds for the account's own reaction
+  with an empty list of people, where the list now has the account's
+  name.
+- **Cause**: two of the file's three tests of that list were changed
+  with the code and this one was overlooked.
+- **Bug**: none.
+- **Follow-up**: it expects the name, in this entry's commit.
+- **Model**: Claude Opus 5.6 in a Claude cloud thread.
+
+### 2027-01-01, a thread's latest reply taken by value, slip
+
+- **Check**: `cargo clippy` of the workspace, run by another agent on
+  the commit of a landing that held this change.
+- **Change under test**: a thread's latest reply as a quote's line
+  (D1250).
+- **What failed**: `clippy::needless_pass_by_value` on the argument of
+  `Quotes::latest_reply`.
+- **Cause**: the author had run clippy by hand before the landing and
+  read its exit code, which is 0 with warnings unless
+  `CARGO_BUILD_WARNINGS` is `deny`, as `just` and CI set it.
+- **Bug**: none.
+- **Follow-up**: the type is `Copy`, as it only borrows.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-01, a core method that returns its own type, slip
+
+- **Check**: clippy of `kyubi-core` in `just check`.
+- **Change under test**: one run at a time, component 211 (D1274).
+- **What failed**: `return_self_not_must_use`, on `Reruns::closed`.
+- **Cause**: the module was proved on its own and the tests of
+  `kyubi-ui` ran, but clippy had not.
+- **Bug**: none.
+- **Follow-up**: the attribute.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-27, the random walk picks a theme with gaps, wrong check
+
+- **Check**: `walk_tests::the_workspace_holds_under_a_random_walk` of
+  `kyubi-ui`, run with other seeds than CI's.
+- **Change under test**: none; it was tried on `master`.
+- **What failed**: "arrangement: the centre has 296 to 1400, and its
+  groups Some((304.0, 1392.0))", after a press in the theme editor.
+- **Cause**: the press chose Floating Cards, whose panels lie 8 pixels
+  apart and from the window's edges. The rule wanted the groups to reach
+  the edges of the centre.
+- **Bug**: none.
+- **Follow-up**: the rule leaves the theme's gap at both ends.
+  `walk_tests::a_theme_with_gaps_is_arranged_too` replays the steps, and
+  failed with the same numbers before.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-01, `is_ok` in an `assert!` of a new test, slip
+
+- **Check**: the `clippy` job of `check.yml`, run 53208747770.
+- **Change under test**: a video always needs a confirmation (AT-30 and
+  AT-31), with its tests in `kyubi-media`.
+- **What failed**: `clippy::assertions_on_result_states`, on the last
+  line of `a_video_is_never_permitted_without_a_confirmation`. The same
+  test passed in run 53208750386.
+- **Cause**: the lint is on for tests too, and nothing compiles before
+  CI.
+- **Bug**: none.
+- **Follow-up**: the test compares the answer with `Ok(())`.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-01, `stored_avatars_keep_to_the_order_and_the_limit`, wrong check
+
+- **Check**: integration test of `kyubi-matrix`, run in a cloud thread.
+- **Change under test**: stored avatars keep to the order and the limit
+  of D1155 (B1461). The test is new with it.
+- **What failed**: the homeserver was asked for 236 avatars that the
+  store was to have.
+- **Cause**: the test's client kept its media in the SDK's store in
+  memory, which did not have them all any more.
+- **Bug**: none.
+- **Follow-up**: the test uses the stores on disk that kyubi gives an
+  account.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-01, clippy on the avatars' queue, slip
+
+- **Check**: `cargo clippy` of the workspace with warnings denied, in a
+  cloud thread.
+- **Change under test**: the proved queue of avatars and the window's
+  side of it (D1155).
+- **What failed**: six warnings in `kyubi-core::avatar_queue`
+  (`should_implement_trait`, `single_match_else`,
+  `semicolon_if_nothing_returned`, `collapsible_if`, twice `ptr_arg`)
+  and one in `kyubi-ui` (`wrong_self_convention`).
+- **Cause**: the module had been through Verus and `verusfmt` only.
+- **Bug**: none.
+- **Follow-up**: mended, two of them expected with a reason; the module
+  was proved again.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2026-12-23, clippy on the proof of the recently run commands, slip
+
+- **Check**: `cargo clippy -p kyubi-core`, in a cloud container, after
+  the module had verified.
+- **Change under test**: the bodies of `recent.rs` (component 100).
+- **What failed**: `semicolon_if_nothing_returned`, on a `proof` block
+  that stood last in an `if` of an exec function.
+- **Cause**: the prover ran clippy once, when the proof was done.
+- **Bug**: none.
+- **Follow-up**: the lemma is called before the push and not after it;
+  the module verified again.
+- **Model**: `claude-opus-5-6`, as the verus-prover, in Claude Code.
+
+### 2027-01-02, the pinned settings schemas with a delay of the key list, slip
+
+- **Check**: `kyubi-settings::it`
+  `schema::the_generated_schemas_are_pinned`, on a cloud thread's own
+  machine.
+- **Change under test**: `controls.keyboard.which_key_delay` (B686), put
+  into the new settings structure (D1190).
+- **What failed**: the three pinned schemas had the setting in another
+  place of the list.
+- **Cause**: they had been merged by hand.
+- **Bug**: none.
+- **Follow-up**: the program wrote them (`INSTA_UPDATE=always`); the
+  test passes.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2027-01-02, `keys_left_waiting_are_dropped` in a landing, wrong check
+
+- **Check**: `kyubi-automation`'s
+  `copy_tests::keys_left_waiting_are_dropped`, in the landing of several
+  features; another thread saw it on its own machine first.
+- **Change under test**: a list of pending keys with nothing in it is
+  not shown (B686).
+- **What failed**: "f8 waits". The test's longer binding, `f8 f7`, had
+  an action nothing handles, so its list was empty and only an empty
+  overlay had held the sequence. Without it GPUI runs the shorter
+  binding after its second, as it should.
+- **Cause**: the test counted on the empty overlay. It was not run
+  before the landing was asked for: `kyubi-automation` depends on
+  `kyubi-ui`, and only the crates the change touches had been tested.
+- **Bug**: none.
+- **Follow-up**: the test's longer action has a handler. Every crate of
+  the workspace was tested before the next request.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2027-01-02, the revised clean-up spec without Verus, slip
+
+- **Check**: clippy on `kyubi-core` (`cargo clippy --all-targets`), on
+  the cloud machine.
+- **Change under test**: the second frozen spec of component 209, before
+  its commit.
+- **What failed**: `RangeModel` was not found in `cleanup.rs`.
+- **Cause**: it was imported for Verus alone (`verus_only`), but a
+  `ghost struct` and the types of its fields stay in a build without
+  Verus. Verus itself had taken the file.
+- **Bug**: none.
+- **Follow-up**: the import is unconditional, in the same commit.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, clippy on the picture of a Tor circuit, merge
+
+- **Check**: `cargo clippy` of the workspace with warnings denied, in a
+  cloud thread, after a merge of `origin/master`.
+- **Change under test**: the picture of an account's Tor circuit
+  (D1350).
+- **What failed**: `clippy::disallowed_methods` on `.border_1()` for the
+  dot of a relay.
+- **Cause**: master had taken that method away (D1133) while the picture
+  was made.
+- **Bug**: none.
+- **Follow-up**: the dot's line is a `MARK`.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, `a_space_invitation_shares_the_history_of_its_rooms` timed out again, bug
+
+- **Check**: `e2e` of `ci-e2e.yml`, run 53214086035, on master, as in
+  run 53005966453. Seven other runs since 2026-12-31 passed, the newest
+  master's (53221689634) among them.
+- **Change under test**: none that touches the sharing of history.
+- **What failed**: "timed out waiting for the second room to be read",
+  after 162 seconds.
+- **Cause**: not proved, since CI keeps no log of the accounts. More
+  than 200 repeats in a cloud thread passed, with delays of the network
+  and inside the task, under load and beside the rest of the tier. What
+  gives exactly this failure is one broken connection while the file
+  with the second room's keys is fetched, which was not tried again.
+- **Bug**: B1498.
+- **Follow-up**: the file is fetched again, and the test passes with
+  that connection cut. A step of `e2ee.rs` that times out now says how
+  many rows the open rooms show, how many are locked, and where their
+  offers stand. If it comes back, that tells a failed fetch from a
+  message that never came to the timeline.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, `a_space_invitation_shares_the_history_of_its_rooms` waits for a message that was sent, wrong check
+
+- **Check**: the same test in a cloud thread, through a proxy that holds
+  each piece back for up to half a second: 10 of 16 rounds.
+- **Change under test**: none.
+- **What failed**: "timed out waiting for the message to be sent".
+- **Cause**: the helper waited for `SendState::Sent`. Where a sync
+  brings the message before the send is answered, its row goes from
+  `Sending` to `Remote` and never is `Sent`.
+- **Bug**: none.
+- **Follow-up**: the four places that wait for a sent message in
+  `e2ee.rs` and `e2ee_mock.rs` take either. 12 of 12 rounds passed.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, clippy on a helper of the sync tests, slip
+
+- **Check**: `just check` in a cloud thread.
+- **Change under test**: direct chats drawn as their person (D1380).
+- **What failed**: `map_unwrap_or` in
+  `crates/kyubi-matrix/tests/latest_names.rs`.
+- **Cause**: the helper was written after clippy had last run.
+- **Bug**: none.
+- **Follow-up**: mended as clippy says.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-01, the first rule for a room's number was one short in a random world, slip
+
+- **Check**: `every_number_agrees_with_the_inbox`, a new property test
+  of `kyubi-ui`, in a cloud thread.
+- **Change under test**: one rule for a room's number (D1240).
+- **What failed**: world 4. A room set to mentions had a mention that
+  was counted and not heard, and a message with a keyword that was heard
+  and is in no count of mentions. The number was 1 in place of 2, and 2
+  in place of 3 with one in a thread.
+- **Cause**: the core took the larger of what is counted and of all that
+  was heard, as if both held the same messages. Verus had proved that.
+- **Bug**: none, since it never landed.
+- **Follow-up**: mentions are compared with mentions, and what no count
+  holds comes on top (HN-2). The values of `lemma_hn2` have such a room.
+- **Model**: Claude Opus 5.6.
+
+### 2027-01-01, six tests held the old numbers, slip
+
+- **Check**: the tests of `kyubi-ui`, in a cloud thread: five failed
+  among those of the inbox, the marks, quiet hours and the taskbar, and
+  one in the run of all.
+- **Change under test**: the same.
+- **What failed**: `a_mute_ends_by_itself`, three tests of the taskbar's
+  icon and `what_waited_before_the_start_is_looked_for`. Each had
+  messages arrive that no count held, and expected the count alone; one
+  took a room for read whose count fell to 0 without a receipt. The
+  sixth, `the_default_layout_is_pinned`, pins the snapshot, in which the
+  account rail has two new fields.
+- **Cause**: the change itself.
+- **Bug**: none.
+- **Follow-up**: the tests expect the messages that arrived too, and
+  give the receipt that the homeserver would send.
+- **Model**: Claude Opus 5.6.
+
+### 2027-01-01, `a_cold_store_answers_once_its_room_list_is_complete`, wrong check
+
+- **Check**: integration test of `kyubi-matrix`, in a cloud thread's own
+  container while two other builds ran, twice in a row.
+- **Change under test**: the servers that links name (D1320), which the
+  test doesn't reach.
+- **What failed**: "asked before any answer", 1 where 0 was expected.
+- **Cause**: the test's server counts a request when it arrives, and
+  holds the answer back for half a second. On a busy machine the first
+  request arrives before the test asks its question.
+- **Bug**: none.
+- **Follow-up**: this entry's commit lets one request have arrived.
+- **Model**: not known for the test.
+
+### 2027-01-01, `each_account_keeps_to_ipv4_by_its_own_setting`, environment
+
+- **Check**: integration test of `kyubi-matrix`, in the same run.
+- **Change under test**: the same, which the test doesn't reach.
+- **What failed**: "the loopback address is there", address family not
+  supported.
+- **Cause**: the cloud container has no IPv6.
+- **Bug**: none.
+- **Follow-up**: none; CI runs the test.
+- **Model**: not known for the test.
+
+### 2027-01-01, an import nobody uses, and a field that gave way to nothing, slip
+
+- **Check**: clippy in `ci-macos.yml`, run 53212904135, job
+  164785687997; and
+  `zoom_tests::the_bars_field_covers_nothing_in_a_narrow_window`, in the
+  thread's own test run.
+- **Change under test**: the repair of the 106 tests above, and of
+  B1544.
+- **What failed**: `vim.rs` imported `MAC` and did not use it. And the
+  window bar's field was 10 px wide in a window of 320 px, where the
+  test wants 60.
+- **Cause**: clippy had not been run again after the last edits, and
+  only the test of the docks' buttons after the first repair of the bar.
+- **Bug**: none; neither reached `master`.
+- **Follow-up**: both mended.
+- **Model**: Claude Opus 5.6.
+
+### 2027-01-02, a closure for a method, and an `expect` beside an `Option`, slip
+
+- **Check**: clippy in `just check`, in a cloud thread.
+- **Change under test**: the tooltip of a room's latest message (D1404).
+- **What failed**: `redundant_closure_for_method_calls` in
+  `navigator_view.rs`, and `unwrap_in_result` in the helper of the new
+  view test.
+- **Cause**: the first clippy run over the change, after its tests.
+- **Bug**: none; neither reached `master`.
+- **Follow-up**: both mended.
+- **Model**: Claude Opus 5.6.
+
+### 2027-01-02, the bar's field at the largest zoom on Windows, test defect
+
+- **Check**:
+  `zoom_tests::the_bars_field_keeps_its_room_at_the_largest_zoom` on
+  Windows, `on-ci.yml`, run 53235970290.
+- **Change under test**: the looks of D1223 to D1225, which do not reach
+  it.
+- **What failed**: the field was 810 px wide, where 630 was expected.
+- **Cause**: since every dock has its button (D1211) the right end of
+  the bar takes more room. Beside the window's own buttons on Windows
+  the field could no longer be centred in the test's window. No test of
+  the workspace was built on Windows when that landed.
+- **Bug**: none.
+- **Follow-up**: the window is as wide as it takes, and the field may be
+  wider than its least.
+- **Model**: Claude Opus 5.6.
+
+### 2027-01-02, a part taken in the editor changes once it is saved, caught
+
+- **Check**: `library_tests::a_take_looks_the_same_once_it_is_saved`, in
+  the thread's own test run.
+- **Change under test**: a theme's `[from]` table and its saving
+  (D1210).
+- **What failed**: the shape taken from Floating Cards, which sets no
+  line width, lost the width that the chosen theme sets as soon as it
+  was saved. And a part taken from a theme that extends the chosen one
+  was drawn otherwise in a new theme.
+- **Cause**: `Library::taking` took Kyubi's own theme, which stands
+  behind every other, for a part of the theme taken from, so that it
+  seemed to set every value. The second is as it has to be: the editor
+  draws the chosen theme with the take in its own file, which a new
+  theme leaves alone.
+- **Bug**: none on `master`.
+- **Follow-up**: only themes that the one taken from names count, and
+  the test leaves out the two pairs that have to differ.
+- **Model**: Claude Opus 5.6.
+
+### 2027-01-02, packages tried with a newer commit's trials, wrong check
+
+- **Check**: `try-linux` and `try-windows` of `packages.yml`,
+  end-to-end, run 53227970913, jobs 164837521541 and 164837521528, on
+  master.
+- **Change under test**: the packages of 699e62d4e, the landing before
+  the entry in the icon's menu (D1341).
+- **What failed**: "the icon's menu cannot choose a profile" on all
+  seven Linux systems, and "the menu of the icon does not lead to the
+  list of profiles" on Windows.
+- **Cause**: the packages came from 699e62d4e, and the trials from the
+  newest master, d2e71901a, which had landed while the programs were
+  built. Its trials look for the entry, which those packages do not have
+  yet. A run that follows another workflow checks out the newest commit
+  where no other is named.
+- **Bug**: none in kyubi.
+- **Follow-up**: both jobs check out the commit that the packages were
+  made of, as the job that makes them does.
+- **Model**: Claude Opus 5.6.
+
+### 2027-01-02, tests that compiled on Linux alone, test defect
+
+- **Check**: every Windows job that compiles tests in `ci-windows.yml`,
+  run 53229419047, which runs after a landing.
+- **Change under test**: the move to matrix-sdk 0.21 and what landed
+  with it.
+- **What failed**: `row.get(0)` in `kyubi-matrix`'s
+  `tests/databases.rs`, "type annotations needed" (E0283).
+- **Cause**: the row's type was left to be found from a `Vec<u8>` that
+  it is collected into. On Windows `encode_unicode` is among the
+  dependencies, which gives that vector two more types to be collected
+  from.
+- **Bug**: none; no code of the app.
+- **Follow-up**: the type is named.
+- **Model**: not known for the test.
+
+### 2027-01-02, clippy on the media limits, slip
+
+- **Check**: `cargo clippy` of the workspace, in a cloud thread.
+- **Change under test**: the size limits, the waiting processes and the
+  packed SVG files of D1200 to D1202.
+- **What failed**: eleven warnings: six `cast_lossless` in
+  `kyubi-core::media_limits`, `unreachable_pub` in
+  `kyubi-core::egress::preview`, and in tests `std::thread::sleep`
+  twice, `assertions_on_result_states` and `manual_assert_eq`.
+- **Cause**: an earlier run of the same lint ended well, and only its
+  exit code was looked at. Without `CARGO_BUILD_WARNINGS=deny`, which CI
+  sets, a warning does not change that.
+- **Bug**: none.
+- **Follow-up**: mended; the two modules were proved again, and the lint
+  runs with warnings denied.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, two new view tests and a lint for D1205 to D1207, wrong check
+
+- **Check**: `a_file_that_is_not_read_goes_only_after_it_is_confirmed`,
+  `a_picture_is_as_large_as_the_setting_says`, and clippy on the
+  workspace.
+- **Change under test**: files that Kyubi can't read, and the size of
+  pictures in messages.
+- **What failed**: the first test wanted the dialog to hold back a send
+  that is not confirmed. The second wanted a picture 480 pixels wide,
+  and got 400. Clippy named `manual_assert_eq` in a test of
+  `kyubi-media`.
+- **Cause**: the account actor refuses such a send, not the dialog. And
+  no picture is drawn larger than its event says it is, which was 400.
+- **Bug**: none.
+- **Follow-up**: both tests say what is meant, and the lint is mended.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, `every_lint_exception_is_a_sanctioned_site` in a shared landing, slip
+
+- **Check**: the test of that name in `kyubi-e2e`, on `ci/landing`.
+- **Change under test**: the settings of D1200 to D1204, in one run with
+  eight other features.
+- **What failed**: two new uses of `std::thread::sleep` in a test of
+  `kyubi-decoder` carried a lint exception and stood on no list.
+- **Cause**: before the landing the tests of the changed crates had run.
+  `kyubi-e2e` is none of them, and its `inventory` reads every source
+  file.
+- **Bug**: none.
+- **Follow-up**: one function of the test waits, and it is listed. The
+  tests of `kyubi-e2e` that need no server run before a request.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, `fmt` of a landing of six features, slip
+
+- **Check**: CI's `fmt` job on `ci/landing`.
+- **Change under test**: the settings of D1200 to D1204, in one run with
+  five other features.
+- **What failed**: a call in `kyubi-matrix::account::previews` was not
+  broken over lines as `rustfmt` wants it.
+- **Cause**: the third argument that matrix-sdk 0.21 wants was added
+  while the branch was fitted onto `master`, and the formatter did not
+  run again after it.
+- **Bug**: none.
+- **Follow-up**: formatted. `just fmt-check` runs as the last step
+  before a request.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, `the_workspace_holds_under_a_random_walk`, wrong check
+
+- **Check**: the random walk of `kyubi-ui`, in a cloud thread's run of
+  the whole crate.
+- **Change under test**: the tooltip of a room's latest message (D1404),
+  which adds an action and a key and so gives the walk other steps.
+- **What failed**: "4 border(s) painted over a fill that overhangs their
+  element", two steps long: the network map, then
+  `network_map::PrevNumber`, which opens its controls.
+- **Cause**: GPUI draws a fill with round corners in strips. The check
+  took each strip for a fill of its own. The outline of the chosen one
+  of a row of choices lies inside the row's round track, but begins left
+  of the track's middle strip. `master` has held it since the map's
+  controls have number fields (D1293); no walk had gone there.
+- **Bug**: none; what is drawn is right.
+- **Follow-up**: the check judges a border by all the strips of a fill
+  together. `an_outline_inside_a_fill_drawn_in_strips_is_no_crossing`
+  and `the_controls_of_the_network_map_are_painted_in_order` hold it.
+  The walk passed with its own seed and with the seeds 2 to 9.
+- **Model**: Claude Opus 5.6.

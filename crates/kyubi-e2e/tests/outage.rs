@@ -266,7 +266,7 @@ fn private_receipts() -> RoomSettingsLookups {
                     READ_ONLY => Some(json!(false)),
                     CONFIRM_SEND => Some(json!("never")),
                     MARKDOWN => Some(json!(true)),
-                    "privacy.receipts.send" => Some(json!("private")),
+                    "privacy.activity.read_receipts" => Some(json!("private")),
                     _ => None,
                 });
                 let _answered = lookup.reply.send(answer.collect());
@@ -535,6 +535,7 @@ async fn a_failed_poll_is_asked_for_again_after_an_outage() {
             claims: kyubi_matrix::account::filter::TimelineClaims::none(),
         },
         Command::Polls(PollCommand::Room { room, active: true }),
+        Command::FetchTimelines,
     ] {
         account.handle.command(command).expect("the actor runs");
     }
@@ -1334,6 +1335,9 @@ impl Account {
                 room,
                 claims: kyubi_matrix::account::filter::TimelineClaims::none(),
             })
+            .expect("the actor runs");
+        self.handle
+            .command(Command::FetchTimelines)
             .expect("the actor runs");
         tokio::time::timeout(Duration::from_secs(20), async {
             // An opening starts with all rows. What comes before that belongs

@@ -17,6 +17,7 @@ use super::super::send_as::PendingSend;
 use super::super::{PanelKind, Workspace};
 use super::message_edit::setting_of;
 use super::vim::{draft, fed, press, release, room, selected_row, writing};
+use super::{MAC, MESSAGES};
 use crate::actions;
 use crate::views::ViewKind;
 
@@ -137,7 +138,7 @@ fn a_question_in_the_room_beside_keeps_the_text_out(cx: &mut TestAppContext) {
 fn what_waits_for_an_answer_keeps_the_keys(cx: &mut TestAppContext) {
     let (workspace, cx) = room(cx, STANDARD);
     fed(&workspace, cx, 3);
-    press(cx, "ctrl-up");
+    press(cx, MESSAGES);
     press(cx, "shift-f10");
     assert!(cx.update(|_, cx| workspace.read(cx).menu.is_some()));
     cx.simulate_input("ab");
@@ -156,7 +157,7 @@ fn a_room_that_is_only_read_takes_nothing(cx: &mut TestAppContext) {
     cx.update(|cx| crate::features::install(kyubi_feature_api::registry::Modules::collect(), cx));
     let (workspace, cx) = room(cx, STANDARD);
     fed(&workspace, cx, 3);
-    setting_of(&workspace, cx, "composer.read_only", [true, true]);
+    setting_of(&workspace, cx, "writing.composer.read_only", [true, true]);
     cx.simulate_input("a");
     assert!(!writing(&workspace, cx));
     let said = cx.update(|_, cx| workspace.read(cx).status.as_ref().map(ToString::to_string));
@@ -170,7 +171,7 @@ fn no_other_preset_types_through(cx: &mut TestAppContext) {
     for preset in [KeymapPreset::Kyubi, KeymapPreset::Vim] {
         let (workspace, cx) = room(cx, preset);
         fed(&workspace, cx, 3);
-        press(cx, "ctrl-up");
+        press(cx, MESSAGES);
         assert!(!writing(&workspace, cx), "{preset:?}");
         cx.simulate_input("z");
         assert!(!writing(&workspace, cx), "{preset:?}");
@@ -184,7 +185,7 @@ fn no_other_preset_types_through(cx: &mut TestAppContext) {
 fn an_input_method_composes_in_the_composer(cx: &mut TestAppContext) {
     let (workspace, cx) = room(cx, STANDARD);
     fed(&workspace, cx, 1);
-    press(cx, "ctrl-up");
+    press(cx, MESSAGES);
     let mut hears = TypesThrough::new(workspace.downgrade());
     cx.update(|window, cx| {
         assert!(hears.accepts_text_input(window, cx));
@@ -207,7 +208,7 @@ fn an_input_method_composes_in_the_composer(cx: &mut TestAppContext) {
 fn a_paste_goes_into_the_composer(cx: &mut TestAppContext) {
     let (workspace, cx) = room(cx, STANDARD);
     fed(&workspace, cx, 1);
-    press(cx, "ctrl-up");
+    press(cx, MESSAGES);
     cx.write_to_clipboard(ClipboardItem::new_string("copied".to_owned()));
     press(cx, "secondary-v");
     assert!(writing(&workspace, cx));
@@ -255,7 +256,7 @@ fn up_goes_through_the_wraps_of_a_line(cx: &mut TestAppContext) {
     press(cx, "up");
     release(cx, "up");
     assert!(writing(&workspace, cx));
-    press(cx, "secondary-home");
+    press(cx, if MAC { "cmd-up" } else { "ctrl-home" });
     press(cx, "up");
     assert!(!writing(&workspace, cx));
 }

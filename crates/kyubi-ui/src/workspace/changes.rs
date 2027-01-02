@@ -22,7 +22,7 @@ use kyubi_core::changes::{Look, Place, RunRow, Stands, change_kind, places, togg
 use kyubi_core::key_pool::RowKind;
 use kyubi_core::renderer::UnsupportedEvents;
 use kyubi_feature_api::registry::Modules;
-use kyubi_matrix::account::changes::{Change, DELETION, Difference, MEMBER};
+use kyubi_matrix::account::changes::{Change, DELETION, Difference, MEMBER, What};
 use kyubi_matrix::account::room_settings::LookupFor;
 use kyubi_matrix::account::rows::{RoomKey, RowContent, RowKey, TimelineRow};
 
@@ -652,7 +652,8 @@ impl Workspace {
                     )
                     .children(readers.as_ref().map(|readers| {
                         let sending = Vec::new();
-                        self.readers_column(view, (p, key), (account, room), Some(readers), sending)
+                        let place = (account, room);
+                        self.readers_column(view, (p, key), place, Some(readers), sending, LINE)
                     }))
                     .children(time.map(|time| {
                         div()
@@ -830,12 +831,19 @@ impl Workspace {
         let key = row.key.0;
         let note = |text: &'static str| div().child(text).into_any_element();
         let mut out: Vec<AnyElement> = Vec::new();
-        if let Some(difference) = self.changes.difference(row) {
+        if change.what == What::Locked {
+            out.push(note("It is encrypted, and can\u{2019}t be read here."));
+        } else if let Some(difference) = self.changes.difference(row) {
             let lines = change_words::differs(change, &difference);
+            // Of an encrypted one, what was before may have come and not be
+            // readable.
+            let encrypted = row.source.as_ref().is_some_and(|source| source.encrypted);
             if !difference.said {
-                out.push(note(
-                    "The homeserver sent nothing from before this. This is what it is now:",
-                ));
+                out.push(note(if encrypted {
+                    "What was there before is not known here. This is what it is now:"
+                } else {
+                    "The homeserver sent nothing from before this. This is what it is now:"
+                }));
             }
             if lines.is_empty() {
                 out.push(note(if difference.said {

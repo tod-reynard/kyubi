@@ -5,15 +5,16 @@
 //! ([D267](../../../../docs/architecture.md#decision-records)).
 //!
 //! The pointer over a reaction shows its emoji large and beside it the
-//! people who sent it, the account itself first as "You". The keys show the
-//! same of the selected message in a card under the panel's rows
-//! (`timeline::ShowReactions`): every reaction at once, with the digit that
-//! adds or takes back each of the first nine. The card takes no keys from
-//! the rows, so it follows the selection, and `escape` closes it. The card
-//! of the message's emoji (`emoji_large.rs`, D514), that of its links
-//! (`link_tips.rs`, D713) and that of who has read up to the message
-//! (`timeline::ShowReaders`, D704) are of the same kind, and only one of
-//! them is open in a panel.
+//! people who sent it, the account itself by its name like anybody else
+//! (D1230). The keys show the same of the selected message in a card under
+//! the panel's rows (`timeline::ShowReactions`): every reaction at once, with
+//! the digit that adds or takes back each of the first nine. The card takes
+//! no keys from the rows, so it follows the selection, and `escape` closes
+//! it. The card of the message's emoji (`emoji_large.rs`, D514), that of its
+//! links (`link_tips.rs`, D713) and that of who has read up to the message
+//! (`timeline::ShowReaders`, D704) are of the same kind, and only one of them
+//! is open in a panel. The navigator has one of a room's latest message
+//! (`latest_tip.rs`, D1404).
 //!
 //! A person is drawn by their display name and their user ID (D123); a
 //! label holds display names alone (D92).
@@ -52,7 +53,7 @@ pub mod actions {
         reactions,
         [
             /// Close the card of who reacted, of the message's emoji or
-            /// links, or of who has read it.
+            /// links, of who has read it, or of a room's latest message.
             Close,
             /// Scroll that card down.
             ScrollDown,
@@ -107,20 +108,16 @@ pub(super) struct Card {
 /// How many of those who sent `reaction` are not among the ones named: past
 /// [`NAMED`], or not read from the store yet.
 fn unnamed(reaction: &Reaction) -> usize {
-    let named = usize::from(reaction.own) + reaction.others.len().min(NAMED);
-    reaction.count.saturating_sub(named)
+    reaction
+        .count
+        .saturating_sub(reaction.people.len().min(NAMED))
 }
 
-/// "👍 3: you, Mika and 1 more", by display names alone.
+/// "👍 3: Kai, Mika and 1 more", by display names alone.
 /// `key` is what the reaction is called.
 pub(super) fn label(key: &str, reaction: &Reaction) -> String {
     let count = reaction.count;
-    let mut names: Vec<String> = reaction
-        .own
-        .then(|| "you".to_owned())
-        .into_iter()
-        .chain(reaction.others.iter().take(NAMED).map(label_of))
-        .collect();
+    let mut names: Vec<String> = reaction.people.iter().take(NAMED).map(label_of).collect();
     if names.is_empty() {
         return format!("{key} {count}");
     }
@@ -135,11 +132,7 @@ pub(super) fn label(key: &str, reaction: &Reaction) -> String {
 fn named(reaction: &Reaction, apart: &str) -> Naming {
     let mut text = Naming::default();
     let mut before = "";
-    if reaction.own {
-        text.say("You");
-        before = apart;
-    }
-    for person in reaction.others.iter().take(NAMED) {
+    for person in reaction.people.iter().take(NAMED) {
         text.say(before);
         text.name_and_id(person);
         before = apart;
@@ -276,15 +269,15 @@ impl Workspace {
     }
 
     /// The lines of the first of those who sent `reaction` of a message in
-    /// panel `p`, the account itself before the others.
+    /// panel `p`.
     fn reacted_lines(&self, p: u64, reaction: &Reaction) -> Rc<[PersonLine]> {
         let Some((account, room)) = self.messages_of(p) else {
             return Rc::from([]);
         };
-        let own = reaction.own.then(|| self.own_line(account));
-        let others = reaction.others.iter();
-        let others = others.map(|person| self.person_line((account, room), person, None));
-        own.into_iter().chain(others).take(DRAWN).collect()
+        let people = reaction.people.iter().take(DRAWN);
+        people
+            .map(|person| self.person_line((account, room), person, None))
+            .collect()
     }
 
     /// How `reaction` of a message in panel `p` is shown.
@@ -378,7 +371,9 @@ impl Workspace {
 
     /// `reactions::Close`.
     pub(super) fn close_reactions(&mut self, cx: &mut Context<'_, Self>) {
-        if let Some(at) = self.messages_at(self.layout.focused_panel())
+        if self.latest_card_in_focus().is_some() {
+            self.show_latest(cx);
+        } else if let Some(at) = self.messages_at(self.layout.focused_panel())
             && self.card_slot(at).take().is_some()
         {
             self.data_revision += 1;
@@ -390,7 +385,8 @@ impl Workspace {
     /// seen of the card's list.
     pub(super) fn scroll_reactions(&mut self, down: bool, cx: &mut Context<'_, Self>) {
         let panel = self.layout.focused_panel().raw();
-        let Some(scroll) = self.open_card(panel).map(|card| &card.scroll) else {
+        let card = self.open_card(panel).map(|card| &card.scroll);
+        let Some(scroll) = card.or_else(|| self.latest_card_in_focus()) else {
             return;
         };
         let step: Pixels = scroll.bounds().size.height * 0.8;
@@ -597,50 +593,50 @@ mod tests {
     use super::super::people::tests::person;
     use super::{NAMED, label, named};
 
-    fn reaction(count: usize, own: bool, others: &[Option<&str>]) -> Reaction {
+    fn reaction(count: usize, people: &[Option<&str>]) -> Reaction {
         Reaction {
             key: "+1".to_owned(),
             count,
-            own,
+            own: false,
             image: None,
-            others: (1..)
-                .zip(others)
+            people: (1..)
+                .zip(people)
                 .map(|(n, name)| person(n, *name, &format!("@p{n}:example.org")))
                 .collect(),
         }
     }
 
-    /// D267: the account comes first, then the others in their order, and
-    /// whoever has no place or no profile yet is counted, so that the names
+    /// D267: everybody is named in the order of their reactions, and whoever
+    /// has no place or no profile yet is counted, so that the names
     /// and the count always add up.
     #[test]
     fn everybody_who_reacted_is_named_or_counted() {
         let (mika, ren) = (Some("Mika"), Some("Ren"));
         for (reaction, said, drawn) in [
-            (reaction(1, true, &[]), "+1 1: you", "You"),
+            (reaction(1, &[mika]), "+1 1: Mika", "Mika @p1:example.org"),
             (
-                reaction(3, true, &[mika, ren]),
-                "+1 3: you, Mika and Ren",
-                "You, Mika @p1:example.org, Ren @p2:example.org",
+                reaction(2, &[mika, ren]),
+                "+1 2: Mika and Ren",
+                "Mika @p1:example.org, Ren @p2:example.org",
             ),
             (
-                reaction(4, false, &[mika]),
+                reaction(4, &[mika]),
                 "+1 4: Mika and 3 more",
                 "Mika @p1:example.org, and 3 more",
             ),
-            (reaction(2, false, &[]), "+1 2", "2 people"),
+            (reaction(2, &[]), "+1 2", "2 people"),
         ] {
             assert_eq!(label("+1", &reaction), said);
             assert_eq!(named(&reaction, ", ").drawn().text, drawn);
         }
-        let many = reaction(NAMED + 6, true, &[mika; NAMED + 5]);
+        let many = reaction(NAMED + 5, &[mika; NAMED + 5]);
         assert!(label("+1", &many).ends_with(", Mika and 5 more"));
     }
 
     /// D92: a label never holds a user ID, though the drawn text does.
     #[test]
     fn a_label_names_nobody_by_their_user_id() {
-        let reaction = reaction(1, false, &[None]);
+        let reaction = reaction(1, &[None]);
         assert_eq!(label("+1", &reaction), format!("+1 1: {UNNAMED_PERSON}"));
         assert_eq!(named(&reaction, "\n").drawn().text, "@p1:example.org");
     }

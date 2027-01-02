@@ -173,15 +173,15 @@ pub(super) fn link_tip(
 }
 
 /// A message's text as a tooltip draws it: without empty lines, and cut
-/// where no more of it would be seen.
-fn body_of(text: &str) -> String {
+/// after `longest` characters, where no more of it would be seen.
+pub(super) fn body_of(text: &str, longest: usize) -> String {
     let lines: Vec<&str> = text
         .lines()
         .map(str::trim_end)
         .filter(|line| !line.is_empty())
         .collect();
     let text = lines.join("\n");
-    match text.char_indices().nth(LONGEST) {
+    match text.char_indices().nth(longest) {
         Some((at, _)) => format!("{}…", text.get(..at).unwrap_or_default()),
         None => text,
     }
@@ -192,9 +192,9 @@ fn body_of(text: &str) -> String {
 fn said(preview: &ReplyPreview, asks: bool) -> (String, bool) {
     if matches!(preview.shown, QuoteShown::Own | QuoteShown::Pooled) {
         match &preview.text {
-            Some(QuoteText::Said(text)) => return (body_of(text), true),
+            Some(QuoteText::Said(text)) => return (body_of(text, LONGEST), true),
             // A formatted message, on one line, its spoilers masked.
-            Some(QuoteText::Line(_)) => return (body_of(&words(preview)), true),
+            Some(QuoteText::Line(_)) => return (body_of(&words(preview), LONGEST), true),
             _ => {}
         }
     }
@@ -585,7 +585,7 @@ mod tests {
             ("https://matrix.to/#/#den:example.org/$event", true),
             ("https://matrix.to/#/#den:example.org", false),
             ("https://example.org/@mika:example.org", false),
-            ("kyubi://settings/appearance.theme", false),
+            ("kyubi://settings/appearance.colours.theme", false),
         ] {
             assert_eq!(has_look(href), has, "{href}");
         }
@@ -593,8 +593,8 @@ mod tests {
 
     #[test]
     fn a_long_message_is_cut() {
-        assert_eq!(body_of("one\n\n\ntwo  \n"), "one\ntwo");
-        let long = body_of(&"\u{e9}".repeat(LONGEST + 5));
+        assert_eq!(body_of("one\n\n\ntwo  \n", LONGEST), "one\ntwo");
+        let long = body_of(&"\u{e9}".repeat(LONGEST + 5), LONGEST);
         assert_eq!(long.chars().count(), LONGEST + 1);
         assert!(long.ends_with('…'));
     }

@@ -109,8 +109,8 @@ impl AccountHandle for Keeper {
             } => {
                 for change in changes {
                     match change.key.as_str() {
-                        "notifications.level" => told.levels.push((room, change.value)),
-                        "notifications.room_mentions" => {
+                        "notifications.messages.level" => told.levels.push((room, change.value)),
+                        "notifications.messages.room_mentions" => {
                             told.everyone.push((room, change.value));
                         }
                         other => panic!("told to change {other}"),
@@ -225,7 +225,7 @@ fn says(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> String {
 }
 
 fn badge(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> u64 {
-    cx.update(|_, cx| workspace.read(cx).badge())
+    cx.update(|_, cx| workspace.read(cx).unread_total())
 }
 
 /// The key of the setting selected in the focused settings editor.
@@ -470,13 +470,14 @@ fn a_mute_ends_by_itself(cx: &mut TestAppContext) {
     cx.executor().advance_clock(Duration::from_mins(59));
     assert_eq!((badge(&workspace, cx), marked(cx)), (0, (1, true)));
     cx.executor().advance_clock(Duration::from_secs(61));
-    assert_eq!((badge(&workspace, cx), marked(cx)), (3, (0, false)));
-    assert_eq!(unread(cx), 3);
+    // The three mentions, and the message that came while it was muted.
+    assert_eq!((badge(&workspace, cx), marked(cx)), (4, (0, false)));
+    assert_eq!(unread(cx), 4);
     assert_eq!(arrives(&workspace, 2, NO_HOURS, cx), 1);
 
     // An ended mute stays ended when the clock is set back an hour.
     cx.update(|_, cx| cx.global_mut::<TestClock>().wall -= 60 * 60 * 1000);
-    assert_eq!((badge(&workspace, cx), marked(cx)), (3, (0, false)));
+    assert_eq!((badge(&workspace, cx), marked(cx)), (5, (0, false)));
     assert_eq!(arrives(&workspace, 3, NO_HOURS, cx), 2);
 }
 
@@ -621,7 +622,7 @@ fn a_room_says_whether_it_notifies(cx: &mut TestAppContext) {
     );
     assert_eq!(
         setting_selected(&workspace, cx),
-        Some("notifications.quiet_hours")
+        Some("notifications.quiet.hours")
     );
     run(cx, crate::actions::OpenNavigator);
     tell(&workspace, room_muted(Mute::Always), cx);
@@ -770,7 +771,7 @@ fn accounts_are_quiet_apart(cx: &mut TestAppContext) {
         Some(settings_editor::Tab::Account(1))
     );
     let selected = setting_selected(&workspace, cx);
-    assert_eq!(selected, Some("notifications.enabled"));
+    assert_eq!(selected, Some("notifications.messages.enabled"));
 
     let length = None;
     let account = Some(1);
@@ -907,8 +908,11 @@ fn reports(
         draft: None,
         space,
         settings: [
-            ("notifications.level", setting),
-            ("notifications.room_mentions", everyone_setting(None, None)),
+            ("notifications.messages.level", setting),
+            (
+                "notifications.messages.room_mentions",
+                everyone_setting(None, None),
+            ),
         ]
         .into(),
     };
@@ -975,7 +979,7 @@ fn everyone_is(
     let counts = setting.inspection.value.clone();
     report
         .settings
-        .insert("notifications.room_mentions", setting);
+        .insert("notifications.messages.room_mentions", setting);
     put_report(workspace, GENERAL, report, cx);
     let ordinary = counts == json!("message");
     workspace.update(cx, |ws, cx| {
@@ -1087,7 +1091,7 @@ fn the_dialog_says_what_a_room_follows(cx: &mut TestAppContext) {
     );
     assert_eq!(
         setting_selected(&workspace, cx),
-        Some("notifications.level")
+        Some("notifications.messages.level")
     );
     assert_eq!(levels_told(&told), []);
 }

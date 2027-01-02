@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Asks the operating system whether the user wants high contrast, for
-//! `appearance.contrast` at `system`
+//! `appearance.colours.contrast` at `system`
 //! ([D401](../../../docs/architecture.md#decision-records)).
 //!
 //! Windows and macOS answer a call at once, and `kyubi_ui::os_contrast` asks

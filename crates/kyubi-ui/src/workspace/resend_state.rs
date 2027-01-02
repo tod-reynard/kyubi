@@ -10,7 +10,7 @@
 use gpui::{Context, Window};
 use kyubi_core::membership::JoinRule;
 use kyubi_matrix::account::actor::Command;
-use kyubi_matrix::account::moderation::{Failure, ModerationCommand, stopper};
+use kyubi_matrix::account::moderation::{Failure, ModerationCommand};
 use kyubi_matrix::account::resend_state::{ResendError, ResendOutcome, Resent};
 use kyubi_matrix::account::room_admin::RoomAdmin;
 use kyubi_matrix::account::rows::RoomKey;
@@ -19,6 +19,7 @@ use super::Workspace;
 use super::acting::counted;
 use super::staged::InPlace as _;
 use super::status::StatusLine;
+use super::tasks::job::unlisted;
 use super::typed_in::TypedIn;
 
 const SENDING: &str = "Sending the room's name and topic again\u{2026}";
@@ -103,7 +104,7 @@ impl Workspace {
     ) {
         let (done, answer) = tokio::sync::oneshot::channel();
         // Nobody calls it off: it is a few requests.
-        let (stopper, stop) = stopper();
+        let (stopper, stop) = unlisted();
         let command = Command::Moderation(ModerationCommand::ResendState { room, stop, done });
         let sent = self
             .accounts

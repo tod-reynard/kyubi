@@ -45,7 +45,7 @@ fn room(
     super::rich_rows::forget_prepared();
     cx.update(|cx| {
         gpui_component::init(cx);
-        cx.set_reduce_motion(true);
+        crate::os_window::pretend_less_motion(true, cx);
         crate::keymap::bind_preset(cx, KeymapPreset::Kyubi);
     });
     let mut made = None;
@@ -137,6 +137,12 @@ fn clipboard(cx: &mut VisualTestContext) -> String {
     item.and_then(|item| item.text()).unwrap_or_default()
 }
 
+/// The HTML beside the clipboard's text.
+fn formatted(cx: &mut VisualTestContext) -> Option<String> {
+    let text = clipboard(cx);
+    cx.update(|_, cx| crate::clipboard::html(&text, cx))
+}
+
 fn selected_row(ws: &Entity<Workspace>, p: u64, cx: &mut VisualTestContext) -> Option<RowKey> {
     cx.update(|_, cx| ws.read(cx).timeline_ui.get(&p)?.selected)
 }
@@ -211,11 +217,77 @@ fn a_drag_selects_a_messages_text(cx: &mut TestAppContext) {
     settle(cx);
     assert_eq!(selected_row(&ws, p, cx), Some(RowKey(7)));
     assert_ne!(clipboard(cx), "alpha", "the whole of the other message");
-    cx.simulate_keystrokes("i ctrl-c");
+    cx.simulate_keystrokes("i secondary-c");
     settle(cx);
     assert_eq!(clipboard(cx), "alpha", "from the composer");
     clicks(cx, from, 1);
     assert_eq!(selected_text(cx), "", "a click selects nothing");
+}
+
+/// `ctrl-c` keeps the formatting of the text a drag selected, over messages
+/// and from the composer, and `ctrl-shift-c` copies the same text without.
+/// A whole message's copy does as well, by key and plain from its menu.
+#[gpui::test]
+fn a_copy_keeps_its_formatting_unless_asked_for_plain(cx: &mut TestAppContext) {
+    let (_ws, cx, p) = room(
+        cx,
+        vec![
+            html_row(6, "alpha beta gamma", "alpha <b>beta</b> gamma"),
+            html_row(7, "- one\n- two", "<ul><li>one</li><li>two</li></ul>"),
+        ],
+    );
+    let first = bounds(cx, &format!("text-{p}-6-0"));
+    let last = bounds(cx, &format!("text-{p}-7-1"));
+    let start = point(first.left() + px(0.5), first.center().y);
+    let text = "alpha beta gamma\n\u{2022} one\n\u{2022} two";
+    let html = "<p>alpha <strong>beta</strong> gamma</p><ul><li>one</li><li>two</li></ul>";
+    drag(cx, start, point(last.right() - px(1.), last.center().y));
+    for (keys, kept) in [
+        ("ctrl-c", Some(html)),
+        ("ctrl-shift-c", None),
+        ("i ctrl-c", Some(html)),
+        ("ctrl-shift-c", None),
+    ] {
+        cx.simulate_keystrokes(keys);
+        settle(cx);
+        assert_eq!(clipboard(cx), text, "{keys}");
+        assert_eq!(formatted(cx).as_deref(), kept, "{keys}");
+    }
+    cx.simulate_keystrokes("escape");
+    settle(cx);
+
+    // One message, with nothing selected.
+    clicks(cx, start, 1);
+    assert_eq!(selected_text(cx), "");
+    let html = "alpha <strong>beta</strong> gamma";
+    for (keys, kept) in [("y", Some(html)), ("ctrl-shift-c", None)] {
+        cx.simulate_keystrokes(keys);
+        settle(cx);
+        assert_eq!(clipboard(cx), "alpha beta gamma", "{keys}");
+        assert_eq!(formatted(cx).as_deref(), kept, "{keys}");
+    }
+    cx.dispatch_action(crate::accounts::CopyText);
+    settle(cx);
+    assert!(formatted(cx).is_some());
+    cx.dispatch_action(crate::accounts::CopyPlain { message: true });
+    settle(cx);
+    assert_eq!(formatted(cx), None);
+    cx.dispatch_action(crate::accounts::CopyText);
+    settle(cx);
+    assert!(formatted(cx).is_some(), "the next copy is not plain");
+    let key = cx.update(|window, cx| {
+        let focus = window.focused(cx).expect("the timeline has the keys");
+        crate::a11y::shortcut(
+            &crate::accounts::CopyPlain { message: true },
+            &focus,
+            window,
+            cx,
+        )
+    });
+    assert!(
+        key.is_some_and(|key| key.ends_with("shift-c")),
+        "the menu names the key"
+    );
 }
 
 /// Selected text is copied as the account of the panel it is selected in,
@@ -245,7 +317,7 @@ fn selected_text_is_copied_as_its_panels_account(cx: &mut TestAppContext) {
     });
     settle(cx);
     assert_eq!(selected_text(cx), selected, "the selection stays");
-    cx.simulate_keystrokes("ctrl-c");
+    cx.simulate_keystrokes("secondary-c");
     settle(cx);
     assert_eq!(clipboard(cx), selected);
     let (own, asked) = ws.update(cx, |ws, cx| {
@@ -314,14 +386,14 @@ fn a_table_is_a_grid_and_is_copied_by_rows(cx: &mut TestAppContext) {
     let from = point(bed.left() + px(0.5), bed.center().y);
     let to = |r: Bounds<Pixels>| point(r.right() - px(1.), r.center().y);
     drag(cx, from, to(hana));
-    cx.simulate_keystrokes("ctrl-c");
+    cx.simulate_keystrokes("secondary-c");
     settle(cx);
     assert_eq!(
         clipboard(cx),
         "Bed \u{2502} Who\nRunner beans \u{2502} Hana"
     );
     drag(cx, from, to(beans));
-    cx.simulate_keystrokes("ctrl-c");
+    cx.simulate_keystrokes("secondary-c");
     settle(cx);
     assert_eq!(clipboard(cx), "Bed \u{2502} Who\nRunner beans");
 }
@@ -458,15 +530,15 @@ fn the_keys_select_a_part_of_a_message(cx: &mut TestAppContext) {
     assert_eq!(selected_row(&ws, p, cx), Some(RowKey(6)));
 }
 
-/// Message `key` with reactions: a thumb by the account, Mika and one
-/// person more than the store named, and a word by Ren.
+/// Message `key` with reactions: a thumb by Mika, by the account as Kai and
+/// by one person more than the store named, and a word by Ren.
 fn reacted_row(key: u64) -> TimelineRow {
     let mut row = message_row(key, false);
-    let one = |key: &str, count, own, person| Reaction {
+    let one = |key: &str, count, own, people| Reaction {
         key: key.to_owned(),
         count,
         own,
-        others: vec![person],
+        people,
         image: None,
     };
     row.reactions = vec![
@@ -474,13 +546,16 @@ fn reacted_row(key: u64) -> TimelineRow {
             "\u{1f44d}",
             3,
             true,
-            person(1, Some("Mika"), "@mika:example.org"),
+            vec![
+                person(1, Some("Mika"), "@mika:example.org"),
+                person(3, Some("Kai"), "@kai:example.org"),
+            ],
         ),
         one(
             "well said",
             1,
             false,
-            person(2, Some("Ren"), "@ren:example.org"),
+            vec![person(2, Some("Ren"), "@ren:example.org")],
         ),
     ];
     row
@@ -511,7 +586,7 @@ fn rest_at(cx: &mut VisualTestContext, at: Point<Pixels>) {
 }
 
 /// D267: pointing at a reaction shows its emoji large, and by name who sent
-/// it; on the selected message it shows the key that does what a click does
+/// it, the account like anybody else (D1230); on the selected message it shows the key that does what a click does
 /// too.
 #[gpui::test]
 fn a_reactions_tooltip_names_who_reacted(cx: &mut TestAppContext) {
@@ -519,7 +594,7 @@ fn a_reactions_tooltip_names_who_reacted(cx: &mut TestAppContext) {
     assert!(found(cx, "reaction-tip").is_none(), "no tooltip yet");
     rest_on(cx, ".row.1.reaction.1");
     let drawn = crate::emoji::drawn::take();
-    let who = ["You", "Mika", "@mika", ":example.org", "and 1 more"];
+    let who = ["Mika", "@mika", ":example.org", "Kai", "@kai", "and 1 more"];
     for said in who.into_iter().chain(["thumbs up", ":+1: :thumbsup:"]) {
         assert!(drawn.contains(said), "{said:?} is not among {drawn:?}");
     }
@@ -566,7 +641,7 @@ fn the_keys_show_who_reacted(cx: &mut TestAppContext) {
     assert!(found(cx, &card).is_some(), "the card opens");
     assert!(found(cx, &entry(1)).is_some() && found(cx, &entry(2)).is_none());
     let drawn = crate::emoji::drawn::take();
-    let who = "You, Mika @mika:example.org, and 1 more";
+    let who = "Mika @mika:example.org, Kai @kai:example.org, and 1 more";
     for said in [who, "thumbs up", ":+1: :thumbsup:"] {
         assert!(drawn.contains(said), "{said:?} is not among {drawn:?}");
     }
@@ -909,7 +984,7 @@ fn a_drag_selects_of_a_text_file(cx: &mut TestAppContext) {
     let to = point(third.right() - px(100.), third.center().y);
     drag(cx, from, to);
     assert!(!clipboard(cx).contains("word"));
-    cx.simulate_keystrokes("ctrl-c");
+    cx.simulate_keystrokes("secondary-c");
     settle(cx);
     let copied = clipboard(cx);
     assert!(copied.contains("b\r\nword word "), "{copied:?}");

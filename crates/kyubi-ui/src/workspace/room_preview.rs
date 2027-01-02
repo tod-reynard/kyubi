@@ -55,7 +55,7 @@ use super::typed_in::Stand;
 use super::{PanelKind, Workspace, id_draw};
 use crate::accounts::Reader;
 use crate::snapshot::RoomPreviewSnap;
-use crate::theme::scaled;
+use crate::theme::{OUTLINE, scaled};
 use crate::views::ViewKind;
 
 /// The actions of a preview (D25).
@@ -530,7 +530,7 @@ impl Workspace {
         cx: &mut Context<'_, Self>,
     ) {
         if !space {
-            return self.show_room(account, room, window, cx);
+            return self.show_room_later(account, room, window, cx);
         }
         if self.nav.account != account {
             self.browse_account(account, cx);
@@ -1041,7 +1041,7 @@ impl Workspace {
                 .gap(scaled(6.))
                 .px(scaled(12.))
                 .py(scaled(10.))
-                .border_b_1()
+                .border_b(OUTLINE)
                 .border_color(t.divider)
                 .child(title)
                 .children(topic)

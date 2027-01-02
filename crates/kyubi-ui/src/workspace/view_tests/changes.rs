@@ -282,6 +282,23 @@ fn a_long_difference_is_cut_until_asked(cx: &mut TestAppContext) {
     );
 }
 
+/// D1098: of an encrypted change without its key, what opens says so and
+/// lists none of the ciphertext.
+#[gpui::test]
+fn a_locked_change_lists_no_ciphertext(cx: &mut TestAppContext) {
+    let json = json!({"content": {"algorithm": "a", "ciphertext": "b", "session_id": "c"}});
+    let (workspace, cx, panel) = shown(cx, vec![done(6, 1, "m.room.name", What::Locked, &json)]);
+    draw(cx);
+    keys(cx, "escape shift-g g d");
+    assert!(drawn(cx, format!("change-{panel}-6-difference")));
+    assert!(!drawn(cx, format!("change-{panel}-6-line-0")));
+    let line = "P1 changed the name; it is encrypted, and can\u{2019}t be read here";
+    assert_eq!(
+        changes(&workspace, cx),
+        [(6, Some(line.to_owned()), vec!["open"])]
+    );
+}
+
 /// A way to a change that is folded away opens its run and selects it.
 #[gpui::test]
 fn a_way_to_a_folded_change_opens_its_run(cx: &mut TestAppContext) {
@@ -325,7 +342,7 @@ pub(super) fn set(
 ) {
     let values: Vec<(String, Option<serde_json::Value>)> = values
         .into_iter()
-        .map(|(key, value)| (format!("timeline.{key}"), Some(value)))
+        .map(|(key, value)| (format!("messages.timeline.{key}"), Some(value)))
         .collect();
     workspace.update_in(cx, |ws, _, cx| {
         let handle = Arc::clone(&ws.accounts.first().expect("the account").handle);
@@ -553,7 +570,7 @@ fn said(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Vec<(u64, 
         .collect()
 }
 
-const MODERATED: &str = "P3 deleted your message: \u{201c}off topic\u{201d}";
+const MODERATED: &str = "P3 deleted this message: \u{201c}off topic\u{201d}";
 
 /// D1033: by default only one's own message that somebody else deleted
 /// leaves a line; with `all` every one does, and that one does not fold
@@ -649,8 +666,7 @@ fn a_deleted_root_still_leads_to_its_thread(cx: &mut TestAppContext) {
     root.thread = Some(RowThread::Root(Arc::new(RootSummary {
         thread: ThreadKey(7),
         replies: 3,
-        latest_sender: None,
-        latest_body: None,
+        latest: None,
         info: None,
     })));
     let rows = vec![
@@ -749,7 +765,7 @@ fn a_deleted_message_is_not_answered(cx: &mut TestAppContext) {
     }
     let tree = cx.update(|window, _| window.debug_a11y_tree_json());
     let tree = tree.expect("a tree");
-    assert!(tree.contains("P3 deleted your message"), "{tree}");
+    assert!(tree.contains("P3 deleted this message"), "{tree}");
     assert!(!tree.contains(HOST), "{tree}");
 }
 

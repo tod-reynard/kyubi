@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! What `broadcast.keep_out` comes to in an account's rooms, once the spaces
+//! What `writing.several_rooms.keep_out` comes to in an account's rooms, once the spaces
 //! that hold them are counted
 //! ([D237](../../../docs/architecture.md#decision-records);
 //! [verification.md §49](../../../docs/verification.md#49-sending-to-several-rooms),
@@ -89,7 +89,7 @@ impl Keeping {
             .rooms()
             .enumerate()
             .map(|(at, (room, _))| {
-                let own = own.get(at).and_then(Option::as_ref).map(stands);
+                let own = own.get(at).and_then(Option::as_ref).map(RoomsOwn::stands);
                 let read = match own {
                     Some(true) => read(room),
                     Some(false) if whole => read(room),
@@ -128,12 +128,6 @@ fn said(setting: &SpaceSetting) -> Option<bool> {
         return Some(true);
     }
     setting.own.as_ref().map(|own| on(Some(own)))
-}
-
-/// Whether the room itself, or a policy, sets the value, so that no space is
-/// asked.
-const fn stands(room: &RoomsOwn) -> bool {
-    room.own || room.locked
 }
 
 /// The core's numbers for rooms and spaces, for the time of one question.
@@ -430,7 +424,8 @@ mod tests {
             (true, PrivacyRead::Failed),
         ] {
             if lost {
-                inputs.lose_lists();
+                let room = inputs.rooms().next().map(|(room, _)| room.to_owned());
+                inputs.lose_lists(&room.expect("a room"));
             }
             let read = |_: &RoomId| PrivacyRead::Value(false);
             let found = keeping.count(&lookups, "", &inputs, read).await;

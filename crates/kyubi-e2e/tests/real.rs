@@ -50,8 +50,11 @@ pub(crate) fn settings_route(
                     // Unread counts as read-only (D350) and as kept out of
                     // messages to several rooms (D237), which would refuse
                     // the tests' writes.
-                    None if ["composer.read_only", "broadcast.keep_out"]
-                        .contains(&key.as_str()) =>
+                    None if [
+                        "writing.composer.read_only",
+                        "writing.several_rooms.keep_out",
+                    ]
+                    .contains(&key.as_str()) =>
                     {
                         Some(false.into())
                     }
@@ -424,6 +427,7 @@ impl Kyubi {
                 | AccountEvent::AccountMuted(_)
                 | AccountEvent::Profile(_)
                 | AccountEvent::Avatar { .. }
+                | AccountEvent::AvatarsPutOff { .. }
                 | AccountEvent::Quotes { .. }
                 | AccountEvent::Preview { .. }
                 | AccountEvent::TextPreview { .. }
@@ -471,6 +475,9 @@ impl Kyubi {
                 room,
                 claims: kyubi_matrix::account::filter::TimelineClaims::none(),
             })
+            .expect("the actor takes commands");
+        self.handle
+            .command(Command::FetchTimelines)
             .expect("the actor takes commands");
         room
     }

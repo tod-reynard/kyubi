@@ -47,9 +47,7 @@ use kyubi_core::moderation::{EditRefusal, History, LevelRefusal, Warning};
 use kyubi_core::navigator::Step;
 use kyubi_core::tasks::Item;
 use kyubi_matrix::account::actor::{Command, Tab};
-use kyubi_matrix::account::moderation::{
-    Failure, ModerationCommand, ModerationEvent, Stopper, stopper,
-};
+use kyubi_matrix::account::moderation::{Failure, ModerationCommand, ModerationEvent, Stopper};
 use kyubi_matrix::account::read_only::HeldBack;
 use kyubi_matrix::account::room_admin::{
     EditAnswer, EditKind, LevelChange, LevelName, Levels, Question, RoomAdmin, RoomChange,
@@ -63,7 +61,8 @@ use super::people::listed;
 use super::room_commands::SPOILER_TOO_LONG;
 use super::several::Side;
 use super::status::StatusLine;
-use super::tasks::{About, What, failed_item, with_ways};
+use super::tasks::job::{Job, Ready, next_answers};
+use super::tasks::{About, What, failed_item};
 use super::{PanelKind, Workspace, move_in};
 use crate::accounts::Reader;
 use crate::edit_source::topic_draft;
@@ -2085,8 +2084,7 @@ impl Workspace {
             return;
         };
         let (account, room) = state.at;
-        let (mut stopper, stop) = stopper();
-        let mut ways = stopper.ways();
+        let (ready, stop) = Ready::new();
         let kinds: Vec<EditKind> = changes.iter().map(|change| change.edit.kind()).collect();
         let steps = changes
             .iter()
@@ -2123,66 +2121,57 @@ impl Workspace {
             return;
         }
         self.manage.pending += 1;
-        let task = if dry {
+        if dry {
             if let Some(saving) = self.manage.begun(panel) {
-                saving.stopper = Some(stopper);
+                saving.stopper = Some(ready.for_a_check());
             }
-            None
-        } else {
-            self.drop_ended_settings(account, room, cx);
-            let what = What::Settings(room);
-            let task = self.begin_task(Some(account), what, steps, Some(stopper), cx);
-            if let Some(saving) = self.manage.begun(panel) {
-                saving.task = Some(task);
-            }
-            Some(task)
-        };
-        cx.spawn_in(window, async move |this, cx| {
-            let mut undone = 0_usize;
-            loop {
-                let next = match (&mut ways, task) {
-                    (Some(ways), Some(task)) => {
-                        with_ways(ways, come.recv(), |new| {
-                            let _updated =
-                                this.update(cx, |this, cx| this.task_ways(task, &new, cx));
-                        })
-                        .await
-                    }
-                    _ => come.recv().await,
-                };
-                let Some((at, answer)) = next else {
-                    break;
-                };
-                if let (Some(task), Some(kind)) = (task, kinds.get(at)) {
+            cx.spawn_in(window, async move |this, cx| {
+                while let Some(new) = next_answers(None, &mut come, cx).await {
                     let _updated = this.update(cx, |this, cx| {
-                        let (item, why) = this.setting_step((account, room), &answer, *kind);
-                        this.task_heard(task, at, item, why, cx);
+                        this.manage_answers(run, new, cx);
                     });
                 }
-                undone += usize::from(answer != EditAnswer::Done);
-                let _updated = this.update(cx, |this, cx| {
-                    if let Some(saving) = this.manage.saving_of(run)
-                        && let Some((_, slot)) = saving.changes.get_mut(at)
-                    {
-                        *slot = Some(answer);
+                let _updated = this.update_in(cx, |this, window, cx| {
+                    this.manage.pending = this.manage.pending.saturating_sub(1);
+                    // A preview opened again has another number by now (D960).
+                    if let Some(panel) = this.manage.panel_of(run) {
+                        this.manage_checked(panel, window, cx);
                     }
                     this.data_revision += 1;
                     cx.notify();
                 });
+            })
+            .detach();
+            return;
+        }
+        self.drop_ended_settings(account, room, cx);
+        let job = Job {
+            account: Some(account),
+            what: What::Settings(room),
+            steps,
+            ready,
+        };
+        let task = self.run_job(job, cx, async move |doing, this, cx| {
+            let mut undone = 0_usize;
+            while let Some(new) = doing.answers(&mut come, cx).await {
+                undone += new.iter().filter(|(_, a)| *a != EditAnswer::Done).count();
+                let _updated = this.update(cx, |this, cx| {
+                    for (at, answer) in &new {
+                        if let Some(kind) = kinds.get(*at) {
+                            let step = this.setting_step((account, room), answer, *kind);
+                            doing.heard(this, *at, step, cx);
+                        }
+                    }
+                    this.manage_answers(run, new, cx);
+                });
             }
-            let _updated = this.update_in(cx, |this, window, cx| {
-                if let Some(task) = task {
-                    this.task_gone(task, cx);
-                }
+            let _updated = this.update(cx, |this, cx| {
+                doing.over(this, cx);
                 this.manage.pending = this.manage.pending.saturating_sub(1);
                 // A preview opened again has another number by now (D960).
                 if let Some(panel) = this.manage.panel_of(run) {
-                    if dry {
-                        this.manage_checked(panel, window, cx);
-                    } else {
-                        this.manage_saved(panel, cx);
-                    }
-                } else if !dry {
+                    this.manage_saved(panel, cx);
+                } else {
                     this.manage.saved_aside(run);
                     // The panel is gone: the status bar says how it ended.
                     if undone == 0 {
@@ -2196,8 +2185,28 @@ impl Workspace {
                 this.data_revision += 1;
                 cx.notify();
             });
-        })
-        .detach();
+        });
+        if let Some(saving) = self.manage.begun(panel) {
+            saving.task = Some(task);
+        }
+    }
+
+    /// Takes the answers `new` to run `run`.
+    fn manage_answers(
+        &mut self,
+        run: u64,
+        new: Vec<(usize, EditAnswer)>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if let Some(saving) = self.manage.saving_of(run) {
+            for (at, answer) in new {
+                if let Some((_, slot)) = saving.changes.get_mut(at) {
+                    *slot = Some(answer);
+                }
+            }
+        }
+        self.data_revision += 1;
+        cx.notify();
     }
 
     /// The account said what each change would do: they are sent, asked

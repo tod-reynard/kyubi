@@ -45,6 +45,8 @@ mod profiles;
 mod quiet_props;
 #[path = "core/received.rs"]
 mod received;
+#[path = "core/recent_props.rs"]
+mod recent_props;
 #[path = "layout/refusals.rs"]
 mod refusals;
 #[path = "layout/restored.rs"]
@@ -65,6 +67,8 @@ mod sums;
 mod text_file;
 #[path = "layout/thread_places.rs"]
 mod thread_places;
+#[path = "core/tor_circuit.rs"]
+mod tor_circuit;
 #[path = "core/unread_wait.rs"]
 mod unread_wait;
 #[path = "core/user_colours.rs"]

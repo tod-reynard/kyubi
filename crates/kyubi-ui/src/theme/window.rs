@@ -19,9 +19,10 @@ use gpui::{
 use image::{Frame, RgbaImage};
 use kyubi_core::rich_text::Rgb;
 use kyubi_core::see_through::{
-    ANYTHING, Behind, Drawn, Effect, Ground, Opacities, Overlays, Wanted, cover, grain, overlays,
-    panel_opacity, parts, readable_through, seen, window_effect,
+    ANYTHING, Behind, Drawn, Effect, Ground, Opacities, Overlays, Transparency, Wanted, Why, cover,
+    grain, overlays, panel_opacity, parts, readable_through, seen, why_drawn, window_effect,
 };
+use kyubi_core::system_looks::Seen;
 use kyubi_core::theme_lookup::{Contrast, readable};
 use kyubi_settings::groups::{AppearanceWindow, WindowEffect};
 
@@ -69,6 +70,10 @@ impl Cover {
 pub(crate) struct Made {
     /// What is drawn behind the window.
     effect: Drawn,
+    /// Why that is not what was asked for, where it isn't (TW-17).
+    why: Why,
+    /// Whether Windows draws one colour in its place.
+    flat: bool,
     /// The shades of the picture behind everything, where there is one
     /// (D1004).
     picture: Option<Behind>,
@@ -97,6 +102,8 @@ impl Made {
     /// A solid window without grain, whose colours are not known yet.
     pub(super) const SOLID: Self = Self {
         effect: Drawn::Solid,
+        why: Why::AsAsked,
+        flat: false,
         picture: None,
         wanted: Opacities {
             all: 100,
@@ -153,11 +160,35 @@ impl Made {
         }
     }
 
+    /// Why the window is not drawn with the effect that was asked for, in
+    /// words for the user.
+    pub(crate) const fn instead(self) -> Option<&'static str> {
+        if self.flat {
+            return Some("Windows draws one colour for this while its own transparency is off");
+        }
+        match (self.why, self.effect) {
+            (Why::AsAsked, _) => None,
+            (Why::Picture, _) => Some("Not drawn, since a picture lies behind the window"),
+            (Why::HighContrast, _) => Some("Not drawn in high contrast"),
+            (Why::TransparencyOff, _) => {
+                Some("Not drawn, since transparency is off in your system or in Kyubi")
+            }
+            (Why::NotHere, Drawn::Mica | Drawn::MicaAlt) => {
+                Some("This can't be drawn here, so you see Mica")
+            }
+            (Why::NotHere, Drawn::Blur) => Some("This can't be drawn here, so you see a blur"),
+            (Why::NotHere, Drawn::Solid | Drawn::Clear) => {
+                Some("This can't be drawn here, so the window is solid")
+            }
+        }
+    }
+
     /// The window GPUI is asked for.
     pub(crate) const fn window(self) -> WindowBackgroundAppearance {
         match self.effect {
             Drawn::Solid => WindowBackgroundAppearance::Opaque,
-            Drawn::Wallpaper => WindowBackgroundAppearance::MicaBackdrop,
+            Drawn::Mica => WindowBackgroundAppearance::MicaBackdrop,
+            Drawn::MicaAlt => WindowBackgroundAppearance::MicaAltBackdrop,
             Drawn::Blur => WindowBackgroundAppearance::Blurred,
             Drawn::Clear => WindowBackgroundAppearance::Transparent,
         }
@@ -195,10 +226,8 @@ mod backdrop {
         // `draw_behind` doesn't set again.
         let (drawn, behind) = match effect {
             Drawn::Solid => (WindowBackgroundAppearance::Opaque, Backdrop::Nothing),
-            Drawn::Wallpaper => (
-                WindowBackgroundAppearance::MicaBackdrop,
-                Backdrop::Wallpaper,
-            ),
+            Drawn::Mica => (WindowBackgroundAppearance::MicaBackdrop, Backdrop::Mica),
+            Drawn::MicaAlt => (WindowBackgroundAppearance::MicaBackdrop, Backdrop::MicaAlt),
             Drawn::Blur => (WindowBackgroundAppearance::MicaBackdrop, Backdrop::Blur),
             Drawn::Clear => (WindowBackgroundAppearance::Transparent, Backdrop::Nothing),
         };
@@ -217,16 +246,15 @@ mod backdrop {
 pub(super) struct Making<'a> {
     /// `appearance.window`.
     pub(super) wanted: &'a AppearanceWindow,
-    /// Whether the opacity of menus is the user's own and not the theme's
-    /// (D1133).
-    pub(super) own_overlays: bool,
-    /// Whether the effect is the user's own and not the theme's (D1008).
-    pub(super) own_effect: bool,
-    /// Whether the user chose an accent colour themselves, which the system's
-    /// never replaces.
-    pub(super) own_accent: bool,
+    /// What counts of the system's word on transparency for the effect,
+    /// which may be the user's own and not the theme's (D1008, D1220).
+    pub(super) effect: Seen,
+    /// The same for the opacity of menus (D1133).
+    pub(super) menus: Seen,
+    /// Whether the accent is the system's whatever the theme has (OW-8).
+    pub(super) accent: bool,
     /// What the system says.
-    pub(super) system: SystemWindow,
+    pub(super) system: &'a SystemWindow,
     /// The shades of the picture behind the window, once it is drawn.
     pub(super) picture: Option<Behind>,
 }
@@ -237,31 +265,35 @@ impl Tokens {
     pub(super) fn made_as(mut self, making: &Making<'_>) -> Self {
         let wanted = making.wanted;
         let plain = self.high_contrast && !wanted.in_high_contrast;
-        let accent = making.system.accent.filter(|_| wanted.system_accent);
-        if let Some(accent) = accent.filter(|_| !making.own_accent && !plain) {
+        if let Some(accent) = making.system.accent.filter(|_| making.accent) {
             self.take_accent(accent);
         }
         let effect = match wanted.effect {
             WindowEffect::Solid => Effect::Solid,
-            WindowEffect::Wallpaper => Effect::Wallpaper,
+            WindowEffect::Mica => Effect::Mica,
+            WindowEffect::MicaAlt => Effect::MicaAlt,
+            WindowEffect::Acrylic => Effect::Acrylic,
+            WindowEffect::Vibrancy => Effect::Vibrancy,
+            WindowEffect::LiquidGlass => Effect::LiquidGlass,
             WindowEffect::Blur => Effect::Blur,
-            WindowEffect::Glass => Effect::Glass,
             WindowEffect::Clear => Effect::Clear,
         };
         let percent = |n: u32| u8::try_from(n).unwrap_or(100);
         let mut made = Made::SOLID;
-        made.picture = making.picture.filter(|_| !plain);
-        made.effect = window_effect(
-            Wanted {
-                effect,
-                own: making.own_effect,
-                in_high_contrast: wanted.in_high_contrast,
-            },
-            self.high_contrast,
-            made.has_picture(),
-            making.system.transparency,
-            making.system.can,
-        );
+        made.picture = making.picture.filter(|_| !plain && making.effect.picture);
+        let asked = Wanted {
+            effect,
+            own: making.effect.own,
+            in_high_contrast: wanted.in_high_contrast,
+        };
+        let (high, picture) = (self.high_contrast, made.has_picture());
+        let (os, can) = (making.effect.transparency, making.system.can);
+        made.effect = window_effect(asked, high, picture, os, can);
+        made.why = why_drawn(asked, high, picture, os, can);
+        // Windows puts one colour in the place of Mica and Acrylic itself.
+        made.flat = cfg!(windows)
+            && making.system.transparency == Transparency::Off
+            && matches!(made.effect, Drawn::Mica | Drawn::MicaAlt | Drawn::Blur);
         made.wanted = Opacities {
             all: percent(wanted.opacity.get()),
             navigator: wanted.navigator_opacity.get().map(percent),
@@ -284,11 +316,11 @@ impl Tokens {
         let menus = overlays(
             Overlays {
                 opacity: wanted.overlays_opacity.get().map(percent),
-                own: making.own_overlays,
+                own: making.menus.own,
                 in_high_contrast: wanted.in_high_contrast,
             },
             self.high_contrast,
-            making.system.transparency,
+            making.menus.transparency,
         );
         let covered = |opacity: u8, behind: Behind| {
             let [background, surface] =

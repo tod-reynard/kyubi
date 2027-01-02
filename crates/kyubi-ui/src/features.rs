@@ -23,7 +23,7 @@
 //! room's ID, condition facts and space graph, which only the account
 //! actor holds (D54). The watch of a room asks the actor for the room's
 //! values of every module flag, of the `timeline` settings and of
-//! `composer.markdown`; the actor resolves them through the settings store
+//! `writing.composer.markdown`; the actor resolves them through the settings store
 //! and reports them by `RoomKey` ([`AccountEvent::RoomSettings`]), now, when the room's inputs
 //! change and after a settings write. Until a room's values arrive the
 //! room has no resolutions, as before its facts arrive: no module is
@@ -80,8 +80,8 @@ use kyubi_settings::store::{Context as SettingsContext, Place};
 
 use crate::paste_check::PASTE_CHECK;
 use crate::settings::SettingsGlobal;
-use crate::workspace::NOTIFY_ON_REPLY;
 use crate::workspace::link_settings::{LEAVE_UNASKED, OPEN_WITH};
+use crate::workspace::{NOTIFY_ON_REPLY, SEND_KEY};
 
 pub mod diagnostics;
 
@@ -360,6 +360,9 @@ pub struct FeatureState {
     /// The timelines asked to be built again since the workspace last took
     /// them ([`Self::take_rebuilt`]), by (account index, room).
     rebuilt: Vec<(usize, RoomKey)>,
+    /// The accounts whose resolutions changed since the workspace last took
+    /// them ([`Self::take_moved`]).
+    moved: Vec<usize>,
 }
 
 fn modules(cx: &App) -> Option<Rc<Modules>> {
@@ -505,8 +508,10 @@ impl FeatureState {
     /// the room, and to watch the room's facts, for the types the modules'
     /// room predicates ask about. A room whose facts have not arrived has
     /// no active module yet; its timeline is opened again when they make
-    /// one active.
-    pub fn open_timeline(
+    /// one active. The rows are those of the account's store: the caller
+    /// has the workspace's queue say when the homeserver is asked
+    /// (`workspace/page_turns.rs`).
+    pub(crate) fn open_timeline(
         &mut self,
         index: usize,
         handle: &Arc<dyn AccountHandle>,
@@ -558,6 +563,15 @@ impl FeatureState {
         std::mem::take(&mut self.rebuilt)
     }
 
+    /// The accounts whose modules came or went since the last call, for the
+    /// whole account where it has an open timeline, or for a room. The actor
+    /// may have built timelines again (`ThreadCommand::HideThreaded`), or
+    /// show polls whose votes it lacks (`PollCommand::Room`), and is to be
+    /// told when to ask for what is missing (`Command::FetchTimelines`).
+    pub fn take_moved(&mut self) -> Vec<usize> {
+        std::mem::take(&mut self.moved)
+    }
+
     /// Drops the rooms no panel shows any more: `shown` lists the (account
     /// index, room) of every open panel that shows a room (timeline, thread
     /// and thread-list panels), and `handle` gives an account's handle by
@@ -570,12 +584,16 @@ impl FeatureState {
     /// opened. A dropped room's facts, room-scope settings, resolutions and
     /// claim set are forgotten, also for an account whose handle is gone,
     /// so nothing evaluates it again; opening it again starts over.
+    ///
+    /// Answers the accounts that had a timeline closed, whose room
+    /// subscriptions are to follow (`Command::FetchTimelines`).
     pub fn keep_rooms(
         &mut self,
         shown: &[(usize, RoomKey)],
         handle: &dyn Fn(usize) -> Option<Arc<dyn AccountHandle>>,
         cx: &mut App,
-    ) {
+    ) -> Vec<usize> {
+        let mut closed = Vec::new();
         let modules = modules(cx);
         let shown: Vec<ShownRoom> = shown
             .iter()
@@ -615,12 +633,16 @@ impl FeatureState {
                 }
                 // A room with a claim set had its live timeline opened
                 // through `open_timeline`: the actor closes it, and the
-                // room's subscription with it.
+                // room's subscription with it once it is told to fetch.
                 if drop.close {
                     let _sent = handle.command(Command::CloseTimeline { room });
+                    if closed.last() != Some(&index) {
+                        closed.push(index);
+                    }
                 }
             }
         }
+        closed
     }
 
     /// Every module's line in the Labs view for account `index`, in
@@ -806,7 +828,7 @@ impl FeatureState {
         }
     }
 
-    /// `timeline.unsupported_events` for a panel of a room or a thread: the
+    /// `messages.timeline.unsupported_events` for a panel of a room or a thread: the
     /// room's own value once its actor resolved it, else the account's,
     /// since the setting governs only how a row looks.
     pub fn unsupported_events(
@@ -829,7 +851,7 @@ impl FeatureState {
         )
     }
 
-    /// `timeline.animated_images` for a room, as its actor resolved it for a
+    /// `messages.media.animated_images` for a room, as its actor resolved it for a
     /// panel of the room or of a thread in it: `None` while it has not, or
     /// where it could not be read.
     pub fn animated_images(&self, index: usize, room: RoomKey) -> Option<AnimatedImages> {
@@ -864,7 +886,7 @@ impl FeatureState {
         }
     }
 
-    /// Whether `composer.markdown` is on for a room or its threads, so that its composer
+    /// Whether `writing.composer.markdown` is on for a room or its threads, so that its composer
     /// colours Markdown (D180). As for a module's flag, a value its actor has
     /// not resolved is off (GT-8): the actor reads the setting again at each
     /// send and sends nothing when it cannot, so no default stands in here.
@@ -872,7 +894,7 @@ impl FeatureState {
         flag_value(flag_read(self.room_value(index, room, target, MARKDOWN)))
     }
 
-    /// Whether `composer.read_only` is on for a room or a thread of it, so
+    /// Whether `writing.composer.read_only` is on for a room or a thread of it, so
     /// that its panels say so in place of the composer (D350). A value its
     /// actor has not resolved shows the composer; the actor refuses what is
     /// sent from it for as long as it cannot read the setting.
@@ -1053,6 +1075,9 @@ impl FeatureState {
                 && let Some(hooks) = entry.module.account_hooks()
             {
                 hooks.on_gate_changed(handle.as_ref(), None, *resolution, cx);
+                if !self.gate(index).claims.is_empty() && self.moved.last() != Some(&index) {
+                    self.moved.push(index);
+                }
             }
         }
         self.maybe_ready(index, handle, state, cx);
@@ -1128,12 +1153,16 @@ impl FeatureState {
                 .and_then(|e| e.module.account_hooks())
             {
                 hooks.on_gate_changed(handle.as_ref(), Some(room), *resolution, cx);
+                // What the module shows of the room now may be missing.
+                if self.moved.last() != Some(&index) {
+                    self.moved.push(index);
+                }
             }
         }
     }
 
-    /// Runs every module's `on_ready` once, when the account has both its
-    /// first account-level resolution and a first sync response.
+    /// Runs every module's `on_ready` once, when the account has its first
+    /// account-level resolution and its sync runs.
     fn maybe_ready(
         &mut self,
         index: usize,
@@ -1165,24 +1194,24 @@ impl FeatureState {
 }
 
 /// The room-scope setting that says how an unsupported event looks.
-const UNSUPPORTED_EVENTS: &str = "timeline.unsupported_events";
+const UNSUPPORTED_EVENTS: &str = "messages.timeline.unsupported_events";
 /// The one that lists the user's quick reactions (D515).
-pub(crate) const QUICK_REACTIONS: &str = "timeline.quick_reactions";
+pub(crate) const QUICK_REACTIONS: &str = "messages.reactions.quick";
 /// And how many of the most used stand behind them.
-pub(crate) const MOST_USED: &str = "timeline.most_used_reactions";
+pub(crate) const MOST_USED: &str = "messages.reactions.most_used";
 
 /// The room-scope setting that says when animated pictures play (D750).
-const ANIMATED_IMAGES: &str = "timeline.animated_images";
+const ANIMATED_IMAGES: &str = "messages.media.animated_images";
 
 /// The room-scope setting that says whether joins, leaves and the like are
 /// shown.
-const MEMBERSHIP: &str = "timeline.show_membership_events";
+const MEMBERSHIP: &str = "messages.timeline.show_membership_events";
 
 /// The room-scope setting that gives a type of state event its look.
-const BY_TYPE: &str = "timeline.event_visibility";
+const BY_TYPE: &str = "messages.timeline.event_visibility";
 
 /// The room-scope setting that says which deleted messages leave a line.
-const DELETED: &str = "timeline.show_deleted_messages";
+const DELETED: &str = "messages.timeline.show_deleted_messages";
 
 /// The settings [`Looks`] reads.
 const ROW_LOOKS: [&str; 3] = [MEMBERSHIP, BY_TYPE, DELETED];
@@ -1224,12 +1253,12 @@ impl Looks {
 /// What reading the three settings gave at one place.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct LookValues {
-    /// `timeline.show_membership_events`, if it was read.
+    /// `messages.timeline.show_membership_events`, if it was read.
     membership: Option<bool>,
-    /// `timeline.event_visibility`, if it was read: the types whose entry
+    /// `messages.timeline.event_visibility`, if it was read: the types whose entry
     /// names a look. An entry that names none counts as no entry.
     by_type: Option<HashMap<String, Look>>,
-    /// `timeline.show_deleted_messages`, if it was read and names a choice.
+    /// `messages.timeline.show_deleted_messages`, if it was read and names a choice.
     deleted: Option<DeletedShown>,
 }
 
@@ -1306,6 +1335,7 @@ fn room_setting_keys(modules: &Modules) -> Vec<String> {
                 READ_ONLY,
                 PASTE_CHECK,
                 NOTIFY_ON_REPLY,
+                SEND_KEY,
             ]
             .map(str::to_owned),
         )
@@ -1347,7 +1377,7 @@ fn flag_of(flags: &HashMap<ModuleId, bool>, module: &ModuleEntry) -> bool {
         .unwrap_or_else(|| switch_value(module.flag_key.is_some(), FlagRead::Unresolved))
 }
 
-/// What reading `timeline.unsupported_events` gave, by the text's name, as
+/// What reading `messages.timeline.unsupported_events` gave, by the text's name, as
 /// the core's `unsupported_events` takes it (RN-11).
 fn unsupported_read(value: Option<&str>) -> UnsupportedRead {
     match value {
@@ -1373,14 +1403,14 @@ pub(crate) fn account_switch(key: &str, acct: &str, cx: &App) -> bool {
     value == Some(true)
 }
 
-/// What reading `timeline.unsupported_events` for account `acct` gave, at
+/// What reading `messages.timeline.unsupported_events` for account `acct` gave, at
 /// account scope.
 fn account_unsupported_read(acct: &str, cx: &App) -> UnsupportedRead {
     let value = account_value(acct, UNSUPPORTED_EVENTS, cx);
     unsupported_read(value.as_ref().and_then(serde_json::Value::as_str))
 }
 
-/// The resolved `timeline.unsupported_events` for account `acct`, at
+/// The resolved `messages.timeline.unsupported_events` for account `acct`, at
 /// account scope; a room's own value comes through
 /// [`FeatureState::unsupported_events`]. A value that cannot be read is
 /// the default, `show` (the core's `unsupported_events`, RN-11): the

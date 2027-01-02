@@ -21,7 +21,7 @@ use kyubi_matrix::markdown::NO_NAME;
 use kyubi_settings::groups::{RoomRows, RoomSort};
 
 use super::Offer;
-use crate::accounts::{self, Text, navigator};
+use crate::accounts::{self, CopyPlain, Text, navigator};
 use crate::actions::{self, RegionArg, Side, Towards, appearance};
 use crate::notify::actions::DoNotDisturb;
 use crate::workspace::layouts::Preset;
@@ -30,9 +30,27 @@ use crate::workspace::quiet_actions::{
 };
 use crate::workspace::status_bar::actions as status_bar;
 
-/// An entry made from what the workspace offers: the action with its
-/// arguments, and its title.
-pub(super) type Filled = (Box<dyn Action>, Text);
+/// An entry made from what the workspace offers.
+pub(crate) struct Filled {
+    /// The action, with its arguments.
+    pub(super) action: Box<dyn Action>,
+    /// What it reads as.
+    pub(super) title: Text,
+    /// Whether an argument is a place among the accounts, spaces, tabs,
+    /// groups or reactions of the moment. Such an entry is not listed first
+    /// once it was run: when the places change it names something else (D334).
+    pub(super) by_place: bool,
+}
+
+impl Filled {
+    /// The same, with a place for an argument.
+    fn by_place(self) -> Self {
+        Self {
+            by_place: true,
+            ..self
+        }
+    }
+}
 
 /// What the palette does with one action.
 #[derive(Clone, Copy)]
@@ -688,6 +706,24 @@ pub(crate) const ROWS: &[Row] = &[
     one(
         NETWORK_MAP,
         IN_NETWORK_MAP,
+        "network_map::ResetLimits",
+        "Reset the network map's people limits to the settings",
+    ),
+    each(
+        NETWORK_MAP,
+        IN_NETWORK_MAP,
+        "network_map::EditNumber",
+        network_map_numbers,
+    ),
+    each(
+        NETWORK_MAP,
+        IN_NETWORK_MAP,
+        "network_map::Pan",
+        network_map_pans,
+    ),
+    one(
+        NETWORK_MAP,
+        IN_NETWORK_MAP,
         "network_map::ToggleControls",
         "Show or hide network map display and force controls",
     ),
@@ -745,6 +781,12 @@ pub(crate) const ROWS: &[Row] = &[
         IN_THEME,
         "theme_editor::Edit",
         "Type or choose the selected value",
+    ),
+    one(
+        THEME,
+        IN_THEME,
+        "theme_editor::ChooseTheme",
+        "Choose another theme from the list",
     ),
     one(
         THEME,
@@ -929,6 +971,13 @@ pub(crate) const ROWS: &[Row] = &[
     ),
     found_by(
         ROOM,
+        "Timeline || Composer || Input",
+        "composer::PastePlain",
+        "Paste as plain text",
+        "without formatting markdown clipboard",
+    ),
+    found_by(
+        ROOM,
         "Composer",
         "composer::PickEmoji",
         "Insert an emoji",
@@ -947,6 +996,13 @@ pub(crate) const ROWS: &[Row] = &[
         "composer::ToggleReplyBell",
         "Notify the person you reply to, or not",
         "bell mention ping mute silent reply",
+    ),
+    found_by(
+        ROOM,
+        "Composer",
+        "composer::GoToReplied",
+        "Go to the message you are replying to",
+        "answer original jump show",
     ),
     found_by(
         ROOM,
@@ -1043,6 +1099,12 @@ pub(crate) const ROWS: &[Row] = &[
         "timeline::CopyText",
         "Copy the selected message's text",
     ),
+    each(
+        MESSAGE,
+        "Timeline || ThreadPanel",
+        "timeline::CopyPlain",
+        copy_plain,
+    ),
     found_by(
         MESSAGE,
         "Timeline || ThreadPanel",
@@ -1100,6 +1162,25 @@ pub(crate) const ROWS: &[Row] = &[
         "timeline::AcceptIdentity",
         "Take note of a changed identity",
         "reset key warning dismiss go on without verifying accept",
+    ),
+    found_by(
+        MESSAGE,
+        "Timeline || ThreadPanel",
+        "timeline::BlockIdentity",
+        "Block all devices of who changed their identity",
+        "reset key warning block person",
+    ),
+    one(
+        MESSAGE,
+        "identity_blocking",
+        "timeline::ConfirmBlock",
+        "Block the people this room asks about",
+    ),
+    one(
+        MESSAGE,
+        "identity_blocking",
+        "timeline::CancelBlock",
+        "Block nobody",
     ),
     on_message("timeline::SelectText", "Select part of the message's text"),
     on_message(
@@ -1521,6 +1602,20 @@ pub(crate) const ROWS: &[Row] = &[
         "Search the messages of this room",
     ),
     one(ROOM, ANYWHERE, "room_info::Open", "Show room info"),
+    found_by(
+        ROOM,
+        ANYWHERE,
+        "network_map::ShowRoom",
+        "Show this room in the network map",
+        "graph space",
+    ),
+    found_by(
+        MEMBERS,
+        ANYWHERE,
+        "network_map::ShowPerson",
+        "Show this person in the network map",
+        "graph member sender",
+    ),
     found_by(
         ROOM,
         IN_TIMELINE,
@@ -1959,9 +2054,15 @@ pub(crate) const ROWS: &[Row] = &[
     ),
     one(
         MEMBERS,
+        IN_PERSON,
+        "person::BlockPerson",
+        "Block all of this person's devices, or lift the block",
+    ),
+    one(
+        MEMBERS,
         "Person && block_asking",
         "person::BlockHere",
-        "Block or unblock the device for this account",
+        "Block or unblock what is asked about, for this account",
     ),
     one(
         MEMBERS,
@@ -1979,7 +2080,7 @@ pub(crate) const ROWS: &[Row] = &[
         MEMBERS,
         "Person && block_asking",
         "person::CancelBlock",
-        "Leave the device as it is",
+        "Leave what is asked about as it is",
     ),
     // The navigator.
     each(NAVIGATOR, ANYWHERE, "navigator::SetSort", room_orders),
@@ -2018,6 +2119,12 @@ pub(crate) const ROWS: &[Row] = &[
         IN_NAVIGATOR,
         "navigator::Preview",
         "Preview the selected room",
+    ),
+    one(
+        NAVIGATOR,
+        IN_NAVIGATOR,
+        "navigator::ShowLatest",
+        "Show the selected room's latest message, or hide it",
     ),
     one(
         NAVIGATOR,
@@ -2122,6 +2229,7 @@ pub(crate) const ROWS: &[Row] = &[
         "Keep the filter and go back to the rooms",
     ),
     // One account, from anywhere.
+    each(ACCOUNTS, ANYWHERE, "account::TorCircuit", circuits),
     each(ACCOUNTS, ANYWHERE, "account::NewTorCircuit", new_circuits),
     each(ACCOUNTS, ANYWHERE, "account::Pause", pauses),
     each(ACCOUNTS, ANYWHERE, "account::Resume", resumes),
@@ -2135,6 +2243,13 @@ pub(crate) const ROWS: &[Row] = &[
         "Connect the account as before",
     ),
     // The account manager.
+    found_by(
+        ACCOUNTS,
+        IN_ACCOUNTS,
+        "account::ToggleCircuitAddresses",
+        "Show or hide the IP addresses of the Tor circuit's relays",
+        "reveal network country relay exit guard",
+    ),
     found_by(
         ACCOUNTS,
         IN_ACCOUNTS,
@@ -2318,6 +2433,18 @@ pub(crate) const ROWS: &[Row] = &[
         IN_SETTINGS,
         "settings_editor::CopyLink",
         "Copy a link to the selected setting",
+    ),
+    one(
+        SETTINGS,
+        IN_SETTINGS,
+        "settings_editor::FoldArea",
+        "Fold or unfold the area of this section in the list of sections",
+    ),
+    one(
+        SETTINGS,
+        IN_SETTINGS,
+        "settings_editor::FoldAreas",
+        "Fold every area in the list of sections, or unfold them all",
     ),
     one(
         SETTINGS,
@@ -2631,7 +2758,7 @@ fn jump_in_sound(_: &Offer) -> Vec<Filled> {
     .into_iter()
     .map(|(seconds, title)| {
         let jump = crate::workspace::media_actions::JumpInSound { seconds };
-        (Box::new(jump) as Box<dyn Action>, title.to_owned().into())
+        filled(jump, title.to_owned())
     })
     .collect()
 }
@@ -2687,8 +2814,8 @@ pub(crate) fn words_for(action: &dyn Action) -> Option<String> {
         Entry::One(title, _) | Entry::OnMessage((title, _)) => Some(title.to_owned()),
         Entry::Each(fill) => fill(&Offer::everything())
             .into_iter()
-            .find(|(offered, _)| offered.partial_eq(action))
-            .map(|(_, title)| title.label),
+            .find(|filled| filled.action.partial_eq(action))
+            .map(|filled| filled.title.label),
     })
     .find_map(|title| title)
     .or_else(|| {
@@ -2699,17 +2826,25 @@ pub(crate) fn words_for(action: &dyn Action) -> Option<String> {
 }
 
 fn filled(action: impl Action, title: impl Into<String>) -> Filled {
-    (Box::new(action), Text::from(title.into()))
+    Filled {
+        action: Box::new(action),
+        title: Text::from(title.into()),
+        by_place: false,
+    }
 }
 
-/// As [`filled`], with a title that names something: `verb`, then `name` as
-/// each reader knows it (D96).
+/// As [`filled`], of the account or tab at a place, with a title that names
+/// it: `verb`, then `name` as each reader knows it (D96).
 fn naming(action: impl Action, verb: &str, name: &Text) -> Filled {
     let title = Text {
         drawn: format!("{verb} {}", name.drawn),
         label: format!("{verb} {}", name.label),
     };
-    (Box::new(action), title)
+    Filled {
+        action: Box::new(action),
+        title,
+        by_place: true,
+    }
 }
 
 /// A dock, in words. The left one is the navigator's (D94).
@@ -2822,6 +2957,16 @@ fn why(offer: &Offer) -> Vec<Filled> {
         .mutable
         .then(|| filled(Why { room: true }, "Does this room notify, and why?"));
     message.into_iter().chain(room).collect()
+}
+
+fn copy_plain(offer: &Offer) -> Vec<Filled> {
+    let copy = || {
+        filled(
+            CopyPlain { message: true },
+            "Copy the selected message as plain text",
+        )
+    };
+    offer.message.then(copy).into_iter().collect()
 }
 
 fn levels(offer: &Offer) -> Vec<Filled> {
@@ -2995,6 +3140,53 @@ fn network_map_accounts(offer: &Offer) -> Vec<Filled> {
     std::iter::once(all).chain(each).collect()
 }
 
+fn network_map_numbers(_: &Offer) -> Vec<Filled> {
+    use crate::workspace::network_map_actions::{EditNumber, NumberArg};
+    [
+        (
+            NumberArg::PeoplePerRoom,
+            "Type how many people each room shows in the network map",
+        ),
+        (
+            NumberArg::PeopleTotal,
+            "Type how many people the network map shows",
+        ),
+        (
+            NumberArg::CenterForce,
+            "Type the network map's center force",
+        ),
+        (NumberArg::RepelForce, "Type the network map's repel force"),
+        (NumberArg::LinkForce, "Type the network map's link force"),
+        (
+            NumberArg::LinkDistance,
+            "Type the network map's link distance",
+        ),
+        (
+            NumberArg::NodeSpacing,
+            "Type the network map's node spacing",
+        ),
+    ]
+    .into_iter()
+    .map(|(number, title)| {
+        let number = Some(number);
+        filled(EditNumber { number }, title)
+    })
+    .collect()
+}
+
+fn network_map_pans(_: &Offer) -> Vec<Filled> {
+    use crate::workspace::network_map_actions::{DirectionArg, Pan};
+    [
+        (DirectionArg::Left, "Move the network map's view left"),
+        (DirectionArg::Right, "Move the network map's view right"),
+        (DirectionArg::Up, "Move the network map's view up"),
+        (DirectionArg::Down, "Move the network map's view down"),
+    ]
+    .into_iter()
+    .map(|(direction, title)| filled(Pan { direction }, title))
+    .collect()
+}
+
 fn network_map_size_modes(_: &Offer) -> Vec<Filled> {
     use crate::workspace::network_map_actions::{SetSizeMode, SizeModeArg};
     [
@@ -3139,6 +3331,19 @@ fn verify(offer: &Offer) -> Vec<Filled> {
     )
 }
 
+/// For each account that uses Tor, by its name.
+fn circuits(offer: &Offer) -> Vec<Filled> {
+    use crate::workspace::account_actions::TorCircuit;
+    let accounts = offer.accounts.iter();
+    accounts
+        .filter(|(account, _)| offer.over_tor.contains(account))
+        .map(|(account, name)| {
+            let account = Some(*account);
+            naming(TorCircuit { account }, "Show the Tor circuit of", name)
+        })
+        .collect()
+}
+
 /// For each account that uses Tor, by its name: which of them reconnects is
 /// to be plain.
 fn new_circuits(offer: &Offer) -> Vec<Filled> {
@@ -3240,6 +3445,7 @@ fn show_spaces(offer: &Offer) -> Vec<Filled> {
                 navigator::ShowNthSpace { space },
                 format!("Show the space {name}"),
             )
+            .by_place()
         })
         .collect()
 }
@@ -3382,7 +3588,7 @@ fn toggle_reactions(offer: &Offer) -> Vec<Filled> {
             } else {
                 format!("Add or take back the reaction {key}")
             };
-            filled(accounts::ToggleNthReaction { nth }, title)
+            filled(accounts::ToggleNthReaction { nth }, title).by_place()
         })
         .collect()
 }
@@ -3502,6 +3708,7 @@ fn go_to_groups(offer: &Offer) -> Vec<Filled> {
                 actions::FocusGroup { group },
                 format!("Go to group {group}"),
             )
+            .by_place()
         })
         .collect()
 }

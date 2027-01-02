@@ -3,14 +3,14 @@
 
 //! The colours a window is drawn in. Whether the light or the dark scheme
 //! of the theme applies is the core's answer (AP-1), and
-//! `appearance.contrast` says which of its two (D400). The themes
+//! `appearance.colours.contrast` says which of its two (D400). The themes
 //! themselves, Kyubi's own among them, are files that [`library`] reads
 //! (D880; [ui-and-keyboard.md](../../docs/ui-and-keyboard.md#theme-files-and-tokens)).
 
 use std::sync::{Arc, Mutex, PoisonError};
 
 use gpui::{
-    AnyElement, App, Hsla, IntoElement as _, ParentElement as _, Pixels, Rems, Rgba, Styled as _,
+    AnyElement, App, Hsla, IntoElement as _, ParentElement as _, Pixels, Rems, Rgba, Styled,
     Window, WindowAppearance, div, px, rems, rgb,
 };
 use kyubi_core::appearance::{self, AppearanceMode, ContrastSetting, OsAppearance, ThemeMode};
@@ -21,13 +21,14 @@ use kyubi_core::see_through::Behind;
 use kyubi_core::theme::ThemeColours;
 use kyubi_core::theme_lookup::mark_colour;
 use kyubi_settings::Setting;
-use kyubi_settings::groups::{self, AppearanceFonts, Zoom};
+use kyubi_settings::groups::{self, AppearanceFonts};
 use kyubi_settings::store::{ContextStack, Role};
-use kyubi_settings::theme::{Colour, ThemeFont, Token};
+use kyubi_settings::theme::{Colour, Taken, ThemeFont, Token};
 
 use crate::assets::{Icon, icon};
+use crate::os_contrast;
+use crate::os_window::{self, SystemWindow};
 use crate::settings::SettingsGlobal;
-use crate::{os_contrast, os_window};
 
 pub(crate) mod behind;
 pub(crate) mod brought;
@@ -37,15 +38,19 @@ pub mod library;
 pub mod live;
 pub mod shape;
 mod stronger;
+pub mod system_colours;
 pub mod verdict;
 pub(crate) mod window;
+mod wishes;
 
 use draft::Draft;
+use kyubi_core::system_looks::gives_accent;
 use library::{Colours, Fault, KYUBI, Wish};
 pub(crate) use shape::{
     BarGround, Corner, FOCUS, FRAME, InCorner, MARK, OUTLINE, PILL, RADIUS_ACCOUNT, RADIUS_CONTROL,
     RADIUS_OVERLAY, RADIUS_PANEL, RADIUS_SMALL, field_frame, line_colour, row_height, spaced,
 };
+use system_colours::{Asking, of_setting};
 pub(crate) use window::Place;
 use window::{Made, Making};
 
@@ -60,15 +65,48 @@ pub const fn scaled(pixels: f32) -> Rems {
     rems(pixels / TEXT_SIZE)
 }
 
+/// How wide a page of settings or of facts in a panel gets
+/// (`interface.panels.page_width`, D1260): as wide as the panel, or no wider than
+/// the user said, in design pixels.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct PageWidth(pub Option<u32>);
+
+/// What a page is drawn with: every part of one that would otherwise run
+/// across the panel takes the same width.
+pub trait OnPage: Styled + Sized {
+    /// No wider than `page` says.
+    #[must_use]
+    fn on_page(self, page: PageWidth) -> Self {
+        self.on_page_with(page, 0.)
+    }
+
+    /// The same, for a part that has `beside` design pixels more around what
+    /// it holds than the page's other parts do.
+    #[must_use]
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "a setting of at most 4000 design pixels"
+    )]
+    fn on_page_with(self, page: PageWidth, beside: f32) -> Self {
+        match page.0 {
+            Some(widest) => self.max_w(scaled(widest as f32 + beside)),
+            None => self,
+        }
+    }
+}
+
+impl<T: Styled> OnPage for T {}
+
 /// The text size at 100 %, in logical pixels: what [`scaled`] divides by.
 const TEXT_SIZE: f32 = 16.;
 /// The size of gpui-component's monospace text at 100 %, its own default.
 const MONO_SIZE: f32 = 13.;
 
-/// The window's text size at `zoom` (D170).
-pub fn text_size(zoom: Zoom) -> Pixels {
+/// The window's text size where everything is drawn at `percent` of its
+/// usual size (D170, D1220).
+pub fn text_size(percent: u32) -> Pixels {
     // At most 300, so the conversion is exact.
-    let percent = f32::from(u16::try_from(zoom.get()).unwrap_or(u16::MAX));
+    let percent = f32::from(u16::try_from(percent).unwrap_or(u16::MAX));
     px(TEXT_SIZE * percent / 100.)
 }
 
@@ -111,8 +149,16 @@ impl Look {
 /// What a profile's settings say about how its window looks.
 #[derive(Default)]
 pub(crate) struct Wanted {
-    /// `appearance.*`.
+    /// `appearance.colours.*`.
     pub(crate) appearance: groups::Appearance,
+    /// `appearance.size.*`.
+    pub(crate) size: groups::InterfaceSize,
+    /// `appearance.icons.*`.
+    pub(crate) icons: groups::Icons,
+    /// `appearance.identity_colours.*`.
+    pub(crate) identity_colours: groups::IdentityColours,
+    /// `interface.panels.*`.
+    pub(crate) panels: groups::Panels,
     /// `appearance.from.*`.
     from: groups::AppearanceFrom,
     /// `appearance.custom.*`.
@@ -123,6 +169,8 @@ pub(crate) struct Wanted {
     pub(crate) fonts: AppearanceFonts,
     /// `appearance.window.*`.
     pub(crate) window: groups::AppearanceWindow,
+    /// `appearance.accessibility.*`.
+    accessibility: groups::AppearanceAccessibility,
     /// Whether `appearance.window.effect` is the user's own, a session's or a
     /// policy's, and not the theme's or the default (D1008).
     own_effect: bool,
@@ -149,11 +197,16 @@ impl Wanted {
         };
         Self {
             appearance: changed(&stack, draft),
+            size: stack.group().unwrap_or_default(),
+            icons: stack.group().unwrap_or_default(),
+            identity_colours: stack.group().unwrap_or_default(),
+            panels: stack.group().unwrap_or_default(),
             from: stack.group().unwrap_or_default(),
             custom: stack.group().unwrap_or_default(),
             shape: changed(&stack, draft),
             fonts: changed(&stack, draft),
             window: changed(&stack, draft),
+            accessibility: stack.group().unwrap_or_default(),
             own_effect: draft.setting(EFFECT).is_none() && is_set(&stack, EFFECT),
             own_overlays: draft.setting(OVERLAYS).is_none() && is_set(&stack, OVERLAYS),
             draft: draft.clone(),
@@ -169,8 +222,8 @@ impl Wanted {
             return (wanted, Vec::new());
         }
         let library = library::of_config(cx.global::<SettingsGlobal>().0.config_dir());
-        let (values, faults) = library.settings(wanted.appearance.theme.as_str(), &wanted.from);
-        let icons = library.icons(wanted.appearance.theme.as_str(), &wanted.from);
+        let (values, faults) = library.settings(&wanted.wish());
+        let icons = library.icons(&wanted.wish());
         crate::assets::set_theme_icons(&icons);
         // Observers of the settings hear of a change, and only of one.
         if !cx
@@ -197,26 +250,35 @@ impl Wanted {
     pub(crate) fn draw_fonts_locked(&self, cx: &App) {
         let own = AppearanceFonts::default();
         let mut fonts = self.fonts.clone();
-        let [interface, code] = self.brought_fonts(cx);
+        let [interface, messages, code] = self.brought_fonts(cx);
         if interface.is_some() {
             fonts.interface = own.interface;
+        }
+        if messages.is_some() {
+            fonts.messages = own.messages;
         }
         if code.is_some() {
             fonts.code = own.code;
         }
-        fonts::set(&fonts, &[None, None], cx);
+        fonts::set(&fonts, &[None, None, None], cx);
     }
 
-    /// The font a theme brings for the interface, and for code, each with
-    /// the theme's name.
-    fn brought_fonts(&self, cx: &App) -> [Option<(String, ThemeFont)>; 2] {
+    /// The font a theme brings for the interface, for messages, and for code,
+    /// each with the theme's name.
+    fn brought_fonts(&self, cx: &App) -> [Option<(String, ThemeFont)>; 3] {
         let Some(settings) = cx.try_global::<SettingsGlobal>() else {
-            return [None, None];
+            return [None, None, None];
         };
         let library = library::of_config(settings.0.config_dir());
-        let (theme, from) = (self.appearance.theme.as_str(), self.from.fonts.theme());
-        [&self.fonts.interface, &self.fonts.code]
-            .map(|name| library.font(theme, from, name.as_str()))
+        let wish = self.wish();
+        // What means the interface's font is no folder's name there.
+        let messages = Some(&self.fonts.messages).filter(|name| !name.is_interface());
+        [
+            Some(&self.fonts.interface),
+            messages,
+            Some(&self.fonts.code),
+        ]
+        .map(|name| library.font(&wish, name?.as_str()))
     }
 
     /// The look they ask for in `window`, its colours, and what is wrong with
@@ -234,9 +296,10 @@ impl Wanted {
         let library = cx
             .try_global::<SettingsGlobal>()
             .map_or_else(library::library, |s| library::of_config(s.0.config_dir()));
-        let wish = Wish::of(&self.appearance, &self.from, &self.custom).with_draft(&self.draft);
+        let system = os_window::now(cx);
+        let wish = self.wish_on(&system);
         let (colours, faults) = library.colours(&wish, look);
-        let growing = match self.appearance.expand_palette {
+        let growing = match self.identity_colours.expand_palette {
             true if moving => Growing::Later,
             expand => expand.into(),
         };
@@ -244,10 +307,14 @@ impl Wanted {
         let own_accent = wish.sets(kind, Token::Accent);
         let tokens = Tokens::of(&colours, look, growing).made_as(&Making {
             wanted: &self.window,
-            own_effect: self.own_effect,
-            own_overlays: self.own_overlays,
-            own_accent,
-            system: os_window::now(cx),
+            effect: self.transparency(system.transparency, self.own_effect),
+            menus: self.transparency(system.transparency, self.own_overlays),
+            accent: gives_accent(
+                of_setting(self.appearance.system),
+                self.asking(&system).drawn_for(look),
+                own_accent,
+            ),
+            system: &system,
             picture,
         });
         (look, tokens, faults)
@@ -258,47 +325,37 @@ impl Wanted {
         let library = cx
             .try_global::<SettingsGlobal>()
             .map_or_else(library::library, |s| library::of_config(s.0.config_dir()));
-        let wish = Wish::of(&self.appearance, &self.from, &self.custom).with_draft(&self.draft);
-        library.colours(&wish, look).0.of(token).into()
+        let system = os_window::now(cx);
+        library
+            .colours(&self.wish_on(&system), look)
+            .0
+            .of(token)
+            .into()
     }
 
-    /// The settings that take a part from a theme by name, with that name.
-    fn parts(&self) -> [(&'static str, Option<&str>); 6] {
-        [
-            (
-                "appearance.from.light_colours",
-                self.from.light_colours.theme(),
-            ),
-            (
-                "appearance.from.dark_colours",
-                self.from.dark_colours.theme(),
-            ),
-            ("appearance.from.shape", self.from.shape.theme()),
-            ("appearance.from.fonts", self.from.fonts.theme()),
-            ("appearance.from.icons", self.from.icons.theme()),
-            ("appearance.from.window", self.from.window.theme()),
-        ]
+    /// What they say about the colours, on a system that says `system`.
+    fn wish_on<'a>(&'a self, system: &'a SystemWindow) -> Wish<'a> {
+        self.wish().with_system(self.asking(system))
     }
 
-    /// The theme that the part of the setting `key` comes from: the one it
-    /// names, or the chosen one.
-    pub(crate) fn theme_of(&self, key: &str) -> &str {
-        let from = self.parts().into_iter().find(|(part, _)| *part == key);
-        from.and_then(|(_, theme)| theme)
-            .unwrap_or(self.appearance.theme.as_str())
+    const fn asking<'a>(&self, os: &'a SystemWindow) -> Asking<'a> {
+        Asking {
+            os,
+            setting: self.appearance.system,
+            accent_there_too: self.window.in_high_contrast,
+            contrast_theme: self.accessibility.contrast_theme_colours,
+        }
     }
 
-    /// Whether the setting `key` names a theme.
-    pub(crate) fn takes_from_another(&self, key: &str) -> bool {
-        self.parts()
-            .into_iter()
-            .any(|(part, theme)| part == key && theme.is_some())
+    /// What they say about the themes.
+    fn wish(&self) -> Wish<'_> {
+        Wish::of(&self.appearance, &self.from, &self.custom).with_draft(&self.draft)
     }
 
-    /// The settings that take a part from the theme `id`.
-    pub(crate) fn taken_from(&self, id: &str) -> impl Iterator<Item = &'static str> {
-        let parts = self.parts().into_iter();
-        parts.filter_map(move |(key, theme)| (theme == Some(id)).then_some(key))
+    /// The parts that the user's settings take from a theme, with its id.
+    pub(crate) fn takes(&self) -> impl Iterator<Item = (Taken, &str)> {
+        let parts = Taken::ALL.into_iter();
+        parts.filter_map(|taken| Some((taken, self.from.theme(taken)?)))
     }
 
     /// Whether the user has colours of their own.
@@ -313,7 +370,7 @@ impl Wanted {
 }
 
 /// `appearance.window.effect`.
-const EFFECT: &str = "appearance.window.effect";
+pub(crate) const EFFECT: &str = "appearance.window.effect";
 /// `appearance.window.overlays_opacity`.
 const OVERLAYS: &str = "appearance.window.overlays_opacity";
 
@@ -410,7 +467,7 @@ pub struct Tokens {
     pub hint_label_text: Hsla,
     /// The identity palette (D116, D117): the theme's anchors, grown from
     /// them by the core when the theme allows it and the user's
-    /// `appearance.expand_palette` is on. [`Tokens::hashed`] picks one of its
+    /// `appearance.identity_colours.expand_palette` is on. [`Tokens::hashed`] picks one of its
     /// colours by a seed, for everything that names a person, a room or a
     /// space.
     pub identity: Arc<IdentityPalette>,
@@ -447,7 +504,7 @@ pub struct IdentityPalette {
 
 impl Tokens {
     /// The tokens of Kyubi's own theme in `look`, with its identity palette
-    /// grown (`appearance.expand_palette`'s default).
+    /// grown (`appearance.identity_colours.expand_palette`'s default).
     pub fn for_look(look: impl Into<Look>) -> Self {
         Self::with_expansion(look, true)
     }
@@ -824,7 +881,7 @@ pub fn to_rgb(colour: Hsla) -> Rgb {
 pub fn apply_to_components(
     t: &Tokens,
     mode: ThemeMode,
-    zoom: Zoom,
+    size: u32,
     window: &mut Window,
     cx: &mut App,
 ) {
@@ -837,7 +894,7 @@ pub fn apply_to_components(
     gpui_component::Theme::update(cx, |theme| {
         theme.font_family = fonts::interface();
         theme.mono_font_family = fonts::code();
-        let text = text_size(zoom);
+        let text = text_size(size);
         theme.font_size = text;
         theme.mono_font_size = scaled(MONO_SIZE).to_pixels(text);
         theme.radius = RADIUS_CONTROL.to_pixels(text);

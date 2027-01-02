@@ -351,7 +351,7 @@ pub enum PollError {
     #[error("the event could not be queued")]
     Queue,
     /// The send-as check gave no permit for the send
-    /// ([`super::send_as`]): it was refused, or `composer.confirm_send`
+    /// ([`super::send_as`]): it was refused, or `writing.composer.confirm_send`
     /// asks the user first ([`SendError::ConfirmSend`]).
     #[error(transparent)]
     SendAs(SendError),
@@ -662,6 +662,11 @@ struct Store {
     /// Per room, the reports of its send queue no note matched, oldest
     /// first.
     reports: HashMap<OwnedRoomId, VecDeque<Report>>,
+    /// The rooms whose timeline opened and that wait for the account's turn
+    /// to ask its homeserver.
+    waiting: HashSet<OwnedRoomId>,
+    /// The first back-fills of the polls seen in those rooms, for that turn.
+    held: Vec<Run>,
     /// The tag the next watch gets.
     next_tag: u64,
 }
@@ -743,6 +748,8 @@ impl PollWatch {
     /// (PL-20). A local echo has no event ID yet and carries nothing, and
     /// neither does a row the key pool shows: the generic fallback draws it,
     /// and the account's own client cannot read the poll a vote would answer.
+    /// In a room that waits for the account's turn, so does the back-fill
+    /// (`wait`).
     pub fn attach(&self, room: &RoomId, item: &TimelineItem, row: &mut TimelineRow) {
         if !is_poll_start(&row.content) || row.pool.is_some() {
             return;
@@ -772,14 +779,51 @@ impl PollWatch {
             },
         );
         store.next_tag = tag.wrapping_add(1);
-        drop(store);
         let start = Run {
             room: room.to_owned(),
             poll: event.to_owned(),
             tag,
             run,
         };
+        if store.waiting.contains(room) {
+            store.held.push(start);
+            return;
+        }
+        drop(store);
         let _asked = self.requests.send(Request::Backfill(start, Asked::Shown));
+    }
+
+    /// Holds the back-fills of the polls first seen in `room` from now on,
+    /// until [`Self::release`]: its timeline opens, and the homeserver is
+    /// asked nothing before the account's turn (D333).
+    pub(super) fn wait(&self, room: &RoomId) {
+        self.lock().waiting.insert(room.to_owned());
+    }
+
+    /// As [`Self::wait`], where the polls module is about to become active in
+    /// `room`: a setting can turn it on in every account at once.
+    pub(super) fn wait_for_new(&self, room: &RoomId) {
+        let mut store = self.lock();
+        if !store.rooms.contains(room) {
+            store.waiting.insert(room.to_owned());
+        }
+    }
+
+    /// The account's turn came for the rooms that `of` names: asks for
+    /// their back-fills held.
+    pub(super) fn release(&self, of: impl Fn(&RoomId) -> bool) {
+        let held = {
+            let mut store = self.lock();
+            store.waiting.retain(|room| !of(room));
+            let all = std::mem::take(&mut store.held);
+            let (now, later) = all.into_iter().partition(|start: &Run| of(&start.room));
+            store.held = later;
+            now
+        };
+        let held: Vec<Run> = held;
+        for start in held {
+            let _asked = self.requests.send(Request::Backfill(start, Asked::Shown));
+        }
     }
 
     /// What a vote reads of the poll whose start is `poll`, in `room`, as

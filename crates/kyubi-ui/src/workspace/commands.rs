@@ -8,8 +8,8 @@
 //! showing the navigator that an account or a space is chosen in, and
 //! saving the theme mode the palette offers.
 
-use gpui::{App, BorrowAppContext as _, Context, Window};
-use kyubi_core::appearance::{ZoomStep, zoom_after};
+use gpui::{Action, App, BorrowAppContext as _, Context, Window};
+use kyubi_core::appearance::ZoomStep;
 use kyubi_core::layout::{
     Axis, Layout, NodeId, NodeView, Region, SidebarAnswer, SidebarEdit, Visibility,
 };
@@ -42,9 +42,9 @@ use crate::theme::library::{self, KYUBI};
 use crate::views::ViewKind;
 
 /// The setting [`Workspace::set_theme_mode`] writes.
-const MODE_KEY: &str = "appearance.mode";
+const MODE_KEY: &str = "appearance.colours.mode";
 /// The setting [`Workspace::select_theme`] writes.
-const THEME_KEY: &str = "appearance.theme";
+const THEME_KEY: &str = "appearance.colours.theme";
 /// The settings that hold the user's own colours.
 const CUSTOM_KEYS: [&str; 4] = [
     "appearance.custom.light",
@@ -53,12 +53,18 @@ const CUSTOM_KEYS: [&str; 4] = [
     "appearance.custom.dark_high_contrast",
 ];
 /// The setting [`Workspace::set_contrast`] writes.
-const CONTRAST_KEY: &str = "appearance.contrast";
+const CONTRAST_KEY: &str = "appearance.colours.contrast";
 
 /// The directions a tab or a group is moved in, in the catalogue's order.
 const DIRECTIONS: [Towards; 4] = [Towards::Left, Towards::Down, Towards::Up, Towards::Right];
 
 impl Workspace {
+    /// `action` was run from the palette, which lists it first from now on
+    /// (D334).
+    pub(crate) fn ran_from_palette(&mut self, action: &dyn Action) {
+        self.recent.ran(action);
+    }
+
     /// What the palette can name now, to open on `listing` with `query`
     /// already typed, if one is given.
     pub(super) fn palette_offer(&self, query: Option<&str>, listing: Listing, cx: &App) -> Offer {
@@ -115,6 +121,7 @@ impl Workspace {
             query: query.map(str::to_owned),
             tokens: self.tokens.clone(),
             listing,
+            recent: self.recent.clone(),
             profiles,
             layouts: self.session.layouts.names(),
             themes: self.other_themes(cx),
@@ -327,16 +334,15 @@ impl Workspace {
             !self.lost_own(cx).is_empty(),
             &["workspace::DiscardUnreadAccountSettings"],
         );
-        let zooms = |step| zoom_after(self.zoom.get(), step) != self.zoom.get();
         let passphrase = crate::at_rest::has_passphrase(cx);
         needs(passphrase == Some(false), &["passphrase::Set"]);
         needs(
             passphrase == Some(true),
             &["app::Lock", "passphrase::Change", "passphrase::UseKeyring"],
         );
-        needs(zooms(ZoomStep::In), &["app::ZoomIn"]);
-        needs(zooms(ZoomStep::Out), &["app::ZoomOut"]);
-        needs(zooms(ZoomStep::Reset), &["app::ResetZoom"]);
+        needs(self.zooms(ZoomStep::In, cx), &["app::ZoomIn"]);
+        needs(self.zooms(ZoomStep::Out, cx), &["app::ZoomOut"]);
+        needs(self.zooms(ZoomStep::Reset, cx), &["app::ResetZoom"]);
         needs(
             self.notifier.opens(None).is_some(),
             &["notifications::Open"],
@@ -405,15 +411,12 @@ impl Workspace {
         );
         needs(self.privacy_account().is_some(), &["privacy::Check"]);
         needs(self.theme_can_fix(), &["theme_editor::Fix"]);
-        needs(self.theme_can_reset(cx), &["theme_editor::Reset"]);
+        needs(self.theme_can_reset(), &["theme_editor::Reset"]);
         needs(
-            self.theme_unsaved() > 0,
-            &[
-                "theme_editor::UndoAll",
-                "theme_editor::Save",
-                "theme_editor::SaveAsNew",
-            ],
+            self.theme_can_save(cx),
+            &["theme_editor::Save", "theme_editor::SaveAsNew"],
         );
+        needs(self.theme_unsaved() > 0, &["theme_editor::UndoAll"]);
         needs(self.theme_shown_own(cx), &["theme_editor::PutAside"]);
         needs(
             self.privacy_account()
@@ -436,6 +439,10 @@ impl Workspace {
         needs(
             (0..self.accounts.len()).any(|i| self.reroutes.left_stopped(i)),
             &["account::ConnectAsBefore"],
+        );
+        needs(
+            self.relays_on_page(panel.raw(), cx).is_some(),
+            &["account::ToggleCircuitAddresses"],
         );
         let devices = self.device_offers(panel.raw());
         needs(devices.rename, &["account_devices::Rename"]);
@@ -567,6 +574,9 @@ impl Workspace {
             self.person_in_focus(),
             &["person::Open", "person::OpenRight"],
         );
+        let (room, person) = self.map_offers();
+        needs(room, &["network_map::ShowRoom"]);
+        needs(person, &["network_map::ShowPerson"]);
         needs(self.may_share_with_somebody(), &["share_history::Open"]);
         needs(
             self.has_offered_history(),
@@ -593,6 +603,7 @@ impl Workspace {
             &["person::SelectNextDevice", "person::SelectPreviousDevice"],
         );
         needs(person.blocks, &["person::BlockDevice"]);
+        needs(person.blocks_all, &["person::BlockPerson"]);
         needs(person.asks_all, &["person::BlockForAll"]);
         needs(person.asks_others, &["person::BlockForOthers"]);
         needs(self.mutual_selected(), &["person::OpenRoom"]);
@@ -676,6 +687,7 @@ impl Workspace {
         let (told, about_one) = self.identity_told();
         needs(told, &["timeline::AcceptIdentity"]);
         needs(about_one, &["timeline::VerifyIdentity"]);
+        needs(self.identity_blocks(), &["timeline::BlockIdentity"]);
         needs(self.source_to_copy().is_some(), &["timeline::CopySource"]);
         let (redacted, others) = self.redaction_offered();
         needs(redacted, &["source::ToggleRealText"]);
@@ -780,6 +792,10 @@ impl Workspace {
             at.is_some_and(|at| self.bell_at(at) != ReplyBell::Hidden && !self.reply_is_out(at)),
             &["composer::ToggleReplyBell"],
         );
+        needs(
+            at.is_some_and(|at| self.leads_to_answered(at)),
+            &["composer::GoToReplied"],
+        );
         idle
     }
 
@@ -856,6 +872,7 @@ impl Workspace {
         let said = format!("Using the theme {}", theme.name);
         if self.save_look(&[(THEME_KEY, Some(id))], said, window, cx) {
             self.tell_theme_troubles(&library, id);
+            self.theme_was_chosen(window, cx);
         }
     }
 

@@ -43,9 +43,6 @@ use matrix_sdk::ruma::events::room::message::{
     AddMentions, ReplyWithinThread, RoomMessageEventContentWithoutRelation,
 };
 use matrix_sdk::ruma::events::sticker::StickerEventContent;
-use matrix_sdk::ruma::events::{
-    AnySyncMessageLikeEvent, AnySyncTimelineEvent, SyncMessageLikeEvent,
-};
 use matrix_sdk::ruma::{EventId, OwnedEventId, OwnedRoomId, OwnedUserId, RoomId, UserId};
 use matrix_sdk::send_queue::SendHandle;
 use matrix_sdk::{Client, Room};
@@ -55,8 +52,8 @@ use matrix_sdk_ui::timeline::thread_list_service::{
     ThreadListItem, ThreadListItemEvent, ThreadListPaginationState, ThreadListService,
 };
 use matrix_sdk_ui::timeline::{
-    Profile, Timeline, TimelineBuilder, TimelineDetails, TimelineFocus, TimelineItem,
-    TimelineReadReceiptTracking,
+    Profile, Timeline, TimelineBuilder, TimelineDetails, TimelineEventItemId, TimelineFocus,
+    TimelineItem, TimelineReadReceiptTracking,
 };
 use serde::{Deserialize, Serialize};
 use tokio::sync::{Mutex, mpsc, oneshot};
@@ -74,10 +71,13 @@ use super::long_messages::Composed;
 use super::mentions::DraftText;
 use super::own_reads;
 use super::polls::PollWatch;
+use super::quotes::{HeldReply, LatestReply};
 use super::readers::{MemberChanges, ReadBy, next_members};
 use super::receipts::{Receiving, of_thread};
 use super::room_settings::{LookupFor, RoomSettingsLookups};
-use super::rows::{self, Keys, Person, RoomKey, RootSummary, RowThread, TimelineRow, quoted};
+use super::rows::{
+    self, Keys, Person, ReplyPreview, RoomKey, RootSummary, RowThread, TimelineRow, quoted,
+};
 use super::send_as::{SendAs, Target};
 use crate::fault::{self, Cause, Fault};
 use crate::key_pool::{self, Seat};
@@ -202,10 +202,9 @@ pub struct ThreadEntry {
     pub root: Person,
     /// The root's text, or empty for an event without one.
     pub root_body: String,
-    /// Who sent the latest reply, if the server summarised one.
-    pub latest: Option<Person>,
-    /// The latest reply's text.
-    pub latest_body: Option<String>,
+    /// The latest reply on one line, as a quote shows a message (D1250), if
+    /// the server summarised one.
+    pub latest: Option<ReplyPreview>,
     /// How many replies the thread has.
     pub replies: u32,
     /// When the thread was last active: the latest reply's time, else the
@@ -305,7 +304,7 @@ pub enum ThreadError {
     #[error("the message could not be queued")]
     Queue(#[source] Box<matrix_sdk_ui::timeline::Error>),
     /// The send-as check gave no permit for the send
-    /// ([`super::send_as`]): it was refused, or `composer.confirm_send`
+    /// ([`super::send_as`]): it was refused, or `writing.composer.confirm_send`
     /// asks the user first ([`SendError::ConfirmSend`]).
     #[error(transparent)]
     SendAs(SendError),
@@ -485,7 +484,7 @@ pub enum ThreadCommand {
     },
     /// Send a threaded read receipt on an open thread's latest event
     /// (MSC3771): the receipt's thread follows the timeline's focus. The
-    /// actor reads `privacy.receipts.send` for the thread's room, its
+    /// actor reads `privacy.activity.read_receipts` for the thread's room, its
     /// `[thread]` blocks included, and the core says from that whether the
     /// receipt is public, private or kept here (SA-9, D522).
     MarkRead {
@@ -1474,6 +1473,7 @@ impl Threads {
     /// module is active for the account), what reads each root's facts.
     pub fn roots(&self) -> Roots {
         Roots {
+            keys: self.keys.clone(),
             ids: self.ids.clone(),
             client: self.client.clone(),
             memory: self.hide.then(|| self.memory.clone()),
@@ -1491,6 +1491,7 @@ impl Threads {
 /// over those facts, asked by the UI.
 #[derive(Clone)]
 pub struct Roots {
+    keys: Keys,
     ids: ThreadKeys,
     client: Client,
     /// Reads the roots' facts; `None` in a timeline that shows thread
@@ -1517,8 +1518,7 @@ struct RootFacts {
 #[derive(Clone, Default, PartialEq, Eq)]
 struct HeldReplies {
     count: u32,
-    /// Who sent the newest, and its text.
-    latest: Option<(OwnedUserId, String)>,
+    latest: Option<HeldReply>,
 }
 
 impl Roots {
@@ -1552,22 +1552,29 @@ impl Roots {
                 return;
             };
             let told = summary.as_ref().map_or(0, |s| s.num_replies);
-            let (latest_sender, latest_body) = match summary.map(|s| s.latest_event) {
-                Some(TimelineDetails::Ready(latest)) => (
-                    Some(profile_name(&latest.sender_profile, &latest.sender)),
-                    Some(quoted(&latest.content).unwrap_or_default()),
-                ),
+            let quotes = self.keys.quotes();
+            let latest = match summary.map(|s| s.latest_event) {
+                Some(TimelineDetails::Ready(latest)) => Some(quotes.latest_reply(
+                    &self.keys,
+                    LatestReply::Item {
+                        event: match &latest.identifier {
+                            TimelineEventItemId::EventId(event) => Some(event),
+                            TimelineEventItemId::TransactionId(_) => None,
+                        },
+                        sender: &latest.sender,
+                        profile: &latest.sender_profile,
+                        content: Some(&latest.content),
+                    },
+                )),
                 _ => facts
                     .as_ref()
-                    .and_then(|f| f.held.latest.clone())
-                    .map(|(sender, body)| (sender.to_string(), body))
-                    .unzip(),
+                    .and_then(|f| f.held.latest.as_ref())
+                    .map(|held| quotes.latest_reply(&self.keys, LatestReply::Event(held))),
             };
             row.thread = Some(RowThread::Root(Arc::new(RootSummary {
                 thread: self.ids.key(&room, &root.to_owned()),
                 replies: told.max(facts.as_ref().map_or(0, |f| f.held.count)),
-                latest_sender,
-                latest_body,
+                latest,
                 info: facts.map(|f| f.info),
             })));
         } else if let Some(root) = content.thread_root() {
@@ -1589,7 +1596,7 @@ impl Roots {
         }
         let facts = self.facts();
         let held = &facts.get(event.event_id()?)?.as_ref()?.held;
-        held.latest.as_ref().map(|(sender, _)| sender.clone())
+        held.latest.as_ref().map(|reply| reply.sender.clone())
     }
 
     /// Reads the facts of the thread roots among `items`, `room`'s main
@@ -1637,11 +1644,11 @@ impl Roots {
         };
         let mut changed = false;
         for (root, own_root, own_reply, known) in wanted {
-            let held = held_replies(&self.client, room, &root).await;
+            let held = held_replies(&self.keys, &self.client, room, &root).await;
             let facts = if known || held.count > 0 {
                 let latest = held.latest.as_ref();
                 let own_reply =
-                    own_reply || latest.is_some_and(|(sender, _)| Some(sender) == own.as_ref());
+                    own_reply || latest.is_some_and(|reply| Some(&reply.sender) == own.as_ref());
                 let info = read_info(&self.client, memory, room, &root, own_root, own_reply).await;
                 Some(RootFacts { info, held })
             } else {
@@ -1651,14 +1658,6 @@ impl Roots {
             changed |= before.flatten() != facts;
         }
         changed
-    }
-}
-
-/// A sender's display name, or the user ID when there is none.
-fn profile_name(profile: &TimelineDetails<Profile>, sender: &UserId) -> String {
-    match profile {
-        TimelineDetails::Ready(p) => p.display_name.clone().unwrap_or_else(|| sender.to_string()),
-        _ => sender.to_string(),
     }
 }
 
@@ -1832,7 +1831,7 @@ pub(crate) async fn subscription_of(
 }
 
 /// Says that the thread `on` is read up to its newest event: to the
-/// homeserver, or only here, as `privacy.receipts.send` has it (D522).
+/// homeserver, or only here, as `privacy.activity.read_receipts` has it (D522).
 async fn read_up(
     client: &Client,
     settings: Option<&(String, RoomSettingsLookups)>,
@@ -1900,7 +1899,7 @@ async fn read_info(
 
 /// The replies of the thread `root` the event cache of `room` holds, with no
 /// request; none when it cannot be read.
-async fn held_replies(client: &Client, room: &Room, root: &EventId) -> HeldReplies {
+async fn held_replies(keys: &Keys, client: &Client, room: &Room, root: &EventId) -> HeldReplies {
     let Some(caches) = client.event_cache() else {
         return HeldReplies::default();
     };
@@ -1915,25 +1914,11 @@ async fn held_replies(client: &Client, room: &Room, root: &EventId) -> HeldRepli
             count: u32::try_from(replies.len()).unwrap_or(u32::MAX),
             latest: replies
                 .iter()
-                .filter_map(|reply| reply.raw().deserialize().ok())
-                .max_by_key(AnySyncTimelineEvent::origin_server_ts)
-                .map(|reply| (reply.sender().to_owned(), reply_text(&reply))),
+                .filter_map(|reply| HeldReply::of(keys, reply))
+                .max_by_key(|(sent, _)| *sent)
+                .map(|(_, reply)| reply),
         },
         Err(_) => HeldReplies::default(),
-    }
-}
-
-/// The text of a reply, a sticker's description included: empty for one
-/// that has neither.
-fn reply_text(reply: &AnySyncTimelineEvent) -> String {
-    match reply {
-        AnySyncTimelineEvent::MessageLike(AnySyncMessageLikeEvent::RoomMessage(
-            SyncMessageLikeEvent::Original(message),
-        )) => rows::quoted_text(&message.content.msgtype),
-        AnySyncTimelineEvent::MessageLike(AnySyncMessageLikeEvent::Sticker(
-            SyncMessageLikeEvent::Original(sticker),
-        )) => sticker.content.body.clone(),
-        _ => String::new(),
     }
 }
 
@@ -1984,8 +1969,15 @@ impl ForwardList {
             thread,
             root: person(&self.keys, &root.sender, &root.sender_profile),
             root_body: body(root),
-            latest: latest.map(|e| person(&self.keys, &e.sender, &e.sender_profile)),
-            latest_body: latest.map(body),
+            latest: latest.map(|e| {
+                let reply = LatestReply::Item {
+                    event: Some(&e.event_id),
+                    sender: &e.sender,
+                    profile: &e.sender_profile,
+                    content: e.content.as_ref(),
+                };
+                self.keys.quotes().latest_reply(&self.keys, reply)
+            }),
             replies: item.num_replies,
             last_activity: latest.map_or(root.timestamp, |e| e.timestamp).get().into(),
             info,

@@ -6,7 +6,7 @@
 //! [ui-and-keyboard.md, Search](../../../../docs/ui-and-keyboard.md#search)).
 //!
 //! An account's actor fetches old messages in the background, as far back as
-//! `search.history` says (`account/history.rs`). While that is `ask`, nothing
+//! `messages.search.history` says (`account/history.rs`). While that is `ask`, nothing
 //! is fetched, and the search view asks, once for the whole profile: the
 //! answer goes to the profile's settings (`search::StartFetching`). It asks
 //! beside the search and holds none up.
@@ -39,7 +39,7 @@ use crate::settings::SettingsGlobal;
 use crate::theme::{scaled, spaced};
 
 /// The setting the question's answer goes to.
-const HISTORY: &str = "search.history";
+const HISTORY: &str = "messages.search.history";
 
 /// The answers, from the most to the least.
 const DEPTHS: [Depth; 5] = [
@@ -291,7 +291,7 @@ impl Workspace {
     }
 
     /// What the view says of messages that are not here, and the button that
-    /// leads to the tasks while old ones are fetched.
+    /// leads to the task of an account whose old ones are fetched.
     pub(super) fn render_search_here(&self, p: u64, state: &PanelState) -> Option<AnyElement> {
         let t = &self.tokens;
         let id = format!("kyubi.panel.{SEARCH_VIEW}.{p}.here");
@@ -311,14 +311,14 @@ impl Workspace {
                 .text_color(t.text_muted)
                 .child(here)
         });
-        let button = fetching.map(|words| {
-            self.text_button(
-                p,
-                format!("{id}.tasks"),
-                words,
-                false,
-                Box::new(tasks::actions::Open),
-            )
+        let button = fetching.map(|(words, account)| {
+            // Its task is not listed in its first seconds.
+            let task = self.fetching_task(account);
+            let select = task.map(|task| tasks::actions::Select { task, step: None });
+            let select = select.map(|select| Box::new(select) as Box<dyn gpui::Action>);
+            let open: Box<dyn gpui::Action> = Box::new(tasks::actions::Open);
+            let actions = select.into_iter().chain([open]).collect();
+            self.text_button_for(p, format!("{id}.tasks"), words, false, actions)
         });
         let row = div()
             .flex_none()
@@ -334,8 +334,9 @@ impl Workspace {
         Some(row.into_any_element())
     }
 
-    /// What is said of the fetching for the accounts the panel searches.
-    fn fetching_words(&self, state: &PanelState) -> Option<&'static str> {
+    /// What is said of the fetching for the accounts the panel searches, and
+    /// the first of them it is true of.
+    fn fetching_words(&self, state: &PanelState) -> Option<(&'static str, usize)> {
         let said = [
             (HistoryStands::Fetches, "Fetching older messages"),
             (HistoryStands::Full, "No space left for older messages"),
@@ -344,8 +345,8 @@ impl Workspace {
         ];
         said.into_iter().find_map(|(stands, words)| {
             let mut accounts = state.parts.iter().map(|part| part.account);
-            let any = accounts.any(|at| self.search.fetching.get(&at) == Some(&stands));
-            any.then_some(words)
+            let first = accounts.find(|at| self.search.fetching.get(at) == Some(&stands));
+            first.map(|account| (words, account))
         })
     }
 

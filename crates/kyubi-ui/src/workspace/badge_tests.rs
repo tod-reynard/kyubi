@@ -62,7 +62,7 @@ fn window<'a>(
         gpui_component::init(cx);
         crate::keymap::bind_preset(cx, KeymapPreset::Kyubi);
         cx.set_global(SettingsGlobal(settings));
-        cx.set_reduce_motion(true);
+        crate::os_window::pretend_less_motion(true, cx);
     });
     let mut made = None;
     let (_root, cx) = cx.add_window_view(|window, cx| {
@@ -128,7 +128,7 @@ fn tab_keys() -> Modifiers {
 
 const NONE: [&str; 0] = [];
 /// No delay, so a test that is about something else needs no clock.
-const AT_ONCE: &str = "{ \"keyboard.key_badges_delay_ms\": 0 }";
+const AT_ONCE: &str = "{ \"controls.keyboard.key_badges_delay_ms\": 0 }";
 
 #[gpui::test]
 fn badges_come_after_the_delay_and_go_with_the_modifier(cx: &mut TestAppContext) {
@@ -168,7 +168,8 @@ fn the_delay_can_be_zero_and_the_badges_off(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn badges_that_are_off_never_come(cx: &mut TestAppContext) {
-    let user = "{ \"keyboard.key_badges\": false, \"keyboard.key_badges_delay_ms\": 0 }";
+    let user =
+        "{ \"controls.keyboard.key_badges\": false, \"controls.keyboard.key_badges_delay_ms\": 0 }";
     let (_dir, ws, cx) = window(cx, "off", user);
     hold(cx, tab_keys());
     wait(cx, 5000);
@@ -176,15 +177,23 @@ fn badges_that_are_off_never_come(cx: &mut TestAppContext) {
 }
 
 /// The rooms need `shift` too: dim beside the tabs' digits until it is held,
-/// then bright and alone.
+/// then bright and alone. On macOS `ctrl-alt` is theirs without it (D860).
 #[gpui::test]
 fn shift_brightens_the_rooms_and_takes_the_tabs_away(cx: &mut TestAppContext) {
     let (_dir, ws, cx) = window(cx, "shift", AT_ONCE);
     let rooms = panel_keys();
     hold(cx, rooms);
     let shown = badges(&ws, cx);
-    for room in ["⇧1", "⇧2", "⇧3"] {
+    let dim = if rooms.control {
+        ["1", "2", "3"]
+    } else {
+        ["⇧1", "⇧2", "⇧3"]
+    };
+    for room in dim {
         assert_eq!(shown.iter().filter(|b| *b == room).count(), 1, "{shown:?}");
+    }
+    if rooms.control {
+        return;
     }
     hold(
         cx,
@@ -308,7 +317,7 @@ fn secondary_and_the_wheel_zoom_the_interface(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn the_wheel_can_be_kept_from_zooming(cx: &mut TestAppContext) {
-    let (_dir, ws, cx) = window(cx, "no-zoom", "{ \"mouse.wheel_zoom\": false }");
+    let (_dir, ws, cx) = window(cx, "no-zoom", "{ \"controls.mouse.wheel_zoom\": false }");
     let delta = ScrollDelta::Lines(point(0., 1.));
     let held = cx.update(|_, cx| Modifiers::secondary_key(cx));
     scroll(cx, point(px(800.), px(500.)), delta, held);

@@ -42,6 +42,7 @@ use kyubi_matrix::account::moderation::ModerationEvent;
 use kyubi_matrix::account::notify::{ProfileIds, ThreadsActive};
 use kyubi_matrix::account::own_deleted::DeletedByOther;
 use kyubi_matrix::account::own_users::OwnUsers;
+use kyubi_matrix::account::polls::{PollCommand, is_poll_start};
 use kyubi_matrix::account::quiet::{Parts, Quiet};
 use kyubi_matrix::account::read_only::{HeldBack, READ_ONLY};
 use kyubi_matrix::account::room_info::{RoomDetails, RoomInfoEvent};
@@ -113,6 +114,32 @@ fn message(n: u64) -> Value {
         "origin_server_ts": 1_000 + n,
         "content": { "msgtype": "m.text", "body": format!("message {n}") },
     })
+}
+
+/// A poll, newer than every message.
+fn poll() -> Value {
+    json!({
+        "type": "org.matrix.msc3381.poll.start",
+        "event_id": "$poll:hs.test",
+        "room_id": ROOM,
+        "sender": SENDER,
+        "origin_server_ts": 5_000,
+        "content": {
+            "org.matrix.msc3381.poll.start": {
+                "question": { "org.matrix.msc1767.text": "Tea?" },
+                "answers": [
+                    { "id": "a", "org.matrix.msc1767.text": "Yes" },
+                    { "id": "b", "org.matrix.msc1767.text": "No" },
+                ],
+            },
+            "org.matrix.msc1767.text": "Tea? 1. Yes 2. No",
+        },
+    })
+}
+
+/// Whether a row shows a poll.
+fn is_poll(row: &TimelineRow) -> bool {
+    is_poll_start(&row.content)
 }
 
 /// The number of the message a row shows, if it shows one of [`message`]'s.
@@ -199,6 +226,17 @@ impl Respond for Syncs {
                 .set_body_json(json!({ "pos": "2" }))
                 .set_delay(Duration::from_millis(50)),
         }
+    }
+}
+
+/// [`History`], a while later.
+struct SlowHistory;
+
+impl Respond for SlowHistory {
+    fn respond(&self, request: &Request) -> ResponseTemplate {
+        History
+            .respond(request)
+            .set_delay(Duration::from_millis(400))
     }
 }
 
@@ -562,6 +600,12 @@ impl Account {
                 self.focus_rows = rows.into();
                 return;
             }
+            AccountEvent::Focused(FocusEvent::Timeline { diffs, .. }) => {
+                for diff in diffs {
+                    diff.apply(&mut self.focus_rows);
+                }
+                return;
+            }
             _ => return,
         };
         if room != self.room {
@@ -641,6 +685,7 @@ impl Account {
             room: self.room,
             claims,
         });
+        self.command(Command::FetchTimelines);
         self.served().await;
     }
 
@@ -677,6 +722,19 @@ impl Account {
             .iter()
             .filter(|r| r.url.path().ends_with("/messages"))
             .count()
+    }
+
+    /// The path of every request about a room, in order.
+    async fn requests(&self) -> Vec<String> {
+        self.server
+            .server()
+            .received_requests()
+            .await
+            .unwrap_or_default()
+            .iter()
+            .map(|r| r.url.path().to_owned())
+            .filter(|path| path.contains("/rooms/"))
+            .collect()
     }
 
     /// How many events the account sent in rooms.
@@ -764,6 +822,7 @@ async fn a_closed_timeline_leaves_the_room_subscriptions() {
     .expect("a request subscribes to the open room, with its pinned events");
 
     account.command(Command::CloseTimeline { room: account.room });
+    account.command(Command::FetchTimelines);
     account.served().await;
     let closed = account.sync_requests().await.len();
     // The first request without the room after the close, and five more.
@@ -790,6 +849,324 @@ async fn a_closed_timeline_leaves_the_room_subscriptions() {
         requests.iter().all(|r| subscription(r).is_none()),
         "the closed room stays out of the room subscriptions"
     );
+    account.stop().await;
+}
+
+/// B472: an opened timeline shows what the store holds, and neither opening
+/// nor closing one asks the homeserver anything, so that several accounts'
+/// can be opened and closed together. `Command::FetchTimelines` is what
+/// asks: for the rows, the members and the room subscription of an opened
+/// one, and for the end of a closed one's subscription.
+#[tokio::test(flavor = "multi_thread")]
+async fn opening_and_closing_ask_nothing_until_told_to_fetch() {
+    /// Waits for five more of the room list's sync requests, and gives them.
+    async fn more_syncs(account: &Account) -> Vec<Value> {
+        let lists = async || {
+            let mut requests = account.sync_requests().await;
+            requests.retain(|r| r["conn_id"] == "room-list");
+            requests
+        };
+        let before = lists().await.len();
+        tokio::time::timeout(STEP, async {
+            loop {
+                let requests = lists().await;
+                if requests.len() > before + 5 {
+                    return requests.into_iter().skip(before + 1).collect();
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        })
+        .await
+        .expect("the account syncs on")
+    }
+
+    // Among the messages here is a poll, whose votes are to be asked for.
+    let mut first = first_sync(100, 20);
+    let timeline = first["rooms"][ROOM]["timeline"].as_array_mut();
+    timeline.expect("the timeline").push(poll());
+    let syncs = Syncs {
+        first: Mutex::new(Some(first)),
+    };
+    let mut account = Account::start_over("fetch", syncs, Options::default(), async |_| {}).await;
+    // The room is listed a moment before its first answer is taken in, and
+    // a timeline open by then has its rows replaced, which fills it again.
+    account.settle().await;
+    let before = account.requests().await;
+    account.command(Command::OpenTimeline {
+        room: account.room,
+        claims: TimelineClaims::none(),
+    });
+    account.command(Command::Polls(PollCommand::Room {
+        room: account.room,
+        active: true,
+    }));
+    // The rows that are here come.
+    account
+        .until(|a| a.shown().contains(&100) && a.rows.iter().any(is_poll))
+        .await;
+    account.settle().await;
+    let syncs = more_syncs(&account).await;
+    assert!(syncs.iter().all(|r| subscription(r).is_none()));
+    assert_eq!(account.requests().await, before, "nothing is asked");
+    // The threads module goes on, which builds the timeline again (B685).
+    let keys = |a: &Account| a.rows.iter().map(|row| row.key).collect::<Vec<_>>();
+    let earlier = keys(&account);
+    account.command(Command::Threads(ThreadCommand::HideThreaded { hide: true }));
+    account
+        .until(|a| a.shown().contains(&100) && !keys(a).iter().any(|k| earlier.contains(k)))
+        .await;
+    account.settle().await;
+    assert_eq!(account.requests().await, before, "nor for that");
+
+    account.resets.clear();
+    account.command(Command::FetchTimelines);
+    account.served().await;
+    let pages = account.messages_requests().await;
+    assert!(pages > 0, "older rows");
+    tokio::time::timeout(STEP, async {
+        while account.asked("/relations/").await == 0 {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("the poll's votes are asked for");
+    let syncs = more_syncs(&account).await;
+    assert!(syncs.iter().any(|r| subscription(r).is_some()));
+    tokio::time::timeout(STEP, async {
+        while account.asked("/members").await == 0 {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("the members are asked for");
+
+    account.command(Command::FetchTimelines);
+    account.served().await;
+    let syncs = more_syncs(&account).await;
+    assert!(syncs.iter().all(|r| subscription(r).is_some()));
+    // On a slow machine the SDK gives the whole list again once the
+    // members' names are in it, and the timeline then asks for a page more,
+    // which is not this command's doing (B687).
+    let asked = account.messages_requests().await;
+    account.settle().await;
+    let given_again = account.resets.len();
+    assert!(asked <= pages + given_again, "nothing is new");
+    assert_eq!(account.asked("/members").await, 1, "the members, once");
+
+    // The polls module goes off and on again, as a setting does for every
+    // account in one moment (B1454).
+    let votes = account.asked("/relations/").await;
+    for active in [false, true] {
+        let room = account.room;
+        account.command(Command::Polls(PollCommand::Room { room, active }));
+    }
+    account.served().await;
+    account.settle().await;
+    assert_eq!(account.asked("/relations/").await, votes, "nor for that");
+    account.command(Command::FetchTimelines);
+    tokio::time::timeout(STEP, async {
+        while account.asked("/relations/").await == votes {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("the votes are asked for in the account's turn");
+
+    account.command(Command::CloseTimeline { room: account.room });
+    account.served().await;
+    let syncs = more_syncs(&account).await;
+    assert!(
+        syncs.iter().all(|r| subscription(r).is_some()),
+        "a close alone changes no request"
+    );
+    account.command(Command::FetchTimelines);
+    account.served().await;
+    let syncs = more_syncs(&account).await;
+    assert!(syncs.last().is_some_and(|r| subscription(r).is_none()));
+    account.stop().await;
+}
+
+/// B472: the SDK asks the homeserver whether a room is encrypted when it
+/// does not know, as in a room only just joined, before it builds the room's
+/// timeline. Such a room opens at the account's turn, and not at all if it
+/// closed before.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_room_of_unknown_encryption_opens_with_the_fetch() {
+    let mut account = Account::start("unknown", 20, 20).await;
+    let id = <&RoomId>::try_from("!new:hs.test").expect("a room ID");
+    account
+        .server
+        .mock_room_join(id)
+        .ignore_access_token()
+        .ok()
+        .mount()
+        .await;
+    account
+        .server
+        .mock_room_state_encryption()
+        .ignore_access_token()
+        .plain()
+        .mount()
+        .await;
+    let known = account.room;
+    let joined = account.client.join_room_by_id(id).await;
+    assert!(joined.is_ok(), "the account joins");
+    account.until(|a| a.listed.len() == 2).await;
+    account.settle().await;
+    let mut rooms = account.listed.iter().map(|entry| entry.room);
+    account.room = rooms.find(|room| *room != known).expect("the new room");
+    let room = account.client.get_room(id).expect("the room");
+    assert!(room.encryption_state().is_unknown());
+
+    let before = account.requests().await;
+    let open = || Command::OpenTimeline {
+        room: account.room,
+        claims: TimelineClaims::none(),
+    };
+    let opening = open();
+    let again = open();
+    account.command(opening);
+    account.settle().await;
+    assert_eq!(account.requests().await, before, "nothing is asked");
+    assert_eq!(account.resets, Vec::<BTreeSet<u64>>::new(), "nothing opens");
+
+    account.command(Command::CloseTimeline { room: account.room });
+    account.command(Command::FetchTimelines);
+    account.settle().await;
+    assert_eq!(account.requests().await, before, "it closed");
+    assert_eq!(account.resets, Vec::<BTreeSet<u64>>::new());
+
+    account.command(again);
+    account.command(Command::FetchTimelines);
+    account.until(|a| !a.resets.is_empty()).await;
+    assert_eq!(account.asked("/state/m.room.encryption").await, 1);
+    account.stop().await;
+}
+
+/// B472: with several rooms opened by one fetch, each room's members are
+/// asked for once, after the rooms are subscribed to, which has the SDK take
+/// them for missing.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_fetch_leaves_the_members_known() {
+    const OTHER: &str = "!other:hs.test";
+    let mut first = first_sync(100, 20);
+    let mut other = first["rooms"][ROOM].clone();
+    other["timeline"] = json!([]);
+    other["prev_batch"] = json!("t80");
+    first["rooms"][OTHER] = other;
+    first["lists"]["all_rooms"]["count"] = json!(2);
+    let syncs = Syncs {
+        first: Mutex::new(Some(first)),
+    };
+    let mut account = Account::start_over("two", syncs, Options::default(), async |_| {}).await;
+    account.settle().await;
+    // The pages take longer than the members.
+    account.server.server().reset().await;
+    account
+        .server
+        .mock_sliding_sync()
+        .respond_with(Syncs {
+            first: Mutex::new(None),
+        })
+        .mount()
+        .await;
+    account
+        .server
+        .mock_room_messages()
+        .ignore_access_token()
+        .respond_with(SlowHistory)
+        .mount()
+        .await;
+    account
+        .server
+        .mock_get_members()
+        .ignore_access_token()
+        .ok(Vec::new())
+        .mount()
+        .await;
+    let rooms: Vec<RoomKey> = account.listed.iter().map(|entry| entry.room).collect();
+    assert_eq!(rooms.len(), 2);
+    for room in rooms {
+        account.command(Command::OpenTimeline {
+            room,
+            claims: TimelineClaims::none(),
+        });
+    }
+    account.command(Command::FetchTimelines);
+    account.served().await;
+    tokio::time::timeout(STEP, async {
+        for id in [ROOM, OTHER] {
+            let id = <&RoomId>::try_from(id).expect("a room ID");
+            let room = account.client.get_room(id).expect("the room");
+            while !room.are_members_synced() {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        }
+    })
+    .await
+    .expect("the members of both rooms are known, and stay so");
+    assert_eq!(account.asked("/members").await, 2, "once for each room");
+    account.stop().await;
+}
+
+/// B1261, B472: one fetch for several rooms, of a homeserver that is slow to
+/// answer, holds the commands after it back no longer than one room would.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_fetch_for_many_slow_rooms_holds_little_back() {
+    struct NoAnswer;
+    impl Respond for NoAnswer {
+        fn respond(&self, request: &Request) -> ResponseTemplate {
+            History.respond(request).set_delay(Duration::from_secs(30))
+        }
+    }
+    let mut first = first_sync(100, 1);
+    for n in 0..7 {
+        let other = first["rooms"][ROOM].clone();
+        first["rooms"][format!("!slow{n}:hs.test")] = other;
+    }
+    first["lists"]["all_rooms"]["count"] = json!(8);
+    let syncs = Syncs {
+        first: Mutex::new(Some(first)),
+    };
+    let mut account = Account::start_over("slow", syncs, Options::default(), async |_| {}).await;
+    account.settle().await;
+    account.server.server().reset().await;
+    account
+        .server
+        .mock_sliding_sync()
+        .respond_with(Syncs {
+            first: Mutex::new(None),
+        })
+        .mount()
+        .await;
+    account
+        .server
+        .mock_room_messages()
+        .ignore_access_token()
+        .respond_with(NoAnswer)
+        .mount()
+        .await;
+    let rooms: Vec<RoomKey> = account.listed.iter().map(|entry| entry.room).collect();
+    assert_eq!(rooms.len(), 8);
+    for room in rooms {
+        account.command(Command::OpenTimeline {
+            room,
+            claims: TimelineClaims::none(),
+        });
+    }
+    account.served().await;
+    let begun = tokio::time::Instant::now();
+    account.command(Command::FetchTimelines);
+    account.served().await;
+    let held = begun.elapsed();
+    assert!(held < Duration::from_secs(5), "{held:?}, a second at best");
+    tokio::time::timeout(STEP, async {
+        while account.messages_requests().await < 8 {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("every room's first screen is asked for");
     account.stop().await;
 }
 
@@ -949,6 +1326,7 @@ async fn a_room_never_entered_is_asked_nothing() {
             claims: TimelineClaims::none(),
         });
     }
+    account.command(Command::FetchTimelines);
     account.served().await;
     account.settle().await;
     assert_eq!(account.asked("never:hs.test").await, 0);
@@ -1577,7 +1955,7 @@ fn attachment_settings(refuses: &Arc<Mutex<Refuses>>) -> RoomSettingsLookups {
             };
             let value = |key: &str| {
                 Some(match key {
-                    "composer.confirm_send" => json!("never"),
+                    "writing.composer.confirm_send" => json!("never"),
                     attachments::STRIP => json!(true),
                     READ_ONLY | KEEP_OUT | attachments::ORIGINAL_QUALITY => json!(false),
                     attachments::FILENAME_MODE => json!("neutral"),
@@ -1836,7 +2214,7 @@ async fn a_reviewed_file_goes_to_a_room_and_a_thread_as_their_settings_allow() {
 }
 
 /// A started actor asks the gate of read-only rooms before it carries a
-/// command out (D350): while `composer.read_only` is on, a message and a
+/// command out (D350): while `writing.composer.read_only` is on, a message and a
 /// reaction are answered with the reason and no request writes in the room.
 /// Turned off, the same commands reach the homeserver.
 #[tokio::test(flavor = "multi_thread")]
@@ -1855,8 +2233,8 @@ async fn a_read_only_account_s_actor_sends_nothing() {
                 .iter()
                 .map(|k| match k.as_str() {
                     READ_ONLY => Some(json!(read_only)),
-                    "composer.confirm_send" => Some(json!("never")),
-                    "composer.markdown" => Some(json!(true)),
+                    "writing.composer.confirm_send" => Some(json!("never")),
+                    "writing.composer.markdown" => Some(json!(true)),
                     _ => None,
                 })
                 .collect();
@@ -2077,8 +2455,8 @@ async fn the_reactions_an_account_sends_are_counted() {
                 account
             };
             let answers = lookup.keys.iter().map(|key| match key.as_str() {
-                "timeline.most_used_reactions" => Some(json!(most)),
-                "composer.confirm_send" => Some(json!("never")),
+                "messages.reactions.most_used" => Some(json!(most)),
+                "writing.composer.confirm_send" => Some(json!("never")),
                 READ_ONLY => Some(json!(false)),
                 _ => None,
             });
@@ -2169,7 +2547,7 @@ async fn a_start_deletes_the_counts_that_are_off() {
                 };
                 let answers = lookup.keys.iter().map(|key| {
                     let most = most.map(|most: u64| json!(most));
-                    most.filter(|_| key == "timeline.most_used_reactions")
+                    most.filter(|_| key == "messages.reactions.most_used")
                 });
                 let _answered = lookup.reply.send(answers.collect());
             }
@@ -2194,7 +2572,7 @@ async fn a_start_deletes_the_counts_that_are_off() {
     }
 }
 
-/// A started actor reads `broadcast.keep_out` again before each message to
+/// A started actor reads `writing.several_rooms.keep_out` again before each message to
 /// several rooms (D237): one the picker was told is open refuses once the
 /// setting is on or cannot be read, in a thread as in the room, by the
 /// room's own value and not the thread's. A message to that room alone goes.
@@ -2217,8 +2595,8 @@ async fn a_room_kept_out_takes_only_messages_of_its_own() {
                     KEEP_OUT if lookup.facts.thread => Some(json!(room != Some(true))),
                     KEEP_OUT => room.map(|on| json!(on)),
                     READ_ONLY => Some(json!(false)),
-                    "composer.confirm_send" => Some(json!("never")),
-                    "composer.markdown" => Some(json!(true)),
+                    "writing.composer.confirm_send" => Some(json!("never")),
+                    "writing.composer.markdown" => Some(json!(true)),
                     _ => None,
                 })
                 .collect();

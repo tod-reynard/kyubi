@@ -9,8 +9,8 @@ use std::path::{Path, PathBuf};
 use serde_json::Value;
 
 use super::{
-    Colour, Given, PICTURE, ReadTheme, SchemeKind, THEMES_DIR, Token, picture, read_theme,
-    theme_file, valid_theme_id,
+    Colour, FROM, Given, IDENTITY, Overlay, PICTURE, Platform, ReadTheme, Recipe, SchemeKind,
+    THEMES_DIR, Taken, Theme, Token, picture, platform, read_theme, theme_file, valid_theme_id,
 };
 use crate::edit::{EditError, EditOp, plan_at};
 use crate::here::theme_stays;
@@ -25,8 +25,13 @@ const ASIDE_DIR: &str = ".aside";
 pub enum Change {
     /// A colour of a scheme.
     Colour(SchemeKind, Token, Option<Colour>),
+    /// The identity colours of a scheme, which can only be left out here.
+    NoIdentity(SchemeKind),
     /// A setting that the theme gives (D886), by its key.
     Setting(&'static str, Option<Value>),
+    /// The id of the theme that a part is taken from, empty for nobody
+    /// (D1210).
+    From(Taken, Option<String>),
 }
 
 /// A theme that has no file yet.
@@ -73,12 +78,80 @@ pub enum SaveError {
 fn path(change: &Change) -> Result<[&'static str; 2], SaveError> {
     match change {
         Change::Colour(kind, token, _) => Ok([kind.name(), token.name()]),
+        Change::NoIdentity(kind) => Ok([kind.name(), IDENTITY]),
+        Change::From(taken, _) => Ok([FROM, taken.name()]),
         Change::Setting(key, _) => Given::ALL
             .iter()
             .find(|given| given.key == *key)
             .map(|given| [given.part.name(), given.name])
             .ok_or(SaveError::NotGiven),
     }
+}
+
+impl Change {
+    /// Whether `own`, what a theme has for one system, has the value.
+    fn is_in(&self, own: &Overlay) -> bool {
+        match self {
+            Self::Colour(kind, token, _) => own.schemes.get(kind).is_some_and(|s| s.sets(*token)),
+            Self::NoIdentity(kind) => own.schemes.get(kind).is_some_and(|s| s.identity.is_some()),
+            Self::Setting(key, _) => own.settings.contains_key(key),
+            // What a theme takes from others is the same on every system.
+            Self::From(..) => false,
+        }
+    }
+
+    /// Makes the change in `theme`, in its table for one system or outside
+    /// those.
+    fn make(&self, theme: &mut Theme, table: Option<Platform>) {
+        let (schemes, settings) = match table {
+            Some(platform) => {
+                let own = theme.platforms.entry(platform).or_default();
+                (&mut own.schemes, &mut own.settings)
+            }
+            None => (&mut theme.schemes, &mut theme.settings),
+        };
+        match self {
+            Self::Colour(kind, token, colour) => {
+                let scheme = schemes.entry(*kind).or_default();
+                match colour {
+                    Some(colour) => scheme.put(*token, Recipe::Colour(*colour)),
+                    None => scheme.take_out(*token),
+                }
+            }
+            Self::NoIdentity(kind) => schemes.entry(*kind).or_default().identity = None,
+            Self::From(taken, Some(id)) => {
+                theme.from.insert(*taken, id.clone());
+            }
+            Self::From(taken, None) => {
+                theme.from.remove(taken);
+            }
+            Self::Setting(key, Some(value)) => {
+                settings.insert(key, value.clone());
+            }
+            Self::Setting(key, None) => {
+                settings.remove(key);
+            }
+        }
+    }
+
+    /// The value as the file has it.
+    fn value(&self) -> Option<Value> {
+        match self {
+            Self::Colour(_, _, colour) => colour.map(|colour| Value::String(colour.to_string())),
+            Self::NoIdentity(_) => None,
+            Self::Setting(_, value) => value.clone(),
+            Self::From(_, id) => id.clone().map(Value::String),
+        }
+    }
+}
+
+/// The names that what `change` changes had before, in the same table.
+fn former_names(change: &Change) -> impl Iterator<Item = &'static str> {
+    let given = match change {
+        Change::Setting(key, _) => Given::ALL.iter().find(|given| given.key == *key),
+        Change::Colour(..) | Change::NoIdentity(_) | Change::From(..) => None,
+    };
+    given.into_iter().flat_map(Given::former_names)
 }
 
 /// `text` with `op` done at `path`.
@@ -100,38 +173,60 @@ fn edited(text: &str, format: FileFormat, path: &[&str], op: &EditOp) -> Result<
 /// their entries kept. The new text is read again and has to say exactly
 /// what the old one said with these changes.
 ///
+/// `here` has the tables `[platform.*]` that count on this system, in their
+/// order (OW-6). A value that one of them has is changed there, since
+/// nothing else would be seen of it, and one that is left out is left out of
+/// all of them.
+///
 /// # Errors
 ///
 /// The file has mistakes in its form, or the change can't be made safely.
-pub fn changed(text: &str, format: FileFormat, changes: &[Change]) -> Result<String, SaveError> {
+pub fn changed(
+    text: &str,
+    format: FileFormat,
+    changes: &[Change],
+    here: &[Platform],
+) -> Result<String, SaveError> {
     let mut wanted = read_theme(text, format).theme.ok_or(EditError::Syntax)?;
     let mut new = text.to_owned();
     for change in changes {
-        let value = match change {
-            Change::Colour(kind, token, colour) => {
-                let scheme = wanted.schemes.entry(*kind).or_default();
-                match colour {
-                    Some(colour) => scheme.colours.insert(*token, *colour),
-                    None => scheme.colours.remove(token),
-                };
-                colour.map(|colour| Value::String(colour.to_string()))
-            }
-            Change::Setting(key, value) => {
-                match value {
-                    Some(value) => wanted.settings.insert(*key, value.clone()),
-                    None => wanted.settings.remove(key),
-                };
-                value.clone()
-            }
+        let has = |platform: &Platform| {
+            let own = wanted.platforms.get(platform);
+            own.is_some_and(|own| change.is_in(own))
         };
+        let mut tables: Vec<Option<Platform>> =
+            here.iter().copied().filter(has).map(Some).collect();
+        let value = change.value();
+        if value.is_some() {
+            tables.truncate(1);
+        }
+        if value.is_none() || tables.is_empty() {
+            tables.push(None);
+        }
         let op = value.map_or(EditOp::Remove, EditOp::Set);
-        new = edited(&new, format, &path(change)?, &op)?;
+        let [part, name] = path(change)?;
+        for table in tables {
+            change.make(&mut wanted, table);
+            let own = table.map(|platform| [platform::TABLE, platform.name()]);
+            let within: Vec<&str> = own.into_iter().flatten().chain([part]).collect();
+            // The line that says it by a former name goes.
+            for former in former_names(change) {
+                let path = [within.as_slice(), &[former]].concat();
+                new = edited(&new, format, &path, &EditOp::Remove)?;
+            }
+            new = edited(&new, format, &[within.as_slice(), &[name]].concat(), &op)?;
+        }
     }
     let mut got = read_theme(&new, format).theme.ok_or(SaveError::Mismatch)?;
-    // A scheme that says nothing is as good as none.
-    let empty = super::Scheme::default();
-    wanted.schemes.retain(|_, scheme| *scheme != empty);
-    got.schemes.retain(|_, scheme| *scheme != empty);
+    // A scheme that says nothing is as good as none, and so is a table.
+    for theme in [&mut wanted, &mut got] {
+        theme.schemes.retain(|_, scheme| !scheme.is_empty());
+        for own in theme.platforms.values_mut() {
+            own.schemes.retain(|_, scheme| !scheme.is_empty());
+        }
+        let nothing = Overlay::default();
+        theme.platforms.retain(|_, own| *own != nothing);
+    }
     if got == wanted {
         Ok(new)
     } else {
@@ -154,13 +249,13 @@ fn first(new: NewTheme<'_>, changes: &[Change]) -> Result<String, SaveError> {
             text = edited(&text, new.format, &[key], &EditOp::Set(value.into()))?;
         }
     }
-    changed(&text, new.format, changes)
+    changed(&text, new.format, changes, &[])
 }
 
 /// Saves `changes` in the user's own theme `id` under `config`, which is made
 /// as `new` says where it has no file yet, and gives what the file now says.
 /// A picture is copied into the theme, whose file then has the copy's name
-/// (D1004).
+/// (D1004). `here` is as for [`changed`].
 ///
 /// # Errors
 ///
@@ -170,6 +265,7 @@ pub fn save_theme(
     id: &str,
     new: NewTheme<'_>,
     changes: &[Change],
+    here: &[Platform],
 ) -> Result<ReadTheme, SaveError> {
     if !valid_theme_id(id) {
         return Err(SaveError::Id);
@@ -190,7 +286,7 @@ pub fn save_theme(
             .unwrap_or_else(|| (dir.join(format!("theme.{}", new.format.name())), new.format));
         let old = read_text(&path)?;
         let text = match &old {
-            Some(text) => changed(text, format, changes)?,
+            Some(text) => changed(text, format, changes, here)?,
             None => first(new, changes)?,
         };
         if read_text(&path)? != old {

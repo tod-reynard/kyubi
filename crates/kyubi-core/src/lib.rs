@@ -50,13 +50,19 @@
 //! ([`log_repeat`]). For
 //! every identifier the window draws: the pieces it is drawn as, runs of
 //! printable ASCII and escapes of every other character ([`id_escape`]).
+//! For a view that reads what keeps changing: when it is read again
+//! ([`reruns`]).
 //! For every text the window draws through its own text elements: which
 //! clusters are drawn as emoji, and in which face ([`emoji`]), and which of
 //! them a short code finds, also a mistyped one ([`emoji_search`]). For the
 //! settings editor: which settings it lists under a query, and which scope a
-//! setting is set in ([`settings_search`]). For a copy of a message's text:
+//! setting is set in ([`settings_search`]), and how its sections stand under
+//! their areas, which fold ([`settings_outline`]). For a copy of a message's text:
 //! which parts of the stretch are copied as text, and which stand for a
-//! masked spoiler ([`copied`]).
+//! masked spoiler ([`copied`]), whether HTML goes beside it, and how the lists
+//! and quotes around its parts nest there ([`formatted_copy`]). For a paste
+//! into the composer: whether it is put in as Markdown or as plain text, and
+//! with how many line ends around it ([`rich_paste`]).
 //! For Vim keys: what a key means in the composer's modes, what a command
 //! does to a text, its caret and the registers, and the counts outside text
 //! ([`vim`]).
@@ -68,6 +74,11 @@
 //! cut, which rooms and names it takes from the profile's other accounts, and
 //! which device can be blocked, by which accounts and in which steps
 //! ([`person`]).
+//! For the mark of a device: who vouches for it, which marks are green, and
+//! whether the device the account runs on is verified ([`device_trust`]).
+//! For the block of a person: what the one button of all their devices does,
+//! for which change of their identity the warning offers it, and what settles
+//! that change then ([`person_block`]).
 //! For the readers beside a timeline's rows: which row each reader stands at,
 //! their order and how many are avatars ([`readers`]). For an account's
 //! identity reset: which call comes next, and that the old key backup is
@@ -90,7 +101,9 @@
 //! the notification decision would show, what the account's push rules mean,
 //! and why a message or a room does or does not notify ([`quiet`]). For
 //! received files: what opening a message does, whether the media viewer
-//! fetches an image whole, which body is accepted, and its zoom ([`received`]).
+//! fetches an image whole, which body is accepted, and its zoom ([`received`]);
+//! and how large a picture, a drawing and a text may be, as the settings have it
+//! ([`media_limits`]).
 //! For a text file: whether a file claims to be one, when it is fetched and
 //! which body is accepted, how its bytes are read, which characters are named
 //! because they cannot be seen, the rows it is drawn in, and how much of it is
@@ -116,7 +129,8 @@
 //! lets through, and which unread marks the room and its space show under it
 //! ([`levels`]).
 //! For scrolling: how a notch of the wheel and a jump to a message glide, frame
-//! by frame, and when a glide ends ([`glide`]).
+//! by frame, and when a glide ends ([`glide`]); and how many lines and pixels a
+//! turn of the wheel is ([`wheel`]).
 //! For kyubi's icon in the taskbar: how many unread messages that notify there
 //! are over accounts and profiles, what the icon shows of that, and when it
 //! flashes ([`taskbar`]).
@@ -170,11 +184,13 @@
 //! panel: whether its room's members or threads are drawn, beside the messages
 //! or over them, and what the lists' buttons and keys leave of it
 //! ([`room_sidebar`]). For going to another tab: which part of it gets the keys
-//! ([`tab_keys`]). For image packs: which are listed and in which order,
-//! what an image of one is for, what a custom emoji is called, and when a
-//! room's packs are asked for again ([`image_packs`]). For the command palette:
-//! which commands it lists for what is typed, and in which order
-//! ([`command_search`]). For asking to join a room: whether a window offers to
+//! ([`tab_keys`]). For avatars: which an account loads next, how many wait, and
+//! which images a window drops ([`avatar_queue`]). For image packs: which are
+//! listed and in which order, what an image of one is for, what a custom emoji
+//! is called, and when a room's packs are asked for again ([`image_packs`]).
+//! For the command palette: which commands it lists for what is typed, and in
+//! which order ([`command_search`]), and which were run lately and so stand
+//! first ([`recent`]). For asking to join a room: whether a window offers to
 //! join, to ask or neither, what a request sends, what became of it, which
 //! requests of others are listed, how often they are read and when the desktop
 //! is told of them, and what is drawn of the reason somebody gives
@@ -213,6 +229,9 @@
 //!
 //! For a room's topic: which of the forms its event holds is shown ([`topic`]).
 //!
+//! For an account over Tor: the stops of the picture of a circuit, what its page
+//! says where there is none, and when the helper is asked ([`tor_circuit`]).
+//!
 //! For `/calculate` and `/convert`: which commas a sum may hold, which `in` is
 //! the inch, and where the amount of a conversion ends ([`sums`]).
 //!
@@ -224,6 +243,11 @@
 //! are deleted, when enough was read, and whether one message is deleted, asked
 //! about or left ([`sweep`]).
 //!
+//! For cleaning up after a wave of spam: whether the question about a removal or
+//! a ban offers to delete messages, whose messages are deleted once people
+//! were removed or banned, who came into a room in the last minutes, and when
+//! enough of its member events was read ([`cleanup`]).
+//!
 //! For a long message: whether it goes as a message or as a file or is asked
 //! about first, what of the answer is remembered and where, and the file's
 //! kind and caption ([`long_message`]).
@@ -234,6 +258,9 @@
 //! what it is asked, what it may answer, and which bytes of its file it gets
 //! ([`playing`]). An SVG picture has limits of its own there
 //! ([`decoding::drawing`]).
+//!
+//! For a theme that takes a part of the interface from another one: which
+//! themes give the part its values, and in which order ([`theme_parts`]).
 //!
 //! For the fonts a theme brings: which files may be one font, when the user is
 //! asked about it, when it is cleaned and drawn in, and which font a name means
@@ -278,7 +305,8 @@
 //! canonical vs. listed space edges, opposing-arc detection, shared-room
 //! max merging, filtering, people capping, integer log scores, multi-account
 //! room opening, canonical space hulls and keyboard stepping
-//! ([`network_map`]).
+//! ([`network_map`]), and the steps and sliders of the numbers in its
+//! controls ([`map_controls`]).
 //!
 //! For the settings of several rooms together: whether the rooms agree and
 //! which has what, the list of changes the user agrees to, and what may still
@@ -333,6 +361,8 @@ pub mod appearance;
 
 pub mod attachment;
 
+pub mod avatar_queue;
+
 pub mod bot_button;
 
 pub mod bot_command;
@@ -346,6 +376,10 @@ pub mod broadcast_spaces;
 pub mod capture;
 
 pub mod changes;
+
+pub mod cleanup;
+
+pub mod choose_profile;
 
 pub mod command;
 
@@ -371,6 +405,8 @@ pub mod decoding;
 
 pub mod device_name;
 
+pub mod device_trust;
+
 pub mod dirs;
 
 pub mod egress;
@@ -382,6 +418,8 @@ pub mod encrypted_state;
 pub mod emoji_search;
 
 pub mod exposure;
+
+pub mod formatted_copy;
 
 pub mod gate;
 
@@ -427,6 +465,8 @@ pub mod levels;
 
 pub mod link_browser;
 
+pub mod link_servers;
+
 pub mod log_badge;
 
 pub mod link_command;
@@ -446,6 +486,10 @@ pub mod log_select;
 pub mod logs;
 
 pub mod long_message;
+
+pub mod map_controls;
+
+pub mod media_limits;
 
 pub mod members;
 
@@ -483,6 +527,8 @@ pub mod palette;
 
 pub mod person;
 
+pub mod person_block;
+
 pub mod pins;
 
 pub mod playing;
@@ -507,6 +553,8 @@ pub mod reading;
 
 pub mod received;
 
+pub mod recent;
+
 pub mod redact;
 
 pub mod registry;
@@ -515,7 +563,11 @@ pub mod renderer;
 
 pub mod replied;
 
+pub mod reruns;
+
 pub mod rich_line;
+
+pub mod rich_paste;
 
 pub mod rich_text;
 
@@ -538,6 +590,8 @@ pub mod see_through;
 pub mod send;
 
 pub mod send_queue;
+
+pub mod settings_outline;
 
 pub mod settings_search;
 
@@ -569,6 +623,10 @@ pub mod switcher;
 
 pub mod sync_restart;
 
+pub mod task_line;
+
+pub mod system_looks;
+
 pub mod tasks;
 
 pub mod tab_row;
@@ -585,6 +643,8 @@ pub mod theme_fonts;
 
 pub mod theme_lookup;
 
+pub mod theme_parts;
+
 pub mod thread_rules;
 
 pub mod ticks;
@@ -597,7 +657,11 @@ pub mod timing;
 
 pub mod topic;
 
+pub mod tor_circuit;
+
 pub mod vim;
+
+pub mod wheel;
 
 pub mod wrong_account;
 

@@ -3,7 +3,7 @@
 
 //! The order and the rows of the navigator's list
 //! ([D175](../../../../docs/architecture.md#decision-records)): the
-//! settings `navigator.sort` and `navigator.rows` of the browsed account,
+//! settings `interface.navigator.sort` and `interface.navigator.rows` of the browsed account,
 //! the actions that change them, and the line under a room's name.
 //!
 //! What each order means, which comes after which and which file a change
@@ -35,6 +35,7 @@ use serde_json::Value;
 use tokio::sync::oneshot;
 
 use super::head_line::on_line_baseline;
+use super::link_tips::body_of;
 use super::navigator::Placed;
 use super::rich_rows::spoiler_free;
 use super::sender_line::{Keeps, Sender, SenderLine};
@@ -100,7 +101,7 @@ pub(super) fn rows_name(rows: RoomRows) -> &'static str {
 }
 
 /// The key of the setting for the order.
-pub(super) const SORT: &str = "navigator.sort";
+pub(super) const SORT: &str = "interface.navigator.sort";
 
 /// Said when a change of the order or the rows is saved and does not show.
 const OVERRULED: &str = "is saved, but a policy or a narrower setting still decides it";
@@ -173,9 +174,25 @@ enum Who {
 }
 
 impl LatestLine {
-    /// The line of `latest`. A spoiler's text is not shown, since the line
-    /// cannot mask it.
+    /// The line of `latest`.
     pub(super) fn of(latest: &Latest) -> Self {
+        Self::with(latest, one_line)
+    }
+
+    /// The same with the message's own lines, and at most `longest`
+    /// characters of it (D1404).
+    pub(super) fn whole(latest: &Latest, longest: usize) -> Self {
+        Self::with(latest, |text| body_of(text, longest))
+    }
+
+    /// What it says of the message, without whom it names.
+    pub(super) fn into_text(self) -> String {
+        self.what
+    }
+
+    /// What is said of `latest`, its text as `shown` gives it. A spoiler's
+    /// text is not shown, since nothing here can mask it.
+    fn with(latest: &Latest, shown: impl FnOnce(&str) -> String) -> Self {
         let what = match latest.kind {
             LatestKind::Text | LatestKind::Emote => "",
             LatestKind::Image => "Image",
@@ -192,7 +209,7 @@ impl LatestLine {
             LatestKind::Joined => "joined",
             LatestKind::Knock => "asks to join",
         };
-        let body = one_line(&spoiler_free(latest.html.as_deref(), &latest.body));
+        let body = shown(&spoiler_free(latest.html.as_deref(), &latest.body));
         let what = match (what.is_empty(), body.is_empty()) {
             (true, _) => body,
             (false, true) => what.to_owned(),
@@ -580,10 +597,10 @@ impl Workspace {
     /// `navigator::SetRows`.
     pub(super) fn set_nav_row_style(&mut self, rows: RoomRows, cx: &mut Context<'_, Self>) {
         let wanted = |style: &Navigator| style.rows == rows;
-        let (in_account, in_profile) = self.nav_style_set_in("navigator.rows", cx);
+        let (in_account, in_profile) = self.nav_style_set_in("interface.navigator.rows", cx);
         let scope = write_scope(in_account, in_profile);
         self.write_nav_style(
-            ("navigator.rows", Value::from(rows_name(rows))),
+            ("interface.navigator.rows", Value::from(rows_name(rows))),
             scope,
             &wanted,
             cx,
@@ -594,7 +611,7 @@ impl Workspace {
     pub(super) fn toggle_follow(&mut self, cx: &mut Context<'_, Self>) {
         let on = !self.nav_style().follow_open_room;
         let wanted = |style: &Navigator| style.follow_open_room == on;
-        let set = ("navigator.follow_open_room", Value::from(on));
+        let set = ("interface.navigator.follow_open_room", Value::from(on));
         self.write_nav_style(set, WriteScope::Profile, &wanted, cx);
     }
 
@@ -726,6 +743,22 @@ mod tests {
             assert!(!line.contains("gardener"), "{line}");
             assert!(line.contains("spoiler"), "{line}");
         }
+    }
+
+    /// D1404: the tooltip has the message's own lines and more of it than
+    /// the row, and a spoiler's text no more than the row does.
+    #[test]
+    fn the_whole_message_keeps_its_lines_and_its_spoilers() {
+        let long = format!("one  two\n\nthree {}", "w".repeat(super::LATEST_MAX));
+        let mut message = latest(LatestKind::Text, LatestNames::Before, &long);
+        let line = LatestLine::whole(&message, 1_000);
+        assert_eq!(line.said(), format!("Hana: {}", long.replace("\n\n", "\n")));
+        assert_eq!(line.into_text(), long.replace("\n\n", "\n"));
+        let cut = LatestLine::whole(&message, 12).into_text();
+        assert_eq!(cut, "one  two\nthr\u{2026}");
+        message.html = Some("one <span data-mx-spoiler>three</span>".to_owned());
+        let said = LatestLine::whole(&message, 1_000).said();
+        assert!(!said.contains("three"), "{said}");
     }
 
     /// D452: who and what, each once and in that order.

@@ -2212,18 +2212,39 @@ html[data-style="irc"] .msg-body { display: inline; }
 .ty { color: var(--link); }
 .cm { color: var(--text-muted); }
 
+/* D693, D1252: over the head, in a box, with a curve from the top of the
+   replier's avatar. */
 .reply-quote {
   display: flex;
-  align-items: baseline;
-  gap: 6px;
-  padding: 3px 8px;
-  margin: 2px 0 5px;
-  border-left: 2px solid var(--border);
-  background: var(--code-bg);
-  border-radius: 0 3px 3px 0;
+  align-items: center;
+  gap: 5px;
+  position: relative;
+  width: fit-content;
+  max-width: 100%;
+  height: 20px;
+  padding: 0 7px;
+  margin-bottom: 2px;
+  border: 1px solid var(--divider);
+  border-radius: var(--r-control);
+  background: var(--surface-raised);
   font-size: 11.8px;
   color: var(--text-muted);
 }
+.reply-quote:hover { color: var(--text); border-color: var(--border); }
+.reply-quote::before {
+  content: "";
+  position: absolute;
+  left: -31px;
+  top: 9px;
+  width: 26px;
+  height: 12px;
+  border-left: 1.5px solid var(--text-muted);
+  border-top: 1.5px solid var(--text-muted);
+  border-top-left-radius: 6px;
+  opacity: .7;
+}
+.msg-row.reply .msg-avatar { margin-top: 22px; }
+html[data-style="irc"] .reply-quote::before { display: none; }
 
 .thread-chip {
   display: inline-flex;
@@ -7580,16 +7601,16 @@ function renderMessagesHtml(msgs, t) {
     };
     const replyUc = m.replyTo && m.replyTo.mxid && hcOn('timelineNames') ? userColorFor(m.replyTo.mxid) : null;
     return `
-      <div class="msg-row ${m.own ? 'own' : ''} ${m.selected ? 'selected' : ''} ${m.mention ? 'mention' : ''}">
+      <div class="msg-row ${m.own ? 'own' : ''} ${m.selected ? 'selected' : ''} ${m.mention ? 'mention' : ''} ${m.replyTo ? 'reply' : ''}">
         <span class="msg-avatar" style="background:${uc.avBg};color:${uc.avInk};">${picSvg || esc(m.init)}</span>
         <div class="msg-content">
+          ${m.replyTo ? `<div class="reply-quote"><strong${replyUc ? ` style="color:${replyUc.color};"` : ''}>${esc(m.replyTo.who)}</strong><span class="truncate">${esc(m.replyTo.text)}</span></div>` : ''}
           <div class="msg-head">
             <span class="msg-sender" style="color:${uc.color};">${esc(m.sender)}</span>
             ${m.mxid ? mxidHtml(m.mxid) : ''}
             ${m.root ? '<span class="st-tag st-info">thread root</span>' : ''}
             <span class="msg-marks">${rowNotesHtml(m)}<span class="msg-time">${esc(m.time)}</span></span>
           </div>
-          ${m.replyTo ? `<div class="reply-quote"><strong${replyUc ? ` style="color:${replyUc.color};"` : ''}>${esc(m.replyTo.who)}</strong><span class="truncate">${esc(m.replyTo.text)}</span></div>` : ''}
           <div class="msg-body">${colourMentions(m.text)}</div>
           ${m.code ? `<pre class="code-block">${m.code}</pre>` : ''}
           ${m.video ? videoCardHtml(m.video) : ''}
@@ -8017,9 +8038,9 @@ function renderSearchSetupScene() {
       </div>
       <div class="view-scroll" style="padding:10px 14px 12px;">
         <p style="font-size:12px;color:var(--text-muted);margin:0 0 6px;">Old messages are fetched from your homeservers, encrypted on this computer, and searched here. What you type never leaves it.</p>
-        ${row('How far back to fetch', 'Off keeps nothing of a room. "Only what arrives" asks the servers for nothing more.', 'search.history · profile, account or room', pick(depths, 'Everything'))}
-        ${row('Delete from the search after', 'Counts from when a message was sent. The message stays in the room.', 'search.delete_after · profile, account or room', pick(['Never', '90 days', '1 year', '5 years'], 'Never'))}
-        ${row('Space on disk', 'For all accounts of this profile. When it is full, the oldest messages leave first.', 'search.max_disk · profile', pick(['256 MB', '512 MB', '1 GB', '5 GB', 'No limit'], '1 GB'))}
+        ${row('How far back to fetch', 'Off keeps nothing of a room. "Only what arrives" asks the servers for nothing more.', 'messages.search.history · profile, account or room', pick(depths, 'Everything'))}
+        ${row('Delete from the search after', 'Counts from when a message was sent. The message stays in the room.', 'messages.search.delete_after · profile, account or room', pick(['Never', '90 days', '1 year', '5 years'], 'Never'))}
+        ${row('Space on disk', 'For all accounts of this profile. When it is full, the oldest messages leave first.', 'messages.search.max_disk · profile', pick(['256 MB', '512 MB', '1 GB', '5 GB', 'No limit'], '1 GB'))}
         ${row('Find messages by meaning', 'Downloads a language model of about 120 MB once and runs it on this computer.', 'search.meaning · profile, account or room', `<button class="toggle ${state.searchMeaning ? 'on' : ''}" data-act="search-toggle-meaning" aria-label="Find messages by meaning"></button>`)}
         ${row('Used now', '<div class="pbar" style="margin:5px 0 4px;max-width:330px;"><div class="pbar-fill" style="width:9%;"></div></div>86 MB of 1 GB, 412,380 messages in 75 rooms', '', '<button class="btn btn-sm">Delete…</button>')}
       </div>
@@ -13286,7 +13307,7 @@ function drawNetFrame(dt) {
       const fs = n.kind === 'space' ? 11.5 : (n.kind === 'account' ? 11 : (n.kind === 'room' ? 11 : 10));
       const fw = (n.kind === 'space' || n.kind === 'account' || n.id === state.netSelected) ? 650 : 500;
       ctx.font = `${fw} ${fs}px "Source Sans 3", system-ui, sans-serif`;
-      const text = n.kind === 'account' ? `${n.name} (you)` : n.name;
+      const text = n.name;
       const tw = ctx.measureText(text).width;
       const box = { x0: sx - tw * 0.5 - 4, y0: sy + rPx + 3, x1: sx + tw * 0.5 + 4, y1: sy + rPx + 3 + fs + 3 };
 
@@ -13976,7 +13997,7 @@ function renderLinkSettings() {
       <div class="view-scroll">
         <div class="lk-set">
           <div class="sec-block">
-            <div class="sec-head"><h3>Open links</h3><span class="lk-key">links.open_with</span></div>
+            <div class="sec-head"><h3>Open links</h3><span class="lk-key">general.links.open_with</span></div>
             <p class="lk-help">Which browser a link in a message opens in. An account or a room can have its own.</p>
             <select class="pb-select" aria-label="Open links">
               <option>Ask, with the last one marked</option>
@@ -13986,7 +14007,7 @@ function renderLinkSettings() {
             </select>
           </div>
           <div class="sec-block">
-            <div class="sec-head"><h3>Browsers to offer</h3><span class="lk-key">links.browsers</span></div>
+            <div class="sec-head"><h3>Browsers to offer</h3><span class="lk-key">general.links.browsers</span></div>
             <p class="lk-help">The browsers found on this computer, in the order the panel shows them.</p>
             <div class="lk-set-list">
               ${LK_BROWSERS.map((b, i, all) => `
@@ -14006,7 +14027,7 @@ function renderLinkSettings() {
             <button class="btn">${IC.refresh} Look for browsers again</button>
           </div>
           <div class="sec-block">
-            <div class="sec-head"><h3>Open without asking outside Tor or a proxy</h3><span class="lk-key">links.leave_unasked</span></div>
+            <div class="sec-head"><h3>Open without asking outside Tor or a proxy</h3><span class="lk-key">general.links.leave_unasked</span></div>
             <p class="lk-help">In an account over Tor or a proxy, most browsers show the site your real address. A browser chosen for the whole profile still asks there. “Don't ask again” under the warning sets this for that account or room.</p>
             <select class="pb-select" aria-label="Open without asking outside Tor or a proxy">
               <option>Never</option>

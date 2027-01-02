@@ -29,10 +29,10 @@ use kyubi_automation_proto::{
     AccountSnapshot, ActedOnSnapshot, ActingSnapshot, ActionInfo, AddAccountSnapshot,
     AttachmentReviewSnapshot, BlockAskSnapshot, BlockFailedSnapshot, BroadcastFlowSnapshot,
     BroadcastRowSnapshot, BroadcastRunSnapshot, BroadcastShareSnapshot, BroadcastSnapshot,
-    ChatAskSnapshot, CommandSnapshot, CommonRoomSnapshot, CompletionSnapshot, ConfirmSnapshot,
-    ConnectionSnapshot, CreateJoinSnapshot, DISCOVERY_DIR, DeedSnapshot, DeletedSnapshot,
-    DeletingSnapshot, DeletionSnapshot, DeviceSnapshot, DevicesSnapshot, Discovery,
-    EmojiPickerSnapshot, EmojiSnapshot, EntrySnapshot, ErrorCode, FailedInviteSnapshot,
+    ChatAskSnapshot, CircuitSnapshot, CommandSnapshot, CommonRoomSnapshot, CompletionSnapshot,
+    ConfirmSnapshot, ConnectionSnapshot, CreateJoinSnapshot, DISCOVERY_DIR, DeedSnapshot,
+    DeletedSnapshot, DeletingSnapshot, DeletionSnapshot, DeviceSnapshot, DevicesSnapshot,
+    Discovery, EmojiPickerSnapshot, EmojiSnapshot, EntrySnapshot, ErrorCode, FailedInviteSnapshot,
     FeatureRowSnapshot, FieldOutline, FlowSnapshot, FoundSnapshot, HintSnapshot, IdentitySnapshot,
     InCommonSnapshot, InboxRowSnapshot, InvitationSnapshot, InviteDialogSnapshot, KnockSnapshot,
     LackingKeysSnapshot, LeavingSnapshot, LinkAskSnapshot, LinkBrowserSnapshot,
@@ -1288,11 +1288,13 @@ fn unsent_snapshot(unsent: &UnsentSnap) -> UnsentSnapshot {
 }
 
 /// What a panel's room says of changed identities, for the wire.
-fn identity_snapshot(identity: &IdentitySnap) -> IdentitySnapshot {
+fn identity_snapshot(identity: &IdentitySnap, clear: Option<&RevealPermit>) -> IdentitySnapshot {
     IdentitySnapshot {
         change: identity.change.to_owned(),
         people: identity.people,
         holds: identity.holds,
+        blockable: identity.blockable,
+        asks: identity.asks.as_deref().map(|asks| shown(asks, clear)),
     }
 }
 
@@ -1480,6 +1482,8 @@ fn convert(snap: &WorkspaceSnap, clear: Option<&RevealPermit>) -> Snapshot {
             going: q.going,
             dry_run: q.dry_run,
             space_rooms: q.space_rooms,
+            delete_past: q.delete_past.clone(),
+            offers_delete: q.offers_delete,
             reason_chars: q.reason_chars,
             ahead: q.ahead.as_ref().map(convert_ahead),
         }),
@@ -1649,6 +1653,8 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                     label: shown(&r.label, clear),
                     tag: r.tag.as_deref().map(|tag| shown(tag, clear)),
                     selected: r.selected,
+                    count: r.count,
+                    unread: r.unread,
                 })
                 .collect(),
             tabs: tabs
@@ -1812,7 +1818,9 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 })
             }),
             unsent: unsent.as_ref().map(|u| Box::new(unsent_snapshot(u))),
-            identity: identity.as_ref().map(|i| Box::new(identity_snapshot(i))),
+            identity: identity
+                .as_ref()
+                .map(|i| Box::new(identity_snapshot(i, clear))),
             completion: completion
                 .as_ref()
                 .map(|c| Box::new(completion_snapshot(c, clear))),
@@ -1902,6 +1910,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             total,
             message,
             text_edit,
+            folded,
             rows,
         } => PanelModel::Settings {
             account: account.map(|a| format!("acct:{a}")),
@@ -1928,6 +1937,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 text: t.text.clone(),
                 notes: t.notes,
             }),
+            folded: folded.iter().map(|&area| area.to_owned()).collect(),
             rows: rows
                 .iter()
                 .map(|r| SettingRowSnapshot {
@@ -2110,7 +2120,9 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 })
             }),
             unsent: unsent.as_ref().map(|u| Box::new(unsent_snapshot(u))),
-            identity: identity.as_ref().map(|i| Box::new(identity_snapshot(i))),
+            identity: identity
+                .as_ref()
+                .map(|i| Box::new(identity_snapshot(i, clear))),
             completion: completion
                 .as_ref()
                 .map(|c| Box::new(completion_snapshot(c, clear))),
@@ -2358,6 +2370,8 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             other_fields,
             fields_open,
             devices,
+            blocked,
+            block_button,
             devices_followed,
             devices_asked,
             names_through,
@@ -2415,6 +2429,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                     .map(|device| PersonDeviceSnapshot {
                         reference: format!("device:{}", device.device),
                         name: text(&device.name),
+                        trust: device.trust.to_owned(),
                         reads: device.reads.to_owned(),
                         this: device.this,
                         button: device.button.map(str::to_owned),
@@ -2430,6 +2445,8 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                             .collect(),
                     })
                     .collect(),
+                blocked: *blocked,
+                block_button: block_button.map(str::to_owned),
                 devices_followed: *devices_followed,
                 devices_asked: devices_asked.map(str::to_owned),
                 names_through: names_through.map(|n| format!("acct:{n}")),
@@ -2440,7 +2457,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 selected: selected.map(|k| format!("shared:{k}")),
                 device: device.map(|k| format!("device:{k}")),
                 block: block.as_ref().map(|ask| BlockAskSnapshot {
-                    device: format!("device:{}", ask.device),
+                    device: ask.device.map(|k| format!("device:{k}")),
                     act: ask.act.to_owned(),
                     all: accounts(&ask.all),
                     others: accounts(&ask.others),
@@ -2606,6 +2623,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                         device: device.device,
                         this: device.this,
                         verified: device.verified,
+                        trust: device.trust.map(str::to_owned),
                         selected: device.selected,
                     })
                     .collect(),
@@ -2624,6 +2642,15 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             }),
             reconnecting: manager.reconnecting,
             left_stopped: manager.left_stopped,
+            circuit: manager.circuit.as_ref().map(|c| CircuitSnapshot {
+                says: c.says.to_owned(),
+                circuits: c
+                    .circuits
+                    .iter()
+                    .map(|stops| stops.iter().map(|stop| (*stop).to_owned()).collect())
+                    .collect(),
+                addresses: c.addresses,
+            }),
         },
         ModelSnap::Features { rows } => PanelModel::Features {
             rows: rows
@@ -3448,6 +3475,9 @@ mod copy_tests {
                 let outcome = clipboard::copy("probe", None, cx);
                 kept.borrow_mut().push(outcome);
             });
+            // The list of pending keys holds a sequence only for a longer
+            // binding that acts.
+            cx.on_action(|_: &Longer, _| {});
             cx.bind_keys([
                 KeyBinding::new("f9", CopyProbe, None),
                 KeyBinding::new("f8", CopyProbe, None),
@@ -3876,6 +3906,7 @@ mod reveal {
             devices: vec![kyubi_ui::snapshot::PersonDeviceSnap {
                 device: 1,
                 name: some("Kitchen tablet"),
+                trust: "signed",
                 reads: "reads",
                 this: false,
                 button: Some("block"),
@@ -3883,6 +3914,8 @@ mod reveal {
                 blocking: Vec::new(),
                 block_failed: Vec::new(),
             }],
+            blocked: Some(false),
+            block_button: Some("block"),
             devices_followed: true,
             devices_asked: None,
             names_through: None,
@@ -3893,7 +3926,7 @@ mod reveal {
             selected: None,
             device: Some(1),
             block: Some(kyubi_ui::snapshot::BlockAskSnap {
-                device: 1,
+                device: Some(1),
                 act: "block",
                 all: vec![1],
                 others: Vec::new(),
@@ -3933,6 +3966,25 @@ mod reveal {
                 assert!(!written(None).contains(word), "{word}");
             }
         }
+    }
+
+    #[test]
+    fn a_question_about_a_block_is_shown_only_under_a_permit_for_text() {
+        let identity = kyubi_ui::snapshot::IdentitySnap {
+            change: "reset",
+            people: 1,
+            holds: false,
+            blockable: 1,
+            asks: Some("Block all devices of Hana?".to_owned()),
+        };
+        let text = permit(&fixture(), &[], Reveal::SnapshotText);
+        let asks = |clear| {
+            super::identity_snapshot(&identity, clear)
+                .asks
+                .expect("a question")
+        };
+        assert!(asks(text.as_ref()).contains("Hana"));
+        assert!(!asks(None).contains("Hana"));
     }
 
     #[test]

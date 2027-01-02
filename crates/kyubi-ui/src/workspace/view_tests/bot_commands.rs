@@ -323,7 +323,7 @@ impl<'a> Window<'a> {
     /// Empties the composer.
     fn clear(&mut self) {
         self.write();
-        self.keys("ctrl-a backspace");
+        self.keys("secondary-a backspace");
         assert_eq!(self.text(), "");
     }
 
@@ -538,7 +538,7 @@ fn the_line_and_the_menu_follow_the_parameters(cx: &mut TestAppContext) {
     w.typed("many red fox");
     let wrong = "--max-days is a whole number";
     assert_eq!(w.hint()[3], wrong);
-    w.keys("ctrl-a backspace");
+    w.keys("secondary-a backspace");
     w.typed("/paint-it --max-days 3 r");
     assert_eq!(w.menu(), ["red, Red, as a fox", "sea green"]);
     let color = "color: the color of it";
@@ -634,7 +634,7 @@ fn a_hidden_command_says_that_it_went(cx: &mut TestAppContext) {
     assert_eq!(w.text(), "");
 }
 
-/// `composer.confirm_send` asks before a command as before a message, and in
+/// `writing.composer.confirm_send` asks before a command as before a message, and in
 /// a thread whose root another account's keys decrypted that is asked first.
 #[gpui::test]
 fn a_command_waits_for_its_confirmations(cx: &mut TestAppContext) {
@@ -707,7 +707,12 @@ fn a_command_goes_where_a_message_may(cx: &mut TestAppContext) {
     );
     assert_eq!(w.text(), "/wipe");
 
-    let values = || RoomSettingValues(vec![("composer.read_only".to_owned(), Some(true.into()))]);
+    let values = || {
+        RoomSettingValues(vec![(
+            "writing.composer.read_only".to_owned(),
+            Some(true.into()),
+        )])
+    };
     w.event(AccountEvent::RoomSettings {
         room: ROOM,
         values: values(),

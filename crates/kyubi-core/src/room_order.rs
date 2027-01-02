@@ -3,10 +3,11 @@
 //! The navigator's orders (D175): the rows of the room tree sorted by recent
 //! activity, by name or as each space orders its rooms; which order the
 //! button goes on to; which settings file a button's change is written to;
-//! and whom the line of a room's latest message names (D452).
+//! whom the line of a room's latest message names (D452); and whether a row's
+//! tooltip shows that message (D1404).
 //!
 //! Component 70 of [verification.md](../../../docs/verification.md),
-//! properties RO-1 to RO-9. Which rows the tree has, and where a subspace
+//! properties RO-1 to RO-10. Which rows the tree has, and where a subspace
 //! stands, are [`crate::room_tree`]'s: under an order the rows are those of
 //! [`tree_rows`](crate::room_tree::tree_rows) for its lists in another order,
 //! but that under `Space` the plain rooms side by side under one space take
@@ -16,7 +17,8 @@
 //! - [`ordered_rows`]: the rows of the tree under an order;
 //! - [`next_order`]: the order the button goes on to;
 //! - [`write_scope`]: the settings file a button writes;
-//! - [`latest_names`]: whom the line under a room's name names.
+//! - [`latest_names`]: whom the line under a room's name names;
+//! - [`tip_shows`]: whether a row's tooltip shows the room's latest message.
 //!
 //! Rooms and spaces are the shell's interned keys, never room IDs. Names are
 //! read to compare them and are in no answer.
@@ -318,8 +320,18 @@ pub closed spec fn spec_latest_names(says: LatestSays) -> LatestNames {
     }
 }
 
+/// RO-10. Whether the tooltip of a row shows the room's latest message:
+/// always, never, or exactly where the row shows it too.
+pub closed spec fn spec_tip_shows(tips: LatestTips, row_shows: bool) -> bool {
+    match tips {
+        LatestTips::Always => true,
+        LatestTips::AsRows => row_shows,
+        LatestTips::Never => false,
+    }
+}
+
 /// An order of the navigator's rooms, the values of the setting
-/// `navigator.sort` (D175).
+/// `interface.navigator.sort` (D175).
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum RoomOrder {
     /// The order of the account's room list, by latest activity.
@@ -379,6 +391,18 @@ pub enum LatestNames {
     /// The line is a sentence that begins with the name: "name waves", "name
     /// joined".
     Begins,
+}
+
+/// Where the tooltip of a row of the navigator shows the room's latest
+/// message, the values of the setting `interface.navigator.tooltips` (D1404).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum LatestTips {
+    /// On every row.
+    Always,
+    /// On a row that shows the message itself, cut to fit.
+    AsRows,
+    /// On none.
+    Never,
 }
 
 /// Decides the rows of the navigator's room tree under an order, top to
@@ -538,7 +562,7 @@ pub fn write_scope(set_in_account: bool, set_in_profile: bool) -> (scope: WriteS
 }
 
 /// Decides whom the line under a room's name names, while the rows show each
-/// room's latest message (`navigator.rows = preview`, D175, D452). `says` is
+/// room's latest message (`interface.navigator.rows = preview`, D175, D452). `says` is
 /// what the message is.
 ///
 /// RO-9: a message has its sender's name before it, an emote and a happening
@@ -557,6 +581,30 @@ pub fn latest_names(says: LatestSays) -> (names: LatestNames)
         LatestSays::Message => LatestNames::Before,
         LatestSays::Emote | LatestSays::Happening => LatestNames::Begins,
         LatestSays::Invitation => LatestNames::Nobody,
+    }
+}
+
+/// Decides whether the tooltip of a row of the navigator shows the room's
+/// latest message (D1404). `tips` is the setting `interface.navigator.tooltips`, and
+/// `row_shows` whether the row itself shows that message now, cut to fit.
+///
+/// RO-10: with `AsRows` a tooltip puts no message on the screen that the list
+/// keeps off it. It shows one exactly where the row does; with `Always` it
+/// shows one whatever the row does, and with `Never` none. The function has
+/// no precondition and never panics.
+pub fn tip_shows(tips: LatestTips, row_shows: bool) -> (shows: bool)
+    ensures
+        shows == spec_tip_shows(tips, row_shows),
+        // RO-10 again, by what the row does: a message that the row does not
+        // show is in its tooltip only where every tooltip has one, and one
+        // that it shows is missing only where none has.
+        !row_shows ==> (shows <==> tips is Always),
+        row_shows ==> (!shows <==> tips is Never),
+{
+    match tips {
+        LatestTips::Always => true,
+        LatestTips::AsRows => row_shows,
+        LatestTips::Never => false,
     }
 }
 
@@ -1292,6 +1340,19 @@ pub proof fn lemma_ro9_names_in_values()
         spec_latest_names(LatestSays::Emote) is Begins,
         spec_latest_names(LatestSays::Happening) is Begins,
         spec_latest_names(LatestSays::Invitation) is Nobody,
+{
+}
+
+/// RO-10, in values: each setting, for a row that shows the message and for
+/// one that does not.
+pub proof fn lemma_ro10_tips_in_values()
+    ensures
+        spec_tip_shows(LatestTips::Always, true),
+        spec_tip_shows(LatestTips::Always, false),
+        spec_tip_shows(LatestTips::AsRows, true),
+        !spec_tip_shows(LatestTips::AsRows, false),
+        !spec_tip_shows(LatestTips::Never, true),
+        !spec_tip_shows(LatestTips::Never, false),
 {
 }
 

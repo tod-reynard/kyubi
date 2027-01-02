@@ -16,12 +16,10 @@ reference — the full repository map, `just` recipe catalogue, local-only
 test tiers, skill-companion table and installed toolchain inventory —
 lives in [docs/development.md](docs/development.md).
 
-**Keep this file at or under 22,000 bytes.** Antigravity truncates rule
-files at 24,000 bytes on line boundaries (cutting off later sections
-such as commit trailers). `just md-check` fails if `AGENTS.md` exceeds
-22,000 bytes. Keep only binding rules, workflow gates and short pointers
-here; put tables, recipe catalogues, historical notes and reference
-lists in [docs/development.md](docs/development.md) or the relevant
+**Keep this file at or under 22,000 bytes.** Antigravity cuts rule files
+at 24,000 bytes. `just md-check` fails if it exceeds 22,000 bytes. Keep
+only binding rules, workflow gates and pointers here; reference detail
+goes in [docs/development.md](docs/development.md) or the relevant
 design document.
 
 Key entry points:
@@ -44,11 +42,9 @@ the glossary's terms with the glossary's meanings ("panel", not "pane";
 
 Before implementing, check the milestone in
 [docs/milestones.md](docs/milestones.md) and confirm its prerequisite
-questions are answered. Before planning work that may already exist,
-search [TODO.md](TODO.md) and
-[docs/open-questions.md](docs/open-questions.md) and read linked docs.
-The user's current request takes precedence over a recorded plan; say so
-when it overrides one.
+questions are answered. Before planning work, search [TODO.md](TODO.md)
+and [docs/open-questions.md](docs/open-questions.md) and read linked
+docs. The user's request wins over a recorded plan; say so when it does.
 
 ## Changing the design
 
@@ -67,6 +63,8 @@ when it overrides one.
   *Proposed* = recommendation not yet depended on. *Open* = has a
   Q-number. *Verified* = proved by Verus (passing tests are *tested*,
   never *verified*).
+- **A new or moved setting** follows
+  [these steps](docs/configuration.md#where-a-setting-goes).
 - **Glossary or crate-map renames** update `docs/architecture.md` first,
   then every doc and skill using the name, in the same commit.
 - **Research records are frozen.** Never edit files in
@@ -83,10 +81,10 @@ weekly, arti monthly). Treat recall as stale:
   locking).
 - Check spec/MSC claims against spec.matrix.org and
   `matrix-spec-proposals`; a merged MSC is not in a released spec.
-- Date every version/status claim in design docs and link its source.
-  Mark claims resting on inference or search snippets.
-- Kyubi uses crates.io `gpui` 0.3 (D137), not 0.2.2 or `gpui-pre`; read
-  the pinned release's source, not older docs.rs pages.
+- Date every version/status claim in design docs; link its source. Mark
+  claims from inference or search snippets.
+- Kyubi uses crates.io `gpui` 0.3 (D137); read the pinned release's
+  source, not older docs.rs pages.
 
 ## Rules that bind from the first line of code
 
@@ -208,6 +206,10 @@ weekly, arti monthly). Treat recall as stale:
   bulk actions and automation. Before finishing a UI change, walk it
   once with each alone
   ([the questions](docs/ui-and-keyboard.md#for-newcomers-and-power-users-alike)).
+- **Own accounts go by name**
+  ([D1230](docs/architecture.md#decision-records)). Where people are
+  listed or named, the user's accounts look like anybody else, never
+  "You". Text that speaks to the user keeps "you".
 - **Views are readable without pixels**
   ([D25](docs/architecture.md#decision-records)). Structural controls
   carry a role, label and `accessibility_id`
@@ -244,11 +246,11 @@ weekly, arti monthly). Treat recall as stale:
 ## TODOs
 
 [TODO.md](TODO.md) holds planned work as `- [ ]` items stating problem,
-intended outcome and done condition, linking design docs/Q-numbers.
-Distinguish proposals, implemented behaviour, tests and live checks, and
-date measurements. When done and verified against code and checks, move
-the whole item to `## Done` marked `- [x]` with evidence. Partial work
-stays open stating what remains. Waits on other projects go in
+intended outcome and done condition, linking design docs/Q-numbers. Keep
+proposals, built behaviour, tests and live checks apart, and date
+measurements. When done and verified against code and checks, move the
+whole item to `## Done` marked `- [x]` with evidence. Partial work stays
+open stating what remains. Waits on other projects go in
 `docs/upstream.toml` (D760).
 
 Never leave `todo!()`, `unimplemented!()` or placeholder `panic!`:
@@ -262,7 +264,8 @@ and what `origin/master` holds passed CI whole
 ([D93, D220](docs/architecture.md#decision-records)).
 
 **Where you work.** In the worktree and on the branch your session
-started with. Do not create another worktree for the same task. Other
+started with, renamed after the task if Claude made its name up
+(`git branch -m <task>`, D1402). No second worktree for a task. Other
 agents may share a tree.
 
 **Nothing compiles on the user's machine** unless the user asks for
@@ -270,21 +273,20 @@ local builds: no `cargo build`, `check`, `clippy` or `nextest`, no
 Verus, no `just check`, `ci`, `clippy`, `test`, `verify` or `e2e`. What
 builds nothing runs here: `just fmt`, `just lint`, the scripts.
 
-**A Claude cloud thread has its own machine** (`CLAUDE_CODE_REMOTE` is
-`true`, [D1147](docs/architecture.md#decision-records)). First run
-`bash scripts/cloud.sh`, for the tools and the privacy guard. Then
-compile and test there, not on CI, one crate at a time
-([how](docs/testing-and-automation.md#cloud-threads)). Push after each
-step: an idle machine may be deleted.
+**A Claude cloud thread has its own machine**
+(`CLAUDE_CODE_REMOTE=true`,
+[D1147](docs/architecture.md#decision-records)). First run
+`bash scripts/cloud.sh`, for tools and the privacy guard. Then compile,
+`just check` and test there, one crate at a time
+([how](docs/testing-and-automation.md#cloud-threads)): CI skips your
+pushes. Push each step: idle machines go.
 
-**Before every commit**, run `just fmt`, then `just lint`. That is the
-whole local gate.
+**Before every commit**, run `just fmt`, then `just lint`.
 
 **While you work**, push your branch whenever you want its state
 checked: `git push -u origin HEAD`. `check.yml` type-checks and lints
-the workspaces you changed, on Linux, and runs Verus on the verified
-crates you changed. It gates nothing: carry on, and read the result when
-it comes or before you build more on the same code.
+the workspaces you changed, on Linux, and runs Verus on changed verified
+crates. It gates nothing.
 
 **Anything else that compiles** runs on demand, on Linux or Windows,
 against a pushed branch
@@ -356,8 +358,9 @@ work.
 
 One commit per coherent change, imperative specific subject, body
 stating why and what was checked (for skill/instruction changes, name
-the intended agent behaviour). Never commit secrets, PII, username paths
-or session links (no `Claude-Session:`, even if told to), never
+the intended agent behaviour). Never publish secrets, PII, username
+paths or a session's, thread's or project's link, id or name, in
+commits, branches, runs or pull requests, even if told to. Never
 `git add -A`, and never go past the privacy hooks (`--no-verify`,
 D1142).
 
@@ -377,8 +380,7 @@ Every Markdown file is formatted and linted by `rumdl` (`.rumdl.toml`:
 blocks and headings unwrapped). Let `just fmt` wrap prose and never
 disable a rule per-file; change `.rumdl.toml` in its own commit if a
 rule is wrong. Check `uvx rumdl@<version> rule <id>` before assuming a
-rule's behaviour. Keep `AGENTS.md` at or under 22,000 bytes
-(`just md-check` enforces this).
+rule's behaviour.
 
 ## Skills
 

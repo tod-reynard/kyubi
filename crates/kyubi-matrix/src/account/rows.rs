@@ -37,7 +37,9 @@ pub use kyubi_core::room_list::Membership;
 use kyubi_core::room_list::room_facts;
 use kyubi_core::text_file::{TextClaim, text_claim};
 use kyubi_core::thread_rules::UnreadCounts;
+use matrix_sdk::deserialized_responses::EncryptionInfo;
 use matrix_sdk::notification_settings::RoomNotificationMode;
+use matrix_sdk::ruma::events::StateEventType;
 use matrix_sdk::ruma::events::room::MediaSource;
 use matrix_sdk::ruma::events::room::message::{MessageFormat, MessageType};
 use matrix_sdk::ruma::events::sticker::StickerEventContent;
@@ -46,7 +48,7 @@ use matrix_sdk::ruma::{
     DeviceId, EventId, MxcUri, OwnedDeviceId, OwnedEventId, OwnedMxcUri, OwnedRoomId, OwnedUserId,
     RoomId, UInt, UserId,
 };
-use matrix_sdk::{QueueWedgeError, Room, RoomHero};
+use matrix_sdk::{QueueWedgeError, Room};
 use matrix_sdk_ui::room_list_service::RoomListItem;
 use matrix_sdk_ui::spaces::SpaceRoom;
 use matrix_sdk_ui::timeline::{
@@ -62,9 +64,11 @@ use super::devices::DeviceKey;
 use super::downloads::{FileKey, SentFile};
 use super::drawings::DrawnFor;
 use super::edits::{Replaces, Unsent};
-use super::encrypted_state::{SealedState, counts, room_avatar, room_name, room_topic};
+use super::encrypted_state::{SealedState, counts, room_name, room_topic};
 use super::everyone::{self, NotOwn};
+use super::faces;
 use super::latest::{Latest, latest};
+use super::link_servers::LinkServers;
 pub use super::mentions::SentAs;
 use super::one_line;
 use super::own_reads::{room_counts, sdk_counts};
@@ -113,6 +117,10 @@ pub struct RoomEntry {
     /// The room's unread messages, counted the same way
     /// (`num_unread_messages`).
     pub messages: u64,
+    /// How many of `messages` are known to notify at no level (D1242): the
+    /// push rules leave them out, as they do notices and the messages of
+    /// somebody whom a rule mutes.
+    pub silent: u64,
     /// The room's unread notifying messages, counted the same way
     /// (`num_unread_notifications`).
     pub notifications: u64,
@@ -203,7 +211,7 @@ pub enum SendState {
 pub enum SendFailure {
     /// This device is not signed by the account's cross-signing identity,
     /// or the account has none. Under `IdentityBasedStrategy` (MSC4153,
-    /// `encryption.send_to = cross-signed-devices`) the SDK refuses to
+    /// `security.encryption.send_to = cross-signed-devices`) the SDK refuses to
     /// encrypt from it (`SendingFromUnverifiedDevice`,
     /// `CrossSigningNotSetup`) until it is verified with another device,
     /// recovered with the recovery key, or the identity is reset
@@ -388,10 +396,11 @@ pub struct Reaction {
     /// (MSC4027, D510): it is drawn in place of the key, which nothing
     /// shows.
     pub image: Option<PreviewKey>,
-    /// The others who did, in the order their reactions came: those whose
-    /// profiles are read from the account's store, where the readers are
+    /// The people who sent it, the account itself among them like anybody
+    /// else (D1230), in the order their reactions came: those whose profiles
+    /// are read from the account's store, where the readers are
     /// (`account::readers`); empty elsewhere.
-    pub others: Vec<Person>,
+    pub people: Vec<Person>,
 }
 
 impl std::fmt::Debug for Reaction {
@@ -742,7 +751,7 @@ pub enum FileKind {
 /// Why an event could not be decrypted, as matrix-sdk-ui's `UtdCause`
 /// guesses it (matrix-sdk-crypto 0.20.0 `types/events/utd_cause.rs`), so
 /// the row can say whether the key is still to come, was withheld, or was
-/// refused by the account's own `encryption.receive_from`.
+/// refused by the account's own `security.encryption.receive_from`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Utd {
     /// No explanation is known: the key has not arrived (`Unknown`).
@@ -761,16 +770,16 @@ pub enum Utd {
     /// The sender withheld the key, or could not send it
     /// (`WithheldBySender`).
     WithheldBySender,
-    /// Refused by `encryption.receive_from`: the sender's device is not
+    /// Refused by `security.encryption.receive_from`: the sender's device is not
     /// signed by its owner (`UnsignedDevice`).
     RefusedUnsignedDevice,
-    /// Refused by `encryption.receive_from`: the sender's device could not
+    /// Refused by `security.encryption.receive_from`: the sender's device could not
     /// be found securely (`UnknownDevice`).
     RefusedUnknownDevice,
-    /// Refused by `encryption.receive_from`: the sender's identity changed
+    /// Refused by `security.encryption.receive_from`: the sender's identity changed
     /// since it was verified (`VerificationViolation`).
     RefusedIdentityChanged,
-    /// Refused by `encryption.receive_from`, as the key pool's own read of
+    /// Refused by `security.encryption.receive_from`, as the key pool's own read of
     /// the row found (`SenderIdentityNotTrusted`), where the timeline item's
     /// cause still says the key was missing.
     RefusedByTrust,
@@ -1017,18 +1026,16 @@ pub struct RootSummary {
     /// How many events the thread holds besides its root; may be 0 when
     /// every reply was redacted.
     pub replies: u32,
-    /// The latest reply's sender, by display name, once the SDK has it.
-    pub latest_sender: Option<String>,
-    /// The latest reply's text, once the SDK has it; empty for an event
-    /// without one.
-    pub latest_body: Option<String>,
+    /// The latest reply on one line, as a quote shows a message (D1250),
+    /// once the account has it.
+    pub latest: Option<ReplyPreview>,
     /// The thread's facts, read where the timeline hides thread replies
     /// (the threads module is active for the account), once read.
     pub info: Option<ThreadInfo>,
 }
 
 impl std::fmt::Debug for RootSummary {
-    /// Without the latest reply's sender and text.
+    /// Without the latest reply.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("RootSummary")
             .field("thread", &self.thread)
@@ -1084,7 +1091,7 @@ pub enum RowPool {
         shield: Shield,
     },
     /// Account `by` could decrypt it, but this account's
-    /// `encryption.receive_from` hides the result (KS-22).
+    /// `security.encryption.receive_from` hides the result (KS-22).
     Hidden {
         /// The account that could decrypt it.
         by: AcctId,
@@ -1166,6 +1173,8 @@ pub struct Keys {
     /// The messages that replies answer and their timelines have not
     /// loaded.
     quotes: Quotes,
+    /// Which servers its links name.
+    link_servers: LinkServers,
     /// Told of each row that shows an event, for the time it came in.
     arrivals: arrivals::Rows,
 }
@@ -1220,6 +1229,11 @@ impl KeysInner {
 }
 
 impl Keys {
+    /// Which servers the account's links name.
+    pub(super) fn link_servers(&self) -> &LinkServers {
+        &self.link_servers
+    }
+
     /// The account's replied-to messages that no timeline has loaded.
     pub(super) fn quotes(&self) -> &Quotes {
         &self.quotes
@@ -1428,24 +1442,31 @@ impl Keys {
         self.inner.lock().unwrap().own.as_deref() == Some(user)
     }
 
-    /// What stands for `room`: its avatar, and its ID's colour seed.
+    /// What stands for `room`, drawn as a room: `avatar`, and its ID's colour
+    /// seed. A room the account is in may be a direct chat, which
+    /// `faces::room_face` tells.
     pub fn room_face(&self, room: &RoomId, avatar: Option<&MxcUri>) -> Face {
-        self.face(room.as_str(), avatar)
+        self.face(room.as_str(), avatar, false)
     }
 
     /// What stands for `user`: their avatar, and their ID's colour seed.
     pub fn user_face(&self, user: &UserId, avatar: Option<&MxcUri>) -> Face {
-        self.face(user.as_str(), avatar)
+        self.face(user.as_str(), avatar, true)
     }
 
-    fn face(&self, id: &str, avatar: Option<&MxcUri>) -> Face {
+    fn face(&self, id: &str, avatar: Option<&MxcUri>, person: bool) -> Face {
         Face {
-            // An empty URI is how some servers say "none".
-            avatar: avatar
-                .filter(|uri| !uri.as_str().is_empty())
-                .map(|uri| self.avatar(uri)),
+            avatar: self.picture(avatar),
+            person,
             seed: seed(id),
         }
+    }
+
+    /// The key of `uri`, which may be empty: that is how some servers say
+    /// that there is no picture.
+    pub(super) fn picture(&self, uri: Option<&MxcUri>) -> Option<AvatarKey> {
+        uri.filter(|uri| !uri.as_str().is_empty())
+            .map(|uri| self.avatar(uri))
     }
 
     /// The key of `item` in the timeline of `room` that `generation` names,
@@ -1541,23 +1562,14 @@ impl Keys {
     }
 }
 
-/// The avatar of the one other person in a direct room, by how many people
-/// the account has the room as direct with and the members its summary
-/// names.
-pub(super) fn others_avatar(direct_targets: usize, heroes: &[RoomHero]) -> Option<OwnedMxcUri> {
-    match heroes {
-        [other] if direct_targets == 1 => other.avatar_url.clone(),
-        _ => None,
-    }
-}
-
 /// How many rooms' latest messages are named at once: each reads the store
 /// a few times.
 const NAMED_AT_ONCE: usize = 16;
 
 /// Converts changes of a room list, in order. The names of those who sent
 /// the rooms' latest messages are read from the account's store first
-/// (D452), and nothing is asked of the homeserver.
+/// (D452), as is what stands for each room (D1380), and nothing is asked of
+/// the homeserver.
 pub(super) async fn entries(
     keys: &Keys,
     threaded: bool,
@@ -1567,7 +1579,7 @@ pub(super) async fn entries(
     for diff in &diffs {
         diff.clone().map(|item| items.push(item));
     }
-    let mut read: VecDeque<(Option<Latest>, UnreadCounts, NotOwn)> = stream::iter(items)
+    let mut read: VecDeque<(Face, Option<Latest>, UnreadCounts, NotOwn)> = stream::iter(items)
         .map(|item| {
             let keys = keys.clone();
             async move {
@@ -1575,7 +1587,8 @@ pub(super) async fn entries(
                 let part = everyone::Part::Room { threaded };
                 let not_own = everyone::count(&item, part, &receipts).await;
                 let unread = room_counts(&item).await;
-                (latest(&keys, &item).await, unread, not_own)
+                let face = faces::room_face(&keys, &item).await;
+                (face, latest(&keys, &item).await, unread, not_own)
             }
         })
         .buffered(NAMED_AT_ONCE)
@@ -1586,27 +1599,25 @@ pub(super) async fn entries(
         .into_iter()
         .map(|diff| {
             diff.map(|item| {
-                let (latest, unread, not_own) = read
-                    .pop_front()
-                    .unwrap_or_else(|| (None, sdk_counts(&item), NotOwn::default()));
-                entry(keys, &item, latest, (unread, not_own))
+                let (face, latest, unread, not_own) = read.pop_front().unwrap_or_else(|| {
+                    let face = keys.room_face(item.room_id(), None);
+                    (face, None, sdk_counts(&item), NotOwn::default())
+                });
+                entry(keys, &item, face, latest, (unread, not_own))
             })
         })
         .collect()
 }
 
-/// Converts a room-list item, with its `latest` message, its unread counts and
-/// how many of its mentions are not the user's own. A direct room with
-/// one other person and no avatar of its own has theirs, as its name is
-/// theirs.
+/// Converts a room-list item, with what stands for it, its `latest` message,
+/// its unread counts and how many of its mentions are not the user's own.
 fn entry(
     keys: &Keys,
     item: &RoomListItem,
+    face: Face,
     latest: Option<Latest>,
     (unread, not_own): (UnreadCounts, NotOwn),
 ) -> RoomEntry {
-    let avatar = room_avatar(keys, item)
-        .or_else(|| others_avatar(item.direct_targets_length(), item.clone_info().heroes()));
     let room = keys.room(item.room_id());
     let direct = item.direct_targets_length() != 0;
     let membership = super::actor::membership(item.state());
@@ -1618,12 +1629,13 @@ fn entry(
         highlights: less_quoted(unread.mentions, not_own.quoted),
         everyone: not_own.everyone,
         messages: unread.messages,
+        silent: not_own.silent,
         notifications: unread.notifications,
         membership,
         space: facts.is_space,
         encrypted: item.encryption_state().is_encrypted(),
         topic: room_topic(keys, item).filter(|topic| !topic.trim().is_empty()),
-        face: keys.room_face(item.room_id(), avatar.as_deref()),
+        face,
         address: item
             .canonical_alias()
             .map_or_else(|| item.room_id().to_string(), |alias| alias.to_string()),
@@ -1634,10 +1646,11 @@ fn entry(
 
 /// The entry of a room the account is out of, which the room list has no
 /// more, as the client's store has the room (D438).
-pub(super) fn out_entry(keys: &Keys, room: Room) -> RoomEntry {
+pub(super) async fn out_entry(keys: &Keys, room: Room) -> RoomEntry {
     let item = RoomListItem::from(room);
     let unread = sdk_counts(&item);
-    entry(keys, &item, None, (unread, NotOwn::default()))
+    let face = faces::room_face(keys, &item).await;
+    entry(keys, &item, face, None, (unread, NotOwn::default()))
 }
 
 /// A room-list item's [`RoomActivity`], with the room's key.
@@ -1651,16 +1664,10 @@ pub fn activity(keys: &Keys, item: &RoomListItem) -> (RoomKey, RoomActivity) {
     (keys.room(item.room_id()), activity)
 }
 
-/// The user IDs a direct room is with, sorted. A third-party identifier
-/// (an invited email address) in the account data is no user ID, and is
-/// left out.
+/// The user IDs a direct room is with, sorted.
 fn direct_with(item: &RoomListItem) -> Vec<String> {
-    let mut ids: Vec<String> = item
-        .direct_targets()
-        .iter()
-        .filter_map(|target| target.as_user_id())
-        .map(ToString::to_string)
-        .collect();
+    let users = faces::direct_users(item);
+    let mut ids: Vec<String> = users.iter().map(ToString::to_string).collect();
     ids.sort();
     ids
 }
@@ -1844,24 +1851,18 @@ fn source(keys: &Keys, event: &EventTimelineItem) -> RowSource {
             }
         }
     }
-    let forwarder = event
-        .encryption_info()
-        .and_then(|info| info.forwarder.as_ref())
-        .map(|forwarder| &forwarder.user_id);
-    let state = event.get_shield(false);
-    let (shield, says) = shield_of(event.is_own(), forwarder.is_some(), state);
-    let shared = forwarder.zip(says).map(|(user, says)| {
-        let profile = event.forwarder_profile();
-        Arc::new(SharedKey {
-            by: person_of(keys, user, profile.unwrap_or(&TimelineDetails::Unavailable)),
-            by_sender: user == event.sender(),
-            says,
-        })
-    });
+    let info = event.encryption_info();
+    let closed = is_closed(event);
+    let (shield, shared) = if closed {
+        // matrix-sdk-ui takes it for one that was sent in the clear.
+        (Shield::None, None)
+    } else {
+        shared(keys, event, info, event.get_shield(false))
+    };
     RowSource {
         original,
         latest_edit,
-        encrypted: event.encryption_info().is_some(),
+        encrypted: closed || info.is_some(),
         emoji: emoji.into(),
         html,
         caption_html,
@@ -1874,6 +1875,49 @@ fn source(keys: &Keys, event: &EventTimelineItem) -> RowSource {
         replaces: Replaces::of(event),
         unsent: Unsent::of(event),
     }
+}
+
+/// Whether `event` is a change of the room that is still encrypted.
+fn is_closed(event: &EventTimelineItem) -> bool {
+    matches!(
+        event.content(),
+        TimelineItemContent::OtherState(state)
+            if state.content().event_type() == StateEventType::RoomEncrypted
+    )
+}
+
+/// The shield of `event`, which Kyubi decrypted itself with `info`, and who
+/// shared its key, as of a message that matrix-sdk decrypted.
+pub(super) fn vouched(
+    keys: &Keys,
+    event: &EventTimelineItem,
+    info: &EncryptionInfo,
+) -> (Shield, Option<Arc<SharedKey>>) {
+    let state = info.verification_state.to_shield_state_lax().into();
+    shared(keys, event, Some(info), state)
+}
+
+/// The shield of `event` and who shared its key, where that wasn't its
+/// sender's device.
+fn shared(
+    keys: &Keys,
+    event: &EventTimelineItem,
+    info: Option<&EncryptionInfo>,
+    state: TimelineEventShieldState,
+) -> (Shield, Option<Arc<SharedKey>>) {
+    let forwarder = info
+        .and_then(|info| info.forwarder.as_ref())
+        .map(|forwarder| &forwarder.user_id);
+    let (shield, says) = shield_of(event.is_own(), forwarder.is_some(), state);
+    let shared = forwarder.zip(says).map(|(user, says)| {
+        let profile = event.forwarder_profile();
+        Arc::new(SharedKey {
+            by: person_of(keys, user, profile.unwrap_or(&TimelineDetails::Unavailable)),
+            by_sender: user == event.sender(),
+            says,
+        })
+    });
+    (shield, shared)
 }
 
 /// The row's form of a shield matrix-sdk-ui gives, without the SDK's
@@ -2523,22 +2567,21 @@ fn reactions(keys: &Keys, event: &EventTimelineItem) -> Vec<Reaction> {
             count: one.people.len(),
             own: one.own,
             image: picture(keys, key),
-            others: Vec::new(),
+            people: Vec::new(),
         })
         .collect()
 }
 
 #[cfg(test)]
 mod tests {
-    use matrix_sdk::RoomHero;
-    use matrix_sdk::ruma::{owned_event_id, owned_mxc_uri, owned_user_id};
+    use matrix_sdk::ruma::owned_event_id;
 
     use matrix_sdk::ruma::events::room::message::{MessageType, TextMessageEventContent};
 
     use super::{
         KEY_SHARED, Keys, RoomKey, RowContent, SPOILER_TEXT, SharedWords, Shield,
-        TimelineEventShieldState, TimelineEventShieldStateCode, message_content, others_avatar,
-        quoted_text, shield_of, shown_text,
+        TimelineEventShieldState, TimelineEventShieldStateCode, message_content, quoted_text,
+        shield_of, shown_text,
     };
 
     /// A row whose key somebody shared has a shield and says so, keeps a red
@@ -2598,24 +2641,6 @@ mod tests {
             SPOILER_TEXT
         );
         assert_eq!(quoted("the <b>end</b>: secret"), "the end: secret");
-    }
-
-    /// Only a room that is direct with one person, and has one other
-    /// member, is shown with that member's avatar: never a group with one
-    /// of its members'.
-    #[test]
-    fn only_a_direct_room_of_two_has_the_others_avatar() {
-        let hero = RoomHero {
-            user_id: owned_user_id!("@other:example.org"),
-            display_name: None,
-            avatar_url: Some(owned_mxc_uri!("mxc://example.org/other")),
-        };
-        let one = [hero.clone()];
-        assert_eq!(others_avatar(1, &one), hero.avatar_url);
-        assert_eq!(others_avatar(0, &one), None, "not a direct room");
-        assert_eq!(others_avatar(2, &one), None, "direct with two");
-        assert_eq!(others_avatar(1, &[hero.clone(), hero]), None, "a group");
-        assert_eq!(others_avatar(1, &[]), None, "nobody named");
     }
 
     /// A rebuilt timeline's row of an event gets a new key, and `carry`

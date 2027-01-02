@@ -5,24 +5,22 @@
 //! that makes of it; and the start and the end of a flash.
 //!
 //! Component 152 of [verification.md](../../../docs/verification.md),
-//! properties TB-1 to TB-7. Whether any of it reaches the operating system
+//! properties TB-1 to TB-8. Whether any of it reaches the operating system
 //! is [`crate::notify::delivery_of`]'s.
 //!
 //! - [`profile_total`]: a profile's rooms, each once;
 //! - [`taskbar_total`]: the profiles together, for badge and window title;
+//! - [`other_unread`]: whether anything else is unread, where that is to show;
 //! - [`badge`] and [`overlay`]: what the icon shows, and the picture that
 //!   Windows lays over it;
 //! - [`attention_step`]: whether the icon asks for attention, step by step.
-use crate::levels::{Level, notifying};
-#[cfg(verus_only)]
-use crate::levels::{lemma_nl6_what_notifies, spec_notifying};
 #[cfg(verus_only)]
 use vstd::math::{max, min};
 use vstd::prelude::*;
 
 verus! {
 
-/// `notifications.badge`: what the icon shows of the total.
+/// `notifications.taskbar.badge`: what the icon shows of the total.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum BadgeStyle {
     /// The number.
@@ -33,7 +31,7 @@ pub enum BadgeStyle {
     Off,
 }
 
-/// `notifications.badge_profiles`: which profiles the total is over.
+/// `notifications.taskbar.badge_profiles`: which profiles the total is over.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum BadgeProfiles {
     /// Every profile whose accounts run, shown or in the background.
@@ -42,7 +40,7 @@ pub enum BadgeProfiles {
     Shown,
 }
 
-/// `notifications.flash`: how the icon asks for attention.
+/// `notifications.taskbar.flash`: how the icon asks for attention.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum FlashStyle {
     /// A few flashes.
@@ -59,12 +57,10 @@ pub struct RoomUnread {
     /// The room, as a number that is the same for every account of the
     /// profile that is in it.
     pub room: u64,
-    /// The level that applies in it ([`crate::levels::room_level`]).
-    pub level: Level,
-    /// Its unread messages, without its threads.
-    pub messages: u64,
-    /// Those of them that are mentions or hold a keyword.
-    pub mentions: u64,
+    /// The number the room shows for the account
+    /// ([`crate::inbox::number::room_number`]): its unread messages that notify
+    /// at its level, its threads' with them.
+    pub count: u64,
     /// Whether a timed mute of the room or of its account holds.
     pub muted: bool,
 }
@@ -76,6 +72,9 @@ pub struct ProfileUnread {
     pub shown: bool,
     /// Its [`profile_total`].
     pub total: u64,
+    /// Whether any other message in it is unread and leaves a dot: one that
+    /// does not notify, in a room that no timed mute holds for.
+    pub unread: bool,
 }
 
 /// What the icon shows.
@@ -122,7 +121,7 @@ pub enum FlashEvent {
         is_new: bool,
         /// Whether a window of kyubi is the active one.
         window_active: bool,
-        /// `notifications.flash`.
+        /// `notifications.taskbar.flash`.
         style: FlashStyle,
     },
     /// A window of kyubi became the active one.
@@ -144,13 +143,13 @@ pub enum FlashAct {
     Stop,
 }
 
-/// TB-1. How many of a room's unread messages count for one account: those
-/// that notify at the room's level (NL-6), and none while a timed mute holds.
+/// TB-1. How many of a room's unread messages count for one account: the
+/// number the room shows (HN-2), and none while a timed mute holds.
 pub closed spec fn spec_counted(entry: RoomUnread) -> u64 {
     if entry.muted {
         0
     } else {
-        spec_notifying(entry.level, entry.messages, entry.mentions)
+        entry.count
     }
 }
 
@@ -214,10 +213,20 @@ pub closed spec fn spec_taskbar_total(
     }
 }
 
-/// TB-3. What the icon shows of a total.
-pub closed spec fn spec_badge(style: BadgeStyle, total: u64) -> Badge {
+/// TB-8. Whether the badge is over a profile.
+pub open spec fn spec_over(profile: ProfileUnread, which: BadgeProfiles) -> bool {
+    which is Active || profile.shown
+}
+
+/// TB-3, TB-8. What the icon shows of a total, where `other` says that
+/// something else unread is to have its dot.
+pub closed spec fn spec_badge(style: BadgeStyle, total: u64, other: bool) -> Badge {
     if total == 0 {
-        Badge::Nothing
+        if other && !(style is Off) {
+            Badge::Dot
+        } else {
+            Badge::Nothing
+        }
     } else {
         match style {
             BadgeStyle::Number => Badge::Count(total),
@@ -331,18 +340,12 @@ pub open spec fn spec_pending(acts: Seq<FlashAct>) -> bool {
 pub fn profile_total(rooms: &[RoomUnread]) -> (total: u64)
     ensures
         total as int == min(spec_profile_total(rooms@), u64::MAX as int),
-        // TB-1. No account's mentions are lost, and none of its messages in a
-        // room at `all`.
+        // TB-1. No room's number is lost.
         forall|i: int|
-            0 <= i < rooms@.len() && !(#[trigger] rooms@[i]).muted && !(rooms@[i].level is Mute)
-                ==> total >= rooms@[i].mentions,
-        forall|i: int|
-            0 <= i < rooms@.len() && !(#[trigger] rooms@[i]).muted && rooms@[i].level is All
-                ==> total >= rooms@[i].messages,
+            0 <= i < rooms@.len() && !(#[trigger] rooms@[i]).muted ==> total >= rooms@[i].count,
         // TB-1. It is 0 exactly while nothing that notifies is unread.
         total == 0 <==> forall|i: int|
-            0 <= i < rooms@.len() ==> (#[trigger] rooms@[i]).muted || rooms@[i].level is Mute || (
-            rooms@[i].mentions == 0 && (rooms@[i].messages == 0 || !(rooms@[i].level is All))),
+            0 <= i < rooms@.len() ==> (#[trigger] rooms@[i]).muted || rooms@[i].count == 0,
 {
     let mut total: u64 = 0;
     let mut at: usize = 0;
@@ -369,8 +372,9 @@ pub fn profile_total(rooms: &[RoomUnread]) -> (total: u64)
     proof {
         assert(rooms@.take(at as int) =~= rooms@);
         lemma_total_bounds(rooms@);
-        assert forall|i: int| 0 <= i < rooms@.len() implies as_told(#[trigger] rooms@[i]) by {
-            lemma_counted(rooms@[i]);
+        assert forall|i: int| 0 <= i < rooms@.len() && !(#[trigger] rooms@[i]).muted implies total
+            >= rooms@[i].count by {
+            assert(spec_counted(rooms@[i]) == rooms@[i].count);
         }
     }
     total
@@ -384,7 +388,7 @@ fn counted(entry: RoomUnread) -> (count: u64)
     if entry.muted {
         0
     } else {
-        notifying(entry.level, entry.messages, entry.mentions)
+        entry.count
     }
 }
 
@@ -456,26 +460,71 @@ pub fn taskbar_total(profiles: &[ProfileUnread], which: BadgeProfiles) -> (total
     total
 }
 
-/// Decides what the icon shows of the [`taskbar_total`].
+/// Decides whether the icon has a dot for messages that are unread and do not
+/// notify, for [`badge`]. `wanted` is the setting, `notifications.taskbar.badge_unread`.
 ///
-/// TB-3: nothing at 0 or with the badge off, and else the whole number or a
-/// dot. The function has no precondition and never panics.
-pub fn badge(style: BadgeStyle, total: u64) -> (shown: Badge)
+/// TB-8: where it is wanted and one of the profiles that the badge is over has
+/// such a message. The function has no precondition and never panics.
+pub fn other_unread(profiles: &[ProfileUnread], which: BadgeProfiles, wanted: bool) -> (other: bool)
     ensures
-        shown == spec_badge(style, total),
-        shown is Nothing <==> total == 0 || style is Off,
-        shown is Dot <==> total > 0 && style is Dot,
+        other <==> wanted && exists|i: int|
+            0 <= i < profiles@.len() && (#[trigger] profiles@[i]).unread && spec_over(
+                profiles@[i],
+                which,
+            ),
+        !wanted ==> !other,
+{
+    if !wanted {
+        return false;
+    }
+    let mut at: usize = 0;
+    while at < profiles.len()
+        invariant
+            at <= profiles@.len(),
+            wanted,
+            forall|i: int|
+                0 <= i < at ==> !((#[trigger] profiles@[i]).unread && spec_over(
+                    profiles@[i],
+                    which,
+                )),
+        decreases profiles.len() - at,
+    {
+        let over = match which {
+            BadgeProfiles::Active => true,
+            BadgeProfiles::Shown => profiles[at].shown,
+        };
+        if over && profiles[at].unread {
+            return true;
+        }
+        at += 1;
+    }
+    false
+}
+
+/// Decides what the icon shows of the [`taskbar_total`], and of
+/// [`other_unread`].
+///
+/// TB-3: nothing with the badge off, and else the whole number or a dot where
+/// there is one. TB-8: at 0 a dot for other unread messages where the user
+/// wants it, and nothing without. The function has no precondition and never
+/// panics.
+pub fn badge(style: BadgeStyle, total: u64, other: bool) -> (shown: Badge)
+    ensures
+        shown == spec_badge(style, total, other),
+        shown is Nothing <==> style is Off || total == 0 && !other,
+        shown is Dot <==> total > 0 && style is Dot || total == 0 && other && !(style is Off),
         shown is Count <==> total > 0 && style is Number,
         shown is Count ==> shown->Count_0 == total,
 {
-    if total == 0 {
-        Badge::Nothing
-    } else {
-        match style {
-            BadgeStyle::Number => Badge::Count(total),
-            BadgeStyle::Dot => Badge::Dot,
-            BadgeStyle::Off => Badge::Nothing,
-        }
+    match style {
+        BadgeStyle::Off => Badge::Nothing,
+        _ if total == 0 => if other {
+            Badge::Dot
+        } else {
+            Badge::Nothing
+        },
+        BadgeStyle::Number => Badge::Count(total),
+        BadgeStyle::Dot => Badge::Dot,
     }
 }
 
@@ -513,7 +562,7 @@ pub fn overlay(badge: Badge) -> (picture: Overlay)
 /// of it. There is one state for all of kyubi's windows and profiles.
 ///
 /// TB-5: a flash starts exactly for a new notification while no window of
-/// kyubi is the active one and `notifications.flash` is not off, also where
+/// kyubi is the active one and `notifications.taskbar.flash` is not off, also where
 /// one was started before.
 ///
 /// TB-6: it stops exactly where one was started and not stopped since, and
@@ -572,23 +621,6 @@ pub fn attention_step(state: Attention, event: FlashEvent) -> (answer: (Attentio
             (Attention { asked: state.asked, total }, FlashAct::Nothing)
         },
     }
-}
-
-/// What one entry counts, in literal terms: no fewer than the mentions, nor at
-/// `all` than the messages, and 0 exactly where nothing in it notifies.
-spec fn as_told(entry: RoomUnread) -> bool {
-    &&& !entry.muted && !(entry.level is Mute) ==> spec_counted(entry) >= entry.mentions
-    &&& !entry.muted && entry.level is All ==> spec_counted(entry) >= entry.messages
-    &&& spec_counted(entry) == 0 <==> entry.muted || entry.level is Mute || (entry.mentions == 0
-        && (entry.messages == 0 || !(entry.level is All)))
-}
-
-/// TB-1. What one entry counts is as `as_told` says.
-proof fn lemma_counted(entry: RoomUnread)
-    ensures
-        as_told(entry),
-{
-    lemma_nl6_what_notifies(entry.messages, entry.mentions);
 }
 
 /// The most a room has among the first `n` entries depends on those alone.
@@ -807,64 +839,50 @@ proof fn lemma_profiles(profiles: Seq<ProfileUnread>, which: BadgeProfiles, n: n
     }
 }
 
-/// TB-1 in values. A direct message at `all` with three unread messages, a
-/// room at `mentions` with forty of which two mention the user, one at `quiet`
-/// with nine of which one does, one at `mute` and one under a timed mute, both
-/// full of mentions: six.
+/// TB-1 in values. A direct message that shows 3, a room that shows 2 and one
+/// that shows 1, one with a dot alone, and one that shows 7 under a timed mute:
+/// six.
 pub proof fn lemma_tb1_a_profile_in_values()
     ensures
         ({
-            let entry = |room: u64, level: Level, messages: u64, mentions: u64, muted: bool|
-                RoomUnread { room, level, messages, mentions, muted };
+            let entry = |room: u64, count: u64, muted: bool| RoomUnread { room, count, muted };
             &&& spec_profile_total(
                 seq![
-                    entry(1, Level::All, 3, 0, false),
-                    entry(2, Level::Mentions, 40, 2, false),
-                    entry(3, Level::Quiet, 9, 1, false),
-                    entry(4, Level::Mute, 8, 8, false),
-                    entry(5, Level::All, 7, 7, true),
+                    entry(1, 3, false),
+                    entry(2, 2, false),
+                    entry(3, 1, false),
+                    entry(4, 0, false),
+                    entry(5, 7, true),
                 ],
             )
                 == 6
-            // Two accounts in one room at `all`, both with its three messages.
-            &&& spec_profile_total(
-                seq![entry(1, Level::All, 3, 0, false), entry(1, Level::All, 3, 1, false)],
-            )
+            // Two accounts in one room, both with its three messages.
+            &&& spec_profile_total(seq![entry(1, 3, false), entry(1, 3, false)])
                 == 3
             // An account that muted the room does not silence the other.
-            &&& spec_profile_total(
-                seq![entry(1, Level::All, 5, 5, true), entry(1, Level::Mentions, 5, 1, false)],
-            ) == 1
+            &&& spec_profile_total(seq![entry(1, 5, true), entry(1, 1, false)]) == 1
             &&& spec_profile_total(seq![]) == 0
         }),
 {
-    let entry = |room: u64, level: Level, messages: u64, mentions: u64, muted: bool|
-        RoomUnread { room, level, messages, mentions, muted };
+    let entry = |room: u64, count: u64, muted: bool| RoomUnread { room, count, muted };
     let none = Seq::<RoomUnread>::empty();
-    let a = entry(1, Level::All, 3, 0, false);
-    let b = entry(2, Level::Mentions, 40, 2, false);
-    let c = entry(3, Level::Quiet, 9, 1, false);
-    let d = entry(4, Level::Mute, 8, 8, false);
-    let e = entry(5, Level::All, 7, 7, true);
-    let f = entry(1, Level::All, 3, 1, false);
-    let g = entry(1, Level::All, 5, 5, true);
-    let h = entry(1, Level::Mentions, 5, 1, false);
-    lemma_nl6_what_notifies(3, 0);
-    lemma_nl6_what_notifies(40, 2);
-    lemma_nl6_what_notifies(9, 1);
-    lemma_nl6_what_notifies(8, 8);
-    lemma_nl6_what_notifies(3, 1);
-    lemma_nl6_what_notifies(5, 1);
+    let a = entry(1, 3, false);
+    let b = entry(2, 2, false);
+    let c = entry(3, 1, false);
+    let d = entry(4, 0, false);
+    let e = entry(5, 7, true);
+    let g = entry(1, 5, true);
+    let h = entry(1, 1, false);
     lemma_push(none, a);
     lemma_push(seq![a], b);
     lemma_push(seq![a].push(b), c);
     lemma_push(seq![a].push(b).push(c), d);
     lemma_push(seq![a].push(b).push(c).push(d), e);
-    lemma_push(seq![a], f);
+    lemma_push(seq![a], a);
     lemma_push(none, g);
     lemma_push(seq![g], h);
     assert(seq![a, b, c, d, e] =~= seq![a].push(b).push(c).push(d).push(e));
-    assert(seq![a, f] =~= seq![a].push(f));
+    assert(seq![a, a] =~= seq![a].push(a));
     assert(seq![g, h] =~= seq![g].push(h));
 }
 
@@ -907,11 +925,10 @@ pub proof fn lemma_tb1_what_counts_nothing_adds_nothing(
     after: Seq<RoomUnread>,
 )
     requires
-        entry.muted || (entry.messages == 0 && entry.mentions == 0),
+        entry.muted || entry.count == 0,
     ensures
         spec_profile_total(before.push(entry) + after) == spec_profile_total(before + after),
 {
-    lemma_counted(entry);
     lemma_without(before, entry, after);
 }
 
@@ -920,8 +937,8 @@ pub proof fn lemma_tb1_what_counts_nothing_adds_nothing(
 pub proof fn lemma_tb2_two_profiles_in_values()
     ensures
         ({
-            let shown = ProfileUnread { shown: true, total: 2 };
-            let behind = ProfileUnread { shown: false, total: 3 };
+            let shown = ProfileUnread { shown: true, total: 2, unread: false };
+            let behind = ProfileUnread { shown: false, total: 3, unread: false };
             &&& spec_taskbar_total(seq![shown, behind], BadgeProfiles::Active, 2) == 5
             &&& spec_taskbar_total(seq![shown, behind], BadgeProfiles::Shown, 2) == 2
             &&& spec_taskbar_total(seq![behind, shown], BadgeProfiles::Shown, 2) == 2
@@ -935,15 +952,20 @@ pub proof fn lemma_tb2_two_profiles_in_values()
 /// TB-3 and TB-4 in values.
 pub proof fn lemma_tb4_the_badge_in_values()
     ensures
-        spec_overlay(spec_badge(BadgeStyle::Number, 0)) is Nothing,
-        spec_overlay(spec_badge(BadgeStyle::Number, 1)) == Overlay::Digit(1),
-        spec_overlay(spec_badge(BadgeStyle::Number, 9)) == Overlay::Digit(9),
-        spec_overlay(spec_badge(BadgeStyle::Number, 10)) is OverNine,
-        spec_overlay(spec_badge(BadgeStyle::Number, 257)) is OverNine,
-        spec_overlay(spec_badge(BadgeStyle::Dot, 0)) is Nothing,
-        spec_overlay(spec_badge(BadgeStyle::Dot, 257)) is Dot,
-        spec_overlay(spec_badge(BadgeStyle::Off, 257)) is Nothing,
-        spec_badge(BadgeStyle::Number, 257) == Badge::Count(257),
+        spec_overlay(spec_badge(BadgeStyle::Number, 0, false)) is Nothing,
+        spec_overlay(spec_badge(BadgeStyle::Number, 1, false)) == Overlay::Digit(1),
+        spec_overlay(spec_badge(BadgeStyle::Number, 9, false)) == Overlay::Digit(9),
+        spec_overlay(spec_badge(BadgeStyle::Number, 10, false)) is OverNine,
+        spec_overlay(spec_badge(BadgeStyle::Number, 257, false)) is OverNine,
+        spec_overlay(spec_badge(BadgeStyle::Dot, 0, false)) is Nothing,
+        spec_overlay(spec_badge(BadgeStyle::Dot, 257, false)) is Dot,
+        spec_overlay(spec_badge(BadgeStyle::Off, 257, false)) is Nothing,
+        spec_badge(BadgeStyle::Number, 257, false) == Badge::Count(257),
+        // TB-8. Other unread messages change nothing beside a number.
+        spec_badge(BadgeStyle::Number, 257, true) == Badge::Count(257),
+        spec_badge(BadgeStyle::Number, 0, true) is Dot,
+        spec_badge(BadgeStyle::Dot, 0, true) is Dot,
+        spec_badge(BadgeStyle::Off, 0, true) is Nothing,
 {
 }
 

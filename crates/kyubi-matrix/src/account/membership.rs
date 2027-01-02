@@ -43,10 +43,12 @@ use matrix_sdk_base::RoomInfoNotableUpdateReasons;
 use tokio::sync::oneshot;
 
 use super::avatars::Face;
-use super::encrypted_state::{room_avatar, room_name};
+use super::encrypted_state::room_name;
+use super::faces;
+use super::identities::Identities;
 use super::moderation::{Failure, Sent, Stop, Tries, once};
 use super::person::{self, CutText, Verified};
-use super::rows::{self, Keys, Person, RoomKey};
+use super::rows::{Keys, Person, RoomKey};
 use crate::fault;
 use crate::log_events;
 use crate::reason::Reason;
@@ -353,7 +355,13 @@ pub fn shown_name(name: &str) -> Option<String> {
 
 /// Reads the invitation to `room`, from the store alone. `None` where the
 /// account is not invited to the room, or its invitation cannot be read.
-pub async fn invitation(client: &Client, keys: &Keys, room: RoomKey) -> Option<Invitation> {
+/// `identities` is what the account remembers of people's.
+pub async fn invitation(
+    client: &Client,
+    keys: &Keys,
+    identities: Option<&Identities>,
+    room: RoomKey,
+) -> Option<Invitation> {
     let sdk_room = room_of(client, keys, room)?;
     let details = sdk_room.invite_details().await.ok()?;
     let inviter = details.inviter.as_ref();
@@ -369,6 +377,12 @@ pub async fn invitation(client: &Client, keys: &Keys, room: RoomKey) -> Option<I
         .await
         .ok()
         .flatten();
+    // The SDK forgets that it changed once a new verification is asked for
+    // (D873), and that is written before.
+    let owed = match identities {
+        Some(identities) => identities.owes(&details.inviter_id).await,
+        None => false,
+    };
     // Not `encryption_state`: for an invitation that is unknown even where its
     // stripped state has the event (matrix-sdk-base 0.20.1,
     // `RoomInfo::handle_stripped_state_event`).
@@ -382,7 +396,11 @@ pub async fn invitation(client: &Client, keys: &Keys, room: RoomKey) -> Option<I
                 .and_then(shown_name),
             inviter.and_then(|member| member.avatar_url()),
         ),
-        verified: person::verified(identity.as_ref()),
+        verified: if owed {
+            Verified::Changed
+        } else {
+            person::verified(identity.as_ref())
+        },
         reason: reason.map(|reason| shown(reason, Words::Reason)),
         listed_reason: reason.map(|reason| shown(reason, Words::ListedReason)),
         space: sdk_room.is_space(),
@@ -422,23 +440,17 @@ async fn common_of(keys: &Keys, user: &UserId, rooms: &[(String, Room)]) -> InCo
         });
     }
     let common = core::common(&met);
+    let mut listed = Vec::with_capacity(common.shown.len());
+    for (name, room) in common.shown.into_iter().filter_map(|at| rooms.get(at)) {
+        listed.push(CommonRoom {
+            room: keys.room(room.room_id()),
+            name: shown_name(name).unwrap_or_default(),
+            face: faces::room_face(keys, room).await,
+            public: matches!(room.join_rule(), Some(JoinRule::Public)),
+        });
+    }
     InCommon {
-        listed: common
-            .shown
-            .into_iter()
-            .filter_map(|at| rooms.get(at))
-            .map(|(name, room)| {
-                let avatar = room_avatar(keys, room).or_else(|| {
-                    rows::others_avatar(room.direct_targets_length(), room.clone_info().heroes())
-                });
-                CommonRoom {
-                    room: keys.room(room.room_id()),
-                    name: shown_name(name).unwrap_or_default(),
-                    face: keys.room_face(room.room_id(), avatar.as_deref()),
-                    public: matches!(room.join_rule(), Some(JoinRule::Public)),
-                }
-            })
-            .collect(),
+        listed,
         all: common.all,
     }
 }

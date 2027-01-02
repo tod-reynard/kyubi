@@ -37,7 +37,7 @@
 //!   where marking is impossible. `log::CopySelectedRedacted` copies the
 //!   same lines with the values redacted, a plain copy.
 //! - **The session filter.** `log::EditSessionFilter` opens a field over
-//!   `log.filter`; `log::ApplySessionFilter` sets it at session scope and
+//!   `advanced.logs.filter`; `log::ApplySessionFilter` sets it at session scope and
 //!   reloads the running filter, and `log::ResetSessionFilter` goes back to
 //!   what the run started with (Q361).
 
@@ -79,11 +79,11 @@ use crate::scroll::{past_inset, scroll_bar, scrolled};
 use crate::secret_clipboard;
 use crate::settings::SettingsGlobal;
 use crate::snapshot::{LogRowSnap, ModelSnap};
-use crate::theme::{OUTLINE, RADIUS_CONTROL, fonts, scaled, spaced};
+use crate::theme::{FOCUS, OUTLINE, RADIUS_CONTROL, fonts, scaled, spaced};
 use crate::views::ViewKind;
 
 /// The setting the session filter writes (D34, D108).
-const LOG_FILTER: &str = "log.filter";
+const LOG_FILTER: &str = "advanced.logs.filter";
 
 /// How often an open log panel looks at the ring's counter.
 const POLL: Duration = Duration::from_millis(250);
@@ -883,7 +883,7 @@ impl Workspace {
         let view = ViewKind::Log.name();
         let (placeholder, label, id) = if directives {
             (
-                "log.filter directives, such as warn,kyubi=debug",
+                "advanced.logs.filter directives, such as warn,kyubi=debug",
                 "Log filter for this session",
                 format!("kyubi.panel.{view}.{panel}.session_filter"),
             )
@@ -1445,7 +1445,7 @@ impl Workspace {
         cx.notify();
     }
 
-    /// The session's `log.filter` as the store resolves it, or why not.
+    /// The session's `advanced.logs.filter` as the store resolves it, or why not.
     pub(super) fn resolved_log_filter(cx: &gpui::App) -> Result<String, String> {
         let settings = cx
             .try_global::<SettingsGlobal>()
@@ -1457,7 +1457,7 @@ impl Workspace {
             })
             .and_then(|stack| stack.group::<kyubi_settings::groups::Log>())
             .map(|group| group.filter)
-            .map_err(|e| format!("log.filter did not resolve: {e}"))
+            .map_err(|e| format!("advanced.logs.filter did not resolve: {e}"))
     }
 
     /// `log::EditSessionFilter`: opens the session filter's field in the
@@ -1498,9 +1498,9 @@ impl Workspace {
         cx.notify();
     }
 
-    /// `log::ApplySessionFilter`: sets `log.filter` at session scope to the
+    /// `log::ApplySessionFilter`: sets `advanced.logs.filter` at session scope to the
     /// directives given or typed, and reloads the running filter with
-    /// `log.filter` as the store then resolves it (Q361, D108). Directives
+    /// `advanced.logs.filter` as the store then resolves it (Q361, D108). Directives
     /// that do not parse are refused before anything is written.
     pub(super) fn apply_session_filter(
         &mut self,
@@ -1540,7 +1540,7 @@ impl Workspace {
             Some(Ok(())) => {}
             Some(Err(e)) => {
                 self.status = Some(StatusLine::refused(format!(
-                    "Refused: log.filter was not set: {e}"
+                    "Refused: advanced.logs.filter was not set: {e}"
                 )));
                 cx.notify();
                 return;
@@ -1579,7 +1579,7 @@ impl Workspace {
         cx.notify();
     }
 
-    /// `log::ResetSessionFilter`: clears the session's `log.filter` and
+    /// `log::ResetSessionFilter`: clears the session's `advanced.logs.filter` and
     /// reloads the filter the run started with.
     pub(super) fn reset_session_filter(&mut self, cx: &mut Context<'_, Self>) {
         let Some(reload) = cx
@@ -2047,7 +2047,7 @@ impl Workspace {
                     div()
                         .absolute()
                         .inset_0()
-                        .border_1()
+                        .border(FOCUS)
                         .border_color(t.focus_ring)
                         .debug_selector(|| format!("log-{p}-outline-{seq}")),
                 )

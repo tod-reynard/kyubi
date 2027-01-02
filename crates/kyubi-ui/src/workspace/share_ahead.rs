@@ -13,7 +13,7 @@
 //! (`share_ahead::ShowRooms`, then `share_ahead::ToggleRoom`), and asks what
 //! happens with messages that are written before the person joins
 //! (`share_ahead::Choose`), which starts with the setting
-//! `encryption.share_after_join`. The choice goes with the invitation
+//! `security.encryption.share_after_join`. The choice goes with the invitation
 //! itself: the actor sends nothing of a room before the homeserver took the
 //! invitation.
 //!
@@ -39,7 +39,8 @@ use super::acting::Target;
 use super::people_commands::ask;
 use super::room_commands::Which;
 use super::status::StatusLine;
-use super::tasks::{About, What, with_ways};
+use super::tasks::job::{Job, Ready};
+use super::tasks::{About, What};
 use super::{Workspace, move_in};
 use crate::settings::SettingsGlobal;
 
@@ -330,7 +331,7 @@ fn default_choice(acct: &str, cx: &App) -> ShareAfterJoin {
     cx.try_global::<SettingsGlobal>()
         .and_then(|settings| {
             let stack = settings.0.stack(&place).ok()?;
-            stack.get("encryption.share_after_join").ok()
+            stack.get("security.encryption.share_after_join").ok()
         })
         .and_then(|read| serde_json::from_value(read.value).ok())
         .unwrap_or_default()
@@ -410,29 +411,25 @@ impl Workspace {
             space,
             people,
             rooms,
-            mut stopper,
+            stopper,
             mut steps,
         } = run;
-        let Some(mut ways) = stopper.ways() else {
-            return;
-        };
         let abouts = rooms.into_iter().map(|room| About::Room(Which::Room(room)));
-        let what = What::Ahead { space, people };
-        let task = self.begin_task(Some(account), what, abouts.collect(), Some(stopper), cx);
-        cx.spawn(async move |this, cx| {
-            loop {
-                let next = with_ways(&mut ways, steps.recv(), |new| {
-                    let _updated = this.update(cx, |this, cx| this.task_ways(task, &new, cx));
+        let job = Job {
+            account: Some(account),
+            what: What::Ahead { space, people },
+            steps: abouts.collect(),
+            ready: Ready::from(stopper),
+        };
+        self.run_job(job, cx, async move |doing, this, cx| {
+            while let Some(new) = doing.answers(&mut steps, cx).await {
+                let _updated = this.update(cx, |this, cx| {
+                    for (at, step) in new {
+                        doing.heard(this, at, step_of(step), cx);
+                    }
                 });
-                let Some((at, step)) = next.await else {
-                    break;
-                };
-                let (item, why) = step_of(step);
-                let _updated = this.update(cx, |this, cx| this.task_heard(task, at, item, why, cx));
             }
-            let _updated = this.update(cx, |this, cx| this.task_gone(task, cx));
-        })
-        .detach();
+        });
     }
 
     /// `AccountEvent::AheadNotNoted` from account `account`'s actor.

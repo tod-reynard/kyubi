@@ -13,23 +13,28 @@
 //! of the specified selection … this request has no effect", X11 protocol,
 //! `SetSelectionOwner`). So a clear never wipes a later copy by another
 //! program, even one that arrives between kyubi's check and its request.
+//!
+//! [`html`] is the other side: it asks the selection's owner for its HTML,
+//! whole or in parts (ICCCM 2.7.2, `INCR`), and waits no longer than it is
+//! told to.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 use x11rb::connection::{Connection as _, RequestConnection as _};
 use x11rb::errors::ConnectionError;
 use x11rb::protocol::Event;
 use x11rb::protocol::xproto::{
-    Atom, AtomEnum, ConnectionExt as _, CreateWindowAux, EventMask, PropMode,
+    Atom, AtomEnum, ConnectionExt as _, CreateWindowAux, EventMask, PropMode, Property,
     SELECTION_NOTIFY_EVENT, SelectionNotifyEvent, SelectionRequestEvent, Timestamp, Window,
     WindowClass,
 };
 use x11rb::rust_connection::RustConnection;
 use x11rb::wrapper::ConnectionExt as _;
 
-use super::{HINT, HINT_VALUE, Release, Secret, os};
-use crate::secret_clipboard::ClipboardError;
+use super::{HTML, Offered, Release, os};
+use crate::secret_clipboard::{ClipboardError, HTML_MOST};
 
 /// The atoms the copy uses.
 #[derive(Clone, Copy)]
@@ -39,18 +44,19 @@ struct Atoms {
     timestamp: Atom,
     utf8_string: Atom,
     text_plain_utf8: Atom,
-    hint: Atom,
+    /// The type offered beside the text.
+    beside: Atom,
 }
 
 impl Atoms {
-    fn intern(conn: &RustConnection) -> Result<Self, ClipboardError> {
+    fn intern(conn: &RustConnection, beside: &str) -> Result<Self, ClipboardError> {
         let names: [&[u8]; 6] = [
             b"CLIPBOARD",
             b"TARGETS",
             b"TIMESTAMP",
             b"UTF8_STRING",
             b"text/plain;charset=utf-8",
-            HINT.as_bytes(),
+            beside.as_bytes(),
         ];
         // All six requests go out before the first reply is awaited.
         let cookies = names.map(|name| conn.intern_atom(false, name));
@@ -64,7 +70,7 @@ impl Atoms {
             timestamp,
             utf8_string,
             text_plain_utf8,
-            hint,
+            beside,
         ] = atoms;
         Ok(Self {
             clipboard,
@@ -72,14 +78,13 @@ impl Atoms {
             timestamp,
             utf8_string,
             text_plain_utf8,
-            hint,
+            beside,
         })
     }
 }
 
-/// Owns `CLIPBOARD` on the X11 display `display` with `secret`, and serves
-/// it on a thread.
-pub(super) fn copy(display: &str, secret: Secret) -> Result<Release, ClipboardError> {
+/// A connection to `display`, and a window on it that is never shown.
+fn connect(display: &str) -> Result<(RustConnection, Window), ClipboardError> {
     let (conn, screen) = RustConnection::connect(Some(display)).map_err(os)?;
     let root = conn
         .setup()
@@ -106,7 +111,20 @@ pub(super) fn copy(display: &str, secret: Secret) -> Result<Release, ClipboardEr
     // `PropertyNotify` that never comes in `server_time`.
     .check()
     .map_err(os)?;
-    let atoms = Atoms::intern(&conn)?;
+    Ok((conn, window))
+}
+
+/// Owns `CLIPBOARD` on the X11 display `display` with `offered`, and serves
+/// it on a thread.
+pub(super) fn copy(display: &str, offered: Offered) -> Result<Release, ClipboardError> {
+    let (conn, window) = connect(display)?;
+    // One request carries each part whole; what is too long for that is
+    // refused rather than sent in INCR parts.
+    let longest = offered.text().len().max(offered.beside().len());
+    if longest + 32 > conn.maximum_request_bytes() {
+        return Err(ClipboardError::Os);
+    }
+    let atoms = Atoms::intern(&conn, offered.kind)?;
     let time = server_time(&conn, window)?;
     conn.set_selection_owner(window, atoms.clipboard, time)
         .map_err(os)?;
@@ -127,11 +145,11 @@ pub(super) fn copy(display: &str, secret: Secret) -> Result<Release, ClipboardEr
         window,
         time,
         atoms,
-        secret,
+        offered,
         owned: Arc::clone(&owned),
     };
     std::thread::Builder::new()
-        .name("secret-clipboard-x11".to_owned())
+        .name("own-clipboard-x11".to_owned())
         .spawn(move || selection.serve())
         .map_err(os)?;
 
@@ -181,7 +199,7 @@ struct Selection {
     window: Window,
     time: Timestamp,
     atoms: Atoms,
-    secret: Secret,
+    offered: Offered,
     /// Whether the window still owns the selection, as far as this thread
     /// has seen.
     owned: Arc<AtomicBool>,
@@ -190,7 +208,7 @@ struct Selection {
 impl Selection {
     /// Answers requests until the selection is taken or cleared, or the
     /// connection fails; then gives the selection up (a no-op once another
-    /// owner holds it), destroys the window, and drops the secret.
+    /// owner holds it), destroys the window, and drops what was offered.
     fn serve(self) {
         while let Ok(event) = self.conn.wait_for_event() {
             match event {
@@ -237,7 +255,7 @@ impl Selection {
                 atoms.timestamp,
                 atoms.utf8_string,
                 atoms.text_plain_utf8,
-                atoms.hint,
+                atoms.beside,
             ];
             self.conn.change_property32(
                 PropMode::REPLACE,
@@ -256,27 +274,14 @@ impl Selection {
                 &[self.time],
             )?;
             true
-        } else if target == atoms.hint {
-            self.conn.change_property8(
-                PropMode::REPLACE,
-                requestor,
-                property,
-                target,
-                HINT_VALUE,
-            )?;
-            true
-        } else if (target == atoms.utf8_string || target == atoms.text_plain_utf8)
-            // One request carries it whole; a secret too long for that is
-            // refused rather than sent in INCR parts.
-            && self.secret.bytes().len() + 32 <= self.conn.maximum_request_bytes()
-        {
-            self.conn.change_property8(
-                PropMode::REPLACE,
-                requestor,
-                property,
-                target,
-                self.secret.bytes(),
-            )?;
+        } else if [atoms.beside, atoms.utf8_string, atoms.text_plain_utf8].contains(&target) {
+            let data = if target == atoms.beside {
+                self.offered.beside()
+            } else {
+                self.offered.text()
+            };
+            self.conn
+                .change_property8(PropMode::REPLACE, requestor, property, target, data)?;
             true
         } else {
             false
@@ -293,5 +298,77 @@ impl Selection {
         self.conn
             .send_event(false, requestor, EventMask::NO_EVENT, notify)?;
         self.conn.flush()
+    }
+}
+
+/// How long [`next`] rests between two looks for an event.
+const REST: Duration = Duration::from_millis(2);
+
+/// The next event, unless it is `until` first.
+fn next(conn: &RustConnection, until: Instant) -> Result<Option<Event>, ClipboardError> {
+    loop {
+        if let Some(event) = conn.poll_for_event().map_err(os)? {
+            return Ok(Some(event));
+        }
+        if Instant::now() >= until {
+            return Ok(None);
+        }
+        std::thread::park_timeout(REST);
+    }
+}
+
+/// The HTML the clipboard's owner gives before `until`. Nothing where it has
+/// none, is too slow, or sends more than is ever read.
+pub(super) fn html(display: &str, until: Instant) -> Result<Option<Vec<u8>>, ClipboardError> {
+    let (conn, window) = connect(display)?;
+    let intern = |name: &[u8]| -> Result<Atom, ClipboardError> {
+        let asked = conn.intern_atom(false, name).map_err(os)?;
+        Ok(asked.reply().map_err(os)?.atom)
+    };
+    let (clipboard, html) = (intern(b"CLIPBOARD")?, intern(HTML.as_bytes())?);
+    let (incr, property) = (intern(b"INCR")?, intern(b"PASTED")?);
+    conn.convert_selection(window, clipboard, html, property, x11rb::CURRENT_TIME)
+        .map_err(os)?;
+    conn.flush().map_err(os)?;
+    // Reading the property deletes it, which asks for the next part.
+    let take = || {
+        let most = u32::try_from(HTML_MOST / 4 + 1).unwrap_or(u32::MAX);
+        let asked = conn.get_property(true, window, property, AtomEnum::ANY, 0, most);
+        asked.map_err(os)?.reply().map_err(os)
+    };
+    loop {
+        match next(&conn, until)? {
+            None => return Ok(None),
+            Some(Event::SelectionNotify(told)) if told.requestor == window => {
+                if told.property == x11rb::NONE {
+                    return Ok(None);
+                }
+                break;
+            }
+            Some(_) => {}
+        }
+    }
+    let first = take()?;
+    if first.type_ != incr {
+        return Ok((first.bytes_after == 0).then_some(first.value));
+    }
+    let mut all = Vec::new();
+    loop {
+        match next(&conn, until)? {
+            None => return Ok(None),
+            Some(Event::PropertyNotify(told))
+                if told.atom == property && told.state == Property::NEW_VALUE =>
+            {
+                let part = take()?;
+                if part.value.is_empty() {
+                    return Ok(Some(all));
+                }
+                all.extend(part.value);
+                if part.bytes_after > 0 || all.len() > HTML_MOST {
+                    return Ok(None);
+                }
+            }
+            Some(_) => {}
+        }
     }
 }

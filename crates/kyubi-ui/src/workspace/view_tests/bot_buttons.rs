@@ -532,7 +532,7 @@ fn a_press_under_way_takes_no_second_one(cx: &mut TestAppContext) {
     assert_eq!(w.said(), Some(why));
 }
 
-/// What the account refuses is said, and `composer.confirm_send` asks before
+/// What the account refuses is said, and `writing.composer.confirm_send` asks before
 /// a press as before a message.
 #[gpui::test]
 fn a_press_is_refused_or_asked_about(cx: &mut TestAppContext) {
@@ -572,7 +572,7 @@ fn a_form_is_filled_by_keys(cx: &mut TestAppContext) {
     w.typed("blue");
     w.keys("ctrl-enter");
     assert!(w.tree().contains("Takes one of red, sea green"));
-    w.keys("ctrl-a backspace alt-down alt-down alt-down alt-up");
+    w.keys("secondary-a backspace alt-down alt-down alt-down alt-up");
     w.keys("enter");
     // What the bot proposes is selected, so that this replaces it.
     w.typed("x");
@@ -608,7 +608,7 @@ fn a_form_is_filled_by_the_pointer(cx: &mut TestAppContext) {
     w.click(".button_form.field.1.value.3");
     w.cx.dispatch_action(form::Next);
     w.settle();
-    w.keys("ctrl-a backspace tab");
+    w.keys("secondary-a backspace tab");
     w.typed("snow");
     w.click(".button_form.send");
     let arguments = [("color", text("white")), ("why", text("snow"))];

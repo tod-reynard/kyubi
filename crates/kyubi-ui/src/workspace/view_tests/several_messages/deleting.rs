@@ -49,7 +49,7 @@ impl Shown<'_> {
     fn reads_only(&mut self) {
         self.workspace.update(self.cx, |ws, cx| {
             let handle = Arc::clone(&ws.accounts[0].handle);
-            let key = "composer.read_only".to_owned();
+            let key = "writing.composer.read_only".to_owned();
             let values = RoomSettingValues(vec![(key, Some(true.into()))]);
             let event = AccountEvent::RoomSettings {
                 room: RoomKey(1),
@@ -239,7 +239,7 @@ fn a_timeline_built_again_changes_no_message(cx: &mut TestAppContext) {
         _ => Answer::Done,
     });
     again(&mut w, 11, 21);
-    w.keys("escape ctrl-shift-b");
+    w.keys("escape secondary-shift-b");
     w.keys("r y");
     assert_eq!(w.going(), [22], "tried again from the background tasks");
 }

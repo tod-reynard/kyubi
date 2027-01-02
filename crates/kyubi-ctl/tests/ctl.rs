@@ -65,6 +65,8 @@ fn snapshot(unredacted: bool, dialog: bool) -> Snapshot {
                 label: text("Alice"),
                 tag: None,
                 selected: true,
+                count: 1,
+                unread: true,
             }],
             tabs: vec![TabSnapshot {
                 reference: "tab:outside".to_owned(),
@@ -1000,6 +1002,7 @@ fn removal_snapshot(fake: &RemovalFake) -> Snapshot {
             deed: None,
             reconnecting: false,
             left_stopped: false,
+            circuit: None,
         }),
     };
     snap.regions[0].tree = Some(NodeSnapshot::TabGroup {

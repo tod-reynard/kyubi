@@ -20,9 +20,9 @@ use kyubi_settings::write::{Edit, Target};
 use serde_json::{Value, json};
 
 /// A setting with a safety order, whose safest value is `true`.
-const TOR: &str = "network.require_tor";
+const TOR: &str = "network.tor.required";
 /// One without.
-const LOG: &str = "log.filter";
+const LOG: &str = "advanced.logs.filter";
 const FILE: &str = "settings.jsonc";
 
 fn config(test: &str, files: &[(&str, &str)]) -> PathBuf {
@@ -82,7 +82,7 @@ fn a_look_finds_what_a_user_saved_and_not_what_kyubi_wrote() {
     );
     let mut settings = load(&dir);
     assert_eq!(again(&mut settings), []);
-    write(&dir, FILE, r#"{ "log.filter": "debug" }"#);
+    write(&dir, FILE, r#"{ "advanced.logs.filter": "debug" }"#);
     assert_eq!(again(&mut settings), [FileId::Application]);
     assert_eq!(value(&settings, LOG), json!("debug"));
     settings
@@ -107,7 +107,7 @@ fn a_look_finds_what_a_user_saved_and_not_what_kyubi_wrote() {
 #[test]
 fn a_look_leaves_the_accounts_alone() {
     let file = "accounts/acct-a/settings.jsonc";
-    let sealed = r#"{ "log.filter": "debug" }"#;
+    let sealed = r#"{ "advanced.logs.filter": "debug" }"#;
     let dir = config("accounts", &[(file, sealed)]);
     let mut settings = load(&dir);
     settings.set_account(
@@ -119,7 +119,7 @@ fn a_look_leaves_the_accounts_alone() {
     );
     let mut settings = settings.with_memory_accounts();
     assert!(!dir.join(file).exists(), "it is sealed");
-    let typed = r#"{ "log.filter": "#;
+    let typed = r#"{ "advanced.logs.filter": "#;
     write(&dir, file, typed);
     write(&dir, FILE, "{}");
     assert_eq!(again(&mut settings), [FileId::Application]);
@@ -136,10 +136,10 @@ type Spoil = fn(&Path);
 /// says where it is. That is so for each way a whole file cannot be read.
 #[test]
 fn a_mistake_keeps_the_last_good_values() {
-    let good = r#"{ "network.require_tor": false, "log.filter": "debug" }"#;
+    let good = r#"{ "network.tor.required": false, "advanced.logs.filter": "debug" }"#;
     let ways: [(&str, &str, Spoil); 4] = [
         ("half", "syntax", |dir| {
-            write(dir, FILE, "{\n  \"log.filter\": ");
+            write(dir, FILE, "{\n  \"advanced.logs.filter\": ");
         }),
         ("list", "syntax", |dir| write(dir, FILE, "[]")),
         ("two", "two-files", |dir| write(dir, "settings.toml", "")),
@@ -170,7 +170,10 @@ fn a_mistake_keeps_the_last_good_values() {
 /// with the mistake goes.
 #[test]
 fn a_file_with_a_mistake_is_lost_when_it_goes() {
-    let dir = config("mistake-gone", &[(FILE, r#"{ "log.filter": "debug" }"#)]);
+    let dir = config(
+        "mistake-gone",
+        &[(FILE, r#"{ "advanced.logs.filter": "debug" }"#)],
+    );
     let mut settings = load(&dir);
     write(&dir, "settings.toml", "");
     assert_eq!(again(&mut settings), [FileId::Application]);
@@ -184,7 +187,7 @@ fn a_file_with_a_mistake_is_lost_when_it_goes() {
 #[test]
 fn a_block_with_a_mistake_keeps_its_last_values() {
     let block = format!("[os={}]", std::env::consts::OS);
-    let text = json!({ (block.as_str()): { "log.filter": "debug" } });
+    let text = json!({ (block.as_str()): { "advanced.logs.filter": "debug" } });
     let dir = config("block", &[(FILE, &text.to_string())]);
     let mut settings = load(&dir);
     write(&dir, FILE, &json!({ (block.as_str()): 5 }).to_string());
@@ -198,11 +201,14 @@ fn a_block_with_a_mistake_keeps_its_last_values() {
 #[test]
 fn a_file_that_cannot_be_opened_holds_up_no_other() {
     let work = "profiles/work/settings.jsonc";
-    let dir = config("unreadable", &[(FILE, r#"{ "log.filter": "debug" }"#)]);
+    let dir = config(
+        "unreadable",
+        &[(FILE, r#"{ "advanced.logs.filter": "debug" }"#)],
+    );
     let mut settings = load(&dir);
     std::fs::remove_file(dir.join(FILE)).expect("removed");
     std::os::unix::fs::symlink(FILE, dir.join(FILE)).expect("a link");
-    write(&dir, work, r#"{ "network.require_tor": true }"#);
+    write(&dir, work, r#"{ "network.tor.required": true }"#);
     let look = settings.look();
     assert_eq!(look.lost(), [FileId::Application]);
     let profile = FileId::Profile("work".to_owned());
@@ -223,9 +229,13 @@ fn a_file_that_cannot_be_opened_holds_up_no_other() {
 #[test]
 fn a_second_document_keeps_the_last_good_values() {
     let file = "settings.yaml";
-    let dir = config("documents", &[(file, "network.require_tor: false\n")]);
+    let dir = config("documents", &[(file, "network.tor.required: false\n")]);
     let mut settings = load(&dir);
-    write(&dir, file, "log.filter: debug\n---\nlog.filter: warn\n");
+    write(
+        &dir,
+        file,
+        "advanced.logs.filter: debug\n---\nadvanced.logs.filter: warn\n",
+    );
     assert_eq!(again(&mut settings), [FileId::Application]);
     assert_eq!(value(&settings, TOR), json!(false));
     assert_ne!(value(&settings, LOG), json!("debug"));
@@ -241,7 +251,7 @@ fn a_new_file_with_a_mistake_changes_nothing() {
     write(&dir, FILE, "{");
     assert_eq!(again(&mut settings), [FileId::Application]);
     assert_eq!(value(&settings, TOR), json!(false));
-    write(&dir, FILE, r#"{ "network.require_tor": true }"#);
+    write(&dir, FILE, r#"{ "network.tor.required": true }"#);
     assert_eq!(again(&mut settings), [FileId::Application]);
     assert_eq!(value(&settings, TOR), json!(true));
 }
@@ -254,19 +264,19 @@ fn a_value_of_the_wrong_type_is_the_safest_or_the_last() {
         "type",
         &[(
             FILE,
-            r#"{ "network.require_tor": false, "log.filter": "debug" }"#,
+            r#"{ "network.tor.required": false, "advanced.logs.filter": "debug" }"#,
         )],
     );
     let mut settings = load(&dir);
     write(
         &dir,
         FILE,
-        r#"{ "network.require_tor": "no", "log.filter": 5, "composer.markdown": false }"#,
+        r#"{ "network.tor.required": "no", "advanced.logs.filter": 5, "writing.composer.markdown": false }"#,
     );
     assert_eq!(again(&mut settings), [FileId::Application]);
     assert_eq!(value(&settings, TOR), json!(true));
     assert_eq!(value(&settings, LOG), json!("debug"));
-    assert_eq!(value(&settings, "composer.markdown"), json!(false));
+    assert_eq!(value(&settings, "writing.composer.markdown"), json!(false));
     write(&dir, FILE, "{}");
     assert_eq!(again(&mut settings), [FileId::Application]);
     assert_eq!(value(&settings, TOR), json!(false));
@@ -276,7 +286,7 @@ fn a_value_of_the_wrong_type_is_the_safest_or_the_last() {
 /// A file that is gone or empty is told apart from one that was changed.
 #[test]
 fn a_file_that_is_gone_or_empty_is_lost() {
-    let text = r#"{ "network.require_tor": true }"#;
+    let text = r#"{ "network.tor.required": true }"#;
     let dir = config("lost", &[(FILE, text)]);
     let mut settings = load(&dir);
     write(&dir, FILE, "");
@@ -353,10 +363,11 @@ fn a_directory_that_is_not_there_ends_no_watch() {
         }
     };
     let watcher = Watcher::new(&[missing.clone(), dir.clone()], told_of(&tell)).expect("a watch");
-    assert!(!watcher.whole());
+    assert_eq!(watcher.unwatched(), Some("file_not_found"));
     write(&dir, FILE, "{}");
     assert!(hears(&told, &dir.join(FILE)));
-    Watcher::new(&[missing], told_of(&tell)).expect_err("nothing to watch");
+    let failed = Watcher::new(&[missing], told_of(&tell)).expect_err("nothing to watch");
+    assert_eq!(failed.0, "file_not_found");
 }
 
 /// The directory a link leads to is watched too, as dotfile managers need.

@@ -32,7 +32,7 @@ use gpui_base::VirtualListScrollHandle;
 use gpui_base::input::{InputAccessibility, InputEvent, InputState};
 use kyubi_core::layout::{Drawn, NodeView, OpenKind, PanelId};
 use kyubi_core::levels::total_marks;
-use kyubi_core::levels::{Level, SpaceItself, SpaceRow, space_row};
+use kyubi_core::levels::{SpaceItself, SpaceRow, space_row};
 use kyubi_core::navigator::{self as nav_rules, Before, Entry, Follow, Step};
 use kyubi_core::room_list::{self, RoomFacts, SpaceList};
 use kyubi_core::room_order::{NamedRoom, RoomOrder, ordered_rows};
@@ -161,10 +161,14 @@ pub(super) struct NavUi {
     pub(super) strayed: bool,
     /// The room the navigator was last taken to because it was open (D453).
     shown: Option<nav_rules::OpenRoom>,
+    /// The panel that had the focus when this was last asked (D1321).
+    looked_from: Option<PanelId>,
     /// The rows the last frame drew.
     pub(super) drawn: std::ops::Range<usize>,
     /// The ticked rooms and spaces (`nav_ticks.rs`).
     pub(super) ticks: super::nav_ticks::NavTicks,
+    /// The card of the selected room's latest message, while it is open.
+    pub(super) latest_card: Option<super::latest_tip::LatestCard>,
     /// Whether the dialog closed under the keys, which go back to the
     /// navigator with the next frame.
     pub(super) refocus: bool,
@@ -418,6 +422,7 @@ impl Workspace {
             self.sync_focus(window, cx);
         }
         self.settle_nav_ticks();
+        self.settle_latest_card();
         if self.navigator.filter.is_some() {
             return;
         }
@@ -824,24 +829,28 @@ impl Workspace {
     }
 
     /// Shows the open room in the navigator when the setting asks for it and
-    /// another room was opened, or keeps it in sight after the list changed:
-    /// what to do is the core's answer (D453, NV-10 to NV-13). Focus and
-    /// what the status bar says stay as they are.
+    /// another room was opened or the focus came back to it, or keeps it in
+    /// sight after the list changed: what to do is the core's answer (D453,
+    /// D1321, NV-10 to NV-14). Focus and what the status bar says stay as
+    /// they are.
     pub(super) fn follow_open_room(&mut self, before: Option<Before>, cx: &mut Context<'_, Self>) {
         let on = self.nav_style().follow_open_room;
         let shown = self.navigator.shown;
+        let focused = self.layout.focused_panel();
+        let came_from = self.navigator.looked_from.replace(focused);
         if !on && shown.is_none() {
             return;
         }
         // From the navigator the open room is the one last looked at. Another
         // view without a room has none: the room beside it is not what the
         // user went to.
-        let focused = self.layout.focused_panel();
-        let in_view = if self.panel_kind(focused) == PanelKind::View(ViewKind::Navigator) {
+        let browsing = self.panel_kind(focused) == PanelKind::View(ViewKind::Navigator);
+        let in_view = if browsing {
             self.room_in_view()
         } else {
             self.panel_room(focused)
         };
+        let again = nav_rules::came_back(browsing, came_from.map(|p| p.raw()), focused.raw());
         let open = in_view.map(open_room);
         let held = shown.is_some()
             && self
@@ -853,10 +862,10 @@ impl Workspace {
         // The rows are read only where the answer can turn on them (NV-12).
         let row = in_view
             .filter(|(account, _)| {
-                *account == self.nav.account && (open != shown || before.is_some())
+                *account == self.nav.account && (open != shown || again || before.is_some())
             })
             .and_then(|(_, room)| self.tree_row_of(room));
-        let (step, shown) = nav_rules::follow(on, free, shown, held, open, row, before);
+        let (step, shown) = nav_rules::follow(on, free, shown, held, open, again, row, before);
         self.navigator.shown = shown;
         match (step, in_view) {
             (Follow::Select(at), _) => self.select_nav_row(at, cx),
@@ -1044,7 +1053,8 @@ impl Workspace {
             .collect()
     }
 
-    /// The rooms of account `account` that show a mark, and its spaces.
+    /// The rooms of account `account` that show a mark that sums count, and
+    /// its spaces. A room that a timed mute holds for is in no sum (D1240).
     pub(super) fn marked_rooms(&self, account: usize) -> MarkedRooms {
         let mut marked = MarkedRooms::default();
         let Some(model) = self.accounts.get(account) else {
@@ -1052,10 +1062,11 @@ impl Workspace {
         };
         for entry in &model.rooms {
             let badge = labels::entry_marks(model, entry);
-            if badge.unread {
+            let counts = badge.unread && !self.is_hushed(account, entry.room);
+            if counts {
                 marked.badges.insert(entry.room.0, badge);
             }
-            if badge.unread || entry.space {
+            if counts || entry.space {
                 marked.rooms.push(TreeRoom {
                     room: entry.room.0,
                     space: entry.space,
@@ -1124,8 +1135,9 @@ impl Workspace {
         let entry = model.and_then(|m| m.rooms.iter().find(|e| e.room == space));
         let itself = SpaceItself {
             space: space.0,
-            level: model.map_or(Level::Mentions, |m| labels::level_of(m, space)),
-            badge: labels::counted(model.zip(entry)),
+            badge: model
+                .zip(entry)
+                .map_or_else(|| total_marks(&[]), |(m, e)| labels::entry_badge(m, e)),
             written: entry
                 .and_then(|e| e.latest.as_ref())
                 .is_some_and(|latest| latest.kind.written()),

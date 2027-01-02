@@ -386,7 +386,7 @@ fn without_tor_browser_nothing_is_marked(cx: &mut TestAppContext) {
     assert_eq!(t.browsers.opened()[0], page(false));
 }
 
-/// `network.require_tor` counts as Tor, and a policy that is not known does
+/// `network.tor.required` counts as Tor, and a policy that is not known does
 /// too, in words of its own; a proxy has a warning of its own.
 #[gpui::test]
 fn each_connection_has_its_warning(cx: &mut TestAppContext) {
@@ -863,7 +863,7 @@ fn the_first_link_waits_for_the_browsers(cx: &mut TestAppContext) {
         t.ask();
         assert!(t.asked().is_none(), "nothing is known yet");
         if !stays {
-            t.keys("ctrl-shift-p");
+            t.keys("secondary-shift-p");
         }
         found.send(()).expect("a look waits");
         t.settle();

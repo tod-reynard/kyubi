@@ -28,11 +28,10 @@
 //! inventory. A parser that reads only a part of its format (HEIC, AVIF,
 //! PDF, ZIP and the Office files that are ZIP archives) adds an `Unknown`
 //! finding for the rest, so the user is asked. And a type kyubi has no
-//! parser for (`WebM`, every type without an allow-list entry) is reported
-//! as an item whose parse failed: AT-6 then refuses it under either value of
-//! `privacy.attachments.unstrippable`, as Q141's reading has it. Whether
-//! such an item should instead carry one `Unknown` finding the user can
-//! confirm is [Q186](../../../docs/open-questions.md#for-the-user).
+//! parser for ([`has_parser`]: `WebM`, every type without an allow-list
+//! entry) is one `Unknown` finding and nothing else: the user may confirm
+//! it where `privacy.attachments.unstrippable` is `ask`, and `refuse`
+//! refuses it ([Q186](../../../docs/open-questions.md#for-the-user), D80).
 //!
 //! An EXIF block that is exactly one of the eight kyubi writes (AT-17) is
 //! left out wherever it is read, as the core's `orientation_of_block`
@@ -57,6 +56,13 @@ pub fn inventory(mime: Option<MimeKey>, bytes: &[u8]) -> Inventory {
     crate::unlogged(|| listed(mime, bytes))
 }
 
+/// Whether kyubi reads anything of a file sniffed as `mime`. Of another it
+/// can't say what the file gives away, and takes nothing out of it.
+#[must_use]
+pub const fn has_parser(mime: Option<MimeKey>) -> bool {
+    !matches!(mime, Some(MimeKey::Webm) | None)
+}
+
 fn listed(mime: Option<MimeKey>, bytes: &[u8]) -> Inventory {
     if let Some(format) = ImageFormat::of(mime) {
         return image(format, bytes);
@@ -70,9 +76,14 @@ fn listed(mime: Option<MimeKey>, bytes: &[u8]) -> Inventory {
         Some(MimeKey::Pdf) => pdf(bytes),
         Some(MimeKey::Zip) => archive(bytes),
         Some(MimeKey::Text) => Kinds::default().inventory(),
-        // No parser: WebM, and every type without an entry (Q186).
-        Some(MimeKey::Webm | MimeKey::Jpeg | MimeKey::Png | MimeKey::Gif | MimeKey::Webp)
-        | None => failed(),
+        // No parser: nothing is known of what it holds (Q186).
+        Some(MimeKey::Webm) | None => {
+            let mut kinds = Kinds::default();
+            kinds.add(FindingKind::Unknown);
+            kinds.inventory()
+        }
+        // Images, which were listed above.
+        Some(MimeKey::Jpeg | MimeKey::Png | MimeKey::Gif | MimeKey::Webp) => failed(),
     }
 }
 

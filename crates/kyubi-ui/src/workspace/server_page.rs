@@ -123,7 +123,7 @@ impl Workspace {
     }
 
     /// What may be done with the server's page of account `account` at
-    /// `address`, with the connection and `network.require_tor` as they
+    /// `address`, with the connection and `network.tor.required` as they
     /// stand. Where they are not known it is only shown.
     fn page_step_of(&self, account: usize, address: &str, cx: &gpui::App) -> PageStep {
         let (policy, require_tor) = match self.panel_policy(account, cx) {
@@ -239,10 +239,10 @@ impl Workspace {
             cx.notify();
             return;
         }
-        let address = address.clone();
+        let (address, from) = (address.clone(), self.origin(account));
         self.status = Some(StatusLine::copied(
             "Link",
-            crate::clipboard::copy(&address, None, cx),
+            crate::clipboard::copy(&address, from.as_ref(), cx),
         ));
         cx.notify();
     }

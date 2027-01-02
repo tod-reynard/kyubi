@@ -240,7 +240,7 @@ fn a_changed_connection_takes_the_place_of_the_old_one() {
         let phone = &devices.devices[0];
         assert_eq!(phone.name.as_deref(), Some("Phone"));
         assert_eq!(phone.address.as_deref(), Some("192.0.2.1"));
-        assert_eq!((phone.this, phone.signed), (false, None));
+        assert_eq!((phone.this, phone.trust), (false, None));
         // A blank name is not none: other users can tell them apart (D545).
         assert_eq!(devices.devices[1].name.as_deref(), Some(" "));
         assert!(!format!("{devices:?}").contains("192.0.2.1"));
@@ -328,7 +328,7 @@ fn a_connection_that_cannot_be_written_leaves_the_account_stopped() {
     });
 }
 
-/// NP-4: `network.require_tor` that comes on while an account is between two
+/// NP-4: `network.tor.required` that comes on while an account is between two
 /// actors is in force before the next one sends anything.
 #[test]
 fn require_tor_reaches_an_account_that_restarts() {

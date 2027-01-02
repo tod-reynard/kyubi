@@ -24,8 +24,6 @@
 //! - under which of the profile's accounts a room's requests stand
 //!   ([`who_answers`]), and whether a press that lets somebody in is taken so
 //!   soon after the rows moved or the press before ([`settles`]);
-//! - which marking of rooms is listed among the tasks at once
-//!   ([`marks_listed`]);
 //! - which rooms "Mark all read" covers ([`to_mark`]), for which of them a
 //!   receipt is sent ([`takes_receipt`]), and which unread room is next
 //!   ([`next_unread`]);
@@ -88,6 +86,8 @@ pub mod other_bans;
 
 pub mod removal;
 
+pub mod number;
+
 mod scan;
 
 mod sorting;
@@ -95,7 +95,7 @@ mod sorting;
 pub mod standing;
 
 /// IB-1. Whether the inbox lists an event: the notification decision (NT-1 to
-/// NT-9) would show it as a new notification, were `notifications.enabled` on
+/// NT-9) would show it as a new notification, were `notifications.messages.enabled` on
 /// and do-not-disturb off, with nothing shown before.
 pub closed spec fn spec_lists(ev: EventModel, settings: NotifySettings, own: Seq<u64>) -> bool {
     spec_notify(
@@ -968,9 +968,6 @@ pub closed spec fn spec_taken_at(from: Option<u64>, run: Seq<(Settle, u64)>, i: 
 /// taken.
 pub const SETTLE_MS: u64 = 700;
 
-/// From how many rooms on marking them read is listed among the tasks at once.
-pub const MANY_ROOMS: usize = 20;
-
 /// The most messages the inbox holds.
 pub const MAX_NOTES: usize = 500;
 
@@ -993,7 +990,7 @@ pub struct Note {
     /// Whether it notifies in a room that is set to mentions alone too, by what
     /// was decided when it was heard: a mention does, a message that a push
     /// rule of the user's own on its words lets through, and a reply in a
-    /// thread that `threads.notify` lets through.
+    /// thread that `messages.threads.notify` lets through.
     pub loud: bool,
     /// The root of the thread it is a reply in, interned as events are;
     /// `None` for a message that is no thread reply.
@@ -1251,7 +1248,7 @@ pub enum Settle {
 /// users of the profile's local accounts, as
 /// [`decide_notification`](crate::notify::decide_notification) takes them.
 ///
-/// - IB-1: what that decision would show, were `notifications.enabled` on and
+/// - IB-1: what that decision would show, were `notifications.messages.enabled` on and
 ///   do-not-disturb off, with nothing shown before.
 /// - IB-13: the function has no precondition and never panics.
 pub fn listed(ev: &EventFacts<'_>, settings: NotifySettings, own: &[u64]) -> (list: bool)
@@ -2230,22 +2227,6 @@ pub fn settles(from: Option<u64>, turn: Settle, now: u64) -> (next: (Option<u64>
             (Some(now), taken)
         },
     }
-}
-
-/// Whether marking so many rooms read is listed among the tasks at once, and
-/// stays there when it has ended until the user clears it. Fewer are listed only
-/// if they take long, and are gone from there once they are done.
-///
-/// - IB-41: exactly from [`MANY_ROOMS`] rooms on.
-/// - IB-13: the function has no precondition and never panics.
-pub fn marks_listed(rooms: usize) -> (listed: bool)
-    ensures
-        listed <==> rooms >= MANY_ROOMS,
-        // IB-41 in numbers.
-        rooms <= 19 ==> !listed,
-        rooms >= 20 ==> listed,
-{
-    rooms >= MANY_ROOMS
 }
 
 /// What the inbox's button in the status bar says, for what each of the tabs
@@ -4324,7 +4305,7 @@ pub proof fn lemma_ib4_the_counts_have_no_say(
 }
 
 /// IB-4 and IB-5 in values, a room set to mentions alone, with an ordinary
-/// message, a mention, two replies in a thread of which `threads.notify` lets
+/// message, a mention, two replies in a thread of which `messages.threads.notify` lets
 /// the second through, and a message with a word the user is told of, none of
 /// them done: the mention, that reply and that message are unread and listed,
 /// and the others neither, "Show read" or not. In a room set to every message

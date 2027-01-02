@@ -23,7 +23,6 @@ use gpui::{
     AnyElement, BorrowAppContext as _, Context, Focusable as _, IntoElement as _,
     ParentElement as _, Role, WeakEntity, Window,
 };
-use gpui_base::input;
 use kyubi_core::layout::PanelId;
 use kyubi_core::long_message::{Choice, Decides, KeepIn, Kept, extension_ok, keep_in, kept};
 use kyubi_feature_api::command_line::Parsed;
@@ -360,7 +359,7 @@ impl Workspace {
         }
     }
 
-    /// Writes a remembered answer to `composer.long_messages.send_as_file`.
+    /// Writes a remembered answer to `writing.long_messages.send_as_file`.
     /// The message goes out as the user said whether or not this is saved.
     fn keep_long(
         &mut self,
@@ -463,7 +462,8 @@ impl Workspace {
         let field = composer.read(cx).focus_handle(cx);
         window.focus(&field, cx);
         self.status = Some(PASTED.into());
-        window.dispatch_action(Box::new(input::Paste), cx);
+        // It is a file's text, and a command's.
+        self.field_paste(true, window, cx);
         cx.notify();
     }
 

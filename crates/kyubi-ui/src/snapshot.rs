@@ -13,7 +13,7 @@ pub struct WorkspaceSnap {
     /// The elements that take identity colours, by their key under
     /// `appearance.identity_colours` (D116).
     pub identity_colours: Vec<&'static str>,
-    /// `appearance.focus_mark`: `room`, `accent`, `neutral`, `dim` or
+    /// `interface.panels.focus_mark`: `room`, `accent`, `neutral`, `dim` or
     /// `off` (D117, D493).
     pub focus_mark: &'static str,
     /// Centre, left, right, bottom.
@@ -253,12 +253,12 @@ pub enum ModelSnap {
         tabs: Vec<TabSnap>,
         /// The text in the filter field.
         filter: String,
-        /// The order the rooms are listed in: the value of `navigator.sort`
+        /// The order the rooms are listed in: the value of `interface.navigator.sort`
         /// for the browsed account, or for the space shown (D450).
         sort: &'static str,
         /// Whether that order is the shown space's own.
         sort_own: bool,
-        /// The value of `navigator.rows` for the browsed account.
+        /// The value of `interface.navigator.rows` for the browsed account.
         rows: &'static str,
         /// The dialog that creates or joins, while it is open in place of
         /// the rows (D177).
@@ -310,7 +310,7 @@ pub enum ModelSnap {
         identity: Option<IdentitySnap>,
         /// The composer's completion menu, while it is open.
         completion: Option<Box<CompletionSnap>>,
-        /// The mode of the composer, with Vim's keys (`keymap.preset`).
+        /// The mode of the composer, with Vim's keys (`controls.keyboard.preset`).
         vim: Option<VimSnap>,
         /// The slash command the composer holds, while it holds one.
         command: Option<Box<crate::workspace::CommandSnap>>,
@@ -324,7 +324,7 @@ pub enum ModelSnap {
         report: Option<ReportSnap>,
         /// The confirmation before acting on a pooled row, while it waits.
         confirm: Option<ConfirmSnap>,
-        /// The confirmation `composer.confirm_send` asks for, while a send
+        /// The confirmation `writing.composer.confirm_send` asks for, while a send
         /// waits for it.
         send_as: Option<SendAsSnap>,
         /// The question about a long message, while it waits (D670).
@@ -396,6 +396,8 @@ pub enum ModelSnap {
         /// What is said of the settings shown while they are open in a text
         /// editor.
         text_edit: Option<TextEditSnap>,
+        /// The areas folded in the list of sections, by name.
+        folded: Vec<&'static str>,
         /// The settings the search lists, in the editor's order.
         rows: Vec<SettingRowSnap>,
     },
@@ -467,7 +469,7 @@ pub enum ModelSnap {
         identity: Option<IdentitySnap>,
         /// The composer's completion menu, while it is open.
         completion: Option<Box<CompletionSnap>>,
-        /// The mode of the composer, with Vim's keys (`keymap.preset`).
+        /// The mode of the composer, with Vim's keys (`controls.keyboard.preset`).
         vim: Option<VimSnap>,
         /// The slash command the composer holds, while it holds one.
         command: Option<Box<crate::workspace::CommandSnap>>,
@@ -475,7 +477,7 @@ pub enum ModelSnap {
         rooms: Option<Box<crate::workspace::RoomsSnap>>,
         /// The emoji picker, while it is open over this panel.
         emoji_picker: Option<Box<EmojiPickerSnap>>,
-        /// The confirmation `composer.confirm_send` asks for, while a reply
+        /// The confirmation `writing.composer.confirm_send` asks for, while a reply
         /// waits for it.
         send_as: Option<SendAsSnap>,
         /// The question about a long message, while it waits (D670).
@@ -610,7 +612,7 @@ pub enum ModelSnap {
         /// What the view says of the messages that are not on this computer.
         here: Option<String>,
         /// Where the view asks how far back to fetch old messages, what is
-        /// picked, as the setting `search.history` has it.
+        /// picked, as the setting `messages.search.history` has it.
         asks_depth: Option<&'static str>,
         /// Whether older messages can be loaded: `never`, `can`,
         /// `loading`, `failed` or `start`, when the whole room is loaded.
@@ -700,6 +702,11 @@ pub enum ModelSnap {
         fields_open: bool,
         /// Their devices.
         devices: Vec<PersonDeviceSnap>,
+        /// Whether the account blocks them with all their devices, those they
+        /// add later too; none where that is not known.
+        blocked: Option<bool>,
+        /// What the button for all devices does: `block` or `unblock`.
+        block_button: Option<&'static str>,
         /// Whether the account keeps the list of devices up to date.
         devices_followed: bool,
         /// How far asking for the devices got.
@@ -887,7 +894,7 @@ pub enum ModelSnap {
         sort_column: &'static str,
         /// Whether that column's first order is reversed.
         descending: bool,
-        /// Whether `log.filter` is set for this session.
+        /// Whether `advanced.logs.filter` is set for this session.
         session_filter: bool,
         /// Whether the session filter's field is open.
         editing_session_filter: bool,
@@ -1263,6 +1270,11 @@ pub struct RailSnap {
     pub tag: Option<String>,
     /// Whether it is the browsed account.
     pub selected: bool,
+    /// The number on its avatar: its unread messages that notify.
+    pub count: u64,
+    /// Whether anything in its rooms is unread: a dot where there is no number
+    /// (D1241).
+    pub unread: bool,
 }
 
 /// One space tab of the navigator.
@@ -1314,7 +1326,7 @@ pub struct EntrySnap {
     pub mentions: u64,
     /// Whether the room is muted for a while (D340).
     pub muted: bool,
-    /// How much the room notifies, as `notifications.level` names it
+    /// How much the room notifies, as `notifications.messages.level` names it
     /// (D500); none for a space, and before the account has said.
     pub level: Option<&'static str>,
     /// The icon it shows for that (D507): `all`, `mentions` or `quiet` where
@@ -1549,9 +1561,13 @@ pub struct IdentitySnap {
     pub people: usize,
     /// Whether nothing encrypted is sent into the room meanwhile.
     pub holds: bool,
+    /// How many of them the answer that blocks covers.
+    pub blockable: usize,
+    /// The question before they are blocked, while it waits.
+    pub asks: Option<String>,
 }
 
-/// The confirmation `composer.confirm_send` asks for before a send.
+/// The confirmation `writing.composer.confirm_send` asks for before a send.
 #[derive(Debug)]
 pub struct SendAsSnap {
     /// `message`, `reply`, `react` or `thread_reply`.
@@ -1583,6 +1599,8 @@ pub struct PersonDeviceSnap {
     pub device: u64,
     /// The name its owner gave it.
     pub name: Option<String>,
+    /// Who vouches for it, by the answer's name (D1300).
+    pub trust: &'static str,
     /// Whether it can read what the account sends, by the reason's name.
     pub reads: &'static str,
     /// Whether it is the device kyubi runs as.
@@ -1606,11 +1624,12 @@ pub struct BlockFailedSnap {
     pub why: &'static str,
 }
 
-/// A person view's question about a device (D444).
+/// A person view's question about a device (D444), or about all of them
+/// (D1301).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BlockAskSnap {
-    /// The device's number.
-    pub device: u64,
+    /// The device's number; none where it is about all of them.
+    pub device: Option<u64>,
     /// `block` or `unblock`.
     pub act: &'static str,
     /// The positions of the accounts it could be done for.

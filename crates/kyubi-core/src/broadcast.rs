@@ -116,7 +116,7 @@ pub closed spec fn spec_barred(target: Target, facts: TargetFacts) -> Option<Bar
     }
 }
 
-/// BR-19. Why a room is kept out by what reading `broadcast.keep_out` gave: the
+/// BR-19. Why a room is kept out by what reading `writing.several_rooms.keep_out` gave: the
 /// setting is on, or it could not be read. None where it is off, which is also
 /// its default and so the answer where there are no settings.
 pub closed spec fn spec_keeps_out(read: PrivacyRead) -> Option<KeepsOut> {
@@ -799,13 +799,13 @@ pub enum Barred {
 /// Why a room is kept out of messages to several rooms.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum KeepsOut {
-    /// `broadcast.keep_out` is on for it.
+    /// `writing.several_rooms.keep_out` is on for it.
     Set,
     /// Whether the setting is on could not be read.
     Unread,
 }
 
-/// One account's reading of `broadcast.keep_out` for one of its rooms.
+/// One account's reading of `writing.several_rooms.keep_out` for one of its rooms.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Told {
     /// The window's number for the room, the same through every account.
@@ -862,7 +862,7 @@ pub struct Share {
     pub targets: usize,
 }
 
-/// The resolved `broadcast.confirm_accounts`.
+/// The resolved `writing.several_rooms.confirm_accounts`.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum ConfirmAccounts {
     /// Sending through more than one account asks first, and so does sending
@@ -926,7 +926,7 @@ pub ghost struct PlanIssue {
     pub rail: Seq<AcctRef>,
     /// The composer's account, or none when the picker showed the accounts.
     pub composer: Option<AcctRef>,
-    /// What was read of `broadcast.confirm_accounts`.
+    /// What was read of `writing.several_rooms.confirm_accounts`.
     pub confirm: Option<ConfirmAccounts>,
     /// The targets known to go without a confirmation of their own.
     pub quiet: Seq<Target>,
@@ -2308,7 +2308,7 @@ pub fn barred(target: Target, facts: TargetFacts) -> (reason: Option<Barred>)
 }
 
 /// Says whether a room is kept out of messages to several rooms, and why, by
-/// what reading `broadcast.keep_out` for the room gave.
+/// what reading `writing.several_rooms.keep_out` for the room gave.
 ///
 /// - BR-19: it is while the setting is on, and while it cannot be read. Where it
 ///   is off, or there are no settings to read, it is not.
@@ -2329,7 +2329,7 @@ pub fn keeps_out(read: PrivacyRead) -> (why: Option<KeepsOut>)
 }
 
 /// Says whether a room is kept out of messages to several rooms, and why, by what
-/// the accounts of the window's profile read of `broadcast.keep_out` for it.
+/// the accounts of the window's profile read of `writing.several_rooms.keep_out` for it.
 ///
 /// - BR-20: it is as `Set` exactly when some account read that the setting is
 ///   on, and as `Unread` exactly when none did and some account's read failed,
@@ -2757,10 +2757,10 @@ pub fn calls_unseen(now: Calls, shown: Option<Calls>) -> (unseen: bool)
 /// - `composer` is the account of the composer the message was written in, when
 ///   a flag picked the targets; none when the picker did, which showed each
 ///   target's account.
-/// - `confirm` is the resolved `broadcast.confirm_accounts`, and none when it
+/// - `confirm` is the resolved `writing.several_rooms.confirm_accounts`, and none when it
 ///   could not be read, which asks.
 /// - `quiet` holds the targets that do not ask for themselves: their
-///   `composer.confirm_send` is known not to ask for this send, and the message
+///   `writing.composer.confirm_send` is known not to ask for this send, and the message
 ///   notifies nobody there whom the user was not shown ([`calls_unseen`]). A
 ///   target it does not hold asks: one whose setting asks or could not be read,
 ///   and one for which [`calls_unseen`] is true.

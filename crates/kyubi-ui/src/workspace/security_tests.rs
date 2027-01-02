@@ -24,7 +24,7 @@ use crate::settings_editor::Select;
 type Asked = Rc<RefCell<Vec<Again>>>;
 
 /// The setting that the privacy dashboard opens the section by.
-const FIRST: &str = "privacy.at_rest.key_storage";
+const FIRST: &str = "security.lock.key_storage";
 
 /// A window of a Kyubi whose keys are in `store`; what a new start is asked
 /// for is noted, and none happens.
@@ -38,7 +38,7 @@ fn window<'a>(
     cx.update(|cx| {
         cx.set_global(KeysGlobal {
             store,
-            restart: Rc::new(move |again| {
+            restart: Rc::new(move |again, _| {
                 note.borrow_mut().push(again);
                 Err(std::io::Error::other("no process"))
             }),
@@ -57,6 +57,7 @@ fn buttons(cx: &mut VisualTestContext) -> Vec<String> {
         Pressables::drawn(window, cx)
             .iter()
             .filter(|d| d.id.starts_with("kyubi.panel.settings."))
+            .filter(|d| !d.id.contains(".setting.") && !d.id.contains(".section."))
             .filter_map(|d| Some(d.id.split_once(".security.")?.1.to_owned()))
             .collect()
     })

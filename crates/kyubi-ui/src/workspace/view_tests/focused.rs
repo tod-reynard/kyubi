@@ -601,9 +601,9 @@ fn the_keys_move_the_selection_and_page_through_the_watch(cx: &mut TestAppContex
 
     // With motion the list slides to where it goes without (D1040).
     let mut newest = |less: bool| {
-        cx.update(|_, cx| cx.set_reduce_motion(true));
+        cx.update(|_, cx| crate::os_window::pretend_less_motion(true, cx));
         cx.dispatch_action(event::SelectOldestRow);
-        cx.update(|_, cx| cx.set_reduce_motion(less));
+        cx.update(|_, cx| crate::os_window::pretend_less_motion(less, cx));
         cx.executor()
             .advance_clock(std::time::Duration::from_secs(1));
         cx.dispatch_action(event::SelectNewestRow);
@@ -616,4 +616,65 @@ fn the_keys_move_the_selection_and_page_through_the_watch(cx: &mut TestAppContex
     let plain = newest(true);
     assert!(plain.y < gpui::px(-1.), "{plain:?}");
     assert_eq!(newest(false), plain);
+}
+
+/// The selection of an event panel stays where it is as rows come and go,
+/// and goes to the nearest row left once its own is gone or draws nothing:
+/// the next one, else the one before (TL-8 to TL-10; B479). The focused
+/// event, which is selected until the user moves, is no exception.
+#[gpui::test]
+fn the_selection_goes_to_the_nearest_row_left(cx: &mut TestAppContext) {
+    use super::super::event_panel_actions as event;
+
+    let (workspace, cx, heard, _acct) = setup(cx);
+    let timeline = cx.update(|_, cx| workspace.read(cx).layout.focused_panel());
+    workspace.update_in(cx, |ws, window, cx| {
+        let target = FocusTarget::Pinned(RowKey(901));
+        ws.open_focused(timeline, 0, RoomKey(1), target, window, cx);
+    });
+    cx.run_until_parked();
+    let (_, _, focus) = last_focus(&heard).expect("asked for");
+    workspace.update(cx, |ws, cx| {
+        let rows = (100..110).map(|k| message_row(k, false)).collect();
+        ws.show_focused_rows(focus, 0, rows, Some(RowKey(105)));
+        cx.notify();
+    });
+    cx.run_until_parked();
+    let after = |cx: &mut VisualTestContext, diff: VectorDiff<TimelineRow>| {
+        workspace.update(cx, |ws, cx| {
+            ws.change_focused_rows(focus, 0, vec![diff]);
+            cx.notify();
+        });
+        cx.run_until_parked();
+        cx.update(|_, cx| workspace.read(cx).focused.selected(focus).map(|k| k.0))
+    };
+    let front = VectorDiff::PushFront {
+        value: message_row(99, false),
+    };
+    assert_eq!(after(cx, front), Some(105), "older rows came");
+    assert_eq!(
+        after(cx, VectorDiff::Remove { index: 6 }),
+        Some(106),
+        "the focused event went"
+    );
+    let redacted = TimelineRow {
+        content: RowContent::Other,
+        ..message_row(106, false)
+    };
+    let index = 6;
+    let value = redacted;
+    assert_eq!(
+        after(cx, VectorDiff::Set { index, value }),
+        Some(107),
+        "it draws nothing now"
+    );
+    assert_eq!(
+        after(cx, VectorDiff::Truncate { length: 6 }),
+        Some(104),
+        "none is left after it"
+    );
+    cx.dispatch_action(event::SelectPrevRow);
+    cx.run_until_parked();
+    let at = cx.update(|_, cx| workspace.read(cx).focused.selected(focus));
+    assert_eq!(at, Some(RowKey(103)), "k goes on from there");
 }

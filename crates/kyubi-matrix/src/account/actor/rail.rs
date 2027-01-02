@@ -12,7 +12,7 @@
 //! top-level space in the room account data of
 //! `org.matrix.msc3230.space_order`, under the core's `ShareOrderPermit`,
 //! which exists only for a move the user made while
-//! `navigator.share_space_order` is on.
+//! `interface.navigator.share_space_order` is on.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -45,11 +45,11 @@ use crate::account::rows::{self, Keys, RoomKey, SpaceTab};
 use crate::log_events;
 
 /// The setting that lets a move write the shared order.
-const SHARE_ORDER: &str = "navigator.share_space_order";
+const SHARE_ORDER: &str = "interface.navigator.share_space_order";
 /// The setting that says whether a space has a tab.
-const TAB: &str = "navigator.space_tab";
+const TAB: &str = "interface.navigator.space_tab";
 /// The setting that holds a moved space's order.
-const PLACE: &str = "navigator.space_place";
+const PLACE: &str = "interface.navigator.space_place";
 
 /// The account's rail: what follows it, and the orders on their way to the
 /// homeserver.

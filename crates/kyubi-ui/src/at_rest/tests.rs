@@ -30,7 +30,7 @@ fn kept_in<'a>(
     cx.update(|cx| {
         cx.set_global(KeysGlobal {
             store,
-            restart: Rc::new(move |again| {
+            restart: Rc::new(move |again, _| {
                 note.borrow_mut().push(again);
                 if starts {
                     Ok(())
@@ -63,7 +63,7 @@ fn the_action_locks(cx: &mut TestAppContext) {
 /// Without a passphrase a lock would only look like one.
 #[gpui::test]
 fn without_a_passphrase_nothing_locks(cx: &mut TestAppContext) {
-    let settings = r#"{"privacy.at_rest.auto_lock_minutes": 1}"#;
+    let settings = r#"{"security.lock.auto_lock_minutes": 1}"#;
     let (stage, asked, cx) = kept_in(SecretStore::OsKeyring, settings, true, cx);
     cx.dispatch_action(crate::actions::Lock);
     let slept = stage.update_in(cx, |stage, window, cx| {
@@ -94,12 +94,12 @@ fn a_lock_needs_no_successor(cx: &mut TestAppContext) {
     assert_eq!(*asked.borrow(), [Again::UseKeyring, Again::LockedItself]);
 }
 
-/// Nobody touched the window for as long as `privacy.at_rest.auto_lock_minutes`
+/// Nobody touched the window for as long as `security.lock.auto_lock_minutes`
 /// says: kyubi locks itself, and a key pressed in the meantime begins the
 /// time anew.
 #[gpui::test]
 fn it_locks_when_nobody_is_there(cx: &mut TestAppContext) {
-    let settings = r#"{"privacy.at_rest.auto_lock_minutes": 1}"#;
+    let settings = r#"{"security.lock.auto_lock_minutes": 1}"#;
     let (stage, asked, cx) = kept_in(SecretStore::Passphrase, settings, true, cx);
     // The test's timers go by a clock of their own, the stage's by the
     // machine's, which is told to have gone on.

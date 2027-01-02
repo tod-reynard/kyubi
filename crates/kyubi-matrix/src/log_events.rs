@@ -370,7 +370,8 @@ pub const ACCOUNT_PERSON_LOOKED: &str = "account.person_looked";
 /// `mutual_rooms`, `devices` or `device_names`, `outcome` how.
 pub const ACCOUNT_PERSON_ANSWERED: &str = "account.person_answered";
 /// The account blocked a device of a person, or lifted its block (D444), or
-/// could not; `act` is `block` or `unblock`, `outcome` is `done`,
+/// could not; `act` is `block` or `unblock`, or `block_all` or `unblock_all`
+/// for the person with all their devices (D1301). `outcome` is `done`,
 /// `needs_turn` or why not.
 pub const ACCOUNT_PERSON_BLOCKED: &str = "account.person_blocked";
 /// A search ended a run; `scope` is `room` or `account`, `looked` counts the
@@ -469,7 +470,7 @@ pub const ACCOUNT_ROOMS_SUBSCRIBED: &str = "account.rooms_subscribed";
 pub const ACCOUNT_BOT_COMMANDS: &str = "account.bot_commands";
 /// The homeserver was asked for the commands described in a room, or for the
 /// member events of the bots that described them, which `bots` counts; `ok`
-/// says whether it answered.
+/// says whether it answered, and `why`, `status` and `code` why not.
 pub const ACCOUNT_BOT_COMMANDS_ASKED: &str = "account.bot_commands_asked";
 /// A poll command finished; `command` names it (`create`, `respond`,
 /// `end`), `ok` says whether the event was queued and `reason` why not.
@@ -543,7 +544,7 @@ pub const ACCOUNT_IDENTITY_NOTICE: &str = "account.identity_notice";
 pub const ACCOUNT_IDENTITY_SETTLED: &str = "account.identity_settled";
 /// Whether an identity changed could not be read; `what` names which
 /// reading failed: `member`, `identity`, `own` (the account's own, or whose
-/// verification is owed) or `list` (whom the SDK follows).
+/// verification is owed), `blocks` (whom the account blocks) or `list` (whom the SDK follows).
 pub const ACCOUNT_IDENTITY_UNREAD: &str = "account.identity_unread";
 /// The account's own identity was replaced by one this device does not
 /// trust (D872), or no longer is.
@@ -626,7 +627,10 @@ pub const ACCOUNT_OWN_PICTURE_FETCHED: &str = "account.own_picture_fetched";
 pub const ACCOUNT_OLDER_PICTURES_CHECKED: &str = "account.older_pictures_checked";
 /// The system reports no changes of the settings and keymap files (`of` is
 /// `settings`) or of the themes (`themes`), so they are read at the start
-/// alone; `some` says whether those of one folder are still watched.
+/// alone; `some` says whether those of one folder are still watched, and
+/// `why` why the first that is not is not: `file_not_found`,
+/// `permission_denied`, `too_many_watches`, `too_many_open`, `not_started`,
+/// `io`, `other`, or `nothing_to_watch` where no folder was named.
 pub const CONFIG_FILES_NOT_WATCHED: &str = "config.files_not_watched";
 /// The bundled typefaces could not be given to the text system, so the
 /// platform's own are drawn; `count` is how many font files there are.
@@ -854,6 +858,13 @@ pub const LINK_ARRIVED: &str = "links.arrived";
 /// The question about a link from outside is over: `outcome` is `opened` or
 /// `dismissed`.
 pub const LINK_ANSWERED: &str = "links.answered";
+/// Something outside kyubi's window, such as the menu of the taskbar's icon,
+/// asked for the list of profiles (D1340): `outcome` is `opens`, `stays`
+/// where the switcher was open, or `waits` for the passphrase.
+pub const PROFILES_WISHED: &str = "profiles.wished";
+/// The entry in the menu of the taskbar's icon could not be written (D1341):
+/// `os_error` is the system's error code, or 0. `kyubi` emits it.
+pub const TASKBAR_MENU_FAILED: &str = "taskbar.menu_failed";
 /// Whether the system's own `lock` and its `sleep` are reported, so that kyubi
 /// can lock too (D636). `kyubi` emits it.
 pub const SESSION_WATCH: &str = "session.watch";
@@ -1570,8 +1581,14 @@ pub const EVENTS: &[EventDecl] = &[
     },
     EventDecl {
         name: ACCOUNT_BOT_COMMANDS_ASKED,
-        level: "debug",
-        fields: &[("bots", "number"), ("ok", "boolean")],
+        level: "debug|warn",
+        fields: &[
+            ("bots", "number"),
+            ("ok", "boolean"),
+            ("why", "string"),
+            ("status", "number"),
+            ("code", "string"),
+        ],
     },
     EventDecl {
         name: ACCOUNT_POLL_SENT,
@@ -1729,7 +1746,7 @@ pub const EVENTS: &[EventDecl] = &[
     EventDecl {
         name: CONFIG_FILES_NOT_WATCHED,
         level: "warn",
-        fields: &[("of", "string"), ("some", "boolean")],
+        fields: &[("of", "string"), ("some", "boolean"), ("why", "string")],
     },
     EventDecl {
         name: UI_FONTS_NOT_LOADED,
@@ -2210,6 +2227,16 @@ pub const EVENTS: &[EventDecl] = &[
         name: LINK_ANSWERED,
         level: "info",
         fields: &[("outcome", "string")],
+    },
+    EventDecl {
+        name: PROFILES_WISHED,
+        level: "info",
+        fields: &[("outcome", "string")],
+    },
+    EventDecl {
+        name: TASKBAR_MENU_FAILED,
+        level: "warn",
+        fields: &[("os_error", "number")],
     },
     EventDecl {
         name: SESSION_WATCH,

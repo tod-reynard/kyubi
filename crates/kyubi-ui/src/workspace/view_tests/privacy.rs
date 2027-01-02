@@ -406,7 +406,7 @@ fn it_opens_as_the_preview(cx: &mut TestAppContext) {
 
 /// A check asks the selected account alone. What comes is listed, the
 /// address is hidden until the user shows it and again when the window
-/// loses the focus, and it is never in the snapshot.
+/// loses the focus or shows another profile, and it is never in the snapshot.
 #[gpui::test]
 fn a_check_asks_one_account_and_hides_its_address(cx: &mut TestAppContext) {
     let (workspace, logs, cx) = window(cx, links(2, false));
@@ -448,6 +448,12 @@ fn a_check_asks_one_account_and_hides_its_address(cx: &mut TestAppContext) {
     act(cx, ToggleAddresses);
     assert!(snap(&workspace, cx).shows_addresses);
     cx.deactivate_window();
+    cx.run_until_parked();
+    assert!(!snap(&workspace, cx).shows_addresses, "hidden again");
+    // And when another profile takes the window (B1710).
+    act(cx, ToggleAddresses);
+    workspace.update_in(cx, Workspace::step_back);
+    workspace.update_in(cx, Workspace::come_forward);
     cx.run_until_parked();
     assert!(!snap(&workspace, cx).shows_addresses, "hidden again");
 }
@@ -688,7 +694,7 @@ fn a_device_leads_to_its_account(cx: &mut TestAppContext) {
         seen: None,
         address: None,
         this: number == 1,
-        signed: None,
+        trust: None,
     });
     let list = DeviceList {
         devices: listed.to_vec(),
@@ -762,12 +768,13 @@ fn an_address_leads_to_the_connection(cx: &mut TestAppContext) {
 /// their own, and the editor opens at the setting.
 #[gpui::test]
 fn a_less_safe_setting_goes_back_to_its_default(cx: &mut TestAppContext) {
-    let config = Config::new(&[("default", r#"{ "privacy.typing.send": true }"#)]);
+    let config = Config::new(&[("default", r#"{ "privacy.activity.typing_notices": true }"#)]);
     let settings = config.load();
     cx.update(|cx| cx.set_global(SettingsGlobal(settings)));
     let (workspace, logs, cx) = window(cx, links(1, false));
     let acct = workspace.read_with(cx, |ws, _| ws.accounts[0].acct.to_string());
-    let sealed = r#"{ "rooms": { "!a:example.org": { "privacy.typing.send": true } } }"#;
+    let sealed =
+        r#"{ "rooms": { "!a:example.org": { "privacy.activity.typing_notices": true } } }"#;
     cx.update(|_, cx| {
         gpui::BorrowAppContext::update_global::<SettingsGlobal, _>(cx, |g, _| {
             let info = AccountInfo {
@@ -793,7 +800,7 @@ fn a_less_safe_setting_goes_back_to_its_default(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("r");
     cx.run_until_parked();
     let (key, rooms, done) = asked(&logs[0]).resets.pop().expect("asked");
-    assert_eq!(key, "privacy.typing.send");
+    assert_eq!(key, "privacy.activity.typing_notices");
     assert_eq!(rooms.len(), 1);
     assert!(rooms[0].id == "!a:example.org" && !rooms[0].space);
     done.send(1).expect("the window waits");
@@ -843,7 +850,7 @@ fn a_less_safe_setting_goes_back_to_its_default(cx: &mut TestAppContext) {
             );
             let editor = &ws.editors[&panel.raw()];
             assert_eq!(editor.tab, Tab::Account(0));
-            assert_eq!(editor.selected, Some("privacy.typing.send"));
+            assert_eq!(editor.selected, Some("privacy.activity.typing_notices"));
             assert_eq!(editor.search.read(cx).value(), "");
             let search = editor.search.clone();
             search.update(cx, |s, cx| s.set_value("no such setting", window, cx));
@@ -864,7 +871,7 @@ fn a_missing_passphrase_is_said_once(cx: &mut TestAppContext) {
         cx.set_global(SettingsGlobal(settings));
         cx.set_global(KeysGlobal {
             store: SecretStore::OsKeyring,
-            restart: Rc::new(|_| Ok(())),
+            restart: Rc::new(|_, _| Ok(())),
         });
     });
     let (workspace, _, cx) = window(cx, links(2, false));
@@ -885,7 +892,7 @@ fn a_missing_passphrase_is_said_once(cx: &mut TestAppContext) {
             PanelKind::Settings(SettingsOf::Window)
         );
         let editor = &ws.editors[&panel.raw()];
-        assert_eq!(editor.selected, Some("privacy.at_rest.key_storage"));
+        assert_eq!(editor.selected, Some("security.lock.key_storage"));
     });
 
     act(cx, OpenDashboard);
@@ -912,7 +919,7 @@ fn a_missing_passphrase_needs_no_account(cx: &mut TestAppContext) {
     cx.update(|cx| {
         cx.set_global(KeysGlobal {
             store: SecretStore::OsKeyring,
-            restart: Rc::new(|_| Ok(())),
+            restart: Rc::new(|_, _| Ok(())),
         });
     });
     let (workspace, _, cx) = window(cx, links(0, false));
@@ -940,7 +947,7 @@ fn a_passphrase_is_no_finding(cx: &mut TestAppContext) {
         cx.update(|_, cx| {
             cx.set_global(KeysGlobal {
                 store,
-                restart: Rc::new(|_| Ok(())),
+                restart: Rc::new(|_, _| Ok(())),
             });
         });
         workspace.update(cx, Workspace::privacy_changed);
@@ -1178,11 +1185,11 @@ fn a_home_network_is_a_finding(cx: &mut TestAppContext) {
     assert_eq!(network(&workspace, cx), word);
 }
 
-/// With `privacy.expect_vpn` a network that is no known VPN is the finding,
+/// With `network.connections.expect_vpn` a network that is no known VPN is the finding,
 /// but for an account over Tor.
 #[gpui::test]
 fn an_expected_vpn_is_missed(cx: &mut TestAppContext) {
-    let config = Config::new(&[("default", r#"{ "privacy.expect_vpn": true }"#)]);
+    let config = Config::new(&[("default", r#"{ "network.connections.expect_vpn": true }"#)]);
     let settings = config.load();
     cx.update(|cx| cx.set_global(SettingsGlobal(settings)));
     let (workspace, logs, cx) = window(cx, links(1, false));

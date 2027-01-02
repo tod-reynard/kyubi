@@ -68,8 +68,10 @@ use self::offers::{Note, Waits, Watch};
 pub(super) use self::own_joins::OwnJoins;
 use super::SendTo;
 use super::actor::{AccountEvent, Busy};
+use super::identities::Identities;
 use super::moderation;
 use super::own_users::EveryAccount;
+use super::person::beats;
 use super::read_only::{HeldBack, ReadOnly};
 use super::rows::{Keys, RoomKey, UserKey};
 use super::steer::Turns;
@@ -382,8 +384,11 @@ pub(super) struct Reader {
     pub(super) client: Client,
     pub(super) keys: Keys,
     pub(super) parts: HistoryParts,
-    /// The `encryption.send_to` the client was built with.
+    /// The `security.encryption.send_to` the client was built with.
     pub(super) send_to: SendTo,
+    /// What the account remembers of people's identities; none in a test that
+    /// is not about it.
+    pub(super) identities: Option<Identities>,
 }
 
 impl Reader {
@@ -420,7 +425,10 @@ impl Reader {
         party(own.as_bytes(), user.as_bytes(), list.as_deref()).kind()
     }
 
-    /// The person's identity as the store has it.
+    /// The person's identity as the store has it. One whose verification is
+    /// owed stands as before it was asked for (D873), which the SDK no
+    /// longer says: what is owed is written before the SDK forgets, so it is
+    /// read after.
     async fn identity(&self, user: &UserId) -> PersonIdentity {
         let Some(machine) = self.machine().await else {
             return PersonIdentity::Missing;
@@ -431,6 +439,10 @@ impl Reader {
                     PersonIdentity::Changed
                 } else if identity.is_verified() {
                     PersonIdentity::Verified
+                } else if let Some(known) = &self.identities
+                    && known.owes(user).await
+                {
+                    PersonIdentity::Changed
                 } else if identity.identity_needs_user_approval() {
                     PersonIdentity::Replaced
                 } else {
@@ -448,11 +460,15 @@ impl Reader {
     }
 
     /// Says when something may have changed about people: whom the account
-    /// ignores (`None`), or somebody's identity or devices.
+    /// ignores or has yet to verify again (`None`), or somebody's identity or
+    /// devices.
     async fn people_changes(&self) -> PeopleChanges {
         let encryption = self.client.encryption();
         let ignored = self.client.subscribe_to_ignore_user_list_changes();
         let mut changes: Vec<PeopleChanges> = vec![Box::pin(ignored.map(|_list| None))];
+        if let Some(known) = &self.identities {
+            changes.push(Box::pin(beats(known.owed_changes()).map(|()| None)));
+        }
         if let Ok(identities) = encryption.user_identities_stream().await {
             changes.push(Box::pin(identities.map(|update| {
                 let users = update.new.into_keys().chain(update.changed.into_keys());
@@ -1054,8 +1070,12 @@ impl History {
 
     /// A room's timeline opened.
     pub(super) fn opened(&self, room: RoomKey) {
-        self.ahead.tell(AheadNote::Opened(room));
         self.note(Note::Opened(room));
+    }
+
+    /// The homeserver may be asked about a room whose timeline is open.
+    pub(super) fn may_ask(&self, room: RoomKey) {
+        self.ahead.tell(AheadNote::Opened(room));
     }
 
     /// A room's timeline closed.

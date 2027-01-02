@@ -111,6 +111,11 @@ impl ButtonForm {
         self.pressed.row == pressed.row && self.pressed.button.is_still(&pressed.button)
     }
 
+    /// Its text fields, in the bot's order.
+    pub(super) fn inputs(&self) -> impl Iterator<Item = &Entity<InputState>> {
+        self.fields.iter().map(|field| &field.input)
+    }
+
     /// Has it follow its message's key, which `moved` changes.
     pub(super) fn carry(&mut self, moved: impl Fn(&mut RowKey)) {
         moved(&mut self.pressed.row);

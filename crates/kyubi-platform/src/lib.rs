@@ -343,21 +343,50 @@ pub fn high_contrast() -> Option<bool> {
     }
 }
 
-/// What the operating system says of a window's looks (D884, D1001).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// A colour of the operating system's own look, for one of its roles.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SystemColour {
+    /// What the system draws in it, as a theme file calls it (D1222), such as
+    /// `surface`.
+    pub role: &'static str,
+    /// In red, green and blue.
+    pub colour: [u8; 3],
+    /// How opaque it is, in percent. macOS draws text and lines in see-through
+    /// colours.
+    pub percent: u8,
+}
+
+/// What the operating system says of a window's looks (D884, D1001, D1220).
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct WindowLooks {
     /// Whether the user allows see-through windows, or `None` where the
     /// system has no such setting. Where it has one that cannot be read,
     /// `false`.
     pub transparency: Option<bool>,
-    /// Whether a window can show the colours of the wallpaper: Mica, from
-    /// Windows build 22621.
-    pub wallpaper: bool,
+    /// Whether a window can show the colours of the wallpaper: Mica and Mica
+    /// Alt, from Windows build 22621.
+    pub mica: bool,
     /// Whether a window can show what is behind it blurred: from Windows
     /// build 17763, and on macOS.
     pub blur: bool,
     /// The accent colour the user chose, in red, green and blue.
     pub accent: Option<[u8; 3]>,
+    /// The other colours of the system's own look, in its light form and in
+    /// its dark one, as far as it says.
+    pub colours: [Vec<SystemColour>; 2],
+    /// Whether those are of a contrast theme that the user chose. Both forms
+    /// are the same then.
+    pub contrast_theme: bool,
+    /// Whether the user wants nothing to move by itself, or `None` where the
+    /// system does not say.
+    pub less_motion: Option<bool>,
+    /// Whether the user wants nothing told by colour alone, or `None` where
+    /// the system has no such setting, as Windows has none.
+    pub without_colour: Option<bool>,
+    /// How large the user wants text, as a multiple of the usual size, where
+    /// the system has such a setting for every program: on Windows, from 1
+    /// to 2.25.
+    pub text_size: Option<f64>,
 }
 
 /// What Windows draws behind a window.
@@ -367,7 +396,10 @@ pub enum Backdrop {
     /// Nothing.
     Nothing,
     /// The colours of the wallpaper: Mica.
-    Wallpaper,
+    Mica,
+    /// The same with a stronger tint, which Windows has behind tabs: Mica
+    /// Alt.
+    MicaAlt,
     /// What is behind the window, blurred: Acrylic.
     Blur,
 }
@@ -403,9 +435,14 @@ pub fn window_looks() -> WindowLooks {
         let workspace = objc2_app_kit::NSWorkspace::sharedWorkspace();
         WindowLooks {
             transparency: Some(!workspace.accessibilityDisplayShouldReduceTransparency()),
-            wallpaper: false,
+            mica: false,
             blur: true,
-            accent: mac_accent(),
+            accent: mac_colour(&objc2_app_kit::NSColor::controlAccentColor()).map(|(c, _)| c),
+            colours: mac_colours(),
+            contrast_theme: false,
+            less_motion: Some(workspace.accessibilityDisplayShouldReduceMotion()),
+            without_colour: Some(workspace.accessibilityDisplayShouldDifferentiateWithoutColor()),
+            text_size: None,
         }
     }
     #[cfg(not(any(windows, target_os = "macos")))]
@@ -414,27 +451,80 @@ pub fn window_looks() -> WindowLooks {
     }
 }
 
-/// The accent colour of macOS, in sRGB.
+/// A colour of macOS in sRGB, and how opaque it is, in percent.
 #[cfg(target_os = "macos")]
-fn mac_accent() -> Option<[u8; 3]> {
-    use objc2_app_kit::{NSColor, NSColorSpace};
-
-    let colour =
-        NSColor::controlAccentColor().colorUsingColorSpace(&NSColorSpace::sRGBColorSpace())?;
-    let byte = |share: f64| {
+fn mac_colour(colour: &objc2_app_kit::NSColor) -> Option<([u8; 3], u8)> {
+    let colour = colour.colorUsingColorSpace(&objc2_app_kit::NSColorSpace::sRGBColorSpace())?;
+    let part = |share: f64, whole: f64| {
         #[expect(
             clippy::cast_possible_truncation,
             clippy::cast_sign_loss,
             reason = "clamped to 0..=255 first"
         )]
-        let byte = (share * 255.).round().clamp(0., 255.) as u8;
-        byte
+        let part = (share * whole).round().clamp(0., whole) as u8;
+        part
     };
-    Some([
-        byte(colour.redComponent()),
-        byte(colour.greenComponent()),
-        byte(colour.blueComponent()),
-    ])
+    let channels = [
+        colour.redComponent(),
+        colour.greenComponent(),
+        colour.blueComponent(),
+    ];
+    Some((
+        channels.map(|share| part(share, 255.)),
+        part(colour.alphaComponent(), 100.),
+    ))
+}
+
+/// The colours of macOS in its light and its dark appearance, whichever is in
+/// use: what it calls by a role has another value in each.
+#[cfg(target_os = "macos")]
+#[expect(unsafe_code, reason = "names of AppKit's appearances (D35, D1222)")]
+fn mac_colours() -> [Vec<SystemColour>; 2] {
+    use std::cell::RefCell;
+
+    use objc2_app_kit::{
+        NSAppearance, NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSColor as C,
+    };
+
+    // SAFETY: both are constants of AppKit, which this crate links and macOS
+    // has had since 10.14.
+    let names = unsafe { [NSAppearanceNameAqua, NSAppearanceNameDarkAqua] };
+    names.map(|name| {
+        let found = RefCell::new(Vec::new());
+        let Some(appearance) = NSAppearance::appearanceNamed(name) else {
+            return Vec::new();
+        };
+        let read = block2::StackBlock::new(|| {
+            let roles = [
+                ("highlight", C::selectedTextBackgroundColor()),
+                ("on-highlight", C::selectedTextColor()),
+                ("window", C::windowBackgroundColor()),
+                ("surface", C::textBackgroundColor()),
+                ("sidebar", C::underPageBackgroundColor()),
+                ("button", C::controlColor()),
+                ("on-button", C::controlTextColor()),
+                ("text", C::labelColor()),
+                ("text-muted", C::secondaryLabelColor()),
+                ("text-disabled", C::disabledControlTextColor()),
+                ("link", C::linkColor()),
+                ("divider", C::separatorColor()),
+                ("danger", C::systemRedColor()),
+                ("warning", C::systemOrangeColor()),
+                ("success", C::systemGreenColor()),
+            ];
+            let read = roles.iter().filter_map(|(role, colour)| {
+                let (colour, percent) = mac_colour(colour)?;
+                Some(SystemColour {
+                    role,
+                    colour,
+                    percent,
+                })
+            });
+            found.borrow_mut().extend(read);
+        });
+        appearance.performAsCurrentDrawingAppearance(&read);
+        found.into_inner()
+    })
 }
 
 /// Shows `text` in an error dialog titled `title` and returns when the

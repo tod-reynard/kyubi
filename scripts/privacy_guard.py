@@ -7,14 +7,20 @@
                                  pushes, in all worktrees of the clone
 
 Git's hooks call it as `pre-commit`, `commit-msg FILE` and `pre-push REMOTE
-URL`, `just land` as `landing COMMIT FILE...`, and check.yml as `commits`, for
-those that are not on master. `install` only has git ask. All refuse:
+URL`, `just land` as `landing COMMIT FILE...`, check.yml as `commits`, for
+those that are not on master, and `just gh` as `gh PROGRAM ARGUMENT...`, which
+runs it if it may. `install` only has git ask. All refuse:
 
 - the user name and the computer's name of the machine they run on, and every
   line of `.git/privacy/words`, a list that never leaves the machine, in any
   case and as UTF-8 or UTF-16, in files, their names, messages and branches;
 - a home folder of anybody but the made-up people of the tests;
-- links to an agent's session;
+- links to an agent's session, project or page, and the ids of those and of
+  the account;
+- branches that Claude Code named: a thread's of a project, and those that end
+  in a random code or a session's id;
+- a time zone other than UTC in a commit, which says where somebody lives
+  (`git config kyubi.anyTimeZone true` allows it);
 - what machines leave behind (compiled Python, databases, logs, dumps, keys),
   and any binary file of a kind the repository does not hold yet;
 - commits listed in `.git/old-commits`, which were taken out of the history.
@@ -42,7 +48,7 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 
 # A branch with an older copy does not put it in the place of a newer one.
-VERSION = 1
+VERSION = 2
 
 HOOKS = ("pre-commit", "commit-msg", "pre-push")
 # User and computer names that say nothing about anybody.
@@ -52,8 +58,26 @@ HOMES = NOBODY | {"kai", "tester", "someone", "example", "kyubi", "name", "you",
                   "default", "vscode", "linuxbrew", "username", "some"}
 HOME = re.compile(rb"(?:[A-Za-z]:|/[a-z]|/mnt/[a-z])(?:\\{1,4}|/)[Uu]sers(?:\\{1,4}|/)([\w.-]+)"
                   rb"|(?<![\w.:-])/(?:home|Users)/([\w.-]+)(?=[/\"'`\s])")
-SESSION = re.compile(rb"^Claude-Session:|claude\.ai/(?:code|chat|share)/(?:session_)?[\w-]{16,}|\bsession_[0-9A-Za-z]{20,}",
-                     re.MULTILINE)
+# An id of Claude's is a word for its kind, "_01" and some twenty letters.
+SESSION = re.compile(rb"^Claude-Session:"
+                     rb"|claude\.ai/[^\s\"'<>()\[\]]*?(?<![\w-])(?=[\w-]*[0-9A-Z])[\w-]{16,}"
+                     rb"|\bsession_[0-9A-Za-z]{20,}|(?<![0-9A-Za-z])[a-z]{2,12}_01[0-9A-Za-z]{18,}", re.MULTILINE)
+# The branch that a thread of a Claude project starts on: whoever can see the
+# project can tell from it whose repository this is. A branch is refused for
+# the word alone, and a text for a whole name, so that rules can be written.
+THREAD = "project-thread"
+THREAD_NAME = re.compile(rb"project-thread-\w{4,}", re.IGNORECASE)
+# Other sessions start on claude/<words>-<code>. The code was the session's own
+# id once, and is five letters and digits or six since; a prefix other than
+# claude/ can be set. What looks like a code is none if the documents use it.
+CODE = re.compile(r"[0-9A-Za-z]{5,6}")
+LONG_CODE = re.compile(r"(?=.*[0-9])(?=.*[a-z])[0-9A-Za-z]{16,}|.*[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+# `claude/x`, `origin/claude/x`, and whatever git calls a branch in a merge.
+BRANCH_IN_TEXT = re.compile(r"(?<![\w.-])(?:[\w.-]+/)*claude/[\w./-]*\w|(?<=branch ')[^'\s]+(?=')")
+# What Claude Code tells its commands of the account and the session.
+AGENT_IDS = ("CLAUDE_CODE_ACCOUNT_UUID", "CLAUDE_CODE_ORGANIZATION_UUID", "CLAUDE_CODE_REMOTE_SESSION_ID",
+             "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_CONTAINER_ID")
+ZONE = re.compile(rb"^(?:author|committer|tagger) .* ([+-]\d{4})$", re.MULTILINE)
 LEFT_BEHIND = re.compile(
     r"(?:^|/)(?:__pycache__|\.venv|node_modules|\.DS_Store|Thumbs\.db|desktop\.ini|\.env(?:\.[^/]*)?|\.netrc|id_(?:rsa|ed25519)[^/]*)(?:/|$)"
     r"|\.(?:pyc|pyo|pyd|pdb|dll|exe|so|dylib|obj|o|rlib|rmeta|log|dmp|mdmp|core|sqlite3?(?:-\w+)?|db|bundle|lnk|pem|key|p12|pfx|swp|orig|rej|etl)$",
@@ -98,6 +122,8 @@ class Private:
         names = {
             "this machine's user name": {env("USERNAME"), env("USER"), env("LOGNAME"), Path.home().name},
             "this machine's name": {env("COMPUTERNAME"), env("HOSTNAME"), socket.gethostname().split(".")[0]},
+            # The same id goes by several words, such as session_ and cse_.
+            "an id of the agent's account or session": {(env(key) or "").rsplit("_", 1)[-1] for key in AGENT_IDS},
         }
         words = home_of_git() / "privacy" / "words"
         if words.is_file():
@@ -125,8 +151,10 @@ class Private:
             if len(name) > 1 and name not in HOMES:
                 yield "a home folder that is no made-up person's"
                 break
-        if (b"claude" in low or b"session_" in low) and SESSION.search(data):
-            yield "a link to an agent's session"
+        if (b"claude" in low or b"session_" in low or b"_01" in low) and SESSION.search(data):
+            yield "a link to an agent's session, or an id of Claude's"
+        if THREAD.encode() in low and THREAD_NAME.search(data):
+            yield "the name of a Claude project's thread"
 
 
 def unpacked(path: str, data: bytes) -> Iterator[bytes]:
@@ -232,10 +260,58 @@ def check_files(private: Private, files: Iterable[tuple[str, str]]) -> list[str]
     return wrong
 
 
+def coded(branch: str) -> bool:
+    """Whether a branch's name ends in a code that says nothing of its task."""
+    if branch.startswith("refs/tags/"):  # Claude Code makes none.
+        return False
+    branch = re.sub(r"^(?:refs/heads/)?(?:land/)?", "", branch)
+    last = re.split(r"[-_/]", branch)[-1]
+    if LONG_CODE.fullmatch(last) or LONG_CODE.fullmatch(branch):
+        return True
+    if branch == last or not CODE.fullmatch(last) or last.isdigit():
+        return False
+
+    def documents_hold(*pattern: str) -> bool:
+        return subprocess.run(["git", "grep", "-q", *pattern, "HEAD", "--", "*.md"], capture_output=True).returncode == 0
+
+    # Small letters alone are a word where no document can say otherwise.
+    return not documents_hold("-wiF", "-e", last) and (not re.fullmatch("[a-z]+", last) or documents_hold("-e", "."))
+
+
+def check_branch(private: Private, *names: str) -> list[str]:
+    """What is wrong with the names of a branch."""
+    wrong = [f"a branch's name: {what}" for name in names for what in private.in_bytes(name.encode())]
+    if any(THREAD in name.lower() for name in names) or any(map(coded, names)):
+        wrong.append("a branch's name: Claude Code made it up (a thread's name, or a random code at the end), and it can "
+                     "be traced to an account. Name the branch after its task, in words: git branch -m <task>. An "
+                     "ordinary last word of five or six letters that no document uses looks the same: take another")
+    return wrong
+
+
+def check_message(private: Private, data: bytes) -> list[str]:
+    """What is wrong with a message, such as git's own for a merge."""
+    wrong = list(private.in_bytes(data))
+    if any(map(coded, set(BRANCH_IN_TEXT.findall(data.decode("utf-8", "replace"))))):
+        wrong.append("the name of a branch that Claude Code made up")
+    return wrong
+
+
+def zones(data: bytes) -> list[str]:
+    """Whether a commit or a tag says in which time zone it was made. CI has
+    nobody to tell, and a fork's commits are its own matter."""
+    if os.environ.get("CI") or not set(ZONE.findall(data.split(b"\n\n", 1)[0])) - {b"+0000", b"-0000"}:
+        return []
+    allowed = subprocess.run(["git", "config", "--type=bool", "--get", "kyubi.anyTimeZone"], capture_output=True)
+    return [] if allowed.stdout.strip() == b"true" else [
+        "a time zone that is not UTC, which says where somebody lives. Set TZ=UTC; for a commit that is made: "
+        "TZ=UTC git commit --amend --no-edit --reset-author. Or allow it: git config kyubi.anyTimeZone true"]
+
+
 def check_commits(private: Private, new: list[str]) -> list[str]:
     """What is wrong with commits: their files, names and messages."""
     wrong = [f"commit {commit[:9]}: {what}, in its message or its author"
-             for commit, data in blobs((commit, commit) for commit in new) for what in private.in_bytes(data)]
+             for commit, data in blobs((commit, commit) for commit in new)
+             for what in (*check_message(private, data), *zones(data))]
     return wrong + (check_files(private, of_commits(new)) if new else [])
 
 
@@ -260,25 +336,27 @@ def pre_commit() -> list[str]:
     against = "HEAD"
     if subprocess.run(["git", "rev-parse", "--verify", "--quiet", "HEAD"], capture_output=True).returncode != 0:
         against = git("hash-object", "-t", "tree", "--stdin", data=b"").decode().strip()
-    return check_files(Private(), raw("diff-index", "--cached", "--no-renames", "--diff-filter=ACMRT", "--raw", "-z",
-                                      "--no-abbrev", against))
+    by = b"author " + git("var", "GIT_AUTHOR_IDENT").strip()
+    return zones(by) + check_files(Private(), raw("diff-index", "--cached", "--no-renames", "--diff-filter=ACMRT",
+                                                  "--raw", "-z", "--no-abbrev", against))
 
 
 def commit_msg(file: str) -> list[str]:
     said = b"\n".join(line for line in Path(file).read_bytes().splitlines() if not line.startswith(b"#"))
-    return [f"the message: {what}" for what in Private().in_bytes(said)]
+    return [f"the message: {what}" for what in check_message(Private(), said)]
 
 
 def pre_push(lines: Iterable[str]) -> list[str]:
     private, wrong = Private(), []
     for line in lines:
         local_ref, sha, remote_ref, _ = line.split()
-        wrong += [f"a branch's name: {what}" for what in private.in_bytes(f"{local_ref} {remote_ref}".encode())]
-        if set(sha) == {"0"}:
+        if set(sha) == {"0"}:  # It goes, and a name that got out has to.
             continue
+        wrong += check_branch(private, *(ref for ref in (local_ref, remote_ref) if ref.startswith("refs/")))
         kind = git("cat-file", "-t", sha).decode().strip()
         if kind == "tag":
-            wrong += [f"tag {sha[:9]}: {what}" for what in private.in_bytes(git("cat-file", "tag", sha))]
+            data = git("cat-file", "tag", sha)
+            wrong += [f"tag {sha[:9]}: {what}" for what in (*check_message(private, data), *zones(data))]
         elif kind != "commit":
             wrong.append(f"{sha[:9]} is a {kind}, not a commit")
             continue
@@ -290,10 +368,63 @@ def landing(tip: str, *messages: str) -> list[str]:
     """What `just land` asks before anything leaves: the same as a push, with
     the files of the messages. The hooks have to be there."""
     install()
-    wrong = gone(tip) + check_commits(Private(), new_commits(tip))
+    private = Private()
+    branch = subprocess.run(["git", "symbolic-ref", "--quiet", "--short", "HEAD"], capture_output=True, text=True)
+    wrong = check_branch(private, branch.stdout.strip()) + gone(tip) + check_commits(private, new_commits(tip))
     for file in messages:
         wrong += commit_msg(file)
     return wrong
+
+
+# What of gh publishes nothing, by its second word; questions have to pass,
+# since a name that got out has to be found.
+ASKS = {"view", "list", "status", "watch", "download", "checks", "diff", "delete", "cancel", "rerun"}
+# Arguments of gh that name a branch: `--head x`, `--head=x`, `-f ref=x`.
+REF_FLAGS = ("--head", "--ref", "--base", "--branch", "-H", "-B", "-r")
+REF_ARGUMENT = re.compile(r"(?:--(?:head|ref|base|branch)=|-[HBr]|(?:-[a-zA-Z]*[fF]|--(?:raw-)?field=)?(?:head|ref|base|branch)=)(.+)")
+
+
+def publishes(args: tuple[str, ...]) -> bool:
+    """Whether a call of gh may put something on GitHub."""
+    if args[:1] != ("api",):
+        return not (args[:1] == ("search",) or args[1:2] and args[1] in ASKS)
+    method, sends = "", False
+    for flag, arg in zip(("", *args), args, strict=False):
+        said = re.fullmatch(r"(?:-X|--method)=?(\w+)", arg)
+        method = said[1] if said else arg if flag in ("-X", "--method") else method
+        sends |= bool(re.match(r"-[a-zA-Z]*[fF]|--(?:raw-)?field|--input", arg))
+    return method.upper() not in ("GET", "HEAD") and (sends or method.upper() not in ("", "DELETE"))
+
+
+def github(program: str, *args: str) -> int:
+    """Runs gh, unless what it would publish may not get out: the title of a
+    run, a comment, a pull request, and the files and the pipe it reads."""
+    if not publishes(args):
+        return subprocess.run([program, *args]).returncode
+    piped = None
+    if (any(re.fullmatch(r"-|-[a-zA-Z]*F-|--[\w-]+=-|(?:.*=)?@-", arg) for arg in args) or args[:2] == ("gist", "create")
+            or args[:2] == ("workflow", "run") and "--json" in args):
+        piped = sys.stdin.buffer.read()
+    # A cloud machine's gh (scripts/cloud.sh) is called anywhere, and asks the
+    # guard of one clone. gh itself is to see its surroundings as they are.
+    env, clone = dict(os.environ), os.environ.pop("KYUBI_GUARD_REPO", None)
+    env.pop("KYUBI_GUARD_REPO", None)
+    if clone:
+        os.environ["GIT_DIR"] = clone
+    private, said, refs = Private(), ["\n".join(args).encode(), piped or b""], []
+    for flag, arg in zip(("", *args), args, strict=False):
+        # `file`, `--body-file=file`, `-Ffile`, `-F body=@file`.
+        for name in {arg, arg.partition("=")[2], arg.rpartition("@")[2], arg[2:]}:
+            try:
+                if name and len(name) < 1000 and Path(name).is_file():
+                    said.append(Path(name).read_bytes())
+            except (OSError, ValueError):
+                continue
+        named = REF_ARGUMENT.fullmatch(arg)
+        refs += [named[1]] if named else [arg] if flag in REF_FLAGS else []
+    wrong = [f"what gh would send: {what}" for data in said for what in check_message(private, data)]
+    wrong += check_branch(private, *(ref.rpartition(":")[2] for ref in refs))
+    return report(wrong) or subprocess.run([program, *args], input=piped, env=env).returncode
 
 
 def tree() -> list[str]:
@@ -330,6 +461,9 @@ def install() -> None:
                 shutil.move(file, file.with_suffix(".before-privacy-guard"))
             file.write_text(text, encoding="utf-8", newline="\n")
             file.chmod(0o755)
+    # "Merge branch 'x' into y" would tell y, a name that need not get out.
+    if subprocess.run(["git", "config", "--get", "merge.suppressDest"], capture_output=True).stdout.strip() != b"**":
+        git("config", "merge.suppressDest", "**")
     words = copy.parent / "words"
     if not words.is_file():
         words.write_text("# One word or phrase a line that no commit may hold. This file stays on this machine.\n",
@@ -360,9 +494,17 @@ def main(args: list[str]) -> int:
             install()
             wrong = []
         case ["commits"]:
-            wrong = check_commits(Private(), new_commits("HEAD"))
+            wrong = check_branch(Private(), os.environ.get("GITHUB_REF_NAME", ""))
+            wrong += check_commits(Private(), new_commits("HEAD"))
         case ["landing", tip, *messages]:
             wrong = landing(tip, *messages)
+        case ["branch"]:
+            on = subprocess.run(["git", "symbolic-ref", "--quiet", "--short", "HEAD"], capture_output=True, text=True)
+            wrong = check_branch(Private(), on.stdout.strip())
+        case ["commits", tip, base]:
+            wrong = check_commits(Private(), git("rev-list", tip, f"^{base}").decode().split())
+        case ["gh", program, *rest]:
+            return github(program, *rest)
         case ["pre-commit", *_]:
             wrong = pre_commit()
         case ["commit-msg", file, *_]:
@@ -388,4 +530,7 @@ if __name__ == "__main__":
         sys.exit(main(sys.argv[1:]))
     except Refused as why:
         print(f"privacy: {why}; nothing is let through", file=sys.stderr)
+        sys.exit(1)
+    except Exception as why:  # noqa: BLE001  (its text may hold what it read)
+        print(f"privacy: the guard broke ({type(why).__name__}); nothing is let through", file=sys.stderr)
         sys.exit(1)

@@ -543,7 +543,7 @@ impl Workspace {
             .px(scaled(11.))
             .py(scaled(8.))
             .rounded(RADIUS_CONTROL)
-            .border_1()
+            .border(OUTLINE)
             .border_color(t.danger)
             .bg(t.overlay)
             .flex()
@@ -787,7 +787,7 @@ mod tests {
         cx.dispatch_action(DiscardUnreadRoomSettings);
         assert!(said(&ws, cx).1.starts_with("Refused"));
 
-        let part = r#"{ "rooms": { "!r:example.org": { "privacy.typing.send": 3 } } }"#;
+        let part = r#"{ "rooms": { "!r:example.org": { "privacy.activity.typing_notices": 3 } } }"#;
         give(cx, &acct, RoomsText::Text(part.to_owned()));
         let once = said(&ws, cx).0;
         assert!(once.starts_with(LOST));

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Test of `kyubi_core::appearance::use_high_contrast`: whether kyubi uses
-//! its high-contrast themes, given the setting `appearance.contrast` and
+//! its high-contrast themes, given the setting `appearance.colours.contrast` and
 //! what the operating system reports. It is kept in the shell because the
 //! verified core holds no tests. Its author read decision record D401 in
 //! architecture.md and not the specification functions, so that it checks

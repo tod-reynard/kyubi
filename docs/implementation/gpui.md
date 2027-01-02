@@ -296,8 +296,9 @@ the tree's integer geometry. It never hit-tests pixels. Zed's
 `PaneGroup::find_pane_in_direction` hit-tests pixels, so it is no model,
 even though D21 would allow adapting it. A move across the centre never
 stops in a dock. At the centre's edge it may step into the dock on that
-side (the core's `edge_step`, off when `keyboard.focus_enters_docks` is
-false). The handler adds no fallback when the core finds no target
+side (the core's `edge_step`, off when
+`controls.keyboard.focus_enters_docks` is false). The handler adds no
+fallback when the core finds no target
 ([Directional focus](../ui-and-keyboard.md#directional-focus)).
 
 **"Dock" means two things.** In gpui-base, a dock is its `PaneTree` and
@@ -407,7 +408,8 @@ keymap is built for the system `cx.platform_info().os` names
 
 The overlay design is in
 [Which-key overlay](../ui-and-keyboard.md#which-key-overlay). The show
-delay is the setting `keyboard.which_key_delay`, proposed default 300 ms
+delay is the setting `controls.keyboard.which_key_delay`, proposed
+default 300 ms
 ([configuration.md](../configuration.md#initial-registry-outline)). It
 is unrelated to GPUI's fixed timeout. The grouping is adapted from Zed's
 `which_key` under [D24](../architecture.md#decision-records) (accepted),
@@ -615,11 +617,24 @@ Do not use gpui-component's `MessageScroller` for the timeline: it fixes
 **A scroll glides without the element knowing** (`gpui` 0.3.0, D1041).
 `workspace/wheel.rs` keeps back a wheel's event (`ScrollDelta::Lines`)
 and sends it again in parts from `Window::on_next_frame`, so a new
-scroller needs nothing. A new place that jumps to a row of a `ListState`
-puts `jump_begins` and `jump_ends` (`workspace/slide.rs`) around the
-calls that jump, and one that moves a selection by key calls `end_slide`
+scroller needs nothing. The parts are `ScrollDelta::Pixels`, and so is a
+turn that does not glide (D1310): `gpui::list` takes a line for 20
+pixels whatever the zoom, and a `div` for the height of its text, so no
+element is given lines. What counts notches, as a zoom does, would take
+each part for one: name it in `counts_notches` there, and it gets the
+event as it came. A new place that jumps to a row of a `ListState` puts
+`jump_begins` and `jump_ends` (`workspace/slide.rs`) around the calls
+that jump, and one that moves a selection by key calls `end_slide`
 first. View tests ask for less motion; one that turns it off makes its
 own frames (`view_tests/smooth.rs`), since a test window has none.
+
+**What lies over a list lets the wheel through** (`gpui` 0.3.0, B1672).
+`.occlude()` keeps the wheel from everything behind an element, also
+from the list it is a child of. Something small drawn over what scrolls,
+such as a message's buttons, takes `.block_mouse_except_scroll()`:
+clicks and hover stop there, the wheel does not. `.occlude()` is for
+what scrolls itself and for what covers the view, such as a menu or a
+dialog.
 
 **A list's scroll bar needs a height for every row** (`gpui` 0.3.0,
 `list.rs`, read 2026-12-22). A `ListState` counts a row it has not drawn
@@ -741,7 +756,7 @@ its bindings in the
 
 ## Emoji faces
 
-Emoji are drawn in the face `appearance.emoji` names
+Emoji are drawn in the face `appearance.icons.emoji` names
 ([D133, D640, D641](../architecture.md#decision-records)), in two ways:
 
 - **Text of kyubi's own elements** goes through `crate::emoji::text` or
@@ -770,7 +785,7 @@ what the platform was asked for needs a text that no other field shows.
 ## Appearance and themes
 
 The mode is decided by `kyubi-core::appearance` over two enums: the
-setting `appearance.mode` (`system`, `light`, `dark`) and the OS
+setting `appearance.colours.mode` (`system`, `light`, `dark`) and the OS
 appearance ([Following the OS](../ui-and-keyboard.md#following-the-os);
 [verification.md](../verification.md#12-appearance-resolution), AP-1).
 The `Workspace` entity of every window subscribes with
@@ -778,7 +793,7 @@ The `Workspace` entity of every window subscribes with
 `on_os_appearance(os, window, cx)` with `window.appearance()`, which
 converts to the core's enum, asks the core and applies the answer with
 `Theme::change`. Never call `Theme::sync_system_appearance`: it chooses
-the mode without `appearance.mode`.
+the mode without `appearance.colours.mode`.
 
 Sizes go through `crate::theme::scaled(px)`, which gives them in text
 units, so they follow the interface zoom
@@ -1035,6 +1050,15 @@ fn ctrl_w_v_splits_and_moves_focus(cx: &mut TestAppContext) {
 }
 ```
 
+A test presses a chord as its binding is written. Where the row says
+`secondary-`, so does the test: `simulate_keystrokes("secondary-enter")`
+is Command on macOS, and `ctrl-enter` there reaches nothing. Only a row
+that says `ctrl-` itself, as the answers to questions do, is pressed
+with `ctrl-`. Where macOS has another chord or another layout (rooms by
+number, the bell, the corner of the system's buttons), the test asks
+`cfg!(target_os = "macos")`. Nothing but the nightly run tells when this
+goes wrong: 90 tests and more had by 2027-01-01.
+
 ## Bumping GPUI
 
 Follow the skill's
@@ -1081,6 +1105,8 @@ until:
   ([D200](../architecture.md#decision-records));
 - any account-side effect (send, receipt, typing) goes through a core
   permit and the panel's `AccountHandle`;
+- no border has a thickness of its own: `OUTLINE`, `FOCUS` or `MARK`,
+  which clippy asks for in place of `border_1` and its sides (D1133);
 - code under a D15 exception names its class by ID in a comment, and
   adapted Zed, gpui-kit or Huddle code keeps its notices and names its
   origin.

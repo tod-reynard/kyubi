@@ -188,12 +188,12 @@ fn formatted(key: u64, html: &str, replaces: Replaces) -> TimelineRow {
     row
 }
 
-/// Says whether `composer.markdown` is on for room 1 and its threads.
+/// Says whether `writing.composer.markdown` is on for room 1 and its threads.
 fn markdown(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, on: bool) {
     markdown_of(workspace, cx, on, on);
 }
 
-/// Says whether `composer.markdown` is on for room 1 and, apart from it, for
+/// Says whether `writing.composer.markdown` is on for room 1 and, apart from it, for
 /// its threads.
 fn markdown_of(
     workspace: &Entity<Workspace>,
@@ -201,7 +201,7 @@ fn markdown_of(
     room: bool,
     thread: bool,
 ) {
-    setting_of(workspace, cx, "composer.markdown", [room, thread]);
+    setting_of(workspace, cx, "writing.composer.markdown", [room, thread]);
 }
 
 /// Says whether the setting `key` is on for room 1 and for its threads.
@@ -533,7 +533,7 @@ fn a_read_only_room_changes_nothing_others_see(cx: &mut TestAppContext) {
     let mut failed = own(2);
     failed.send_state = SendState::Failed(SendFailure::Other);
     let panel = open(&workspace, cx, vec![own(1), failed], true);
-    setting_of(&workspace, cx, "composer.read_only", [true, false]);
+    setting_of(&workspace, cx, "writing.composer.read_only", [true, false]);
     hold(&workspace, cx, Some((5, What::Message)));
     select(&workspace, cx, 1);
     for keys in ["e", "shift-d", "g a"] {
@@ -569,7 +569,7 @@ fn a_read_only_room_changes_nothing_others_see(cx: &mut TestAppContext) {
 
 /// `shift-d` and `delete` ask first, naming the account; `escape` keeps the
 /// message and `enter` deletes it, confirmed for that account. The question
-/// is not asked twice where `composer.confirm_send` asks (SA-15).
+/// is not asked twice where `writing.composer.confirm_send` asks (SA-15).
 #[gpui::test]
 fn a_deletion_asks_first(cx: &mut TestAppContext) {
     let (handle, changes) = Changing::start(true, false);
@@ -720,7 +720,7 @@ fn an_emptied_edit_asks_to_delete(cx: &mut TestAppContext) {
     assert_eq!(draft(&workspace, cx, panel, false), "later");
 }
 
-/// Where `composer.confirm_send` asks, an edit waits behind its question
+/// Where `writing.composer.confirm_send` asks, an edit waits behind its question
 /// with its text still in the composer, and goes out confirmed.
 #[gpui::test]
 fn an_edit_waits_for_the_send_confirmation(cx: &mut TestAppContext) {
@@ -972,7 +972,7 @@ fn edited_preview(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) {
     cx.simulate_input("half a thought");
     cx.simulate_keystrokes("escape");
     select(workspace, cx, 1);
-    cx.simulate_keystrokes("e ctrl-a");
+    cx.simulate_keystrokes("e secondary-a");
     cx.simulate_input("better");
     cx.run_until_parked();
 }
@@ -1493,7 +1493,7 @@ fn a_thread_panel_says_what_holds_its_room_back(cx: &mut TestAppContext) {
     }
 }
 
-/// Sending again is a send, so it asks where `composer.confirm_send` does;
+/// Sending again is a send, so it asks where `writing.composer.confirm_send` does;
 /// and with nothing that failed there is no bar and nothing to do.
 #[gpui::test]
 fn sending_again_asks_as_a_send_does(cx: &mut TestAppContext) {
@@ -1620,7 +1620,7 @@ fn an_edit_waits_in_its_thread(cx: &mut TestAppContext) {
     let at = drawn(cx, "kyubi.panel.thread.", ".row.2");
     right_click(cx, at);
     pick(cx, "edit");
-    cx.simulate_keystrokes("ctrl-a");
+    cx.simulate_keystrokes("secondary-a");
     cx.simulate_input("better");
     cx.run_until_parked();
     assert_eq!(state(&workspace, cx, thread).0, Some(2));

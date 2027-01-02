@@ -680,7 +680,7 @@ fn owns() -> impl Iterator<Item = Own> {
     successors(Some(Own::Missing), |own| next_own(*own))
 }
 
-/// Every value of `encryption.send_to`.
+/// Every value of `security.encryption.send_to`.
 fn send_tos() -> impl Iterator<Item = SendTo> {
     successors(Some(SendTo::VerifiedDevices), |to| next_send_to(*to))
 }

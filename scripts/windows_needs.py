@@ -5,9 +5,9 @@
     windows_needs.py [PROGRAM...]
 
 A new call into Windows can bring a new DLL. ci-windows.yml runs this
-without a name, on the debug builds of all programs, after each landing, so
-that a change that brings a DLL is found at once and lists it here; package.py runs it on the release
-builds it packs. A debug build may ask for the C runtime, which a release
+without a name, on the debug builds of all programs, every few hours, so that
+a change that brings a DLL is found the same day and lists it here; package.py
+runs it on the release builds it packs. A debug build may ask for the C runtime, which a release
 build holds in itself. Needs objdump.
 """
 

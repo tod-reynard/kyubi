@@ -658,7 +658,7 @@ impl Temp {
         let config = self.0.join("config");
         let profile = config.join("profiles").join(DEFAULT_PROFILE);
         std::fs::create_dir_all(&profile).expect("the profile's directory");
-        let text = json!({ "profile.label": PROFILE, "privacy.device_name": SETTING });
+        let text = json!({ "general.profile.label": PROFILE, "accounts.names.device": SETTING });
         std::fs::write(profile.join("settings.jsonc"), text.to_string()).expect("the settings");
         Settings::load(Options {
             machine_policy: Some(config.join("machine")),
@@ -722,7 +722,7 @@ impl Temp {
                 };
                 let value = |key: &String| match key.as_str() {
                     "labs.planted_tests" => Some(json!(true)),
-                    "composer.read_only" => Some(json!(false)),
+                    "writing.composer.read_only" => Some(json!(false)),
                     _ => None,
                 };
                 let answer = lookup.keys.iter().map(value).collect();
@@ -1138,7 +1138,11 @@ impl World {
             cx.set_global(ClipboardGlobal(Rc::new(Taking)));
             cx.set_global(SecretClipboardGlobal(Rc::new(Taking)));
             cx.set_global(LogRingGlobal(log()));
-            cx.set_reduce_motion(true);
+            let still = kyubi_ui::os_window::SystemWindow {
+                less_motion: kyubi_core::system_looks::Says::Yes,
+                ..Default::default()
+            };
+            kyubi_ui::os_window::report(still, cx);
             let withheld = kyubi_ui::notify::Delivery::Withheld;
             kyubi_ui::init(cx, withheld, Keymap::default());
             let modules = Modules::freeze([&Telling as &'static dyn FeatureModule]);

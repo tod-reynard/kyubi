@@ -7,6 +7,11 @@ level has a number everywhere and is in the inbox; anything else unread
 has a dot and is not. This plan is what is left. Each step lands by
 itself, in this order.
 
+*Taken up on 2027-01-01.* Step 1 is built
+([D1240 to D1243](../architecture.md#decision-records)); what each
+section below says of the code is as it was before. The questions at the
+end have their answers.
+
 Facts about the code were read in the sources that day. Nothing here was
 tried in the running app.
 
@@ -145,7 +150,7 @@ is what D11 and D134 guard against. So the default is local alone.
 | `private` | also a private receipt, after a random delay from the core's schedule (D11) |
 
 - `private` says in its description what it gives away. An account whose
-  `privacy.receipts.send` sends none sends none here either.
+  `privacy.activity.read_receipts` sends none sends none here either.
 - With `local`, other clients of B still show the message as unread. A
   receipt that B sends later, when the user does open the room in it,
   covers it as usual.
@@ -174,7 +179,8 @@ is what D11 and D134 guard against. So the default is local alone.
 
 ## Questions for the owner
 
-They get Q-numbers when the plan is taken up.
+They became [Q1431 to Q1435](../open-questions.md#for-the-user) on
+2027-01-01, in this order, with their answers there.
 
 1. Should the taskbar show anything for unread messages that do not
    notify? *Recommended:* no; its number alone, or it is never quiet.

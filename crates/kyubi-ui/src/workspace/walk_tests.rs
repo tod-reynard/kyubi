@@ -590,7 +590,7 @@ impl Running {
             // Animations run on the wall clock and on animation frames, which
             // the test platform does not tick: a scrollbar fading in would
             // differ between two frames. Reduced motion settles them at once.
-            cx.set_reduce_motion(true);
+            crate::os_window::pretend_less_motion(true, cx);
             // A bar hides a while after the last scroll: how long ago that was
             // it reads from the wall clock, and the timer that draws it hidden
             // goes by the walk's clock. So they stay.
@@ -1156,6 +1156,10 @@ impl Running {
             let name: &'static str = Box::leak(selector.into_boxed_str());
             cx.debug_bounds(name)
         };
+        // A theme can have a gap around every group, also at the edges.
+        let gap = crate::theme::shape::gap().map_or(0., |gap| {
+            f32::from(crate::theme::scaled(gap).to_pixels(px(rem)))
+        });
         let (mut from, mut to) = (0., window);
         for (region, size, overlay) in docks {
             let now = place(format!("region-{}", region_name(region)));
@@ -1191,6 +1195,7 @@ impl Running {
                 ends = Some((a.min(left), b.max(right)));
             }
         }
+        let (from, to) = (from + gap, to - gap);
         match ends {
             Some((a, b)) if (a - from).abs() <= NEAR && (b - to).abs() <= NEAR => Ok(()),
             _ => Err(format!(
@@ -1971,4 +1976,41 @@ fn a_search_closes_the_list_it_was_opened_over() {
         running.has_a_way_out();
         end(running);
     }
+}
+
+/// As the walk found it: the theme was chosen whose panels lie apart, and the walk took the gap around the groups for a hole
+/// beside the centre.
+#[test]
+fn a_theme_with_gaps_is_arranged_too() {
+    let mut running = Running::start(KeymapPreset::Vim, 0);
+    act(
+        &mut running,
+        Box::new(crate::workspace::theme_editor::actions::Open),
+    );
+    act(
+        &mut running,
+        Box::new(crate::actions::appearance::SelectTheme {
+            theme: "floating-cards".to_owned(),
+        }),
+    );
+    assert_eq!(crate::theme::shape::gap(), Some(8.), "the theme has gaps");
+    end(running);
+}
+
+/// The controls of the network map, as the walk found them: GPUI draws the
+/// rounded track of a choice in strips, and the paint-order check took the
+/// outline of the chosen one, which lies inside the track, for one that
+/// crosses the strip in the middle.
+#[test]
+fn the_controls_of_the_network_map_are_painted_in_order() {
+    let mut running = Running::start(KeymapPreset::Vim, 0);
+    act(
+        &mut running,
+        Box::new(crate::workspace::network_map::actions::Open),
+    );
+    act(
+        &mut running,
+        Box::new(crate::workspace::network_map::actions::PrevNumber),
+    );
+    end(running);
 }

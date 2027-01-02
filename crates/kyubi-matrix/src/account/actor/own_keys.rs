@@ -30,17 +30,16 @@ use std::time::Duration;
 
 use futures_util::StreamExt as _;
 use kyubi_core::identity_reset::{
-    OwnDevice, OwnKeys, OwnKeysAction, OwnKeysFacts, OwnKeysInput, own_keys_step,
+    OwnKeys, OwnKeysAction, OwnKeysFacts, OwnKeysInput, own_keys_step,
 };
 use matrix_sdk::Client;
-use matrix_sdk::encryption::VerificationState;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use tokio::time::Sleep;
 use tracing::Instrument as _;
 
 use super::restart::SyncSignal;
-use crate::account::crypto::Incoming;
+use crate::account::crypto::{Incoming, signed_state};
 use crate::account::identity_reset;
 use crate::fault;
 use crate::log_events;
@@ -94,11 +93,7 @@ impl super::Actor {
     pub(super) async fn own_keys(&mut self, input: OwnKeysInput) {
         let encryption = self.client.encryption();
         let facts = OwnKeysFacts {
-            device: match encryption.verification_state().get() {
-                VerificationState::Unknown => OwnDevice::Unknown,
-                VerificationState::Unverified => OwnDevice::Unverified,
-                VerificationState::Verified => OwnDevice::Verified,
-            },
+            device: signed_state(encryption.verification_state().get()),
             holds_key: encryption
                 .cross_signing_status()
                 .await

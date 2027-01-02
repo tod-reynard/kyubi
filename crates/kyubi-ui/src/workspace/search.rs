@@ -123,7 +123,7 @@ pub mod actions {
     );
 
     /// How far back old messages are fetched. The names are the values of
-    /// the setting `search.history` (D893).
+    /// the setting `messages.search.history` (D893).
     #[derive(
         Clone,
         Copy,
@@ -1406,7 +1406,7 @@ impl Workspace {
                 match place {
                     Ok(Some((room, LinkedEvent::Row(row)))) => {
                         this.status = None;
-                        this.show_room(account, room, window, cx);
+                        this.show_room_later(account, room, window, cx);
                         this.go_to_linked(account, room, Some(LinkedEvent::Row(row)), window, cx);
                     }
                     Ok(Some((room, LinkedEvent::NotLoaded(key)))) => {
@@ -1492,7 +1492,7 @@ impl Workspace {
 
     /// [`TALLEST`] at the zoom in use.
     fn tallest_result(&self) -> Pixels {
-        scaled(TALLEST).to_pixels(crate::theme::text_size(self.zoom))
+        scaled(TALLEST).to_pixels(crate::theme::text_size(self.drawn_size))
     }
 
     /// Row `at` of the results of search panel `p`.

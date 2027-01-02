@@ -3,7 +3,7 @@
 
 //! View tests of a whole workspace under GPUI's test platform, with fake
 //! accounts whose actors answer as a test says: the confirmation
-//! `composer.confirm_send` asks for (`send_as.rs`), drawn and answered
+//! `writing.composer.confirm_send` asks for (`send_as.rs`), drawn and answered
 //! through the real actions and the semantic snapshot; a space browser's
 //! marks of which local accounts joined each row (`space_edit.rs`, SH-7);
 //! the pinned mark on a row and `timeline::GoToPinned` (`pins.rs`); the
@@ -46,11 +46,20 @@ use super::{PanelKind, Workspace};
 use crate::accounts::{AccountModel, Marker, send_as};
 use crate::snapshot::ModelSnap;
 
+/// Whether these tests run on macOS, where some chords are others.
+pub(super) const MAC: bool = cfg!(target_os = "macos");
+/// From the composer to the newest message, and to the one before (D860).
+pub(super) const MESSAGES: &str = if MAC { "ctrl-alt-up" } else { "ctrl-up" };
+/// The bell of a reply (D695), in the composer.
+pub(super) const BELL: &str = if MAC { "ctrl-alt-i" } else { "alt-i" };
+/// To the message a reply answers (D1251), in the composer.
+pub(super) const ANSWERED: &str = if MAC { "ctrl-alt-o" } else { "alt-o" };
+
 /// What a fake actor saw of each message it was asked to send: its body
 /// and the account its confirmation named.
 type Sent = Arc<Mutex<Vec<(String, Option<AcctId>)>>>;
 
-/// An actor whose `composer.confirm_send` is `always` (SA-6): it answers an
+/// An actor whose `writing.composer.confirm_send` is `always` (SA-6): it answers an
 /// unconfirmed message, reply or thread reply `ConfirmSend`, and queues one
 /// confirmed for itself.
 struct Asking {
@@ -153,6 +162,8 @@ pub(super) fn model(handle: Arc<dyn AccountHandle>, order: u32) -> AccountModel 
         levels: std::collections::HashMap::new(),
         ordinary_everyone: std::collections::HashSet::new(),
         muted_by_level: false,
+        silenced: std::collections::HashSet::new(),
+        heard: crate::heard::HeardNotes::default(),
         homeserver: "https://hs.invalid".to_owned(),
         state: kyubi_matrix::account::actor::AccountState::Syncing,
         rooms: eyeball_im::Vector::new(),
@@ -186,6 +197,7 @@ pub(super) fn model(handle: Arc<dyn AccountHandle>, order: u32) -> AccountModel 
         direct: false,
         highlights: 0,
         everyone: 0,
+        silent: 0,
         space: false,
         encrypted: true,
         topic: None,
@@ -244,7 +256,7 @@ pub(super) fn workspace_in(
         crate::keymap::keep_libraries(cx);
         crate::keymap::bind_preset(cx, preset);
         // A test looks at where a scroll ends; `smooth` looks at the way.
-        cx.set_reduce_motion(true);
+        crate::os_window::pretend_less_motion(true, cx);
     });
     let (workspace, cx) = cx.add_window_view(Workspace::new);
     workspace.update(cx, |ws, _| {
@@ -419,7 +431,7 @@ fn a_browser_row_marks_the_accounts_that_joined_it(cx: &mut TestAppContext) {
     );
 }
 
-/// NP-4: an account the core refused by `network.require_tor` says so in
+/// NP-4: an account the core refused by `network.tor.required` says so in
 /// the status line, rather than only showing nothing.
 #[gpui::test]
 fn an_account_refused_for_tor_says_why(cx: &mut TestAppContext) {
@@ -803,6 +815,7 @@ fn the_navigator_reports_its_selected_room(cx: &mut TestAppContext) {
                     direct: false,
                     highlights: 0,
                     everyone: 0,
+                    silent: 0,
                     space: false,
                     encrypted: true,
                     topic: None,
@@ -853,7 +866,7 @@ fn the_navigator_reports_its_selected_room(cx: &mut TestAppContext) {
 }
 
 /// A module's send held in a thread panel, such as a vote on a poll in the
-/// thread that `composer.confirm_send` asks about, waits behind the thread
+/// thread that `writing.composer.confirm_send` asks about, waits behind the thread
 /// panel's own confirmation, which names its account: `send_as::Confirm`
 /// has the module send it again, and `send_as::Cancel` drops a second one
 /// unsent (TODO.md, the polls module).
@@ -1082,7 +1095,7 @@ fn a_timed_do_not_disturb_ends_by_itself(cx: &mut TestAppContext) {
         cx.update(|_, cx| {
             cx.global::<SettingsGlobal>()
                 .0
-                .session_toggle("notifications.enabled")
+                .session_toggle("notifications.messages.enabled")
                 .is_some()
         })
     };
@@ -1120,7 +1133,7 @@ fn a_timed_do_not_disturb_ends_by_itself(cx: &mut TestAppContext) {
 /// settings read on; once its minute is over, before the process's timer
 /// has ticked (the test drops the timer), the toggle is still set, and `end_dnd_if_over`, which the
 /// loop serving the actors' settings lookups calls before each lookup,
-/// ends it, so `notifications.enabled` reads on again; the status line
+/// ends it, so `notifications.messages.enabled` reads on again; the status line
 /// says that it ended; and the same event posts.
 #[gpui::test]
 fn a_timed_do_not_disturb_ends_before_a_lookup_and_says_so(cx: &mut TestAppContext) {
@@ -1165,7 +1178,7 @@ fn a_timed_do_not_disturb_ends_before_a_lookup_and_says_so(cx: &mut TestAppConte
         cx.update(|_, cx| {
             cx.global::<SettingsGlobal>()
                 .0
-                .session_toggle("notifications.enabled")
+                .session_toggle("notifications.messages.enabled")
                 .is_some()
         })
     };
@@ -1884,6 +1897,7 @@ pub(super) mod navigator;
 /// The navigator that shows the open room by itself, and the selection that
 /// stays on its room (`navigator.rs`).
 mod follow;
+mod latest_tips;
 mod space_rows;
 
 /// Identity colours: each element's switch, the focused panel's border,
@@ -1930,6 +1944,10 @@ mod message_text;
 /// account (`view_tests/wrong_account.rs`, D350, D351).
 mod wrong_account;
 
+/// The same question, tested from D351 alone: every paste, and every way a
+/// paste or a copy is made (`view_tests/wrong_account_pastes.rs`).
+mod wrong_account_pastes;
+
 /// Links, spoilers and `details` in thread and event panels
 /// (`view_tests/panel_links.rs`).
 mod panel_links;
@@ -1942,6 +1960,9 @@ mod copies;
 /// A row's rich text: the background parse and the spoilers
 /// (`view_tests/rich.rs`).
 pub(super) mod rich;
+
+/// Pasting formatted text into a composer (D1331).
+mod rich_paste;
 
 /// The previews of images in messages (`view_tests/previews.rs`, D190).
 mod previews;
@@ -2000,17 +2021,21 @@ mod focused;
 mod late_answers;
 
 /// The Labs view (`view_tests/features.rs`).
-mod features;
+pub(super) mod features;
 
 /// What is left of a feature module that is not active.
 mod switches;
 
+/// The fetching of old messages among the tasks
+/// (`view_tests/fetching.rs`, D683).
+mod fetching;
 /// The inbox (`view_tests/inbox.rs`, D430).
 mod inbox;
 mod tasks;
 
 /// The 2D profile network map (`view_tests/network_map.rs`, D1070).
 mod network_map;
+mod network_map_controls;
 /// The privacy dashboard (`view_tests/privacy.rs`, D590 to D593).
 mod privacy;
 
@@ -2096,6 +2121,8 @@ mod bot_commands;
 /// (`bot_marks.rs`, `typing.rs`).
 mod bot_marks;
 
+/// The message a reply answers, over the composer (`answered.rs`, D1251).
+mod answered;
 /// The bell on a reply (`reply_bell.rs`, D695).
 mod reply_bell;
 
@@ -2108,8 +2135,8 @@ mod completion;
 /// Custom emoji and stickers (`custom_emoji.rs`, `stickers.rs`).
 mod custom_emoji;
 
-/// The people who have read up to a row, under its time (D185), and those
-/// who type, above the composer (D186) (`view_tests/readers.rs`).
+/// The people who have read up to a row, at its end (D185), and those who
+/// type, above the composer (D186) (`view_tests/readers.rs`).
 mod readers;
 mod require_tor;
 

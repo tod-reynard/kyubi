@@ -6,11 +6,15 @@
 //! Each value there is one of an ordinary setting, with that setting's type
 //! and bounds, and takes the place of the setting's default. What the user
 //! sets wins, as over any default. A theme can give no other setting.
+//!
+//! Its `[from]` table names the themes it takes parts from (D1210), as the
+//! settings `appearance.from.*` do for the user.
 
 use crate::SettingMeta;
-use crate::groups::{Appearance, AppearanceFonts, AppearanceShape, AppearanceWindow};
+use crate::groups::{AppearanceFonts, AppearanceShape, AppearanceWindow, Icons, Panels};
 use crate::registry::Setting as _;
 
+use super::SchemeKind;
 use super::picture::PICTURE;
 
 /// A table of a theme file that gives settings.
@@ -24,6 +28,78 @@ pub enum Part {
     Icons,
     /// `[window]`.
     Window,
+}
+
+/// A part of the look that a theme can take from another one, by its
+/// `[from]` table (D1210).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Taken {
+    /// The light colours, those of high contrast among them.
+    LightColours,
+    /// The dark ones.
+    DarkColours,
+    /// A table of settings.
+    Of(Part),
+}
+
+/// The table of a theme file that names the themes it takes parts from.
+pub(super) const FROM: &str = "from";
+
+impl Taken {
+    /// All of them, in the order a file has them.
+    pub const ALL: [Self; 6] = [
+        Self::LightColours,
+        Self::DarkColours,
+        Self::Of(Part::Shape),
+        Self::Of(Part::Fonts),
+        Self::Of(Part::Icons),
+        Self::Of(Part::Window),
+    ];
+
+    /// What the colours of a scheme belong to.
+    #[must_use]
+    pub const fn of_scheme(kind: SchemeKind) -> Self {
+        match kind {
+            SchemeKind::Light | SchemeKind::LightHighContrast => Self::LightColours,
+            SchemeKind::Dark | SchemeKind::DarkHighContrast => Self::DarkColours,
+        }
+    }
+
+    /// Its key in the `[from]` table.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::LightColours => "light_colours",
+            Self::DarkColours => "dark_colours",
+            Self::Of(part) => part.name(),
+        }
+    }
+
+    /// The user's setting that says the same and wins over it.
+    #[must_use]
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::LightColours => "appearance.from.light_colours",
+            Self::DarkColours => "appearance.from.dark_colours",
+            Self::Of(Part::Shape) => "appearance.from.shape",
+            Self::Of(Part::Fonts) => "appearance.from.fonts",
+            Self::Of(Part::Icons) => "appearance.from.icons",
+            Self::Of(Part::Window) => "appearance.from.window",
+        }
+    }
+
+    /// It in words, as in "takes the shape from".
+    #[must_use]
+    pub const fn words(self) -> &'static str {
+        match self {
+            Self::LightColours => "the light colours",
+            Self::DarkColours => "the dark colours",
+            Self::Of(Part::Shape) => "the shape",
+            Self::Of(Part::Fonts) => "the fonts",
+            Self::Of(Part::Icons) => "the icons",
+            Self::Of(Part::Window) => "the window",
+        }
+    }
 }
 
 /// A setting a theme can give.
@@ -40,6 +116,11 @@ pub struct Given {
 const fn given(part: Part, name: &'static str, key: &'static str) -> Given {
     Given { part, name, key }
 }
+
+/// Keys of a theme file that were renamed, as (part, former name, name). A
+/// file that still says the former one is read as if it said the new one, as
+/// with `RENAMED` settings, and an edit of the value writes the new one.
+pub(super) const RENAMED: [(Part, &str, &str); 1] = [(Part::Shape, "focus_border", "focus_mark")];
 
 impl Part {
     /// The parts, in the order a file has them.
@@ -98,11 +179,12 @@ impl Given {
             "appearance.shape.panel_shadows",
         ),
         given(Part::Shape, "raised", "appearance.shape.raised"),
-        given(Part::Shape, "focus_mark", "appearance.focus_mark"),
+        given(Part::Shape, "focus_mark", "interface.panels.focus_mark"),
         given(Part::Fonts, "interface", "appearance.fonts.interface"),
+        given(Part::Fonts, "messages", "appearance.fonts.messages"),
         given(Part::Fonts, "code", "appearance.fonts.code"),
-        given(Part::Icons, "lines", "appearance.icon_stroke"),
-        given(Part::Icons, "emoji", "appearance.emoji"),
+        given(Part::Icons, "lines", "appearance.icons.stroke"),
+        given(Part::Icons, "emoji", "appearance.icons.emoji"),
         given(Part::Window, "effect", "appearance.window.effect"),
         given(Part::Window, "opacity", "appearance.window.opacity"),
         given(
@@ -135,11 +217,6 @@ impl Given {
             "in_high_contrast",
             "appearance.window.in_high_contrast",
         ),
-        given(
-            Part::Window,
-            "system_accent",
-            "appearance.window.system_accent",
-        ),
         given(Part::Window, "grain", "appearance.window.grain"),
         given(Part::Window, "picture", PICTURE),
         given(Part::Window, "picture_fit", "appearance.window.picture_fit"),
@@ -150,13 +227,34 @@ impl Given {
         Self::ALL.iter().filter(move |g| g.part == part)
     }
 
+    /// The setting that `name` stands for in the table of `part`, also by a
+    /// name it had before.
+    #[must_use]
+    pub fn named(part: Part, name: &str) -> Option<&'static Self> {
+        let former = RENAMED
+            .iter()
+            .find(|(of, old, _)| (*of, *old) == (part, name));
+        let name = former.map_or(name, |(_, _, new)| new);
+        Self::of(part).find(|given| given.name == name)
+    }
+
+    /// The names it had before in its table.
+    pub(super) fn former_names(&self) -> impl Iterator<Item = &'static str> {
+        let (part, name) = (self.part, self.name);
+        let of_it = RENAMED
+            .iter()
+            .filter(move |(of, _, new)| (*of, *new) == (part, name));
+        of_it.map(|(_, old, _)| *old)
+    }
+
     /// The setting itself. A test holds that every one is there.
     #[must_use]
     pub fn setting(&self) -> Option<&'static SettingMeta> {
         [
-            Appearance::GROUP,
             AppearanceShape::GROUP,
+            Panels::GROUP,
             AppearanceFonts::GROUP,
+            Icons::GROUP,
             AppearanceWindow::GROUP,
         ]
         .into_iter()

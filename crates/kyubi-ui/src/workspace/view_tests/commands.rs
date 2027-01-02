@@ -7,7 +7,7 @@
 //! that nothing is joined or left before the question that lists the rooms
 //! is answered.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use eyeball_im::VectorDiff;
@@ -65,6 +65,14 @@ struct Asked {
     planned: Vec<Batch>,
     /// Those it was told to act on.
     acted: Vec<Batch>,
+    /// What it says of some people, asked or told to act, instead of what the
+    /// core would.
+    judges: HashMap<UserKey, Answer>,
+    /// Whether it may not delete what others wrote.
+    no_deleting: bool,
+    /// The lists it was told to act on, which a test answers; `None` where
+    /// they are done at once.
+    slow: Option<Vec<deleting::Acting>>,
     /// The rooms whose members were read for a pattern.
     read: Vec<RoomKey>,
     /// Each change of a room, and whether it was made or only asked about.
@@ -107,6 +115,7 @@ pub(super) fn rights() -> Rights {
             power_levels: 100,
         },
         users_default: 0,
+        deletes: true,
     }
 }
 
@@ -164,6 +173,11 @@ fn judged(batch: &Batch, at: usize) -> Answer {
 }
 
 impl Asked {
+    fn judge(&self, batch: &Batch, at: usize) -> Answer {
+        let told = self.judges.get(&batch.pairs[at].user);
+        told.copied().unwrap_or_else(|| judged(batch, at))
+    }
+
     fn moderate(&mut self, command: ModerationCommand) {
         match command {
             ModerationCommand::Person { id, done } => {
@@ -186,18 +200,32 @@ impl Asked {
                 });
             }
             ModerationCommand::Rights { done, .. } => {
-                let _answered = done.send(Some(rights()));
+                let mut rights = rights();
+                rights.deletes = !self.no_deleting;
+                let _answered = done.send(Some(rights));
             }
             ModerationCommand::Plan { batch, answers, .. } => {
                 for at in 0..batch.pairs.len() {
-                    let _answered = answers.send((at, judged(&batch, at)));
+                    let _answered = answers.send((at, self.judge(&batch, at)));
                 }
                 self.planned.push(batch);
+            }
+            ModerationCommand::Act {
+                batch,
+                stop,
+                answers,
+            } if self.slow.is_some() => {
+                let acting = deleting::Acting {
+                    batch,
+                    stop,
+                    answers,
+                };
+                self.slow.get_or_insert_default().push(acting);
             }
             ModerationCommand::Act { batch, answers, .. } => {
                 let mut went = false;
                 for at in 0..batch.pairs.len() {
-                    let answer = match judged(&batch, at) {
+                    let answer = match self.judge(&batch, at) {
                         Answer::Ready => Answer::Done,
                         asks => asks,
                     };
@@ -404,6 +432,7 @@ fn entry(room: RoomKey, name: &str) -> RoomEntry {
         direct: false,
         highlights: 0,
         everyone: 0,
+        silent: 0,
         membership: Membership::Joined,
         space: room == SPACE,
         encrypted: false,
@@ -537,7 +566,7 @@ impl<'a> Window<'a> {
     /// Empties the composer.
     fn clear(&mut self) {
         self.write();
-        self.keys("ctrl-a backspace");
+        self.keys("secondary-a backspace");
         assert_eq!(self.text(), "");
     }
 
@@ -843,7 +872,7 @@ fn each_room_left_is_told_why(cx: &mut TestAppContext) {
     assert_eq!(chars(&mut w), Some(0));
     w.keys("tab");
     w.typed("  so long ");
-    w.keys("ctrl-enter");
+    w.keys("secondary-enter");
     assert_eq!(w.asked().why[2..], ["so long"]);
 
     // A dry run sends none, so it asks for none.
@@ -1456,7 +1485,7 @@ fn a_late_question_leaves_the_keys(cx: &mut TestAppContext) {
     w.wait();
     w.typed("/join #a:example.org");
     w.keys("enter");
-    w.keys("ctrl-a backspace");
+    w.keys("secondary-a backspace");
     w.typed("so");
     w.answer();
     assert_eq!(w.room(), Some(HOME));
@@ -1698,7 +1727,7 @@ fn an_answer_takes_the_place_of_its_sum(cx: &mut TestAppContext) {
     w.keys("tab");
     assert_eq!(w.text(), "5 ft = 152.4 cm");
     // One undo brings the command back.
-    w.keys("ctrl-z");
+    w.keys("secondary-z");
     assert_eq!(w.text(), "/convert 5 ft to cm");
 }
 

@@ -82,7 +82,7 @@ const NO_TAB: &str = "This editor has no such tab";
 /// Said where the tab of an account is asked for, but not of which.
 const WHICH: &str = "Say which account, by its position on the rail";
 
-/// The browsers as the row of `links.browsers` lists them.
+/// The browsers as the row of `general.links.browsers` lists them.
 fn arranged(view: &EditorView, cx: &App) -> Vec<Arranged> {
     let row = view.rows.iter().find(|row| row.key == BROWSERS);
     let list = row.and_then(|row| serde_json::from_value(row.current.clone()).ok());
@@ -518,6 +518,7 @@ impl Workspace {
                 input,
                 search,
                 [searching, finding],
+                Rc::clone(&self.settings_folds),
             ),
         );
         self.report_room(panel, of, cx);
@@ -572,10 +573,15 @@ impl Workspace {
     /// What a settings editor says about the feature modules: an account's
     /// editor marks the settings of a module whose gate is closed for the
     /// account, by its account-level resolution.
-    fn editor_notes(&self, account: Option<usize>, cx: &App) -> ModuleNotes {
-        ModuleNotes::installed(cx, &|id| {
+    pub(super) fn editor_notes(&self, account: Option<usize>, cx: &App) -> ModuleNotes {
+        let mut notes = ModuleNotes::installed(cx, &|id| {
             account.is_some_and(|a| self.features.account_active(a, id) == Some(false))
-        })
+        });
+        let instead = self.tokens.made.instead();
+        notes
+            .said
+            .extend(instead.map(|said| (crate::theme::EFFECT, said)));
+        notes
     }
 
     /// What settings editor `panel` lists now, or why it lists nothing.
@@ -785,6 +791,7 @@ impl Workspace {
                     total: 0,
                     message: Some((text, true)),
                     text_edit: None,
+                    folded: Vec::new(),
                     rows: Vec::new(),
                 });
             }
@@ -851,6 +858,7 @@ impl Workspace {
                 text: said.text.clone(),
                 notes: said.notes.len(),
             }),
+            folded: state.folded(),
             rows,
             targets,
         })

@@ -342,6 +342,7 @@ impl Workspace {
                                     .children(self.render_nav_filter(p, cx))
                                     .children(self.nav_choice(cx))
                                     .child(self.render_tree(p, &label, cx))
+                                    .children(self.render_latest_card(p))
                                     .children(
                                         (!self.room_commands.asks(p))
                                             .then(|| self.render_nav_ticks(p))
@@ -387,6 +388,7 @@ impl Workspace {
         let panels = self.account_panels();
         let live = self.live_accounts();
         let count = live.len();
+        let follows = self.nav_style().follow_open_room;
         let chips: Vec<AnyElement> = live
             .into_iter()
             .enumerate()
@@ -437,16 +439,17 @@ impl Workspace {
             ))
             .child(div().flex_1())
             .child(
-                div()
-                    .menu_of(Subject::OpenRoom { panel: p })
-                    .child(self.icon_button(
-                        format!("kyubi.panel.navigator.{p}.reveal"),
+                div().menu_of(Subject::OpenRoom { panel: p }).child(
+                    self.icon_button(
+                        format!("kyubi.panel.navigator.{p}.follow"),
                         Icon::Crosshair,
-                        "Show the open room here",
-                        self.nav_style().follow_open_room,
+                        "Always show the open room",
+                        follows,
                         None,
-                        Box::new(navigator::RevealFocused),
-                    )),
+                        Box::new(navigator::ToggleFollow),
+                    )
+                    .aria_toggled(follows.into()),
+                ),
             )
             .into_any_element()
     }
@@ -473,8 +476,19 @@ impl Workspace {
         let presence = room_tree::presence(panels, i as u64);
         let syncing = a.state == AccountState::Syncing;
         let marks = self.crypto_marks_label(i);
-        let waiting = badge_total(&[self.quiet_counts(i)]);
+        let waiting = self.account_count(i);
         let mentions = badge_total(&[self.quiet_mentions(i)]) > 0;
+        // Anything else unread has the dot of an unread space, where the
+        // number would be: the dot of an open tab is on the other corner
+        // (D1241).
+        let unread = waiting == 0 && self.has_unread(i);
+        let waits = if waiting > 0 {
+            format!(", {waiting} unread")
+        } else if unread {
+            ", unread".to_owned()
+        } else {
+            String::new()
+        };
         // An account muted for a while says so beside its state.
         let muted = if self.account_mute_holds(i) {
             ", muted"
@@ -488,8 +502,8 @@ impl Workspace {
             Presence::Visible => ", has a tab open on screen",
         };
         let state = accounts::state_name(a.state);
-        let label = format!("{}, {state}{muted}{marks}{opened}", a.label);
-        let said = format!("{}, {state}{muted}{marks}{opened}", a.drawn_name());
+        let label = format!("{}, {state}{waits}{muted}{marks}{opened}", a.label);
+        let said = format!("{}, {state}{waits}{muted}{marks}{opened}", a.drawn_name());
         let browse = navigator::BrowseAccount { account: i + 1 };
         let tip = self.badge_tip(
             Words::naming(&said, a.drawn_id().as_slice()),
@@ -571,6 +585,17 @@ impl Workspace {
                 let name = format!("rail-{p}-{}-count", i + 1);
                 d.child(self.corner_badge(waiting, mentions, None, name))
             })
+            .when(unread, |d| {
+                d.child(
+                    Self::mark_edge(t.background)
+                        .top(scaled(-1.5))
+                        .right(scaled(-1.5))
+                        .child(
+                            self.own_dot(Element::SpaceRailUnread, None)
+                                .debug_selector(|| format!("rail-{p}-{}-unread", i + 1)),
+                        ),
+                )
+            })
             .when(!marks.is_empty(), |d| d.child(shield))
     }
 
@@ -621,6 +646,17 @@ impl Workspace {
         }
     }
 
+    /// A count of unread messages in words, with an `@` in front where one
+    /// mentions the account and its colour is not to say so alone (D1220).
+    pub(super) fn unread_text(&self, count: u64, mentions: bool) -> String {
+        let count = count_text(count);
+        if mentions && self.without_colour {
+            format!("@{count}")
+        } else {
+            count
+        }
+    }
+
     /// A count of what notifies on the top right corner of an avatar, in
     /// [`Self::count_colours`], named `name` for the tests.
     fn corner_badge(&self, count: u64, mentions: bool, own: Option<Hsla>, name: String) -> Div {
@@ -645,7 +681,7 @@ impl Workspace {
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_size(scaled(9.))
                     .debug_selector(|| name)
-                    .child(count_text(count)),
+                    .child(self.unread_text(count, mentions)),
             )
     }
 
@@ -653,7 +689,7 @@ impl Workspace {
     /// [`Self::count_colours`].
     pub(super) fn unread_pill(&self, count: u64, mentions: bool, own: Option<Hsla>) -> Div {
         let (back, ink, token) = self.count_colours(mentions, own);
-        pill(count_text(count), back, ink).shows(token)
+        pill(self.unread_text(count, mentions), back, ink).shows(token)
     }
 
     /// A count of something else, such as running tasks: a quiet one.
@@ -1364,7 +1400,9 @@ impl Workspace {
             Element::RoomListName
         };
         let named = room.and(self.identity(as_name, face.seed));
-        let previews = self.nav_style().rows == RoomRows::Preview;
+        let style = self.nav_style();
+        let tooltip = self.latest_tip(row, latest.is_some(), style.tooltips, me);
+        let previews = style.rows == RoomRows::Preview;
         let (height, size) = if two_lines(row, previews) {
             (preview_row(), PREVIEW_AVATAR)
         } else {
@@ -1568,6 +1606,7 @@ impl Workspace {
                 }
             })
             .menu_of(Subject::Room { entry: k, under })
+            .when_some(tooltip, gpui::StatefulInteractiveElement::tooltip)
             // Focus stays on the panel while j and k move the selection, so
             // the selected entry is the active descendant a screen reader
             // announces.

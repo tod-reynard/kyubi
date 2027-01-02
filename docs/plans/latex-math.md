@@ -181,8 +181,8 @@ recorded as a new dated file in `docs/research/`:
 - **Input syntax.** Recognize `$...$` (inline, single-line,
   non-whitespace inside delimiters so `$5 and $10` stays plain prose)
   and `$$...$$` (block, single- or multi-line) inside
-  `kyubi_matrix::markdown`, respecting `composer.markdown` and skipping
-  code spans / fenced code blocks.
+  `kyubi_matrix::markdown`, respecting `writing.composer.markdown` and
+  skipping code spans / fenced code blocks.
 - **Live highlighting.** Colour valid math spans in the composer from
   the same parse that sends them (`D180`), and optionally offer a live
   preview popover on demand.

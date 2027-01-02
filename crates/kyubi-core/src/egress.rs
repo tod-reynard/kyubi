@@ -36,7 +36,7 @@
 //! [`own_media_server`] whether an item's server is the account's own.
 //!
 //! The submodule `preview` holds a component of its own, 82, "Image
-//! previews", properties PI-1 to PI-10: [`preview_fetch`] says which file an
+//! previews", properties PI-1 to PI-11: [`preview_fetch`] says which file an
 //! image message's preview is made from, [`preview_limit`] how large that
 //! file may be, and [`preview_over`] what the preview is when it is larger.
 use vstd::prelude::*;
@@ -67,8 +67,8 @@ pub use open::{
     HeldRoom, LinkOpens, LinkShows, PanelPolicy, link_action_for, link_opens, link_shows,
 };
 pub use preview::{
-    PREVIEW_AUTO_BYTES, PREVIEW_CLICK_BYTES, PreviewFetch, PreviewFile, PreviewImage, PreviewOver,
-    SenderThumbnail, preview_fetch, preview_limit, preview_over,
+    PreviewFetch, PreviewFile, PreviewImage, PreviewOver, SenderThumbnail, preview_fetch,
+    preview_limit, preview_over,
 };
 pub use redirect::{HopAnswer, HopRefusals, MAX_REDIRECT_HOPS, redirect_hop};
 pub use slots::{HeldSlot, SlotChoice, isolated_slot};
@@ -176,7 +176,7 @@ pub closed spec fn spec_bypasses_proxy(
 }
 
 /// EG-15. The address family of a permit: IPv4 alone under `direct` with
-/// `network.direct.ipv4_only` on, and any family in every other case. `tor`,
+/// `network.connections.ipv4_only` on, and any family in every other case. `tor`,
 /// `tor-external` and `proxy` connect only to their configured endpoint, so
 /// the setting says nothing about them.
 pub closed spec fn spec_family(policy: NetworkPolicy, ipv4_only: bool) -> AddressFamily {
@@ -189,7 +189,7 @@ pub closed spec fn spec_family(policy: NetworkPolicy, ipv4_only: bool) -> Addres
 
 /// The facts of the permit an allowed request gets: the request as asked, its
 /// route, whether it bypasses the proxy, and its address family. Of the
-/// settings only `ipv4_only`, the resolved `network.direct.ipv4_only`, is
+/// settings only `ipv4_only`, the resolved `network.connections.ipv4_only`, is
 /// read, and only for the family (EG-15). The other settings and the user
 /// action decide whether a permit is issued, never what it says. That setting
 /// also decides whether a revocation fetch gets a permit at all (EG-29).
@@ -333,9 +333,9 @@ pub struct EgressSettings {
     /// it may contact its third party. Read only for a
     /// [`Destination::ThirdParty`].
     pub third_party_on: bool,
-    /// The resolved `network.require_tor`.
+    /// The resolved `network.tor.required`.
     pub require_tor: bool,
-    /// The resolved `network.direct.ipv4_only` (EG-15, D43). It decides the
+    /// The resolved `network.connections.ipv4_only` (EG-15, D43). It decides the
     /// address family of a `direct` permit, and it denies a `direct` account
     /// the operating system's revocation fetches, which kyubi cannot bind to
     /// IPv4 (EG-29). It changes no other allow or deny answer, and no other
@@ -357,7 +357,7 @@ pub struct Denial {
     /// EG-6. The policy is `proxy`, the transport is UDP and the destination
     /// is not a third party.
     pub proxy_udp: bool,
-    /// EG-7. `network.require_tor` is on and the policy is `direct` or
+    /// EG-7. `network.tor.required` is on and the policy is `direct` or
     /// `proxy`.
     pub require_tor: bool,
     /// EG-9. The policy is `tor` or `tor-external` and the operating system
@@ -366,7 +366,7 @@ pub struct Denial {
     /// EG-9. The policy is `proxy` and the operating system would make a
     /// revocation fetch.
     pub proxy_revocation: bool,
-    /// EG-29. The policy is `direct`, `network.direct.ipv4_only` is on and the
+    /// EG-29. The policy is `direct`, `network.connections.ipv4_only` is on and the
     /// operating system would make a revocation fetch, which could leave over
     /// IPv6.
     pub ipv4_only_revocation: bool,
@@ -402,7 +402,7 @@ pub struct PermitFacts {
     pub bypasses_proxy: bool,
     /// EG-15. The address family `kyubi-net` must bind the client to:
     /// [`AddressFamily::Ipv4`] exactly for a `direct` permit issued with
-    /// `network.direct.ipv4_only` on.
+    /// `network.connections.ipv4_only` on.
     pub family: AddressFamily,
 }
 
@@ -837,7 +837,7 @@ pub proof fn lemma_eg6_proxy_gets_no_udp(
 {
 }
 
-/// EG-7. Require Tor: with `network.require_tor` on, every request of a
+/// EG-7. Require Tor: with `network.tor.required` on, every request of a
 /// `direct` or `proxy` account is denied, and the denial says so.
 pub proof fn lemma_eg7_require_tor_denies_direct_and_proxy(
     policy: NetworkPolicy,
@@ -894,7 +894,7 @@ pub proof fn lemma_eg9_tor_never_asks_the_operating_system(
 /// `tor-external` and `proxy`, whatever the transport, the stage, the user
 /// action and the settings, and under `proxy` the denial says so. Only a
 /// `direct` account is allowed one, and since EG-29 only while
-/// `network.direct.ipv4_only` is off.
+/// `network.connections.ipv4_only` is off.
 pub proof fn lemma_eg9_revocation_fetch_only_under_direct(
     policy: NetworkPolicy,
     transport: Transport,
@@ -934,8 +934,8 @@ pub proof fn lemma_eg9_revocation_fetch_only_under_direct(
 
 /// EG-9. The decision denies nothing else of the operating system: over TCP a
 /// link handed to the browser is allowed under `proxy` and `direct`, and a
-/// revocation fetch under `direct` while `network.direct.ipv4_only` is off
-/// (EG-29), at both stages, unless `network.require_tor` is on. So the browser
+/// revocation fetch under `direct` while `network.connections.ipv4_only` is off
+/// (EG-29), at both stages, unless `network.tor.required` is on. So the browser
 /// stays open to a `proxy` account, as LA-6 needs, and to a `direct` one
 /// whatever its IPv4 setting says.
 pub proof fn lemma_eg9_browser_is_allowed_off_tor(
@@ -1014,7 +1014,7 @@ pub proof fn lemma_eg10_denial_lists_every_failed_rule(
 }
 
 /// EG-10. The decision denies nothing else: a TCP request to the account's
-/// homeserver is allowed at both stages unless `network.require_tor` is on for
+/// homeserver is allowed at both stages unless `network.tor.required` is on for
 /// a `direct` or `proxy` account, and so is one to another homeserver from a
 /// running account.
 pub proof fn lemma_eg10_homeserver_tcp_is_allowed(
@@ -1243,9 +1243,9 @@ pub proof fn lemma_eg13_issued_permit_is_safe(
 
 /// EG-13. The invariant is no wider than the decision: facts that satisfy it
 /// are the permit of the request they record, issued with
-/// `network.direct.ipv4_only` as their address family says, and that request
+/// `network.connections.ipv4_only` as their address family says, and that request
 /// is allowed when its setting is on, it follows a user action and
-/// `network.require_tor` is off. Its route is a function of the policy,
+/// `network.tor.required` is off. Its route is a function of the policy,
 /// destination and stage.
 pub proof fn lemma_eg13_safe_permit_is_issuable(facts: PermitFacts)
     requires
@@ -1277,7 +1277,7 @@ pub proof fn lemma_eg13_safe_permit_is_issuable(facts: PermitFacts)
 }
 
 /// EG-15. IPv4 only: the permit of a request is bound to IPv4 exactly under
-/// `direct` with `network.direct.ipv4_only` on, and to no family in every
+/// `direct` with `network.connections.ipv4_only` on, and to no family in every
 /// other case: under `tor`, `tor-external` and `proxy` whatever the setting
 /// says, and under `direct` with the setting off. The destination, the
 /// transport and the stage play no part, and the setting changes the family
@@ -1318,7 +1318,7 @@ pub proof fn lemma_eg15_only_direct_permits_are_bound(facts: PermitFacts)
 }
 
 /// EG-15, EG-29. The setting changes one allow or deny answer and no other:
-/// two settings that differ only in `network.direct.ipv4_only` allow the same
+/// two settings that differ only in `network.connections.ipv4_only` allow the same
 /// requests and deny the others with the same flags, for every request but a
 /// `direct` account's revocation fetch.
 pub proof fn lemma_eg15_family_changes_no_other_answer(
@@ -1354,7 +1354,7 @@ pub proof fn lemma_eg15_family_changes_no_other_answer(
 {
 }
 
-/// EG-29. Under `network.direct.ipv4_only` a `direct` account is where a
+/// EG-29. Under `network.connections.ipv4_only` a `direct` account is where a
 /// `proxy` account is: the operating system fetches no revocation data for
 /// it, whatever the transport, the stage, the user action and the other
 /// settings, and the denial says so. Turning the setting on sets that flag
