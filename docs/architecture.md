@@ -20361,6 +20361,31 @@ Rejected: leaving out branches by name, since threads name them after
 their task and the developer's own may begin with `claude/` too; and
 `[skip ci]` in each message, which every thread would have to remember.
 
+### D1192. The editor's sections stand under their areas, which fold (accepted; the choices listed as proposed are proposed)
+
+2027-01-01. The owner asked that related sections of the settings editor
+stand together under a bold heading that folds in the list at the left.
+
+- **The list of sections has a bold heading for each area** of D1190
+  that has a setting listed, and the area's sections under it, both in
+  the order of `areas.rs`. Labs, which has no sections, is one bold
+  entry.
+- **A press on a heading folds its area**: its sections go from the list
+  at the left, and the heading stays. The settings themselves stay where
+  they are: folding makes the way shorter and hides no setting
+  (**proposed**).
+- **The mark never disappears** (D661): where the section in view is in
+  a folded area, the area's heading is marked.
+- **A search shows every section it finds**, folded or not. The folds
+  are as they were once it ends (**proposed**).
+- **Every area is open at first**, and the folds hold for every settings
+  editor of the window until it closes (**proposed**).
+- **The settings have the areas' headings too**, larger than those of
+  the sections, and they don't fold (**proposed**).
+- **What the list shows is the core's**
+  ([verification.md](verification.md#195-the-settings-outline)), as is
+  what a fold changes.
+
 ### D1230. The user's own accounts are shown by name, like anybody else (accepted; the choices listed as proposed are proposed)
 
 The owner asked on 2027-01-01 that an own account is displayed like any
