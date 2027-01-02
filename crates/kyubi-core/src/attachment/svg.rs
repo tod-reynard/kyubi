@@ -348,11 +348,15 @@ pub closed spec fn spec_points_inside(rest: Seq<char>) -> bool {
 }
 
 /// SG-4. Whether a value names nothing outside the file, by what begins where: no
-/// backslash and no `/*`, which could hide an address from this reading; each
-/// `url(` points into the file; and none of the other functions that take an
-/// address is there.
+/// backslash and no `/*`, which could hide an address from this reading; no `{`
+/// and no `}`, behind which the next selector of a style sheet stands where a
+/// parenthesis or a quote is never closed (D1375 sends no selector); each `url(`
+/// points into the file; and none of the other functions that take an address is
+/// there.
 pub closed spec fn spec_inside(value: Seq<char>) -> bool {
     &&& !value.contains('\\')
+    &&& !value.contains('{')
+    &&& !value.contains('}')
     &&& forall|at: int| !#[trigger] spec_word_at(value, "/*"@, at)
     &&& forall|at: int| #[trigger]
         spec_word_at(value, SVG_ADDRESSES@[0]@, at) ==> spec_points_inside(
@@ -384,9 +388,11 @@ pub open spec fn letter_before(value: Seq<char>, place: int, small: char, capita
 }
 
 /// SG-4, by places and character by character, read back from each opening
-/// parenthesis, with none of the functions above.
+/// parenthesis, with none of the functions above. No place has a brace of either
+/// kind.
 pub open spec fn names_nothing_outside(value: Seq<char>) -> bool {
-    &&& forall|k: int| 0 <= k < value.len() ==> #[trigger] value[k] != '\\'
+    &&& forall|k: int|
+        0 <= k < value.len() ==> #[trigger] value[k] != '\\' && value[k] != '{' && value[k] != '}'
     &&& forall|k: int|
         0 <= k < value.len() && #[trigger] value[k] == '*' ==> !letter_before(value, k, '/', '/')
     &&& forall|open: int|
@@ -604,7 +610,8 @@ pub fn svg_element_kept(name: &str) -> (kept: bool)
 ///   `referred`. `class` is never kept, since no style sheet is written.
 ///   `requiredExtensions`, and nothing else, is [`SvgAttribute::Empty`]. Any other
 ///   name but `href` is kept exactly when it is on [`SVG_PRESENTATION`] or
-///   [`SVG_ATTRIBUTES`] and its value names nothing outside the file (SG-4).
+///   [`SVG_ATTRIBUTES`] and its value names nothing outside the file and has no brace
+///   (SG-4).
 /// - SG-3: `href` is kept exactly when it begins with `#`. It is a
 ///   [`SvgAttribute::Picture`] exactly when the element is `image` or `feImage`
 ///   and it begins with `data:` and the type PNG, JPEG (`jpeg` or `jpg`), GIF or
@@ -664,7 +671,8 @@ pub fn svg_attribute(element: &str, name: &str, value: &str, referred: bool) -> 
 /// kept, by its property and its value as `simplecss` splits them.
 ///
 /// - SG-5: kept exactly when the property is on [`SVG_PRESENTATION`] or
-///   [`SVG_STYLE_ONLY`] and the value names nothing outside the file (SG-4).
+///   [`SVG_STYLE_ONLY`] and the value names nothing outside the file and has no brace
+///   (SG-4).
 /// - SG-8: no precondition, never panics.
 pub fn svg_property_kept(name: &str, value: &str) -> (kept: bool)
     ensures
@@ -1564,6 +1572,7 @@ pub proof fn lemma_sg3_references_in_values(referred: bool)
             &&& of("image", "#a") is Keep
             &&& of("a", "#top") is Keep
             &&& of("linearGradient", "#b") is Keep
+            &&& of("use", "#a{b}") is Keep
             &&& of("image", "data:image/png;base64,AA==") is Picture
             &&& of("image", "DATA:Image/PNG;base64,AA==") is Picture
             &&& of("feImage", "data:image/jpeg,%FF") is Picture
@@ -1596,6 +1605,7 @@ pub proof fn lemma_sg3_references_in_values(referred: bool)
     reveal_strlit("#a");
     reveal_strlit("#");
     reveal_strlit("#top");
+    reveal_strlit("#a{b}");
     reveal_strlit("#b");
     reveal_strlit("data:image/png;base64,AA==");
     reveal_strlit("DATA:Image/PNG;base64,AA==");
@@ -1717,7 +1727,7 @@ proof fn lemma_sg3_no_pictures()
 }
 
 /// SG-4 in values: what names nothing outside the file, and what does, or could
-/// hide that it does.
+/// hide that it does, or holds a brace.
 pub proof fn lemma_sg4_values_in_values()
     ensures
         spec_inside(""@),
@@ -1755,15 +1765,22 @@ pub proof fn lemma_sg4_values_in_values()
         !spec_inside("image(\"a\")"@),
         !spec_inside("IMAGE-SET(\"a.png\" 1x)"@),
         !spec_inside("-webkit-image-set(\"a.png\" 1x)"@),
+        !spec_inside("rgb(1} .zqseed{stroke:url(#a)"@),
+        !spec_inside("{"@),
+        !spec_inside("}"@),
+        !spec_inside("'a} .zqseed{'"@),
+        !spec_inside("rgb(1{#a)"@),
+        !spec_inside("url(#a) }"@),
 {
     hide(spec_inside);
     lemma_sg4_values_1();
     lemma_sg4_values_2();
     lemma_sg4_values_3();
     lemma_sg4_values_4();
+    lemma_sg4_values_5();
 }
 
-/// SG-4 in values, part 1 of 4.
+/// SG-4 in values, part 1 of 5.
 proof fn lemma_sg4_values_1()
     ensures
         spec_inside(""@),
@@ -1794,7 +1811,7 @@ proof fn lemma_sg4_values_1()
     lemma_one_call("url('#a') #fff"@, 3, 4);
 }
 
-/// SG-4 in values, part 2 of 4.
+/// SG-4 in values, part 2 of 5.
 proof fn lemma_sg4_values_2()
     ensures
         spec_inside("url(\n\t#a)"@),
@@ -1825,7 +1842,7 @@ proof fn lemma_sg4_values_2()
     lemma_plain_value("'Source Sans 3', serif"@);
 }
 
-/// SG-4 in values, part 3 of 4.
+/// SG-4 in values, part 3 of 5.
 proof fn lemma_sg4_values_3()
     ensures
         !spec_inside("url(a.svg#b)"@),
@@ -1862,7 +1879,7 @@ proof fn lemma_sg4_values_3()
     lemma_leads_out("url(#a) url(b)"@, 11, 12);
 }
 
-/// SG-4 in values, part 4 of 4.
+/// SG-4 in values, part 4 of 5.
 proof fn lemma_sg4_values_4()
     ensures
         !spec_inside("url( #a)"@),
@@ -1901,6 +1918,38 @@ proof fn lemma_sg4_values_4()
     reveal_strlit("-webkit-image-set(\"a.png\" 1x)");
     lemma_sg4_by_places("-webkit-image-set(\"a.png\" 1x)"@);
     assert("-webkit-image-set(\"a.png\" 1x)"@[17] == '(');
+}
+
+/// SG-4 in values, part 5 of 5: braces. The first is what `simplecss` 0.2.2 gives
+/// as the `fill` of `rect{fill:rgb(1} .zqseed{stroke:url(#a)}`.
+proof fn lemma_sg4_values_5()
+    ensures
+        !spec_inside("rgb(1} .zqseed{stroke:url(#a)"@),
+        !spec_inside("{"@),
+        !spec_inside("}"@),
+        !spec_inside("'a} .zqseed{'"@),
+        !spec_inside("rgb(1{#a)"@),
+        !spec_inside("url(#a) }"@),
+{
+    hide(spec_inside);
+    reveal_strlit("rgb(1} .zqseed{stroke:url(#a)");
+    lemma_sg4_by_places("rgb(1} .zqseed{stroke:url(#a)"@);
+    assert("rgb(1} .zqseed{stroke:url(#a)"@[5] == '}');
+    reveal_strlit("{");
+    lemma_sg4_by_places("{"@);
+    assert("{"@[0] == '{');
+    reveal_strlit("}");
+    lemma_sg4_by_places("}"@);
+    assert("}"@[0] == '}');
+    reveal_strlit("'a} .zqseed{'");
+    lemma_sg4_by_places("'a} .zqseed{'"@);
+    assert("'a} .zqseed{'"@[2] == '}');
+    reveal_strlit("rgb(1{#a)");
+    lemma_sg4_by_places("rgb(1{#a)"@);
+    assert("rgb(1{#a)"@[5] == '{');
+    reveal_strlit("url(#a) }");
+    lemma_sg4_by_places("url(#a) }"@);
+    assert("url(#a) }"@[8] == '}');
 }
 
 /// SG-4. Both readings of a value are one, and no ASCII case counts.
@@ -1980,6 +2029,8 @@ pub proof fn lemma_sg5_properties_in_values()
         !spec_svg_property("fill"@, "url(a.svg#b)"@),
         !spec_svg_property("background"@, "url(file:///home/me/a.png)"@),
         !spec_svg_property("background"@, "IMAGE-SET(\"a.png\" 1x)"@),
+        !spec_svg_property("fill"@, "rgb(1} .zqseed{stroke:url(#a)"@),
+        !spec_svg_property("font-family"@, "'a} .zqseed{'"@),
 {
     reveal_strlit("1");
     lemma_plain_value("1"@);
@@ -2318,13 +2369,13 @@ proof fn lemma_points_by_places(value: Seq<char>, open: int)
     }
 }
 
-/// A value without a backslash, an asterisk and an opening parenthesis names
-/// nothing at all.
+/// A value without a backslash, a brace, an asterisk and an opening parenthesis
+/// names nothing at all.
 proof fn lemma_plain_value(value: Seq<char>)
     requires
         forall|k: int|
-            0 <= k < value.len() ==> #[trigger] value[k] != '\\' && value[k] != '*' && value[k]
-                != '(',
+            0 <= k < value.len() ==> #[trigger] value[k] != '\\' && value[k] != '{' && value[k]
+                != '}' && value[k] != '*' && value[k] != '(',
     ensures
         spec_inside(value),
 {
@@ -2417,9 +2468,16 @@ proof fn lemma_places_one_way(value: Seq<char>)
 {
     lemma_heads();
     reveal_strlit("/*");
-    assert forall|k: int| 0 <= k < value.len() implies #[trigger] value[k] != '\\' by {
+    assert forall|k: int| 0 <= k < value.len() implies #[trigger] value[k] != '\\' && value[k]
+        != '{' && value[k] != '}' by {
         if value[k] == '\\' {
             assert(value.contains('\\'));
+        }
+        if value[k] == '{' {
+            assert(value.contains('{'));
+        }
+        if value[k] == '}' {
+            assert(value.contains('}'));
         }
     }
     assert forall|k: int| 0 <= k < value.len() && #[trigger] value[k] == '*' implies !letter_before(
@@ -2677,8 +2735,9 @@ proof fn lemma_places_of_folded(value: Seq<char>)
         value[k],
     ) by {}
     if names_nothing_outside(value) {
-        assert forall|k: int| 0 <= k < small.len() implies #[trigger] small[k] != '\\' by {
-            assert(value[k] != '\\');
+        assert forall|k: int| 0 <= k < small.len() implies #[trigger] small[k] != '\\' && small[k]
+            != '{' && small[k] != '}' by {
+            assert(value[k] != '\\' && value[k] != '{' && value[k] != '}');
         }
         assert forall|k: int|
             0 <= k < small.len() && #[trigger] small[k] == '*' implies !letter_before(
@@ -2710,8 +2769,9 @@ proof fn lemma_places_of_folded(value: Seq<char>)
             == '(' by {}
     }
     if names_nothing_outside(small) {
-        assert forall|k: int| 0 <= k < value.len() implies #[trigger] value[k] != '\\' by {
-            assert(small[k] != '\\');
+        assert forall|k: int| 0 <= k < value.len() implies #[trigger] value[k] != '\\' && value[k]
+            != '{' && value[k] != '}' by {
+            assert(small[k] != '\\' && small[k] != '{' && small[k] != '}');
         }
         assert forall|k: int|
             0 <= k < value.len() && #[trigger] value[k] == '*' implies !letter_before(
@@ -2788,14 +2848,15 @@ proof fn lemma_led(value: Seq<char>, open: int, first: int)
     }
 }
 
-/// A value with one opening parenthesis, and neither a backslash nor an asterisk.
+/// A value with one opening parenthesis, and neither a backslash nor a brace nor an
+/// asterisk.
 proof fn lemma_one_call(value: Seq<char>, open: int, first: int)
     requires
         0 <= open < first <= value.len(),
         value[open] == '(',
         forall|k: int|
-            0 <= k < value.len() ==> #[trigger] value[k] != '\\' && value[k] != '*' && (value[k]
-                == '(' ==> k == open),
+            0 <= k < value.len() ==> #[trigger] value[k] != '\\' && value[k] != '{' && value[k]
+                != '}' && value[k] != '*' && (value[k] == '(' ==> k == open),
         forall|k: int| open < k < first ==> spec_svg_white(#[trigger] value[k]),
         first < value.len() ==> !spec_svg_white(value[first]),
         if is_url(value, open) {

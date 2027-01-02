@@ -392,7 +392,7 @@ attempt, successful or not, is recorded in
 | 225 | The wish to choose a profile | `kyubi-core::choose_profile` | CP-1 to CP-5 | What a second start hands over is a link from outside, the one word `profiles`, or nothing that Kyubi takes, and no bytes are both; what is written for either reads back as the same; a start with the wish activates no profile, whatever else it was told, and one without it does what PF-1 says; and a Kyubi that runs opens the profile switcher where it is closed, leaves an open one as it is, and waits while the passphrase is asked for ([D1340](architecture.md#decision-records)); specified, audited and proved 2027-01-01 |
 | 227 | What the picture of a Tor circuit says | `kyubi-core::tor_circuit` | TR-1 to TR-10 | A circuit is drawn from this computer to the homeserver with each of its hops once and in order, an onion homeserver has a meeting relay and no exit, and a list of hops that no circuit has gives no picture; an account's page shows circuits only under kyubi's own Tor, while the account can be connected, and only from an answer about the very actor it has now that is at most ten seconds old, so that after "New Tor circuit" the old one is never shown as the new; the helper is asked only for a page that is watched and shows what it answers, three seconds after the last question or ten after one without an answer, so that a lost answer does not end the asking ([D1350](architecture.md#decision-records)); specified, audited, amended and proved 2027-01-01 |
 | 229 | An account's line | `kyubi-core::task_line` | TQ-1 to TQ-10 | What the user waits for on screen is under way at once and is counted against nothing; of an account's commands and of what goes on behind no more than the line's width is under way together; a command goes before what goes on behind, and of one rank the one that stood first, so two commands take turns step by step; what goes on behind begins only once nothing awaited and no command has been in the line for half a second; the homeserver's pause holds for both, and never gets shorter; where there is room somebody is always next, at once or after exactly the time that is named, and nobody who left holds anybody up ([D1361](architecture.md#decision-records)); specified, audited and proved 2027-01-01 |
-| 232 | SVG files the user sends | `kyubi-core::attachment` (`svg`) | SG-1 to SG-8 | Of an SVG that is sent as one, exactly the elements, attributes and style properties on fixed lists stay, those that kyubi draws; no style sheet and no `class` stays, and an `id` only where something kept refers to it; an address stays only when it points into the file, and an embedded JPEG, PNG, GIF or WebP is cleaned as a file of its own; the picture sent in its place has twice the SVG's own side, at least 512 pixels, at most the setting and at most 8192; and a file somebody sent as a file claims to be a drawing exactly when its type is `image/svg+xml` or its name ends in `.svg`, and then claims to be a text too ([D1375, D1376](architecture.md#decision-records)); specified, audited and revised 2027-01-01, proved 2027-01-02 |
+| 232 | SVG files the user sends | `kyubi-core::attachment` (`svg`) | SG-1 to SG-8 | Of an SVG that is sent as one, exactly the elements, attributes and style properties on fixed lists stay, those that kyubi draws; no style sheet and no `class` stays, and an `id` only where something kept refers to it; an address stays only when it points into the file, and an embedded JPEG, PNG, GIF or WebP is cleaned as a file of its own; the picture sent in its place has twice the SVG's own side, at least 512 pixels, at most the setting and at most 8192; and a file somebody sent as a file claims to be a drawing exactly when its type is `image/svg+xml` or its name ends in `.svg`, and then claims to be a text too ([D1375, D1376](architecture.md#decision-records)); specified, audited and revised 2027-01-01, proved 2027-01-02; SG-4 extended that day, and its body not proved against that yet |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -58909,16 +58909,20 @@ verus-specifier (ledger entry "SVG files the user sends, not verified").
 Audited by the verus-auditor and revised the same night, with the bodies
 still stubs. Proved on 2027-01-02 by the verus-prover against the
 revised text, SG-1 to SG-8 with every second statement and no assumption
-(ledger entry "SVG files the user sends, verified"). The mutation pass
-(D84), the property test and the owner's reading of the top-level
-statements are open (`TODO.md`). The first change gave
-[component 17](#17-attachment-decisions) a type for an SVG (AT-1, AT-9,
-AT-68), [component 96](#96-what-a-re-encoded-picture-is-written-with)
-one more extension (WR-6) and [component 124](#124-text-files) one more
-declared type (TF-3), and the revision a second argument to
-`image_encoding` (AT-32); those are proved.
+(ledger entry "SVG files the user sends, verified"). On the same day the
+property test found that a selector could go out in a value, so SG-4
+refuses braces too: frozen again, and the body that reads a value is not
+proved against that yet (ledger entry "No brace in a value of an SVG,
+not verified"). The mutation pass (D84), the property test and the
+owner's reading of the top-level statements are open (`TODO.md`). The
+first change gave [component 17](#17-attachment-decisions) a type for an
+SVG (AT-1, AT-9, AT-68),
+[component 96](#96-what-a-re-encoded-picture-is-written-with) one more
+extension (WR-6) and [component 124](#124-text-files) one more declared
+type (TF-3), and the revision a second argument to `image_encoding`
+(AT-32); those are proved.
 
-*Sketch (as frozen again, and proved):*
+*Sketch (as frozen; no signature changed since the audit):*
 
 ```rust
 pub const SVG_ELEMENTS: [&str; 52];
@@ -59038,24 +59042,31 @@ through leaves the machine.
   another file's `#`, a `data:` address of another type. Second
   statements: the two clauses of `svg_attribute` on `href`, with
   `holds_picture` character by character, and
-  `lemma_sg3_references_in_values`, 29 addresses.
+  `lemma_sg3_references_in_values`, 30 addresses.
 - SG-4. Which value names nothing outside the file. One without a
-  backslash and without `/*`, in which each `url(`, in any ASCII case,
-  is followed by `#` after any white space and then at most one quote,
-  and which has no `src(`, `image(` or `image-set(`, in any ASCII case.
-  White space is the space, the tab, the line feed, the form feed and
-  the carriage return. Stated by the words and what follows each
+  backslash, without `/*` and without `{` or `}`, in which each `url(`,
+  in any ASCII case, is followed by `#` after any white space and then
+  at most one quote, and which has no `src(`, `image(` or `image-set(`,
+  in any ASCII case. White space is the space, the tab, the line feed,
+  the form feed and the carriage return. The braces are refused since
+  2027-01-02: where a parenthesis or a quote is never closed,
+  `simplecss` reads a value over the end of its rule, and the next
+  rule's selector, which can hold the name of a layer, would go out in
+  it. This is asked of attributes (SG-2) and of declarations (SG-5), and
+  not of `href` (SG-3). Stated by the words and what follows each
   (`spec_inside`). Second statements: `names_nothing_outside`, which
-  reads back from each opening parenthesis character by character and
-  stands in the contracts of `svg_attribute` and `svg_property_kept`;
+  reads back from each opening parenthesis character by character, looks
+  at every place for the characters that may not be there, and stands in
+  the contracts of `svg_attribute` and `svg_property_kept`;
   `lemma_sg4_by_places`, that the two are one for every value; and
-  `lemma_sg4_values_in_values`, 16 values that stay and 19 that go.
+  `lemma_sg4_values_in_values`, 16 values that stay and 25 that go, the
+  one the test found and each brace alone among them.
 - SG-5. Which declaration of a style is kept. Exactly one whose property
   is on `SVG_PRESENTATION`, or is `font`, `marker`, `background`,
   `mix-blend-mode`, `isolation` or `font-kerning`, and whose value names
   nothing outside the file (SG-4). `background-color` is on the first
   list. Second statements: the clause of `svg_property_kept`, with the
-  value by places; `lemma_sg5_properties_in_values`, 50 declarations;
+  value by places; `lemma_sg5_properties_in_values`, 52 declarations;
   and `lemma_sg5_an_attribute_and_its_property`, a relation: what is
   kept as an attribute is kept as a declaration, for each of the 63.
 - SG-6. The picture's longer side. Twice the side the SVG gives itself,
@@ -59101,6 +59112,14 @@ through leaves the machine.
 - **A comment in a value makes it go**, as does any backslash: both can
   hide an address from a reader that knows neither. A font's name with
   an escape in it is lost.
+- **A brace makes a value go, also inside quotes.** Nothing that usvg or
+  resvg reads a value for has one. A font whose name has one is lost.
+- **A semicolon does not.** One that stands inside a parenthesis or
+  quotes, as in `rgb(1;-x:Bob)`, carries declarations along that nobody
+  was asked about. They are free text like a font's name, which stays
+  too. An attribute may end in one by mistake (`fill="red;"`).
+- **What stands right behind a value is not seen here.** See the first
+  point of what is not proved.
 - **After a quote no white space may stand before the `#`**, and two
   quotes are no address. A closing quote or parenthesis is not looked
   for: a value without one cannot begin to lead outside.
@@ -59124,6 +59143,20 @@ through leaves the machine.
 
 **Not proved.**
 
+- That a value is one. The core gets what `simplecss` 0.2.2 takes for
+  the value, and that can hold a selector without any brace, where the
+  brace behind it ends it: of `rect{fill:red .Bob{stroke:blue}}`, where
+  a semicolon is missing, or of `rect{fill:red` with no closing brace
+  and then `.Bob{…}`, the `fill` is `red .Bob`. So it is with
+  `fill:rgb(1;.Bob:not(g)` before a brace. Between two rules that are
+  closed a selector stands behind a `}`, which SG-4 sees. For these only
+  the sheet tells: the next character behind the value, white space and
+  comments apart, is `{` and not `;`, `!`, `}` or the end. That is for
+  the shell to look at. And a selector that `simplecss` can't read, in a
+  list with one that it can, is passed over up to the first `{`, also
+  one inside quotes: of `rect, :is([x="{fill:Bob}"]){…}` the `fill` of
+  `rect` is `Bob`. No character near the value tells of that one. All of
+  these were tried with `simplecss` on 2027-01-02.
 - That usvg draws the same of the cleaned file as of the original, and
   knows no name that the lists lack. The list of names was compared with
   its source by a script once; the test owed does it again.

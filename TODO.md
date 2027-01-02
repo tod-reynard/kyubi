@@ -7232,6 +7232,26 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       none of the seeds is in what comes out, nor any finding; the table
       of property tests says so, and the test fails on the frozen stubs.
 
+- [ ] **The proof of SG-4 with braces**
+      ([verification.md §232](docs/verification.md#232-svg-files-the-user-sends)).
+      Problem: the specification refuses a value with `{` or `}` since
+      2027-01-02, and the body, `stays_inside` in
+      `kyubi-core::attachment::svg`, lets both through, so it fails its
+      contract and the property test
+      `an_open_parenthesis_takes_no_selector_along` fails. Done when the
+      crate verifies with `--no-cheating` and no clause is changed, and
+      the test passes.
+
+- [ ] **A selector beside a value of a style sheet**
+      ([verification.md §232](docs/verification.md#232-svg-files-the-user-sends),
+      the first point of *Not proved*). Problem: of
+      `rect{fill:red .Bob{stroke:blue}}` `simplecss` gives `red .Bob` as
+      a value, with no brace in it, so the core keeps it and the name
+      goes out, against D1375. Done when `kyubi-media` writes no
+      declaration behind which something other than `;`, `!`, `}` or the
+      end stands in the sheet, and none that was read out of a selector,
+      and `tests/svg_seeds.rs` has the sheets of section 232.
+
 - [ ] **The mutation pass of component 232**
       ([verification.md §232](docs/verification.md#232-svg-files-the-user-sends),
       [D84](docs/architecture.md#decision-records)). Problem: the five
@@ -7239,7 +7259,8 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       their specification, and what SG-1 to SG-5 let through leaves the
       machine. Done when an agent that is neither the specifier nor the
       prover has run the 38 mutants planned in the ledger entry "SVG
-      files the user sends, not verified", each survivor is fixed or
+      files the user sends, not verified" and the four in "No brace in a
+      value of an SVG, not verified", each survivor is fixed or
       explained there, and the ledger says whether the owner has read
       the top-level statements, since SG-1 to SG-5 are on the
       high-stakes list.
