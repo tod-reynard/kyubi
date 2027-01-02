@@ -24951,6 +24951,62 @@ says and when it has to be asked again are choices over plain data, so
 the core makes them
 ([component 244](verification.md#244-upgrading-a-room)).
 
+### D1267. "Manage room" shows what moderators did (accepted; the choices listed as proposed are proposed)
+
+2027-01-02. Who was banned, by whom and why, is in the room's timeline
+among thousands of messages and joins, and a moderator who was away has
+no way to read it up. Kyubi had no view of it, and the timeline shows
+only what it has loaded.
+
+- **"History" in "Manage room"** lists what was done to others and to
+  the room, newest first: who did it, what, to whom, the reason, and
+  when. It is a second page of the same view, for everybody who can read
+  the room, since all of it is in the room's state and timeline.
+- **What belongs there** is what one person did to somebody else or to
+  the room:
+  - *People*: removed, banned, unbanned, an invitation taken back, let
+    in or turned away after asking to join. Joins, leaves, invitations
+    and what people change of themselves do not belong there. Where the
+    homeserver does not say what was before, a membership that somebody
+    else set does, since it can be any of these.
+  - *Messages*: a message deleted by somebody other than its author.
+    Where the author is not known, it belongs there if whoever deleted
+    it may delete the messages of others, and else it was their own.
+  - *Room*: every other change of the room's state that a person makes
+    for all: its name, topic, picture, rules, roles and permissions,
+    addresses, servers, pinned messages, rules of ban lists, the rooms
+    of a space, encryption, and its replacement.
+- **Four choices**: everything, people, messages, room. The homeserver
+  is asked only for the types of the chosen one
+  (`GET /rooms/{roomId}/messages` with a filter,
+  [v1.19](https://spec.matrix.org/v1.19/client-server-api/#get_matrixclientv3roomsroomidmessages),
+  read 2027-01-02).
+- **It reads in steps.** A filter can't tell a ban from a join, so a
+  large room can have hundreds of events between two entries. One step
+  asks for up to five pages of 100 events, and ends before that once 30
+  entries are found (**proposed**). "Load more" goes on from there, and
+  the list always says how far back it has read, also where a step found
+  nothing. Nothing is read before the user opens the page or asks for
+  more.
+- **Deleted messages in a row are one entry**, if the same person
+  deleted them for the same reason and they are of one author: "Aoi
+  deleted 12 messages by Ren". Whose a message was is in the account's
+  own store, or the homeserver is asked for it, for at most 20 messages
+  a step (**proposed**); of the others it says that it does not know.
+- **From an entry** the user gets to the event in the room's timeline,
+  and to the person it was done to, where "Unban" and the other acts
+  are.
+- **Nothing is kept**: the list goes with the view, and it is read anew
+  each time.
+- **Not in it**: changes of the name and the topic in a room that
+  encrypts them ([D1093](#decision-records)). To find them the
+  homeserver would have to send every encrypted message.
+
+What belongs in the list and under which choice, when a step ends, and
+which deletions are one entry are choices over plain data, so the core
+makes them
+([component 245](verification.md#245-what-moderators-did)).
+
 ### D1280. The network map's layout is computed in the background, and a closed map holds nothing (accepted)
 
 Amends [D1070](#decision-records) on 2027-01-01. The owner found that
