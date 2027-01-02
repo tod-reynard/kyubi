@@ -7714,6 +7714,14 @@ to a verified rule begins with the verus-specifier.
 
 ## Done
 
+- [x] A room's addresses in "Manage room"
+      ([D1265](docs/architecture.md#decision-records)). Done 2027-01-02:
+      added, made the main one, listed, left unlisted and taken away, in
+      view tests and against a mock homeserver. Live against the local
+      homeserver: three were added, the main one was freed after its
+      question, and one that leads to another room was refused before
+      anything was sent.
+
 - [x] Audit and prove the spec of changing a room's addresses (AD-1 to
       AD-11 of component 210,
       [D1265](docs/architecture.md#decision-records)), done 2027-01-02.
