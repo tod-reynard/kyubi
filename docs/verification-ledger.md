@@ -89277,3 +89277,55 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   number to `room_badge`.
 
 - **Notes**: none.
+
+### 2027-01-02, The same file again, verified
+
+- **Component and properties**:
+  [231. The same file again](verification.md#231-the-same-file-again),
+  SF-1 to SF-4, all proved. For D1372.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: specification, bodies, proofs and shell by
+  `claude-opus-5-6` in Claude Code, one session. The roles of D71 were
+  not split: the rule is one conjunction of seven facts.
+
+- **Size**: about 70 exec lines and 50 lines of specification and proof,
+  without comments, counted by hand.
+
+- **Effort**: one session. The module by itself: 7 verified, 0 errors,
+  at the first run that compiled.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: SF-1, the seven literal clauses of
+  `same_file_permit`; SF-2, the clauses of `is_for` on the room's
+  encryption, the two settings and the account; SF-3, the clauses for no
+  room, one room and an unencrypted one; SF-4, none (the signatures).
+
+- **Mutants**: nine, all rejected: each of the seven conditions left out
+  of the body and of `spec_same_file` together, `same_file_for_all`
+  answering yes for no room, and `is_for` not looking at the room.
+
+- **Second check**:
+  `a_permit_exists_exactly_where_nothing_speaks_against_it` in
+  `kyubi-matrix/tests/same_file.rs`, over all 128 combinations, by the
+  author of the specification and so not independent (D77).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: not yet.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what the shell gives as facts, and what the
+  message holds beside the address and the key (EX-4, EX-5).
+
+- **Notes**: none.

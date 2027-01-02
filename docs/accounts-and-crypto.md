@@ -1011,7 +1011,8 @@ sends from the wrong account.
    message waits in B's composer until the user sends it. Media is
    **re-uploaded through B's client** with fresh encryption keys.
    Reusing A's `mxc://` URI, or A's file key, would tie B's message to
-   A's upload.
+   A's upload. Only within one account can a setting allow that
+   ([D1372](architecture.md#decision-records)).
 4. **Confirm-before-send.** The setting `composer.confirm_send`
    (`never` | `first-in-session` | `always`) requires a confirmation
    that names the account. It is off by default and meant for accounts

@@ -4101,6 +4101,16 @@ What M6 built is under Done. What is left of the rules in
       fails on the stubs of the frozen specs and passes on the proved
       bodies, and each surviving mutant is fixed or explained.
 
+- [ ] The independent check of the same file again, component 231 (SF-1
+      to SF-4;
+      [verification.md §231](docs/verification.md#231-the-same-file-again),
+      [D1372](docs/architecture.md#decision-records)). *Problem:* the
+      test over every combination and the nine mutants are by the author
+      of the specification. *Intended outcome:* a test from D1372's
+      words alone, by neither Verus role (D77), and a mutation pass by
+      somebody else (D84). *Done when:* that test passes and fails on
+      each of the seven conditions left out.
+
 - [ ] The property test of strengthened colour schemes, component 172
       (HC-1 to HC-7;
       [verification.md §172](docs/verification.md#172-strengthened-colour-schemes),
@@ -7281,6 +7291,20 @@ to a verified rule begins with the verus-specifier.
   or is noted here as turned down.
 
 ## Done
+
+- [x] An encrypted file can be forwarded as it is
+      ([D1372](docs/architecture.md#decision-records)), done 2027-01-02,
+      asked for by the owner. With
+      `privacy.attachments.forward_without_copying` on for both rooms, a
+      file the same account forwards into an encrypted room is sent with
+      the address and key it has, to one room or several; off, the
+      default, and everywhere else each room gets a new copy. Evidence:
+      component 231 is verified; `kyubi-matrix`'s `tests/same_file.rs`
+      looks at the message sent and at the settings and rooms that
+      refuse; `kyubi-ui`'s `view_tests/forward.rs` and
+      `forward_several.rs` have the review that opens without a
+      download, and *Make a new copy*. Not tried against a real
+      homeserver.
 
 - [x] The shared CI runs stay
       ([D1175](docs/architecture.md#decision-records)), decided
