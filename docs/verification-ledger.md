@@ -90474,6 +90474,192 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Notes**: none.
 
+### 2027-01-02, Background tasks (what is listed is a setting), not verified
+
+- **Component and properties**:
+  [138. Background tasks](verification.md#138-background-tasks), in
+  `kyubi-core::tasks`, amended for
+  [D1362](architecture.md#decision-records): BT-9 to BT-14 and BT-16
+  changed, BT-20 (how a task is listed) and BT-21 (a failure is seen)
+  new; BT-17 is as it was, and its specification function no longer
+  leans on what is listed. Specified and frozen. Not proved: the
+  contracts of `shows`, `on_list`, `turn`, `outlived` and `spoken`,
+  whose bodies are stubs: every task is listed once it is slow, none is
+  on the list, none turns, none is forgotten and nothing is said.
+  Everything else of the module is proved against its new contracts.
+  With it IB-41 of [110. The inbox](verification.md#110-the-inbox) is
+  withdrawn: `inbox::marks_listed` and `MANY_ROOMS` are gone, since only
+  the list of tasks used them and BT-20 says it now.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that writes the shell
+  (Claude Code harness, a cloud container, Verus run there), at a
+  reasoning-effort setting of 8. No switch of model; no subagent was
+  started. The names, the types and the rules were given by that
+  session. No proof role yet.
+
+- **Size**: `tasks.rs` 907 lines more and 437 fewer, by
+  `git diff --numstat`: three types of plain data, `shows` in place of
+  `quiet`, five specification functions, `spec_defaults` for the lemmas,
+  and eight public lemmas, of which seven carry BT-20 and BT-21 and one
+  BT-12. Three old bodies were changed in one token each and not
+  stubbed, since their step did not change: `kept` asks for two steps
+  where it asked `quiet`, and `stays` and `summary` ask for `AtOnce`
+  where they asked for not quiet. `order`, `turns_in` and `summary` pass
+  the limits on. The private lemma about the fiftieth place,
+  `lemma_behind_the_last`, speaks of any place now.
+
+- **Effort**: one session. The frozen module alone, with the release's
+  `verus` binary on a file of its own: 125 verified and 5 errors, the
+  stubs, in 14 s, on the first run that compiled. The whole crate with
+  `--no-cheating`: 14,928 verified and the same 5 errors, in 16 min 15 s
+  with the build. The second freeze, after the audit, gives the same
+  numbers, in 14 min 49 s. On a copy outside the tree, with throw-away
+  bodies and one more lemma: 133 and 0, also with three other seeds of
+  the solver. The dearest function takes 4.8 million of the 30 million
+  units of the solver, and the new lemmas less than one each. verusfmt
+  and the API scan pass. clippy warns of the stubs alone: 17 arguments
+  that none reads, and two private functions.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: BT-20: the clauses of `shows`, which name no
+  specification function; `lemma_bt20_what_is_listed_at_once_in_values`;
+  `lemma_bt20_the_defaults_list_as_before`;
+  `lemma_bt20_a_small_file_is_never_heard_of`. BT-21:
+  `lemma_bt21_no_limit_hides_a_failure`;
+  `lemma_bt21_what_was_kept_is_listed`;
+  `lemma_bt20_an_end_only_brings_a_failure_up`; the clause of `outlived`
+  with the number 50. BT-9: the clauses of `on_list`, which subtract
+  where the rule adds, and its two lemmas. BT-10:
+  `lemma_bt10_an_order_in_values`, with a file that is never listed and
+  by three limits. BT-11: the clauses of `turns_in` that name the
+  moment. BT-12: the clauses of `outlived` with the number of entries
+  and with none kept; `lemma_bt12_so_many_are_kept_in_values`;
+  `lemma_bt12_a_failure_outlasts_the_others_in_values`; and the two
+  lemmas from before. BT-13 and BT-14: their clauses and their lemmas in
+  values, with the third way to be listed. BT-16:
+  `lemma_bt16_what_is_listed_at_once_can_be_stopped`, for any limits.
+
+- **Mutants**: those of the entries before that speak of five seconds,
+  two steps or fifty hold of the limits now. New misreadings, for the
+  specification function and the body together:
+  - BT-20: (91) a command is listed from *more* than the number; (92) 0
+    is a number, so that a command of no steps is listed; (93) marking
+    rooms read is listed by either number, or by that of the commands;
+    (94) a file of exactly the size is not listed; (95) nor one whose
+    size is not known; (96) images below the size are not either.
+  - BT-21: (97) an act on one that failed is listed at once; (98) a
+    cancelled command has failed; (99) a failure goes by the limits like
+    all else; (100) one that was cut off has not failed; (101) a failed
+    marking of a few rooms read is listed at once, or only one that was
+    cut off; (102) a file that failed is listed at once.
+  - BT-9: (103) two seconds count from the end, or not at all; (104) a
+    task that is never listed is once it is slow; (105) the time has to
+    be past and not reached.
+  - BT-12: (106) of failures fifty stay, though more are kept; (107) as
+    many as of the others; (108) never fewer than fifty of any; (109) of
+    what was cancelled fifty too; (110) a failure counts only failures
+    before it; (111) one more is kept than was chosen; (112) what was
+    cut off takes a place; (119) a file that is never listed is not
+    forgotten.
+  - BT-13: (113) a failed act on one is counted; (114) a file that is
+    never listed is counted while it goes on.
+  - BT-14: (115) what is said goes by what the task was before its end;
+    (116) the end of a slow task that is done is said; (117) the failure
+    of a file that is never listed is.
+  - BT-17: (118) an act on one is written to the session file.
+  - Slips, in one body alone: (120) `on_list` adds the two seconds to
+    the time that was chosen; (121) `outlived` looks for the place
+    before the first where none is kept; (122) `turn` forgets the two
+    seconds; (123) `turn` takes the end of the clock for a moment that
+    comes; (124) `shows` swaps the two numbers; (125) `turn` names a
+    moment for what is never listed; (126) `spoken` does not ask whether
+    an end was entered; (127) `outlived` takes the larger number for the
+    smaller; (128) `shows` does not ask whether rooms are marked read.
+
+  The specifier ran all of them on a copy outside the tree, with the
+  throw-away bodies. (101), which was the other way round in the first
+  freeze, and (128), with (97) to (100) again, were run on the second,
+  with a body of `shows` alone. Verus refused each. Each misreading was
+  refused by a literal clause or a helper of its function and by a
+  public lemma too, but (110), which was applied to the specification
+  function alone and broke the private lemmas that
+  `lemma_bt12_so_many_are_kept_in_values` rests on. (96) was refused by
+  one clause alone at first, and is in
+  `lemma_bt20_what_is_listed_at_once_in_values` since. Each slip was
+  refused in its function. That is no independent check (D84).
+
+- **Second check**: missing, as in the entries before. The row
+  "Background tasks" in verification.md's *Property tests in the shell*
+  asks for `shows` and for random limits now; the item of `TODO.md`,
+  "The tests of background tasks and of a broadcast that is held", stays
+  open.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D1362, D680, D682
+  and D1082 and part 3 of the [plan](plans/tasks-system.md), and against
+  the one user of these functions, `workspace/tasks.rs` in `kyubi-ui`,
+  as it was before this change; the session adapts it at the same time.
+  Readings 29 to 35 of the section are new, and 2, 11, 12, 15, 16, 20,
+  21 and 26 reworded. Two choices were added to D1362, as proposed: a
+  failure's place among the fifty, and that a file below the size is
+  never heard of. To look at: where the user raises a limit, what has
+  ended well may go at once and for good (34).
+
+  The freeze `1de12f20` was audited before its proof (D89) by the
+  verus-auditor, `claude-opus-5-6`, on 2027-01-02. The specifier had its
+  findings and what was decided on each from the session that writes the
+  shell, and not its report. No rule was wrong.
+  - Doubt: BT-21 listed a failed marking of a few rooms read, where
+    D1082 has it go at its end. Accepted, against what the session had
+    asked for: what was not marked is still unread in the inbox, so
+    nothing is hidden. `shows`, BT-20, BT-21, their lemmas and D1362
+    leave it out now, and the defaults list as before without an
+    exception.
+  - Doubt: two bullets of D1362 were written with the freeze. They are
+    the designer's, and marked as proposed.
+  - Weak: `Entry::shows` is taken on trust. The shell has one function
+    that makes an entry, and it computes it each time.
+  - Weak: `kept` does not know whether rooms are marked read, as before.
+    That these are not kept is decided in `workspace/tasks/kept.rs`.
+  - Weak: the core does not say what the defaults are. A test in the
+    shell pins them.
+
+  What the three weak ones say of the shell is that session's word: the
+  new shell code was not in the tree yet.
+
+  This second freeze is not audited. The component is on the high-stakes
+  list for BT-1, BT-4, BT-5, BT-7, BT-8, BT-17 and BT-18, none of whose
+  contracts changed; the owner has not read the top-level statements.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the five bodies, the verus-prover's; and what the
+  shell supplies and does, listed in the section, that the limits are
+  the profile's and that `shows` is asked again with the end above all.
+
+- **Notes**: for the prover. `after_ms` may be any number, so neither
+  `began_ms + after_ms` nor `after_ms + LINGER_MS` may be added without
+  a check: a moment past the end of the clock never comes, for `turn`
+  too. In `outlived` the number kept differs by how the entry ended;
+  `lemma_behind_the_last` takes it, from 1 on, and where it is 0 every
+  such entry goes. The clause with the number of entries follows from
+  `lemma_ahead_of_few` with all entries as the few. The last clause, on
+  which of two goes, needs that no fewer stand before the later of two,
+  by an induction over `spec_ahead`. Until the bodies are there, `been`
+  and `stays` count as unused in a plain build.
+
 ### 2027-01-01, One run at a time, verified
 
 - **Component and properties**:

@@ -3321,14 +3321,15 @@ What M6 built is under Done. What is left of the rules in
       "Background tasks (amended after its audit), not verified" and
       "Background tasks (what is kept, after a second audit), not
       verified", "Background tasks (the fetching of old messages), not
-      verified" and "Background tasks (the fetching of old messages,
-      amended after its audit), not verified", by neither Verus role;
-      and the owner's reading of the top-level statements. Done when
-      each mutant is rejected or answered and the ledger says that the
-      owner has read the statements.
+      verified", "Background tasks (the fetching of old messages,
+      amended after its audit), not verified" and "Background tasks
+      (what is listed is a setting), not verified", by neither Verus
+      role; and the owner's reading of the top-level statements. Done
+      when each mutant is rejected or answered and the ledger says that
+      the owner has read the statements.
 
 - [ ] The tests of background tasks and of a broadcast that is held
-      ([D681 to D683](docs/architecture.md#decision-records)), by
+      ([D681 to D683, D1362](docs/architecture.md#decision-records)), by
       neither Verus role and by an agent that has not read the
       specification functions of `kyubi-core::tasks`, `spec_went_on` or
       `spec_begins` (D77), in `kyubi-ui`. What they cover is in
