@@ -84,11 +84,11 @@ and how long it has gone on. The values of today are the defaults.
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `tasks.list.after` | 5 s | a job that is not listed at once comes on the list after this long |
-| `tasks.list.at_once_from` | 2 | a command on this many people, rooms, settings or messages is listed at once, and stays until it is cleared |
-| `tasks.list.marked_read_from` | 20 | the same for rooms that are marked read (D1082) |
-| `tasks.list.files_from` | 0 MB | a smaller file is never listed |
-| `tasks.list.keep_ended` | 50 | how many jobs that ended stay |
+| `interface.tasks.list_after_seconds` | 5 s | a job that is not listed at once comes on the list after this long |
+| `interface.tasks.list_bulk_from` | 2 | a command on this many people, rooms, settings or messages is listed at once, and stays until it is cleared |
+| `interface.tasks.list_marked_read_from` | 20 | the same for rooms that are marked read (D1082) |
+| `interface.tasks.list_files_from_mb` | 0 MB | a smaller file is never listed |
+| `interface.tasks.keep_ended` | 50 | how many jobs that ended stay |
 
 They hold for a profile, whose list it is. Whatever they say, a command
 on several things that ended with something not done, or was cut off, is
@@ -109,7 +109,7 @@ the code says and not at how long something took:
 
 What is awaited and turns out to be slow is the part no such check can
 see. A later step measures it while Kyubi runs, and lists it after
-`tasks.list.after` like any other.
+`interface.tasks.list_after_seconds` like any other.
 
 ## Order of work
 
@@ -120,7 +120,7 @@ Each lands by itself.
        (2027-01-02: `account/steer.rs`; loading older messages, a place
        in a room, a thread and a search are awaited). The second line,
        for files, comes with the downloads in step 3.
-2. [ ] The settings of the list (component 138, amended).
+2. [x] The settings of the list (component 138, amended).
 3. [ ] `run_job`, and the commands on it one by one: people, rooms,
    messages, a room's settings, several rooms, marking read, sharing
    ahead.

@@ -12,8 +12,9 @@
 //! turn, or while the task is paused, stays unread.
 //!
 //! The task is listed at once where the rooms are many, and else only once it
-//! has gone on for a while (`marks_listed`, IB-41). It isn't kept for the next start, since what is unread is still
-//! unread then.
+//! has gone on for a while (`interface.tasks.list_marked_read_from`, BT-21).
+//! It isn't kept for the next start, since what is unread is still unread
+//! then.
 
 use std::time::Duration;
 

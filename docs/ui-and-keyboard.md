@@ -2466,7 +2466,12 @@ bottom dock, and the button in the [status bar](#the-status-bar) or
   So is marking twenty rooms read or more (D1082). After five seconds:
   an act on one person or room, marking fewer rooms read, a file that is
   fetched to be saved, a room's images that load, and the
-  [fetching of old messages](#fetching-old-messages).
+  [fetching of old messages](#fetching-old-messages). These numbers, the
+  five seconds and how many ended tasks stay are settings of the
+  profile, `interface.tasks.*`, and a file can be kept off the list by
+  its size ([D1362](architecture.md#decision-records)). They hold at
+  once. None of them hides a command on several that was not done for
+  all of them.
 - **The head** says how many tasks go on, and has "Pause all" (or "Go on
   with all") and "Clear finished".
 - **A task** is one line: what it does, how it stands, a bar with how
@@ -2482,9 +2487,10 @@ bottom dock, and the button in the [status bar](#the-status-bar) or
   The button that cancels says that what is done stays done.
 - **"Try again"** asks about those that were not done, in the command's
   own question. Nothing is sent before the answer.
-- **What has ended stays** until it is cleared, fifty at most. One that
-  was cut off, because its account stopped, stays until it is cleared or
-  gone on with, and "Clear finished" leaves it.
+- **What has ended stays** until it is cleared, fifty at most unless
+  `interface.tasks.keep_ended` says otherwise. One that was cut off,
+  because its account stopped, stays until it is cleared or gone on
+  with, and "Clear finished" leaves it.
 - **A quit, and a disconnected profile,** end every command before the
   accounts stop: no request goes out after that, and one that had gone
   out counts as not known.

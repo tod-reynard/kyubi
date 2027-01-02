@@ -38,15 +38,16 @@ use gpui::{
     Context, InteractiveElement, IntoElement, ScrollStrategy, SharedString,
     UniformListScrollHandle, Window,
 };
-use kyubi_core::inbox::{Row as ListRow, marks_listed, reselect};
+use kyubi_core::inbox::{Row as ListRow, reselect};
 use kyubi_core::navigator::Step as Move;
 use kyubi_core::tasks::{
-    Entry, Item, Kind, Offers, Over, Phase, Summary, Tally, Work, on_list, order, outlived, quiet,
-    spoken, summary, turns_in,
+    Does, Entry, Item, Kind, Limits, Offers, Over, Phase, Shows, Summary, Tally, Work, on_list,
+    order, outlived, shows, spoken, summary, turns_in,
 };
 use kyubi_matrix::account::moderation::{Failure, Stopper, Way, Ways};
 use kyubi_matrix::account::rows::{RoomKey, RowKey, UserKey};
 use kyubi_matrix::reason::Reason;
+use kyubi_settings::groups::TaskList;
 
 use super::acting::{Target, counted};
 use super::command_line::sentence;
@@ -273,8 +274,8 @@ pub(super) enum What {
     Several(u64),
     /// It sends a message, or a file, to several rooms.
     Broadcast { file: bool },
-    /// It fetches a file to be saved.
-    Save { name: String },
+    /// It fetches a file to be saved, of so many bytes as its message says.
+    Save { name: String, bytes: Option<u64> },
     /// It loads the images of this room.
     Images(RoomKey),
     /// It fetches missing full member lists for the profile network map (D1071).
@@ -449,16 +450,29 @@ pub(super) struct Task {
 }
 
 impl Task {
-    fn entry(&self) -> Entry {
+    /// What the list knows of it, where the user chose `limits`.
+    fn entry(&self, limits: Limits) -> Entry {
         Entry {
-            quiet: match self.what {
-                What::Read => !marks_listed(self.steps.len()),
-                _ => quiet(self.what.kind(), self.steps.len()),
-            },
+            shows: self.shows(self.over.map(|(_, over)| over), limits),
             began_ms: self.began,
             over: self.over,
             seen: self.seen,
         }
+    }
+
+    /// How it is listed once it has ended as `over` says, or while it goes
+    /// on.
+    fn shows(&self, over: Option<Over>, limits: Limits) -> Shows {
+        let does = Does {
+            kind: self.what.kind(),
+            reads: matches!(self.what, What::Read),
+            steps: self.steps.len(),
+            bytes: match self.what {
+                What::Save { bytes, .. } => bytes,
+                _ => None,
+            },
+        };
+        shows(does, over, limits)
     }
 
     pub(super) const fn account(&self) -> Option<usize> {
@@ -539,8 +553,22 @@ impl Row {
     }
 }
 
+/// The user's choice of what is listed, as the core takes it (D1362).
+pub(super) fn limits_of(list: &TaskList) -> Limits {
+    let count = |n: u32| usize::try_from(n).unwrap_or(usize::MAX);
+    Limits {
+        after_ms: u64::from(list.list_after_seconds.get()) * 1_000,
+        at_once_from: count(list.list_bulk_from.get()),
+        marked_read_from: count(list.list_marked_read_from.get()),
+        files_from: u64::from(list.list_files_from_mb.get()) * 1_000_000,
+        keep_ended: count(list.keep_ended.get()),
+    }
+}
+
 /// The tasks of a workspace, which has one profile (D240).
 pub(super) struct TasksUi {
+    /// What the profile's settings say of the list.
+    limits: Limits,
     /// In the order they began.
     list: Vec<Task>,
     /// Numbers the tasks, and never starts again.
@@ -576,6 +604,7 @@ fn millis(time: Duration) -> u64 {
 impl TasksUi {
     pub(super) fn new(now: Instant) -> Self {
         Self {
+            limits: limits_of(&TaskList::default()),
             list: Vec::new(),
             last: 0,
             since: now,
@@ -608,7 +637,10 @@ impl TasksUi {
     }
 
     fn entries(&self) -> Vec<Entry> {
-        self.list.iter().map(Task::entry).collect()
+        self.list
+            .iter()
+            .map(|task| task.entry(self.limits))
+            .collect()
     }
 
     /// The rows, in the order they are drawn.
@@ -626,7 +658,7 @@ impl TasksUi {
 
     /// What the status bar's button says.
     pub(super) fn summary(&self) -> Summary {
-        summary(&self.entries(), self.now)
+        summary(&self.entries(), self.limits, self.now)
     }
 
     /// How many accounts' work is paused: nothing of it is awaited, for the
@@ -753,11 +785,14 @@ impl TasksUi {
     /// no longer.
     fn refresh(&mut self, now: u64) {
         self.now = now;
-        for gone in outlived(&self.entries(), now).into_iter().rev() {
+        for gone in outlived(&self.entries(), self.limits, now)
+            .into_iter()
+            .rev()
+        {
             self.list.remove(gone);
         }
         let mut rows = Vec::new();
-        for task in order(&self.entries(), now)
+        for task in order(&self.entries(), self.limits, now)
             .into_iter()
             .filter_map(|at| self.list.get(at))
         {
@@ -1237,16 +1272,18 @@ impl Workspace {
     /// Notes the end of task `id` where it came just now, and has it said.
     fn task_moved(&mut self, id: u64, cx: &mut Context<'_, Self>) {
         let now = self.tasks_now(cx);
+        let limits = self.tasks.limits;
         let ended = self.tasks.task_mut(id).and_then(|task| {
             let Phase::Over(over) = task.phase() else {
                 return None;
             };
-            let before = task.entry();
+            let before = task.entry(limits);
+            let after = task.shows(Some(over), limits);
             if before.over.is_none() {
                 task.over = Some((now, over));
                 task.stopper = None;
             }
-            spoken(before, now, over).then_some(())
+            spoken(before, after, limits, now, over).then_some(())
         });
         if ended.is_some()
             && let Some(task) = self.tasks.task(id)
@@ -1256,6 +1293,15 @@ impl Workspace {
             self.tasks.again = !self.tasks.again;
         }
         self.tasks_moved(cx);
+    }
+
+    /// Reads what the settings say of the list, which holds at once.
+    pub(super) fn task_limits_changed(&mut self, cx: &mut Context<'_, Self>) {
+        let limits = limits_of(&self.profile_group::<TaskList>(cx));
+        if self.tasks.limits != limits {
+            self.tasks.limits = limits;
+            self.tasks_moved(cx);
+        }
     }
 
     /// Something about the tasks changed.
@@ -1272,7 +1318,8 @@ impl Workspace {
         let now = self.tasks_now(cx);
         self.tasks.refresh(now);
         // A frame leaves the wait for the same moment as it is.
-        let turns = turns_in(&self.tasks.entries(), now).map(|ms| (now.saturating_add(ms), ms));
+        let turns = turns_in(&self.tasks.entries(), self.tasks.limits, now)
+            .map(|ms| (now.saturating_add(ms), ms));
         if self.tasks.wake.as_ref().map(|(at, _)| *at) == turns.map(|(at, _)| at) {
             return;
         }
@@ -1303,7 +1350,10 @@ impl Workspace {
         let runs = self.tasks.list.iter().any(|task| {
             let loads = matches!(task.what.kind(), Kind::Save | Kind::Images);
             task.waits().is_some()
-                || (on_screen && loads && task.over.is_none() && on_list(task.entry(), now))
+                || (on_screen
+                    && loads
+                    && task.over.is_none()
+                    && on_list(task.entry(self.tasks.limits), self.tasks.limits, now))
         });
         self.tasks.tick = runs.then(|| {
             cx.spawn(async move |this, cx| {
@@ -1879,7 +1929,7 @@ impl Workspace {
                 if *file { "file" } else { "message" },
                 counted(steps, "room", "rooms")
             ),
-            What::Save { name } => format!("Fetch {name} to save it"),
+            What::Save { name, .. } => format!("Fetch {name} to save it"),
             What::Ahead { space, people } => format!(
                 "Share the older messages of {} with {} invited to {}",
                 counted(steps, "room", "rooms"),

@@ -16,6 +16,7 @@
 use gpui::{App, Context, Window};
 use kyubi_core::layout::{OpenKind, PanelFacts, PanelId, Settled, SidePlace};
 use kyubi_matrix::account::rows::RoomKey;
+use kyubi_settings::Setting;
 use kyubi_settings::groups::{KeepPreviews, Tabs};
 
 use super::message_edit::Of;
@@ -52,13 +53,19 @@ impl Workspace {
     /// The window's settings of tabs. Those that cannot be read are their
     /// defaults.
     fn tab_settings(&self, cx: &App) -> Tabs {
+        self.profile_group(cx)
+    }
+
+    /// A group of settings of the window's profile. Those that cannot be
+    /// read are their defaults.
+    pub(super) fn profile_group<G: Setting + Default>(&self, cx: &App) -> G {
         let profile = self.window_profile();
         cx.try_global::<SettingsGlobal>()
             .and_then(|settings| {
                 settings
                     .0
                     .stack(&kyubi_settings::store::Context::Window { profile })
-                    .and_then(|stack| stack.group::<Tabs>())
+                    .and_then(|stack| stack.group::<G>())
                     .ok()
             })
             .unwrap_or_default()
