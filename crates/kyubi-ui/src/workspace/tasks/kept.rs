@@ -305,6 +305,7 @@ impl Workspace {
             | What::Save { .. }
             | What::Images(_)
             | What::NetworkMembers
+            | What::Fetch(_)
             // The account keeps this itself, and goes on by itself.
             | What::Ahead { .. } => {
                 return None;
@@ -351,6 +352,7 @@ impl Workspace {
             | About::OneMessage(_)
             | About::Setting(..)
             | About::Sent { .. }
+            | About::Fetched { .. }
             | About::Unnamed => {
                 return None;
             }

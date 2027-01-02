@@ -957,6 +957,13 @@ pub(crate) const ROWS: &[Row] = &[
     found_by(
         ROOM,
         "Composer",
+        "composer::GoToReplied",
+        "Go to the message you are replying to",
+        "answer original jump show",
+    ),
+    found_by(
+        ROOM,
+        "Composer",
         "composer::CancelReply",
         "Cancel the reply",
         "stop answering clear",

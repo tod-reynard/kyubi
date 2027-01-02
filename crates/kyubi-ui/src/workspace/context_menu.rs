@@ -1182,6 +1182,10 @@ impl Workspace {
         if let Some(label) = bell {
             items.on_chosen("bell", label, accounts::composer::ToggleReplyBell);
         }
+        if self.leads_to_answered(at) {
+            let to = accounts::composer::GoToReplied;
+            items.on_chosen("to_replied", "Go to the message you are replying to", to);
+        }
         if self.replies_at(at) {
             let cancel = accounts::composer::CancelReply;
             items.on_chosen("cancel_reply", "Cancel the reply", cancel);
