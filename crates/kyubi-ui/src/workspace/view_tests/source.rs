@@ -522,6 +522,7 @@ fn a_redacted_source_knows_no_other_profile(cx: &mut TestAppContext) {
                 face: kyubi_matrix::account::avatars::Face {
                     avatar: None,
                     seed: kyubi_matrix::account::avatars::seed(name),
+                    ..kyubi_matrix::account::avatars::Face::default()
                 },
             });
         }

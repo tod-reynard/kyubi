@@ -686,9 +686,9 @@ pub fn room_facts(room: u64, membership: Membership, is_space: bool, direct: boo
 /// for, and `others` how many members it has besides the account and the
 /// service members it declares, joined or invited; if all of them have left,
 /// as many of those who left as its summary names. `own` is the room's own
-/// picture and `theirs` that of the person the chat is with, where the
-/// account knows it, as interned keys that are equal exactly when the `mxc://`
-/// URIs are.
+/// picture and `theirs` that of the one other member, or of who left where
+/// nobody is there, if the account knows it, as interned keys that are equal
+/// exactly when the `mxc://` URIs are.
 ///
 /// RL-25: the room has a person's outline exactly when `m.direct` names it for
 /// one user ID, it has at most one other member, and it has no picture of its
@@ -709,8 +709,17 @@ pub fn room_face(direct_with: u64, others: u64, own: Option<u64>, theirs: Option
         own is None && face.person ==> face.picture == theirs,
         own is None && !face.person ==> face.picture is None,
 {
-    let _ = (direct_with, others, own, theirs);
-    RoomFace { person: false, picture: None }
+    let with_one_person = direct_with == 1 && others <= 1;
+    RoomFace {
+        person: with_one_person && (own.is_none() || own == theirs),
+        picture: if own.is_some() {
+            own
+        } else if with_one_person {
+            theirs
+        } else {
+            None
+        },
+    }
 }
 
 /// Decides the level `m.space.child` requires of an editor of a space, from

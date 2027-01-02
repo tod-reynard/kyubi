@@ -628,7 +628,8 @@ pub struct AppearanceShape {
 
     /// # Round pictures of people
     /// Whether people's pictures are round, which tells a person from a room
-    /// or a space. Off, they have the corners of everything else.
+    /// or a space. A direct chat with one other person counts as a person.
+    /// Off, they have the corners of everything else.
     #[setting(max_scope = "profile", keywords = ["theme", "corners", "round", "square", "avatar", "picture"])]
     pub round_people: bool,
 
