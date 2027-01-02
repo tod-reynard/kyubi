@@ -134,7 +134,9 @@ Each lands by itself.
        that are saved and a room's images get `run_job` and their own
        line here, and so does a message to several rooms.
 6. [ ] The fetching of member lists and of old messages, once the work
-   on both has landed.
+   on both has landed. The member lists of the network map are a job
+   already (2027-01-02, D1270: `workspace/network_map/members.rs`);
+   their place in the line is open.
 7. [ ] What is awaited and turns out to be slow.
 
 ## Not planned

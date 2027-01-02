@@ -202,6 +202,9 @@ zeroize = "1.9.2"
 # The log redactor's tags: a keyed hash under a key drawn at startup (D33).
 blake3 = { version = "1.8.7", default-features = false, features = ["std"] }
 
+# The functions in a stack, for the reports of freezes and crashes (D1160).
+backtrace = "0.3.77"
+
 # Page encryption of the SDK's SQLite files (D630): the vendored
 # libsqlite3-sys compiles sqlite3mc-src's amalgamation, and kyubi-sqlite
 # gives each connection its key. rusqlite is the version matrix-sdk-sqlite

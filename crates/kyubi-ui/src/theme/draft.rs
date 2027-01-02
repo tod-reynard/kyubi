@@ -7,7 +7,7 @@
 
 use std::collections::BTreeMap;
 
-use kyubi_settings::theme::{Change, Colour, Scheme, SchemeKind, Token};
+use kyubi_settings::theme::{Change, Colour, Scheme, SchemeKind, Taken, Token};
 use serde_json::Value;
 
 /// The changes, each value by itself.
@@ -17,6 +17,9 @@ pub struct Draft {
     schemes: BTreeMap<SchemeKind, Scheme>,
     /// The settings changed that a theme can give (D886), by their keys.
     settings: BTreeMap<&'static str, Value>,
+    /// The ids of the themes that parts are taken from now, empty for the
+    /// chosen theme alone (D1210).
+    takes: BTreeMap<Taken, String>,
 }
 
 impl Draft {
@@ -55,10 +58,34 @@ impl Draft {
         };
     }
 
-    /// How many values are changed.
+    /// The theme that a part is taken from now, where that is changed: empty
+    /// for the chosen theme alone.
+    pub fn take(&self, taken: Taken) -> Option<&str> {
+        self.takes.get(&taken).map(String::as_str)
+    }
+
+    /// Takes a part from another theme, or takes that back.
+    pub fn set_take(&mut self, taken: Taken, id: Option<String>) {
+        match id {
+            Some(id) => self.takes.insert(taken, id),
+            None => self.takes.remove(&taken),
+        };
+    }
+
+    /// The same without the values that are changed one by one.
+    #[must_use]
+    pub fn takes_alone(&self) -> Self {
+        Self {
+            takes: self.takes.clone(),
+            ..Self::default()
+        }
+    }
+
+    /// How many values are changed, a part that is taken from another theme
+    /// as one.
     pub fn len(&self) -> usize {
         let colours = self.schemes.values().map(|s| s.colours.len());
-        colours.sum::<usize>() + self.settings.len()
+        colours.sum::<usize>() + self.settings.len() + self.takes.len()
     }
 
     /// Whether nothing is changed.
@@ -71,7 +98,7 @@ impl Draft {
         !self.settings.is_empty()
     }
 
-    /// The changes, as a theme's file takes them.
+    /// The values changed, as a theme's file takes them.
     pub fn changes(&self) -> Vec<Change> {
         let colours = self.schemes.iter().flat_map(|(kind, scheme)| {
             let one =
@@ -82,13 +109,5 @@ impl Draft {
         colours
             .chain(settings.map(|(key, value)| Change::Setting(key, Some(value.clone()))))
             .collect()
-    }
-
-    /// Takes back what `change` changed.
-    pub fn forget(&mut self, change: &Change) {
-        match change {
-            Change::Colour(kind, token, _) => self.set_colour(*kind, *token, None),
-            Change::Setting(key, _) => self.set(key, None),
-        }
     }
 }

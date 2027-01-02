@@ -14,8 +14,9 @@
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    Action, AnyElement, App, Div, InteractiveElement as _, IntoElement as _, ParentElement as _,
-    Role, SharedString, StatefulInteractiveElement as _, Styled, Toggled, Window, div,
+    Action, AnyElement, App, Bounds, Div, Element, ElementId, GlobalElementId, InspectorElementId,
+    InteractiveElement as _, IntoElement as _, LayoutId, ParentElement as _, Pixels, Role,
+    SharedString, StatefulInteractiveElement as _, Styled, Toggled, Window, div, point, px,
 };
 use kyubi_core::broadcast::Checks;
 use kyubi_core::ticks::{AllBox, Counts};
@@ -35,6 +36,9 @@ pub(super) const TICK_MARGIN: f32 = 24.;
 
 /// How wide and high a box is, in design pixels.
 const BOX: f32 = 15.;
+
+/// How far a box that is kept in sight stays from the list's edge.
+const SIGHT_APART: f32 = 4.;
 
 /// What an act is called, `label`, and to how many of `of` things it would be
 /// done, where there are several.
@@ -115,17 +119,86 @@ pub(super) struct RowTick {
 pub(super) struct TickPlace {
     /// How wide the margin is.
     pub width: f32,
-    /// The middle of the line it stands beside, from the row's top; none for
-    /// the row's own middle.
-    pub line: Option<f32>,
+    /// Whether the box of a row that is higher than the list stays in sight
+    /// while any of the row is. Otherwise it stands in the row's middle.
+    pub in_sight: bool,
 }
 
 impl TickPlace {
     /// In a list whose rows have one line.
     pub(super) const MIDDLE: Self = Self {
         width: TICK_MARGIN,
-        line: None,
+        in_sight: false,
     };
+}
+
+/// `child` in the middle of the place it is laid out in the middle of, or as
+/// near to that as it can be seen whole there. It takes the child's space.
+struct InSight {
+    child: AnyElement,
+}
+
+/// How far a box whose middle is at `middle` has to move to lie between
+/// `top` and `bottom`, `apart` from each: not at all where it does.
+fn into_sight(middle: Pixels, (top, bottom): (Pixels, Pixels), apart: Pixels) -> Pixels {
+    let (first, last) = (top + apart, bottom - apart);
+    if first > last {
+        return px(0.);
+    }
+    middle.max(first).min(last) - middle
+}
+
+impl Element for InSight {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
+        (self.child.request_layout(window, cx), ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        (): &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let seen = window.content_mask().bounds;
+        let apart = scaled(BOX / 2. + SIGHT_APART).to_pixels(window.rem_size());
+        let by = into_sight(bounds.center().y, (seen.top(), seen.bottom()), apart);
+        window.with_element_offset(point(px(0.), by.round()), |window| {
+            self.child.prepaint(window, cx);
+        });
+    }
+
+    fn paint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        _bounds: Bounds<Pixels>,
+        (): &mut (),
+        (): &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        self.child.paint(window, cx);
+    }
 }
 
 /// Has `panel` come forward, as a press on any of its rows does.
@@ -171,7 +244,8 @@ impl Workspace {
             draw,
             place,
         } = tick;
-        let mark = tick_box(&self.tokens, whole(on), false);
+        let square = format!("{id}.box");
+        let mark = tick_box(&self.tokens, whole(on), false).debug_selector(move || square);
         let selector = id.clone();
         let press = tick.boxed_clone();
         div()
@@ -204,14 +278,19 @@ impl Workspace {
             .w(scaled(place.width))
             .flex()
             .justify_center()
-            .map(|d| match place.line {
-                Some(line) => d.items_start().pt(scaled(line - BOX / 2.)),
-                None => d.items_center(),
-            })
-            .child(if any {
-                mark
-            } else {
-                mark.invisible().group_hover(group, Styled::visible)
+            .items_center()
+            .child({
+                let mark = if any {
+                    mark
+                } else {
+                    mark.invisible().group_hover(group, Styled::visible)
+                };
+                let child = mark.into_any_element();
+                if place.in_sight {
+                    InSight { child }.into_any_element()
+                } else {
+                    child
+                }
             })
             .into_any_element()
     }

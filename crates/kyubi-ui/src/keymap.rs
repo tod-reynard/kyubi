@@ -429,7 +429,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     const SENDS: &str = "(Composer && (completing || !enter_breaks)) > Input";
     // While the card of who reacted, or of the emoji, is open and no dialog
     // is.
-    const REACTED: &str = "(Timeline || ThreadPanel) && reactions_open && !Input";
+    const REACTED: &str = "(Timeline || ThreadPanel || Navigator) && reactions_open && !Input";
     // While the card of the room's topic is open, and nothing completes what
     // is typed.
     const TOPIC: &str = "Timeline && topic_open && !Input";
@@ -514,6 +514,11 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         vim("space o s", actions::OpenSettings, WS),
         vim("space o c", account_settings::OpenSettings::default(), WS),
         vim("space o l", actions::OpenLog, WS),
+        vim(
+            "space o shift-l",
+            crate::workspace::log_actions::OpenReports,
+            WS,
+        ),
         vim("space o f", crate::features::actions::Open, WS),
         vim("space d h", actions::FocusDock { side: Side::Left }, WS),
         vim("space d l", actions::FocusDock { side: Side::Right }, WS),
@@ -753,6 +758,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         bare("o", navigator::Open, NAV),
         bare("i", navigator::Write, NAV),
         bare("p", navigator::Preview, NAV),
+        // A card of the selected thing, as the messages have them on `g`.
+        bare("g m", navigator::ShowLatest, NAV),
         bare("l", navigator::Expand, NAV),
         all("right", navigator::Expand, NAV),
         bare("h", navigator::Collapse, NAV),
@@ -1492,6 +1499,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             standard("secondary-c", log::CopySelected, LOG),
             bare("shift-y", log::CopySelectedRedacted, LOG),
             standard("secondary-shift-c", log::CopySelectedRedacted, LOG),
+            bare("r", log::OpenReports, LOG),
             bare("shift-l", log::EditSessionFilter, LOG),
             bare("shift-x", log::ResetSessionFilter, LOG),
             all("enter", log::ApplySessionFilter::default(), SESSION),
@@ -2075,6 +2083,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
                 all("alt-n", review::NextName, at),
                 all("alt-q", review::ToggleOriginalQuality, at),
                 all("alt-c", review::ConfirmFindings, at),
+                all("alt-m", review::MakeCopy, at),
                 all("alt-i", review::ToggleReplyBell, at),
                 all("alt-p", review::PlayPicture, at),
                 all("tab", review::NextControl, at),
@@ -2515,6 +2524,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare("u", network_map::ToggleHulls, IN_PLAIN),
             bare("m", network_map::NextSizeMode, IN_PLAIN),
             bare("shift-m", network_map::SyncMembers, IN_PLAIN),
+            bare("shift-f", network_map::FetchSelectedMembers, IN_PLAIN),
             bare("l", network_map::CycleLabels, IN_PLAIN),
             bare("s", network_map::ToggleSignals, IN_PLAIN),
             bare("shift-s", network_map::BurstSignals, IN_PLAIN),
@@ -2568,6 +2578,27 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         for (key, account) in DIGITS.into_iter().zip(1..) {
             rows.push(bare(key, network_map::OpenSelectedAs { account }, CHOOSING));
         }
+    }
+    // The reports of freezes and crashes (D1160).
+    {
+        use crate::workspace::freeze_report_actions as reports;
+        const SHOWN: &str = "FreezeReports";
+        rows.extend([
+            all("down", reports::SelectNext, SHOWN),
+            all("up", reports::SelectPrev, SHOWN),
+            bare("j", reports::SelectNext, SHOWN),
+            bare("k", reports::SelectPrev, SHOWN),
+            all("pagedown", reports::PageDown, SHOWN),
+            all("pageup", reports::PageUp, SHOWN),
+            vim("ctrl-d", reports::PageDown, SHOWN),
+            vim("ctrl-u", reports::PageUp, SHOWN),
+            bare("y", reports::Copy, SHOWN),
+            all("secondary-c", reports::Copy, SHOWN),
+            bare("d", reports::Delete, SHOWN),
+            all("delete", reports::Delete, SHOWN),
+            all("enter", reports::Confirm, SHOWN),
+            all("escape", reports::Close, SHOWN),
+        ]);
     }
     // Timed mutes, and why something notified (D340, D342), with the
     // dialog of both.

@@ -493,3 +493,91 @@ fn every_profile_has_every_docks_button(cx: &mut TestAppContext) {
         }
     }
 }
+
+/// Which theme a part comes from is a change like any other (D1210): drawn
+/// at once, in no file until it is saved, taken back by the same button, and
+/// then in the chosen theme's own file and in no setting.
+#[gpui::test]
+fn a_part_taken_from_another_theme_is_saved_in_the_theme(cx: &mut TestAppContext) {
+    let config = Config::new(&[("default", PROFILE)]);
+    let (ws, cx) = editor(&config, cx);
+    run(cx, ShowTab { tab: TabArg::Shape });
+    let row = |name: &str, cx: &mut VisualTestContext| {
+        let rows = snap(&ws, cx).rows;
+        rows.into_iter()
+            .find(|row| row.name == name)
+            .expect("a row")
+    };
+    let corners = "appearance.shape.corners";
+    let nords = row(corners, cx).value;
+    let settings = config.read("profiles/default/settings.jsonc");
+    run(cx, set("from", "iron-98"));
+    assert_eq!(snap(&ws, cx).unsaved, 1);
+    assert!(row("from", cx).changed);
+    assert_eq!(row("from", cx).value, "iron-98");
+    assert_ne!(row(corners, cx).value, nords);
+    assert_eq!(config.read(OWN), "");
+    let reset = drawn(cx, "kyubi.panel.theme_editor.", ".reset.from");
+    click(cx, reset);
+    assert_eq!(snap(&ws, cx).unsaved, 0);
+    assert_eq!(row(corners, cx).value, nords);
+    // The chosen theme itself is no other theme, and neither is one that is
+    // not there.
+    run(cx, set("from", "nord"));
+    assert_eq!(snap(&ws, cx).unsaved, 0);
+    run(cx, set("from", "nowhere"));
+    assert!(status(&ws, cx).expect("it is told").contains("no theme"));
+
+    run(cx, set("from", "iron-98"));
+    let taken = row(corners, cx).value;
+    run(cx, Save);
+    let now = snap(&ws, cx);
+    assert_eq!(
+        (now.unsaved, now.own, now.theme.as_str()),
+        (0, true, "nord")
+    );
+    assert_eq!(
+        (row("from", cx).value, row(corners, cx).value),
+        ("iron-98".into(), taken)
+    );
+    let file = config.read(OWN);
+    assert!(file.contains(r#""shape": "iron-98""#), "{file}");
+    assert_eq!(config.read("profiles/default/settings.jsonc"), settings);
+    assert_eq!(config.read("themes/iron-98/theme.jsonc"), "");
+
+    // Back to nobody, which leaves nothing in the file.
+    run(cx, set("from", ""));
+    assert_eq!(row(corners, cx).value, nords);
+    run(cx, Save);
+    assert!(!config.read(OWN).contains("iron-98"));
+    assert_eq!(row(corners, cx).value, nords);
+}
+
+/// What only the user's settings took from another theme until now can be
+/// saved without any other change, and is in the new theme and in no setting
+/// then (D1210).
+#[gpui::test]
+fn a_part_that_the_settings_take_goes_into_the_theme(cx: &mut TestAppContext) {
+    let config = Config::new(&[(
+        "default",
+        r#"{ "appearance.colours.mode": "dark", "appearance.colours.theme": "nord", "appearance.from.dark_colours": "dracula" }"#,
+    )]);
+    let (ws, cx) = editor(&config, cx);
+    let before = colour(&ws, Token::Surface, cx);
+    let now = snap(&ws, cx);
+    assert_eq!((now.unsaved, now.theme.as_str()), (0, "nord"));
+    assert_eq!(now.rows[0].value, "dracula");
+    assert!(!now.rows[0].changed);
+    run(cx, SaveAsNew);
+    cx.simulate_input("Night");
+    press(cx, "enter");
+    let now = snap(&ws, cx);
+    assert_eq!((now.theme.as_str(), now.own), ("night", true));
+    assert_eq!(now.rows[0].value, "dracula");
+    assert_eq!(colour(&ws, Token::Surface, cx), before);
+    let file = config.read("themes/night/theme.jsonc");
+    assert!(file.contains(r#""dark_colours": "dracula""#), "{file}");
+    let settings = config.read("profiles/default/settings.jsonc");
+    assert!(!settings.contains("appearance.from"), "{settings}");
+    assert!(settings.contains("night"), "{settings}");
+}

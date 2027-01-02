@@ -225,7 +225,7 @@ impl Uploading {
                 thread: None,
                 body: String::new().into(),
                 file: Some(ReviewedFile {
-                    item: Reviewed::new("lines.txt", [0; 32], item),
+                    item: Reviewed::new("lines.txt", [0; 32], item).into(),
                     name: NameMode::Neutral,
                     confirmed: Vec::new(),
                 }),

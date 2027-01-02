@@ -30,9 +30,27 @@ use crate::workspace::quiet_actions::{
 };
 use crate::workspace::status_bar::actions as status_bar;
 
-/// An entry made from what the workspace offers: the action with its
-/// arguments, and its title.
-pub(super) type Filled = (Box<dyn Action>, Text);
+/// An entry made from what the workspace offers.
+pub(crate) struct Filled {
+    /// The action, with its arguments.
+    pub(super) action: Box<dyn Action>,
+    /// What it reads as.
+    pub(super) title: Text,
+    /// Whether an argument is a place among the accounts, spaces, tabs,
+    /// groups or reactions of the moment. Such an entry is not listed first
+    /// once it was run: when the places change it names something else (D334).
+    pub(super) by_place: bool,
+}
+
+impl Filled {
+    /// The same, with a place for an argument.
+    fn by_place(self) -> Self {
+        Self {
+            by_place: true,
+            ..self
+        }
+    }
+}
 
 /// What the palette does with one action.
 #[derive(Clone, Copy)]
@@ -730,6 +748,12 @@ pub(crate) const ROWS: &[Row] = &[
     one(
         NETWORK_MAP,
         IN_NETWORK_MAP,
+        "network_map::FetchSelectedMembers",
+        "Fetch the member list of the selected room",
+    ),
+    one(
+        NETWORK_MAP,
+        IN_NETWORK_MAP,
         "network_map::CancelSyncMembers",
         "Cancel fetching room member lists",
     ),
@@ -881,6 +905,12 @@ pub(crate) const ROWS: &[Row] = &[
     each(APP, ANYWHERE, "verification::Open", verify),
     each(APP, ANYWHERE, "account::OpenSettings", account_settings),
     one(APP, ANYWHERE, "workspace::OpenLog", "Open the log"),
+    one(
+        APP,
+        ANYWHERE,
+        "log::OpenReports",
+        "Show the reports of freezes and crashes",
+    ),
     one(
         APP,
         ANYWHERE,
@@ -2140,6 +2170,12 @@ pub(crate) const ROWS: &[Row] = &[
     one(
         NAVIGATOR,
         IN_NAVIGATOR,
+        "navigator::ShowLatest",
+        "Show the selected room's latest message, or hide it",
+    ),
+    one(
+        NAVIGATOR,
+        IN_NAVIGATOR,
         "navigator::Write",
         "Write in the selected room",
     ),
@@ -2769,7 +2805,7 @@ fn jump_in_sound(_: &Offer) -> Vec<Filled> {
     .into_iter()
     .map(|(seconds, title)| {
         let jump = crate::workspace::media_actions::JumpInSound { seconds };
-        (Box::new(jump) as Box<dyn Action>, title.to_owned().into())
+        filled(jump, title.to_owned())
     })
     .collect()
 }
@@ -2825,8 +2861,8 @@ pub(crate) fn words_for(action: &dyn Action) -> Option<String> {
         Entry::One(title, _) | Entry::OnMessage((title, _)) => Some(title.to_owned()),
         Entry::Each(fill) => fill(&Offer::everything())
             .into_iter()
-            .find(|(offered, _)| offered.partial_eq(action))
-            .map(|(_, title)| title.label),
+            .find(|filled| filled.action.partial_eq(action))
+            .map(|filled| filled.title.label),
     })
     .find_map(|title| title)
     .or_else(|| {
@@ -2837,17 +2873,25 @@ pub(crate) fn words_for(action: &dyn Action) -> Option<String> {
 }
 
 fn filled(action: impl Action, title: impl Into<String>) -> Filled {
-    (Box::new(action), Text::from(title.into()))
+    Filled {
+        action: Box::new(action),
+        title: Text::from(title.into()),
+        by_place: false,
+    }
 }
 
-/// As [`filled`], with a title that names something: `verb`, then `name` as
-/// each reader knows it (D96).
+/// As [`filled`], of the account or tab at a place, with a title that names
+/// it: `verb`, then `name` as each reader knows it (D96).
 fn naming(action: impl Action, verb: &str, name: &Text) -> Filled {
     let title = Text {
         drawn: format!("{verb} {}", name.drawn),
         label: format!("{verb} {}", name.label),
     };
-    (Box::new(action), title)
+    Filled {
+        action: Box::new(action),
+        title,
+        by_place: true,
+    }
 }
 
 /// A dock, in words. The left one is the navigator's (D94).
@@ -3448,6 +3492,7 @@ fn show_spaces(offer: &Offer) -> Vec<Filled> {
                 navigator::ShowNthSpace { space },
                 format!("Show the space {name}"),
             )
+            .by_place()
         })
         .collect()
 }
@@ -3590,7 +3635,7 @@ fn toggle_reactions(offer: &Offer) -> Vec<Filled> {
             } else {
                 format!("Add or take back the reaction {key}")
             };
-            filled(accounts::ToggleNthReaction { nth }, title)
+            filled(accounts::ToggleNthReaction { nth }, title).by_place()
         })
         .collect()
 }
@@ -3710,6 +3755,7 @@ fn go_to_groups(offer: &Offer) -> Vec<Filled> {
                 actions::FocusGroup { group },
                 format!("Go to group {group}"),
             )
+            .by_place()
         })
         .collect()
 }

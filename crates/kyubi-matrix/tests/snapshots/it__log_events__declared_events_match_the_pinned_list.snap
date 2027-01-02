@@ -100,6 +100,7 @@ message_index.failed warn stage:string,why:string
 message_index.ended debug orderly:boolean
 history.stands info stands:string
 history.fetched debug ms:number,done:boolean
+history.no_key info rooms:number,messages:number
 history.refused info why:string,status:number,code:string
 account.report_sent info subject:string
 account.report_failed warn subject:string,error:string,why:string,status:number,code:string
@@ -219,6 +220,9 @@ keys.not_locked warn
 process.hardened info no_dumps:boolean,closed_to_others:boolean,no_foreign_libraries:boolean
 folder.checked warn folder:string,outcome:string
 log_file.failed warn os_error:number
+window.froze warn seconds:number,reported:boolean
+code.panicked error file:string,line:number,reported:boolean
+report.not_written warn os_error:number
 keys.leftover info|warn step:string
 links.way_in_failed warn os_error:number
 links.registered info|warn ok:boolean,matrix:string,kyubi:string
