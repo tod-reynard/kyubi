@@ -796,9 +796,7 @@ Each sanctioned function carries
   system waiting for a program before it sleeps; and (2026-12-26) on the
   thread that plays a file, which opens the way to PulseAudio with
   `futures_executor::block_on` (`kyubi-sound`'s `pulse.rs`), and in the
-  player's own tests; and (2027-01-01) in `stall_on_purpose` of
-  `kyubi-automation`, which blocks the window's thread because that is
-  what `kyubi-ctl stall` asks for. Not network sites.
+  player's own tests. Not network sites.
 - **The Tor helper** (M4, 2026-12-01; D5): no lint exception, because
   neither call is on the list, but two designed sites. `kyubi-net`'s
   supervisor (`kyubi_net::tor`) starts the helper process, only the
@@ -810,6 +808,9 @@ Each sanctioned function carries
   `crates/kyubi-e2e/tests/inventory.rs` lists that file for the
   `Client::builder()` text. The harness may start another helper binary
   only through `kyubi-net`'s `helper-override` feature (D45).
+- **A freeze on purpose** (2027-01-01; D1160): `thread::sleep` in
+  `stall_on_purpose` of `kyubi-automation`, which blocks the window's
+  thread because that is what `kyubi-ctl stall` asks for.
 
 `crates/kyubi-e2e/tests/inventory.rs` holds this list as data and fails
 on any `#[expect]` or `#[allow]` of `clippy::disallowed_methods` or
