@@ -176,6 +176,7 @@ use super::threads::{
 use super::tor_service::{AccountTor, CircuitAsker, Hop};
 use super::typing::Typists;
 use super::unread::{self, UnreadCommand};
+use super::uploads::{Follower, UploadNow, Uploads};
 use super::{BackupDownload, ReceiveFrom, Threading};
 use crate::fault::{self, Cause, Fault};
 use crate::key_pool::{self, KeyLookup, KeyPool, Seat};
@@ -398,6 +399,12 @@ pub enum Command {
     /// Count, check or stop checking the account's own older pictures
     /// (D584). Answered with [`AccountEvent::OlderPhotos`].
     OlderPhotos(OlderPhotosAsk),
+    /// Take an upload back, with the message that shows it. Answered with
+    /// [`AccountEvent::Upload`] once that is done.
+    CancelUpload {
+        /// Its number, as the event names it.
+        id: u64,
+    },
     /// Say where the newest message of a room is that holds a file which was
     /// looked at, for the UI to go to it.
     LocateFile {
@@ -929,23 +936,6 @@ pub enum Command {
         browser: u64,
         /// Answered with the rooms, or with why not.
         done: oneshot::Sender<Result<Vec<LeaveRoom>, HierarchyError>>,
-    },
-    /// Leave a browser's space and the chosen rooms of its leave question
-    /// (`spaces::ConfirmLeave`).
-    LeaveSpace {
-        /// The browser.
-        browser: u64,
-        /// The rooms to leave with the space.
-        rooms: Vec<RoomKey>,
-        /// Why, which goes with each room and the space (D463).
-        reason: Option<Reason>,
-        /// Answered when left, or with why not.
-        done: oneshot::Sender<Result<(), HierarchyError>>,
-    },
-    /// Drop a browser's leave question (`spaces::CancelLeave`).
-    CancelLeave {
-        /// The browser.
-        browser: u64,
     },
     /// Close a space browser.
     CloseHierarchy {
@@ -1523,6 +1513,9 @@ pub enum AccountEvent {
     /// What a check of the account's older pictures would do, or does, after
     /// [`Command::OlderPhotos`] and whenever a number changes.
     OlderPhotos(OlderPhotos),
+    /// How an upload stands: as it is queued, now and then while it is sent,
+    /// and as it ends (D1365).
+    Upload(UploadNow),
     /// A verification flow moved on.
     Verification {
         /// The flow.
@@ -2580,6 +2573,9 @@ pub async fn start_prepared(
         (held.clone(), looks),
     );
     let held_watch = tokio::spawn(watch.run().instrument(span.clone()));
+    // How much of each file is sent (D1365).
+    let (follower, uploads) = Follower::new(client.clone(), keys.clone(), events.clone());
+    tasks.push(tokio::spawn(follower.run().instrument(span.clone())));
     // Whose identity changed (D870), from before the first sync on.
     let (identities, watch) = Identities::new(
         client.clone(),
@@ -3181,6 +3177,7 @@ pub async fn start_prepared(
             pressed: UnderWay::default(),
             downloads,
             file_looks,
+            uploads,
             items: Items::default(),
             pictures,
             own_users: options.own_users.clone(),
@@ -3400,6 +3397,8 @@ struct Actor {
     downloads: Downloads,
     /// What the files the UI draws give away.
     file_looks: FileLooks,
+    /// Follows the uploads.
+    uploads: Uploads,
     /// The prepared attachments, by handle.
     items: Items,
     /// The account's way to the decoder of pictures.
@@ -3798,6 +3797,7 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 Box::pin(actor.send_held(command)).await;
             }
             Command::OlderPhotos(ask) => actor.file_looks.older(ask),
+            Command::CancelUpload { id } => actor.uploads.cancel(id),
             Command::LoadImagePacks { room, drawn } => {
                 let online = matches!(actor.sync.state().get(), SyncState::Running);
                 actor.packs.load(room, drawn, online);
@@ -4239,21 +4239,6 @@ async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
                 hierarchy_logged("prepare_leave", &result);
                 let _answered = done.send(result);
             }
-            Command::LeaveSpace {
-                browser,
-                rooms,
-                reason,
-                done,
-            } => {
-                let _busy = actor.busy.raise();
-                let result = actor
-                    .hierarchies
-                    .leave(&actor.client, &actor.keys, browser, &rooms, reason.as_ref())
-                    .await;
-                hierarchy_logged("leave_space", &result);
-                let _answered = done.send(result);
-            }
-            Command::CancelLeave { browser } => actor.hierarchies.cancel_leave(browser),
             Command::CloseHierarchy { browser } => actor.hierarchies.close(browser),
             Command::JoinedRooms { done } => {
                 let _answered = done.send(spaces::joined_rooms(&actor.client, &actor.keys));

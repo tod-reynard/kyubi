@@ -305,6 +305,8 @@ impl Workspace {
             | What::Images(_)
             | What::NetworkMembers
             | What::Fetch(_)
+            // The send queue keeps it.
+            | What::Upload(_)
             // The account keeps this itself, and goes on by itself.
             | What::Ahead { .. } => {
                 return None;

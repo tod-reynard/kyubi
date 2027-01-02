@@ -6288,14 +6288,9 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       way to run a job, the settings of what is listed, and two checks
       for what goes past it. *Left:*
 
-      - uploads, with how far they are (matrix-sdk tells that of an
-        upload, and gives a download only when all of it is there);
       - the setting up of recovery, its key and the upload of the key
         backup;
       - the removal of an account and the start of Tor;
-      - a space that is left with many of its rooms, which also holds up
-        the account's other commands until the last one is left
-        (`Hierarchies::leave`, `crates/kyubi-matrix/src/account/spaces.rs`);
       - a file that is fetched to be forwarded (`fetch_to_forward`);
       - the check of older photos;
       - the member lists of the network map, and the fetching of old

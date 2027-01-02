@@ -2026,11 +2026,11 @@ pub struct TaskList {
     /// The same for marking rooms as read, counted in rooms (1 to 10000).
     #[setting(max_scope = "profile", keywords = ["tasks", "background", "bulk", "read", "unread", "rooms"])]
     pub list_marked_read_from: Within<1, 10000, 20>,
-    /// # List saved files from
-    /// How many megabytes a file has that is listed while it is fetched to
-    /// be saved (0 to 100000). A smaller one is never listed, however long it
-    /// takes.
-    #[setting(max_scope = "profile", keywords = ["tasks", "background", "download", "save", "file", "size"])]
+    /// # List files from
+    /// How many megabytes a file has that is listed while it is sent, or
+    /// fetched to be saved (0 to 100000). A smaller one is never listed,
+    /// however long it takes.
+    #[setting(max_scope = "profile", keywords = ["tasks", "background", "download", "upload", "save", "file", "size"])]
     pub list_files_from_mb: Within<0, 100_000, 0>,
     /// # Finished tasks to keep
     /// How many finished tasks stay on the list until you clear them (0 to

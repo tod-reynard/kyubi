@@ -650,24 +650,6 @@ async fn leave_in_turn(
     }
 }
 
-/// Leaves `room` after the user agreed to a question that listed it, as one
-/// of a space's rooms or the space itself. A room the account is no longer
-/// in needs no leaving.
-pub(super) async fn leave_listed(
-    client: &Client,
-    keys: &Keys,
-    room: RoomKey,
-    reason: Option<&Reason>,
-) -> Result<(), MembershipError> {
-    let sdk_room = room_of(client, keys, room);
-    match answer(sdk_room.as_ref(), room, MembershipAsk::Leave, true) {
-        Step::Leave(permit) => within(ASK_WAITS, leave(client, keys, permit, reason)).await,
-        // `Confirm` and `Join` are no answers to a confirmed leave (JL-1,
-        // JL-3).
-        Step::Refuse(_) | Step::Confirm | Step::Join => Ok(()),
-    }
-}
-
 /// The core's name for a room's join rule.
 pub(super) const fn rule(rule: Option<&JoinRule>) -> Rule {
     match rule {

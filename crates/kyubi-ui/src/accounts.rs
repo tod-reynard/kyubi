@@ -1204,6 +1204,8 @@ impl AccountModel {
             // What a file holds too (`workspace/file_facts.rs`).
             | AccountEvent::FileFacts { .. }
             | AccountEvent::OlderPhotos(_)
+            // How far an upload is, to the tasks (`workspace/tasks/uploads.rs`).
+            | AccountEvent::Upload(_)
             // And a room's image packs too (`workspace/custom_emoji.rs`).
             | AccountEvent::ImagePacks { .. }
             // And the commands of a room's bots (`workspace/bot_commands.rs`).

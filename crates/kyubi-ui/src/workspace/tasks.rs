@@ -47,6 +47,7 @@ use kyubi_core::tasks::{
 };
 use kyubi_matrix::account::moderation::{Failure, Stopper, Way, Ways};
 use kyubi_matrix::account::rows::{RoomKey, RowKey, UserKey};
+use kyubi_matrix::account::uploads::UploadNow;
 use kyubi_matrix::reason::Reason;
 use kyubi_settings::groups::TaskList;
 
@@ -67,8 +68,10 @@ use kyubi_core::moderation::Act;
 mod fetching;
 pub(super) mod job;
 mod kept;
+mod uploads;
 use fetching::{Fetching, reached_words};
 use kept::{Keeping, KeptStep};
+use uploads::{sent_share, sent_words};
 
 /// The view's actions (D25).
 pub mod actions {
@@ -282,6 +285,8 @@ pub(super) enum What {
     Broadcast { file: bool },
     /// It fetches a file to be saved, of so many bytes as its message says.
     Save { name: String, bytes: Option<u64> },
+    /// It uploads a file.
+    Upload(UploadNow),
     /// It loads the images of this room.
     Images(RoomKey),
     /// It fetches missing full member lists for the profile network map (D1071).
@@ -308,9 +313,18 @@ impl What {
             Self::Messages { .. } | Self::OnMessages { .. } => Kind::Messages,
             Self::Settings(_) | Self::Several(_) => Kind::Settings,
             Self::Broadcast { .. } => Kind::Broadcast,
-            Self::Save { .. } | Self::NetworkMembers => Kind::Save,
+            // For what the core decides an upload is a file as well.
+            Self::Save { .. } | Self::Upload(_) | Self::NetworkMembers => Kind::Save,
             Self::Images(_) => Kind::Images,
             Self::Fetch(_) => Kind::Fetch,
+        }
+    }
+
+    /// Its name in a snapshot.
+    const fn name(&self) -> &'static str {
+        match self {
+            Self::Upload(_) => "upload",
+            _ => kind_name(self.kind()),
         }
     }
 }
@@ -482,6 +496,7 @@ impl Task {
             },
             bytes: match self.what {
                 What::Save { bytes, .. } => bytes,
+                What::Upload(ref now) => Some(now.bytes).filter(|bytes| *bytes > 0),
                 _ => None,
             },
         };
@@ -523,8 +538,23 @@ impl Task {
             What::Fetch(fetching) if self.phase() == Phase::Running => {
                 fetching.waits_for().map(str::to_owned)
             }
+            What::Upload(now) if self.phase() == Phase::Running => Some(sent_words(now)),
             _ => None,
         })
+    }
+
+    /// How much of it is done, from 0 to 1, for its bar; `None` where one
+    /// step says nothing of that.
+    pub(super) fn share(&self) -> Option<f32> {
+        if let What::Upload(now) = &self.what {
+            return Some(sent_share(now));
+        }
+        let tally = self.tally();
+        let told = tally.done + tally.refused + tally.failed + tally.unclear + tally.not_sent;
+        let all = told + tally.waiting + tally.out;
+        #[expect(clippy::cast_precision_loss, reason = "a bar of 72 pixels")]
+        let share = told as f32 / all.max(1) as f32;
+        self.folds().then_some(share)
     }
 
     /// How a step stands.
@@ -735,6 +765,7 @@ impl TasksUi {
     /// Forgets the tasks of a removed account, and the names of its rooms.
     pub(super) fn forget_account(&mut self, account: usize) {
         let _fetched = self.fetching_gone(account);
+        let _uploaded = self.uploads_gone(account);
         self.list.retain(|task| {
             let stays = task.account != Some(account);
             // Its actor may go on for a while: the account moves elsewhere.
@@ -1053,7 +1084,7 @@ pub struct TaskSnap {
     /// several.
     pub account: Option<usize>,
     /// `people`, `rooms`, `messages`, `settings`, `broadcast`, `save`,
-    /// `images` or `fetch`.
+    /// `upload`, `images` or `fetch`.
     pub kind: &'static str,
     /// `running`, `pausing`, `paused`, `cancelling`, `done`, `missed`,
     /// `cancelled` or `cut_off`.
@@ -1181,7 +1212,8 @@ impl Workspace {
     pub(super) fn actor_gone(&mut self, account: usize, cx: &mut Context<'_, Self>) {
         // It goes on by itself when the account is back, and nothing is said
         // of it, paused or not (D683).
-        let fetched = self.tasks.fetching_gone(account);
+        let uploads = self.tasks.uploads_gone(account);
+        let fetched = self.tasks.fetching_gone(account) || uploads;
         let paused = |task: &&Task| task.account == Some(account) && task.phase() == Phase::Held;
         let paused: Vec<u64> = self
             .tasks
@@ -1513,6 +1545,7 @@ impl Workspace {
         match task.what {
             What::Broadcast { .. } => self.end_broadcast(id, cx),
             What::Save { .. } => self.give_up_save(id, cx),
+            What::Upload(_) => self.end_upload(id),
             What::NetworkMembers => self.cancel_network_member_sync_from_task(id, cx),
             What::People { .. }
             | What::Rooms { .. }
@@ -1706,6 +1739,7 @@ impl Workspace {
             }
             What::Broadcast { .. } => self.retry_broadcast(window, cx),
             What::Save { .. }
+            | What::Upload(_)
             | What::Images(_)
             | What::Ahead { .. }
             | What::NetworkMembers
@@ -1832,7 +1866,12 @@ impl Workspace {
     /// The room a row is about, where its account has it.
     pub(super) fn task_room(&self, task: &Task, step: Option<usize>) -> Option<(usize, RoomKey)> {
         let (account, room) = match (&task.what, &task.steps.get(step.unwrap_or(0))?.about) {
-            (What::Images(room) | What::OnMessages { room, .. }, _)
+            (
+                What::Upload(UploadNow { room, .. })
+                | What::Images(room)
+                | What::OnMessages { room, .. },
+                _,
+            )
             | (
                 _,
                 About::Room(Which::Room(room))
@@ -1965,6 +2004,15 @@ impl Workspace {
                 counted(steps, "room", "rooms")
             ),
             What::Save { name, .. } => format!("Fetch {name} to save it"),
+            What::Upload(now) => format!(
+                "Upload {} to {}",
+                if now.name.is_empty() {
+                    "a file"
+                } else {
+                    &now.name
+                },
+                self.task_room_name(task.account, now.room)
+            ),
             What::Ahead { space, people } => format!(
                 "Share the older messages of {} with {} invited to {}",
                 counted(steps, "room", "rooms"),
@@ -2000,6 +2048,8 @@ impl Workspace {
         // How far back its one room is.
         let reached = || match task.what {
             What::Fetch(_) if task.steps.len() == 1 => task.step_words(0),
+            // Why it was not sent.
+            What::Upload(_) if task.step(0) == Some(Item::Failed) => task.step_words(0),
             _ => None,
         };
         state_words(
@@ -2172,7 +2222,7 @@ impl Workspace {
                 TaskSnap {
                     id: task.id,
                     account: task.account.map(|at| at + 1),
-                    kind: kind_name(task.what.kind()),
+                    kind: task.what.name(),
                     state: phase_name(task.phase()),
                     put_off: task.waits().is_some(),
                     steps: task.steps.len(),

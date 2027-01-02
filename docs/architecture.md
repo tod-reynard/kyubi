@@ -15424,6 +15424,32 @@ simpler second check. It stands in the rest.
 Reason: an answer that doesn't fit would be given wrongly, and a check
 with sixty exceptions is read by nobody.
 
+### D1365. An upload is listed by what the send queue says of it (accepted)
+
+2027-01-02. A file waits in its room's send queue, which uploads it,
+keeps it over a restart and tries it again (D320). Tasks lists each one,
+with how much of it is sent, and lets the user cancel it.
+
+- **The queue still decides what goes out when.** An upload takes no
+  turn in the account's line (D1360): it would hold up the bulk work
+  while it waits for a network. It can't be paused alone, since the
+  messages behind it in its room would wait too.
+- **It counts as a file for the settings of the list**: it comes on the
+  list once it is slow, unless it is smaller than
+  `interface.tasks.list_files_from_mb`.
+- **It is over once the homeserver has the file.** Its message follows
+  at once, and the room shows that.
+- **One the homeserver refuses ends as not done.** What becomes of it is
+  decided in its room, as for any message (D251). Sent again from there,
+  it is a new task.
+- **A file to several rooms stays one task**, that of the message, whose
+  rooms are its steps.
+- **A cancel takes the whole message back**, as deleting it in its room
+  does.
+
+Reason: an upload is the slow work a user meets most, and the room that
+shows it may be closed.
+
 ### D690. A replied-to message that is not loaded is looked for (accepted as a feature; the choices listed as proposed are proposed)
 
 The owner asked on 2026-12-23 that Kyubi try harder to avoid "A message

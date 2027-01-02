@@ -129,10 +129,12 @@ Each lands by itself.
 4. [ ] `Command::pace` and the check for who steers a job (the second:
        2027-01-02, `only_tasks_steers_a_job`; the first is written and
        lands by itself).
-5. [ ] What is not in Tasks yet: uploads with how far they are; the
-       removal of an account; the start of Tor; the key backup. Files
-       that are saved and a room's images get `run_job` and their own
-       line here, and so does a message to several rooms.
+5. [ ] What is not in Tasks yet. Uploads, with how far they are, and a
+       space that is left with its rooms are (2027-01-02:
+       `tasks/uploads.rs`, `leave_space_and`). Left: the removal of an
+       account; the start of Tor; the key backup. Files that are saved
+       and a room's images get `run_job` and their own line here, and so
+       does a message to several rooms.
 6. [ ] The fetching of member lists and of old messages, once the work
    on both has landed.
 7. [ ] What is awaited and turns out to be slow.
