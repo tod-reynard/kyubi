@@ -7799,7 +7799,7 @@ impl Workspace {
         this.heard_failed(index, failed, cx);
         if let Some(state) = state {
             this.hear_tor(index, state, cx);
-            this.photos_follow(index, state);
+            this.photos_follow(index, state, cx);
             this.hear_outage(index, state, cx);
             this.look_whether_unused(index, cx);
         }

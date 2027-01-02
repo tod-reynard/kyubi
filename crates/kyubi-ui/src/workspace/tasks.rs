@@ -284,8 +284,13 @@ pub(super) enum What {
     Several(u64),
     /// It sends a message, or a file, to several rooms.
     Broadcast { file: bool },
-    /// It fetches a file to be saved, of so many bytes as its message says.
-    Save { name: String, bytes: Option<u64> },
+    /// It fetches a file, of so many bytes as its message says, to be saved
+    /// or to be forwarded.
+    Save {
+        name: String,
+        bytes: Option<u64>,
+        forward: bool,
+    },
     /// It uploads a file.
     Upload(UploadNow),
     /// It loads the images of this room.
@@ -318,9 +323,8 @@ impl What {
             Self::Broadcast { .. } => Kind::Broadcast,
             // For what the core decides an upload is a file as well.
             Self::Save { .. } | Self::Upload(_) | Self::NetworkMembers => Kind::Save,
-            // For what the core decides, what nobody can stop is like the
-            // images of a room.
-            Self::Images(_) | Self::Watched(_) => Kind::Images,
+            Self::Images(_) => Kind::Images,
+            Self::Watched(watched) => watched.kind(),
             Self::Fetch(_) => Kind::Fetch,
         }
     }
@@ -350,7 +354,7 @@ const fn kind_name(kind: Kind) -> &'static str {
 }
 
 /// How a task stands, by its name in a snapshot.
-const fn phase_name(phase: Phase) -> &'static str {
+pub(super) const fn phase_name(phase: Phase) -> &'static str {
     match phase {
         Phase::Running => "running",
         Phase::Holding => "pausing",
@@ -821,6 +825,13 @@ impl TasksUi {
                 _ => {}
             }
         }
+    }
+
+    /// Every task by its number, also one that is not slow enough to be
+    /// shown.
+    #[cfg(test)]
+    pub(super) fn all(&self) -> impl DoubleEndedIterator<Item = (u64, &Task)> {
+        self.list.iter().map(|task| (task.id, task))
     }
 
     /// Whether nothing of an account is kept.
@@ -1554,7 +1565,9 @@ impl Workspace {
         }
         match task.what {
             What::Broadcast { .. } => self.end_broadcast(id, cx),
+            What::Save { forward: true, .. } => self.give_up_forward(id, cx),
             What::Save { .. } => self.give_up_save(id, cx),
+            What::Watched(_) => self.end_watched(id),
             What::Upload(_) => self.end_upload(id),
             What::NetworkMembers => self.cancel_network_member_sync_from_task(id, cx),
             What::People { .. }
@@ -1566,7 +1579,6 @@ impl Workspace {
             | What::Settings(_)
             | What::Several(_)
             | What::Images(_)
-            | What::Watched(_)
             | What::Ahead { .. } => {}
             What::Fetch(_) => self.end_fetching(id, cx),
         }
@@ -2015,7 +2027,10 @@ impl Workspace {
                 if *file { "file" } else { "message" },
                 counted(steps, "room", "rooms")
             ),
-            What::Save { name, .. } => format!("Fetch {name} to save it"),
+            What::Save { name, forward, .. } => {
+                let to = if *forward { "forward" } else { "save" };
+                format!("Fetch {name} to {to} it")
+            }
             What::Upload(now) => format!(
                 "Upload {} to {}",
                 if now.name.is_empty() {

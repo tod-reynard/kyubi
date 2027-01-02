@@ -1,18 +1,19 @@
 // SPDX-FileCopyrightText: 2027 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Slow work that nobody can pause or cancel, among the tasks
+//! Slow work that somebody else carries out and tells of, among the tasks
 //! ([D1366](../../../../../docs/architecture.md#decision-records)): an
-//! account that is removed, Kyubi's own Tor that starts, and the keys that
-//! the setting up of recovery saves.
+//! account that is removed, Kyubi's own Tor that starts, the keys that the
+//! setting up of recovery saves, and the check of an account's older photos.
+//! Only the last can be cancelled.
 //!
-//! Each is one step that somebody else carries out and tells of. It is
-//! listed once it is slow, and a failure is said where the work was asked
-//! for, which is also where it is tried again.
+//! Each is one step. It is listed once it is slow, and a failure is said
+//! where the work was asked for, which is also where it is tried again.
 
 use gpui::Context;
 use kyubi_core::egress::NetworkPolicy;
-use kyubi_core::tasks::Item;
+use kyubi_core::tasks::{Item, Kind, Phase};
+use kyubi_matrix::account::file_facts::{OlderPhotos, OlderPhotosAsk};
 use kyubi_matrix::account::tor_service::TorStatus;
 
 use super::super::Workspace;
@@ -37,15 +38,27 @@ pub(in crate::workspace) enum Own {
     Tor,
     /// The account sets up recovery, which saves its room keys.
     Recovery,
+    /// The account checks its older photos (D584).
+    Photos,
 }
 
 impl Watched {
+    /// What it is for what the core decides: what nobody can stop is like
+    /// the images of a room, and the check, which fetches too, like a file.
+    pub(super) const fn kind(&self) -> Kind {
+        match self.of {
+            Own::Removal(_) | Own::Tor | Own::Recovery => Kind::Images,
+            Own::Photos => Kind::Save,
+        }
+    }
+
     /// Its name in a snapshot.
     pub(super) const fn name(&self) -> &'static str {
         match self.of {
             Own::Removal(_) => "removal",
             Own::Tor => "tor",
             Own::Recovery => "recovery",
+            Own::Photos => "photos",
         }
     }
 
@@ -55,6 +68,7 @@ impl Watched {
             Own::Removal(name) => format!("Remove the account {name}"),
             Own::Tor => "Start Tor".to_owned(),
             Own::Recovery => "Set up recovery".to_owned(),
+            Own::Photos => "Check your older photos".to_owned(),
         }
     }
 
@@ -113,7 +127,12 @@ impl Workspace {
         ended: Result<(), String>,
         cx: &mut Context<'_, Self>,
     ) {
+        let cancelled = self
+            .tasks
+            .task(id)
+            .is_some_and(|task| task.phase() == Phase::Ending);
         let (item, why) = match ended {
+            Ok(()) if cancelled => (Item::NotSent, None),
             Ok(()) => (Item::Done, None),
             Err(why) => (Item::Failed, Some(why)),
         };
@@ -164,13 +183,77 @@ impl Workspace {
                 }
             }
             // Nobody needs it any more.
-            None => {
-                if let Some(id) = task {
-                    self.tasks.list.retain(|listed| listed.id != id);
-                    self.tasks_moved(cx);
-                }
-            }
+            None => self.unwatch(None, &Own::Tor, cx),
         }
+    }
+
+    /// Takes the task of `of` off the list: nobody will say how it ended.
+    fn unwatch(&mut self, account: Option<usize>, of: &Own, cx: &mut Context<'_, Self>) {
+        if let Some(id) = self.watched(account, of) {
+            self.tasks.list.retain(|listed| listed.id != id);
+            self.tasks_moved(cx);
+        }
+    }
+
+    /// The user cancelled task `id`, which is over when its account says so.
+    pub(super) fn end_watched(&self, id: u64) {
+        let Some(task) = self.tasks.task(id) else {
+            return;
+        };
+        if let (
+            What::Watched(Watched {
+                of: Own::Photos, ..
+            }),
+            Some(account),
+        ) = (&task.what, task.account)
+        {
+            let _gone = self.ask_photos(account, OlderPhotosAsk::Stop);
+        }
+    }
+
+    /// A check of `account`'s older photos was asked for.
+    pub(in crate::workspace) fn photos_begin(
+        &mut self,
+        account: usize,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if self.watched(Some(account), &Own::Photos).is_none() {
+            let _task = self.watch_work(Some(account), Own::Photos, "", cx);
+        }
+    }
+
+    /// The check of `account`'s older photos is stopped from elsewhere.
+    pub(in crate::workspace) fn photos_stop(&mut self, account: usize, cx: &mut Context<'_, Self>) {
+        if let Some(id) = self.watched(Some(account), &Own::Photos) {
+            self.end_task(id, cx);
+        }
+    }
+
+    /// The check of `account`'s older photos stands so now.
+    pub(in crate::workspace) fn photos_moved(
+        &mut self,
+        account: usize,
+        older: OlderPhotos,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let Some(id) = self.watched(Some(account), &Own::Photos) else {
+            return;
+        };
+        if older.running {
+            let words = match older.left {
+                0 => String::new(),
+                left => format!("{left} left to download"),
+            };
+            self.watched_stands(id, &words, None, cx);
+        } else {
+            self.watched_ended(id, Ok(()), cx);
+        }
+    }
+
+    /// The actor of `account` ended, and a check of its older photos with
+    /// it.
+    pub(in crate::workspace) fn photos_gone(&mut self, account: usize, cx: &mut Context<'_, Self>) {
+        self.unwatch(Some(account), &Own::Photos, cx);
     }
 
     /// Account `account` has saved `saved` of its `all` room keys, while it

@@ -132,8 +132,9 @@ Each lands by itself.
 5. [ ] What is not in Tasks yet. Uploads, with how far they are, and a
        space that is left with its rooms are (2027-01-02:
        `tasks/uploads.rs`, `leave_space_and`). So are the removal of an
-       account, the start of Tor and the setting up of recovery
-       (`tasks/watched.rs`, D1366). Left: files that are saved and a
+       account, the start of Tor, the setting up of recovery and the
+       check of older photos (`tasks/watched.rs`, D1366), and a file
+       that is fetched to be forwarded. Left: files that are saved and a
        room's images get `run_job` and their own line here, and so does
        a message to several rooms.
 6. [ ] The fetching of member lists and of old messages, once the work

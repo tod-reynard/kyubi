@@ -463,7 +463,11 @@ impl Workspace {
                 }
             });
         });
-        let what = What::Save { name, bytes };
+        let what = What::Save {
+            name,
+            bytes,
+            forward: false,
+        };
         let listed = self.begin_task(Some(account), what, vec![About::Unnamed], None, cx);
         let saving = Saving {
             step: Step::Fetching,

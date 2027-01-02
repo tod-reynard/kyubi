@@ -6292,8 +6292,6 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
         the upload of the key backup after a sign-in, which the SDK does
         by itself; and the actor carries out no other command of its
         account while recovery is set up or a key is checked;
-      - a file that is fetched to be forwarded (`fetch_to_forward`);
-      - the check of older photos;
       - the member lists of the network map, and the fetching of old
         messages, which have rows but not the system's way to run;
       - `Command::pace` (D1364), which is written and lands by itself;

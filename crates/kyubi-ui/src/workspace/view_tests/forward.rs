@@ -8,6 +8,7 @@
 //! anything.
 
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 use eyeball_im::VectorDiff;
 use gpui::{Entity, TestAppContext, VisualTestContext};
@@ -30,6 +31,7 @@ use tokio::sync::oneshot;
 use super::super::context_menu_tests::{drawn, pick, right_click};
 use super::super::read_only::REFUSED;
 use super::super::send_as::PendingSend;
+use super::super::tasks::phase_name;
 use super::super::{PanelKind, Workspace};
 use super::rich::{draw, html_row, status};
 use super::{draft, feed, message_row, type_and_send, workspace_of};
@@ -667,6 +669,74 @@ fn a_file_opens_in_the_review_of_the_chosen_room(cx: &mut TestAppContext) {
     assert!(two.status().contains("under review"), "{}", two.status());
     assert_eq!(two.log(0, |a| a.files.len()), 0);
     assert_eq!(two.caption().as_deref(), Some("for you!"));
+}
+
+/// The fetch is a task of the account that fetches. It can be cancelled
+/// there, and then no review opens; a second file takes its place. Only one
+/// that failed after a while stays listed, as with a file that is saved.
+#[gpui::test]
+fn a_fetched_file_is_among_the_tasks(cx: &mut TestAppContext) {
+    let mut two = two(cx, vec![file(5, "notes.txt", None, None)]);
+    let source = two.focused();
+    let again = |two: &mut Two<'_>| {
+        two.workspace.update_in(two.cx, |ws, window, cx| {
+            ws.activate_panel(source.raw(), window, cx);
+        });
+        two.list();
+        two.select(5);
+        two.forward("lake house");
+    };
+    let tasks = |two: &mut Two<'_>| {
+        two.workspace.read_with(two.cx, |ws, _| {
+            let tasks = ws.tasks.all();
+            tasks
+                .map(|(_, task)| {
+                    (
+                        task.account(),
+                        ws.task_title(task),
+                        phase_name(task.phase()),
+                    )
+                })
+                .collect::<Vec<_>>()
+        })
+    };
+    let one = |phase: &'static str| (Some(0), "Fetch notes.txt to forward it".to_owned(), phase);
+    again(&mut two);
+    assert_eq!(tasks(&mut two), [one("running")]);
+
+    // A second one is fetched instead, and only that one opens.
+    again(&mut two);
+    assert_eq!(two.log(0, |a| a.files.len()), 2);
+    assert_eq!(tasks(&mut two), [one("running")]);
+    two.answer(0, Ok(received()));
+    assert_eq!(two.caption().as_deref(), Some(""));
+    assert_eq!(tasks(&mut two), []);
+    two.keys("escape");
+
+    again(&mut two);
+    let listed = two.workspace.read_with(two.cx, |ws, _| {
+        ws.tasks
+            .all()
+            .next_back()
+            .map(|(id, _)| id)
+            .expect("listed")
+    });
+    two.workspace
+        .update(two.cx, |ws, cx| ws.end_task(listed, cx));
+    two.settle();
+    assert!(two.status().contains("no longer"), "{}", two.status());
+    assert_eq!(tasks(&mut two), []);
+    let (.., done) = two.log(0, |a| a.files.pop()).expect("it was asked for");
+    assert!(done.send(Ok(received())).is_err(), "nobody waits for it");
+    two.settle();
+    assert_eq!(two.caption(), None);
+
+    // A failure is listed once the fetch was slow enough to be.
+    again(&mut two);
+    let clock = two.cx.executor();
+    clock.advance_clock(Duration::from_secs(10));
+    two.answer(0, Err(NotFetched::Held));
+    assert_eq!(tasks(&mut two), [one("missed")]);
 }
 
 /// A file without a caption has an empty field, never its name; one whose

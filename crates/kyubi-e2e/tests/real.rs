@@ -433,6 +433,8 @@ impl Kyubi {
                 | AccountEvent::TextPreview { .. }
                 | AccountEvent::FileFacts { .. }
                 | AccountEvent::OlderPhotos(_)
+                | AccountEvent::Upload(_)
+                | AccountEvent::KeysSaved { .. }
                 | AccountEvent::ImagePacks { .. }
                 | AccountEvent::BotCommands { .. }
                 | AccountEvent::ReactionUses(_)

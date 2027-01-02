@@ -15471,6 +15471,10 @@ account. Tasks lists them by what their owners say.
   profile's use of it is not shown (D134).
 - **A removal belongs to no account in the list**, since it outlives its
   own.
+- **The check of an account's older photos** (D584) is watched in the
+  same way, with how many are left to download, and it can be cancelled:
+  the account stops between two downloads, and the task has ended once
+  it says so.
 
 Reason: an account's removal and the saving of its keys are what a user
 must not cut off by quitting, so they have to be able to see it.
