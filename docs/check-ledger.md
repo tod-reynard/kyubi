@@ -12424,6 +12424,20 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: this entry's commit adds the key with its default.
 - **Model**: Claude Opus 5.6.
 
+### 2027-01-02, a job that Tasks did not run, caught
+
+- **Check**: `only_tasks_steers_a_job` in the inventory test, run by
+  another task on a shared landing's commit that held this branch.
+- **Change under test**: looking further back in the rooms the inbox
+  names (D1244), after the merge with `Workspace::run_job` (D1362).
+- **What failed**: `look_rooms.rs` made its own two halves to steer the
+  job and began the task itself.
+- **Cause**: both were right on their own branch. After the merge only
+  the tests that name the inbox were run here, not the inventory.
+- **Bug**: none that reached a build.
+- **Follow-up**: this entry's commit runs the look through `run_job`.
+- **Model**: Claude Opus 5.6.
+
 ### 2027-01-02, clippy on a helper of the level dialog's test, slip
 
 - **Check**: clippy over the workspace with all targets, run by another

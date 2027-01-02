@@ -18,10 +18,12 @@
 
 use std::time::Duration;
 
-use gpui::{AnyElement, Context, IntoElement as _, ParentElement as _, Styled as _, div};
+use gpui::{
+    AnyElement, AsyncApp, Context, IntoElement as _, ParentElement as _, Styled as _, WeakEntity,
+    div,
+};
 use kyubi_core::tasks::Item;
 use kyubi_matrix::account::look::LookEnd;
-use kyubi_matrix::account::moderation::stopper;
 use kyubi_matrix::account::rows::RoomKey;
 use kyubi_matrix::account::steer::Stop;
 use tokio::sync::oneshot;
@@ -31,6 +33,7 @@ use super::acting::counted;
 use super::inbox::{Line, Place};
 use super::room_commands::Which;
 use super::status::StatusLine;
+use super::tasks::job::{Doing, Job, Ready};
 use super::tasks::{About, RESTS, What};
 use crate::assets::{Icon, icon};
 use crate::notify::actions::{CheckRooms, RowArg, Select};
@@ -153,74 +156,87 @@ impl Workspace {
                 },
             })
             .collect();
-        let (stopper, stop) = stopper();
-        let task = self.begin_task(one, What::Look, steps, Some(stopper), cx);
-        Self::follow_looks(task, shares, stop, cx);
+        let (ready, stop) = Ready::new();
+        let job = Job {
+            account: one,
+            what: What::Look,
+            steps,
+            ready,
+        };
+        let task = self.run_job(job, cx, async move |doing, this, cx| {
+            Self::follow_looks(doing, this, shares, stop, cx).await;
+        });
         self.inbox_is_stale();
         self.inbox_acted(cx);
         Some(task)
     }
 
     /// Asks for one room after another, and takes the answers.
-    fn follow_looks(task: u64, shares: Vec<Share>, mut stop: Stop, cx: &mut Context<'_, Self>) {
-        cx.spawn(async move |this, cx| {
-            let all: usize = shares.iter().map(|share| share.rooms.len()).sum();
-            let mut ends = Ends::default();
-            let mut step = 0;
-            for share in shares {
-                if let Some(wait) = share.wait {
-                    let gap = Duration::from_millis(u64::from(wait));
-                    cx.background_executor().timer(gap).await;
-                }
-                for room in share.rooms {
-                    let at = (share.account, room);
-                    let end = if stop.may_go().await {
-                        let (done, end) = oneshot::channel();
-                        let asked = this.update(cx, |ws, cx| {
-                            let same = ws.reroutes.run_of(at.0) == share.run;
-                            let _asked = same && ws.ask_to_look(at, Some(done));
-                            ws.inbox_acted(cx);
-                        });
-                        if asked.is_err() {
-                            // The window is gone.
-                            return;
-                        }
-                        // Who cancels waits no longer: the account may not
-                        // be connected, and sees that nobody listens.
+    async fn follow_looks(
+        doing: &mut Doing,
+        this: WeakEntity<Self>,
+        shares: Vec<Share>,
+        mut stop: Stop,
+        cx: &mut AsyncApp,
+    ) {
+        let all: usize = shares.iter().map(|share| share.rooms.len()).sum();
+        let mut ends = Ends::default();
+        let mut step = 0;
+        for share in shares {
+            if let Some(wait) = share.wait {
+                let gap = Duration::from_millis(u64::from(wait));
+                cx.background_executor().timer(gap).await;
+            }
+            for room in share.rooms {
+                let at = (share.account, room);
+                let end = if stop.may_go().await {
+                    let (done, end) = oneshot::channel();
+                    let asked = this.update(cx, |ws, cx| {
+                        let same = ws.reroutes.run_of(at.0) == share.run;
+                        let _asked = same && ws.ask_to_look(at, Some(done));
+                        ws.inbox_acted(cx);
+                    });
+                    if asked.is_err() {
+                        // The window is gone.
+                        return;
+                    }
+                    // Who cancels waits no longer: the account may not be
+                    // connected, and sees that nobody listens.
+                    let answer = async {
                         tokio::select! {
                             biased;
                             end = end => end.map_or(Ended::Gone, Ended::Looked),
                             () = stop.ended() => Ended::NotAsked,
                         }
-                    } else {
-                        Ended::NotAsked
                     };
-                    let _told = this.update(cx, |ws, cx| ws.look_ended(task, step, at, end, cx));
-                    if let Ended::Looked(LookEnd {
-                        further,
-                        failed: false,
-                    }) = end
-                    {
-                        ends.done += 1;
-                        ends.further += usize::from(further);
-                    }
-                    step += 1;
+                    doing.wait(answer, cx).await
+                } else {
+                    Ended::NotAsked
+                };
+                let _told = this.update(cx, |ws, cx| ws.look_ended(doing, step, at, end, cx));
+                if let Ended::Looked(LookEnd {
+                    further,
+                    failed: false,
+                }) = end
+                {
+                    ends.done += 1;
+                    ends.further += usize::from(further);
                 }
+                step += 1;
             }
-            let _told = this.update(cx, |ws, cx| {
-                ws.task_gone(task, cx);
-                ws.say_looked(&ends, all, stop.asked());
-                ws.inbox_is_stale();
-                ws.inbox_acted(cx);
-            });
-        })
-        .detach();
+        }
+        let _told = this.update(cx, |ws, cx| {
+            doing.over(ws, cx);
+            ws.say_looked(&ends, all, stop.asked());
+            ws.inbox_is_stale();
+            ws.inbox_acted(cx);
+        });
     }
 
-    /// What became of the room at `step` of task `task`.
+    /// What became of the room at `step` of the task `doing`.
     fn look_ended(
         &mut self,
-        task: u64,
+        doing: &Doing,
         step: usize,
         at: Place,
         end: Ended,
@@ -240,7 +256,7 @@ impl Workspace {
             }
             Ended::Looked(LookEnd { failed: false, .. }) => (Item::Done, None),
         };
-        self.task_heard(task, step, item, why.map(ToOwned::to_owned), cx);
+        doing.heard(self, step, (item, why.map(ToOwned::to_owned)), cx);
         self.inbox_acted(cx);
     }
 
