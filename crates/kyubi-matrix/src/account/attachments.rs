@@ -65,6 +65,7 @@ use kyubi_core::attachment::{
 };
 use kyubi_core::decoding::MOST_LONGER_SIDE;
 use kyubi_core::egress::NetworkPolicy;
+use kyubi_core::media_limits::MediaLimits;
 use kyubi_core::send::SendPermit;
 use kyubi_decoder::Kind;
 pub use kyubi_media::{Done, MediaError};
@@ -674,11 +675,12 @@ pub(super) async fn prepare(
     settings: Settings,
     resolved: RoomAttachments,
     pictures: &Pictures,
+    limits: MediaLimits,
 ) -> Result<Review, PrepareError> {
     let Attachment { bytes, name } = attachment;
     let original_quality = settings.original_quality;
     let own = pictures.turn_to_send().await.ok_or(PrepareError::Stopped)?;
-    let (bytes, pixels, svg) = drawn_apart(pictures, bytes, &settings).await;
+    let (bytes, pixels, svg) = drawn_apart(pictures, bytes, &settings, limits).await;
     let is_drawn = pixels.is_some();
     let (bytes, pixels) = if settings.strip && pixels.is_none() {
         decoded_apart(pictures, bytes).await
@@ -753,11 +755,13 @@ const SMALL_SIDE: u32 = 800;
 
 /// `bytes` and, of an SVG, a drawing of what is sent of it, at the size it is
 /// sent in, from the confined process (D1375): no drawing where there is none
-/// to make. Last, of an SVG alone, whether some of its text may be missing.
+/// to make within `limits`, which are those of a received one (D1202). Last, of
+/// an SVG alone, whether some of its text may be missing.
 async fn drawn_apart(
     pictures: &Pictures,
     bytes: Vec<u8>,
     settings: &Settings,
+    limits: MediaLimits,
 ) -> (Vec<u8>, Option<Pixels>, Option<bool>) {
     let strip = settings.strip;
     let bytes = Arc::new(bytes);
@@ -771,12 +775,13 @@ async fn drawn_apart(
         return (bytes, None, None);
     };
     // Its own size is known once it was drawn.
-    let Ok(mut drawing) = pictures.own_drawing(SMALL_SIDE, Arc::clone(&file)).await else {
+    let small = pictures.own_drawing(SMALL_SIDE, Arc::clone(&file), limits);
+    let Ok(mut drawing) = small.await else {
         return (bytes, None, Some(false));
     };
     if strip && !settings.original_quality {
         let side = svg_picture_side(drawing.says.own_side, settings.max_dimension);
-        drawing = match pictures.own_drawing(side, file).await {
+        drawing = match pictures.own_drawing(side, file, limits).await {
             Ok(drawing) => drawing,
             Err(_) => return (bytes, None, Some(false)),
         };

@@ -10,6 +10,14 @@
 retries = 0
 slow-timeout = { period = "60s", terminate-after = 20 }
 
+# The system has one clipboard, which these tests would take from each other.
+[test-groups]
+clipboard = { max-threads = 1 }
+
+[[profile.default.overrides]]
+filter = 'test(/^secret_clipboard::readback_tests::/)'
+test-group = "clipboard"
+
 # The end-to-end tiers (`just e2e`, e2e/harness/e2e.sh): the default profile
 # with a JUnit report, target/nextest/e2e/junit.xml under the workspace
 # root (not under CARGO_TARGET_DIR), which the harness copies to

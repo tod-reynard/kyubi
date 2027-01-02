@@ -53,6 +53,8 @@ mod device_name;
 mod device_rename;
 #[path = "../device_trust_props.rs"]
 mod device_trust_props;
+#[path = "../direct_faces.rs"]
+mod direct_faces;
 #[path = "../downloads.rs"]
 mod downloads;
 #[path = "../drawing_claims.rs"]
@@ -93,6 +95,8 @@ mod kept_read_rules;
 mod key_lookup;
 #[path = "../latest_names.rs"]
 mod latest_names;
+#[path = "../limits_rules.rs"]
+mod limits_rules;
 #[path = "../links.rs"]
 mod links;
 #[path = "../log_events.rs"]
@@ -155,6 +159,8 @@ mod pausing;
 mod permalink;
 #[path = "../person.rs"]
 mod person;
+#[path = "../person_block_props.rs"]
+mod person_block_props;
 #[path = "../person_props.rs"]
 mod person_props;
 #[path = "../person_props_library.rs"]

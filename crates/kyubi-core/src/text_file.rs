@@ -5,7 +5,7 @@
 //! named instead of drawn, and the rows it is drawn in.
 //!
 //! Component 124 of [verification.md](../../../docs/verification.md), "Text
-//! files", properties TF-1 to TF-21, for D570 and D571 of
+//! files", properties TF-1 to TF-22, for D570, D571 and D1202 of
 //! [architecture.md](../../../docs/architecture.md#decision-records). The
 //! sender chooses a file's name, its declared type and size, and what is in
 //! it.
@@ -30,6 +30,10 @@
 //! source alone, and [`line_highlighted`] which lines are coloured.
 use vstd::prelude::*;
 
+use crate::media_limits::MediaLimits;
+#[cfg(verus_only)]
+use crate::media_limits::{lemma_bl4_the_defaults_in_values, spec_default_limits};
+
 mod bounds;
 pub(crate) mod claim;
 mod rows;
@@ -51,15 +55,6 @@ pub(crate) use claim::{
 pub use rows::{CARD_CHARS, CARD_LINES, RowModel, TextRow, text_card, text_rows};
 
 verus! {
-
-/// TF-8. The most bytes a file may have to be shown in the timeline, which
-/// loads it without being asked: 256 KiB. A proposed value (Q860).
-pub const TEXT_PREVIEW_BYTES: u64 = 256 * 1024;
-
-/// TF-7. The most bytes a file may have to be shown in the viewer: 4 MiB. A
-/// larger one opens the viewer too, which says so and offers to save it. A
-/// proposed value (Q860).
-pub const TEXT_VIEW_BYTES: u64 = 4 * 1024 * 1024;
 
 /// What is known of a file someone sent, and what it is wanted for.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -97,7 +92,7 @@ pub enum TextFetch {
     /// user opens it.
     NotLoaded,
     /// Fetch nothing: the file is known to be larger than
-    /// [`TEXT_VIEW_BYTES`].
+    /// [`MediaLimits::text_bytes`].
     TooLarge,
     /// Fetch nothing: the file does not claim to be text, or was read before
     /// and is none.
@@ -105,11 +100,11 @@ pub enum TextFetch {
 }
 
 /// TF-9. The most bytes a body may have, by what it is wanted for.
-pub closed spec fn spec_text_limit(opened: bool) -> u64 {
+pub closed spec fn spec_text_limit(opened: bool, limits: MediaLimits) -> u64 {
     if opened {
-        TEXT_VIEW_BYTES
+        limits.spec_text_bytes()
     } else {
-        TEXT_PREVIEW_BYTES
+        limits.spec_text_preview_bytes()
     }
 }
 
@@ -117,16 +112,16 @@ pub closed spec fn spec_text_limit(opened: bool) -> u64 {
 /// be text or proved to be none; a read from the store for a pending upload; nothing for one known
 /// to be too large; and a fetch for the viewer, and for the preview where the
 /// size is known and small.
-pub closed spec fn spec_text_fetch(file: SentText) -> TextFetch {
+pub closed spec fn spec_text_fetch(file: SentText, limits: MediaLimits) -> TextFetch {
     if !file.claimed || file.refused {
         TextFetch::NotText
     } else if file.pending {
         TextFetch::Stored
     } else {
         match file.size {
-            Some(bytes) => if bytes > TEXT_VIEW_BYTES {
+            Some(bytes) => if bytes > limits.spec_text_bytes() {
                 TextFetch::TooLarge
-            } else if bytes <= spec_text_limit(file.opened) {
+            } else if bytes <= spec_text_limit(file.opened, limits) {
                 TextFetch::Fetch
             } else {
                 TextFetch::NotLoaded
@@ -141,8 +136,8 @@ pub closed spec fn spec_text_fetch(file: SentText) -> TextFetch {
 }
 
 /// TF-9. Whether a body of `body` bytes is accepted.
-pub closed spec fn spec_text_kept(body: u64, opened: bool) -> bool {
-    body <= spec_text_limit(opened)
+pub closed spec fn spec_text_kept(body: u64, opened: bool, limits: MediaLimits) -> bool {
+    body <= spec_text_limit(opened, limits)
 }
 
 /// Decides what is done for a file: for its preview in the timeline, or, where
@@ -154,36 +149,39 @@ pub closed spec fn spec_text_kept(body: u64, opened: bool) -> bool {
 /// - TF-6: of the others, a pending upload is read from the account's own
 ///   store, whatever its size, and only a pending upload is.
 /// - TF-7: any other is `TooLarge` exactly when its size is known and more
-///   than [`TEXT_VIEW_BYTES`], opened or not.
+///   than [`MediaLimits::text_bytes`], opened or not.
 /// - TF-8: what is left is fetched when it was opened. When it was not, it is
 ///   fetched exactly when its size is known and at most
-///   [`TEXT_PREVIEW_BYTES`], and is `NotLoaded` otherwise: a file of unknown
-///   size is never fetched unasked.
+///   [`MediaLimits::text_preview_bytes`], and is `NotLoaded` otherwise: a file
+///   of unknown size is never fetched unasked.
 /// - TF-17: the function has no precondition and never panics.
-pub fn text_fetch(file: &SentText) -> (answer: TextFetch)
+pub fn text_fetch(file: &SentText, limits: &MediaLimits) -> (answer: TextFetch)
     ensures
-        answer == spec_text_fetch(*file),
+        answer == spec_text_fetch(*file, *limits),
         // TF-5. No text, exactly when nothing claims it or its bytes are none.
         answer == TextFetch::NotText <==> !file.claimed || file.refused,
         // TF-6. The account's own store, exactly for a pending upload.
         answer == TextFetch::Stored <==> file.claimed && !file.refused && file.pending,
-        // TF-7. Too large, exactly when the size is known and over 4 MiB.
+        // TF-7. Too large, exactly when the size is known and over
+        // what the viewer shows.
         answer == TextFetch::TooLarge <==> {
             &&& file.claimed
             &&& !file.refused
             &&& !file.pending
             &&& file.size is Some
-            &&& file.size->0 > 4_194_304
+            &&& file.size->0 > limits.spec_text_bytes()
         },
         // TF-8. Fetched: opened, unless it is known to be too large; or for
-        // the preview, where the size is known and at most 256 KiB.
+        // the preview, where the size is known and at most a
+        // preview's.
         answer == TextFetch::Fetch <==> {
             &&& file.claimed
             &&& !file.refused
             &&& !file.pending
             &&& {
-                ||| file.opened && (file.size is None || file.size->0 <= 4_194_304)
-                ||| !file.opened && file.size is Some && file.size->0 <= 262_144
+                ||| file.opened && (file.size is None || file.size->0 <= limits.spec_text_bytes())
+                ||| !file.opened && file.size is Some && file.size->0
+                    <= limits.spec_text_preview_bytes()
             }
         },
         // TF-8. Not loaded: a preview alone, of a size that is not known, or
@@ -193,7 +191,8 @@ pub fn text_fetch(file: &SentText) -> (answer: TextFetch)
             &&& !file.refused
             &&& !file.pending
             &&& !file.opened
-            &&& (file.size is None || 262_144 < file.size->0 <= 4_194_304)
+            &&& (file.size is None || limits.spec_text_preview_bytes() < file.size->0
+                <= limits.spec_text_bytes())
         },
 {
     if !file.claimed || file.refused {
@@ -202,9 +201,9 @@ pub fn text_fetch(file: &SentText) -> (answer: TextFetch)
         TextFetch::Stored
     } else {
         match file.size {
-            Some(bytes) => if bytes > TEXT_VIEW_BYTES {
+            Some(bytes) => if bytes > limits.text_bytes() {
                 TextFetch::TooLarge
-            } else if text_kept(bytes, file.opened) {
+            } else if text_kept(bytes, file.opened, limits) {
                 TextFetch::Fetch
             } else {
                 TextFetch::NotLoaded
@@ -223,35 +222,42 @@ pub fn text_fetch(file: &SentText) -> (answer: TextFetch)
 /// asked for with. A refused body is neither kept nor decoded, and the shell
 /// gives its length from then on as the file's size.
 ///
-/// TF-9: it is accepted exactly when it has at most [`TEXT_VIEW_BYTES`] bytes
-/// for the viewer, and at most [`TEXT_PREVIEW_BYTES`] for the preview. TF-17:
-/// the function has no precondition and never panics.
-pub fn text_kept(body: u64, opened: bool) -> (kept: bool)
+/// TF-9: it is accepted exactly when it has at most
+/// [`MediaLimits::text_bytes`] bytes for the viewer, and at most
+/// [`MediaLimits::text_preview_bytes`] for the preview. TF-17: the function has no precondition and never panics.
+pub fn text_kept(body: u64, opened: bool, limits: &MediaLimits) -> (kept: bool)
     ensures
-        kept == spec_text_kept(body, opened),
-        opened ==> (kept <==> body <= 4_194_304),
-        !opened ==> (kept <==> body <= 262_144),
+        kept == spec_text_kept(body, opened, *limits),
+        opened ==> (kept <==> body <= limits.spec_text_bytes()),
+        !opened ==> (kept <==> body <= limits.spec_text_preview_bytes()),
+        // TF-9. And never more than 64 MiB, or 4 MiB unasked, whatever the settings
+        // say.
+        kept ==> body <= 67_108_864,
+        kept && !opened ==> body <= 4_194_304,
 {
     if opened {
-        body <= TEXT_VIEW_BYTES
+        body <= limits.text_bytes()
     } else {
-        body <= TEXT_PREVIEW_BYTES
+        body <= limits.text_preview_bytes()
     }
 }
 
 /// TF-5, TF-6. Nothing else matters to a file that claims nothing or proved to
 /// be no text, and nothing but its being pending to a pending upload that may
 /// be one; and no other file shares the answer of either.
-pub proof fn lemma_tf6_what_matters_alone(a: SentText, b: SentText)
+pub proof fn lemma_tf6_what_matters_alone(a: SentText, b: SentText, limits: MediaLimits)
     ensures
         ({
             let may_be = |file: SentText| file.claimed && !file.refused;
-            &&& !may_be(a) && !may_be(b) ==> spec_text_fetch(a) == spec_text_fetch(b)
-            &&& !may_be(a) && may_be(b) ==> spec_text_fetch(a) != spec_text_fetch(b)
-            &&& may_be(a) && may_be(b) && a.pending && b.pending ==> spec_text_fetch(a)
-                == spec_text_fetch(b)
-            &&& may_be(a) && may_be(b) && a.pending && !b.pending ==> spec_text_fetch(a)
-                != spec_text_fetch(b)
+            &&& !may_be(a) && !may_be(b) ==> spec_text_fetch(a, limits) == spec_text_fetch(
+                b,
+                limits,
+            )
+            &&& !may_be(a) && may_be(b) ==> spec_text_fetch(a, limits) != spec_text_fetch(b, limits)
+            &&& may_be(a) && may_be(b) && a.pending && b.pending ==> spec_text_fetch(a, limits)
+                == spec_text_fetch(b, limits)
+            &&& may_be(a) && may_be(b) && a.pending && !b.pending ==> spec_text_fetch(a, limits)
+                != spec_text_fetch(b, limits)
         }),
 {
 }
@@ -260,11 +266,13 @@ pub proof fn lemma_tf6_what_matters_alone(a: SentText, b: SentText)
 /// too, what the preview does not load the viewer fetches, and every other
 /// answer is the same for both. So a file that was opened is never answered
 /// with "not loaded".
-pub proof fn lemma_tf8_opening_only_adds(file: SentText)
+pub proof fn lemma_tf8_opening_only_adds(file: SentText, limits: MediaLimits)
+    requires
+        limits.spec_in_bounds(),
     ensures
         ({
-            let preview = spec_text_fetch(SentText { opened: false, ..file });
-            let viewer = spec_text_fetch(SentText { opened: true, ..file });
+            let preview = spec_text_fetch(SentText { opened: false, ..file }, limits);
+            let viewer = spec_text_fetch(SentText { opened: true, ..file }, limits);
             &&& preview is Fetch || preview is NotLoaded <==> viewer is Fetch
             &&& !(preview is NotLoaded) ==> viewer == preview
             &&& !(viewer is NotLoaded)
@@ -274,8 +282,15 @@ pub proof fn lemma_tf8_opening_only_adds(file: SentText)
 
 /// TF-7, TF-8. A smaller file is never held back where a larger one is
 /// fetched. For the viewer a file of unknown size is answered as one of no
-/// bytes, and for the preview as one just too large for it.
-pub proof fn lemma_tf8_only_a_size_holds_back(smaller: u64, larger: u64, opened: bool)
+/// bytes, and for the preview as any, `unseen`, that is too large for it and not
+/// for the viewer.
+pub proof fn lemma_tf8_only_a_size_holds_back(
+    smaller: u64,
+    larger: u64,
+    opened: bool,
+    limits: MediaLimits,
+    unseen: u64,
+)
     requires
         smaller <= larger,
     ensures
@@ -283,10 +298,14 @@ pub proof fn lemma_tf8_only_a_size_holds_back(smaller: u64, larger: u64, opened:
             let answer = |size: Option<u64>, opened: bool|
                 spec_text_fetch(
                     SentText { claimed: true, refused: false, pending: false, size, opened },
+                    limits,
                 );
             &&& answer(Some(larger), opened) is Fetch ==> answer(Some(smaller), opened) is Fetch
             &&& answer(None, true) == answer(Some(0), true)
-            &&& answer(None, false) == answer(Some(262_145), false)
+            &&& limits.spec_text_preview_bytes() < unseen <= limits.spec_text_bytes() ==> answer(
+                None,
+                false,
+            ) == answer(Some(unseen), false)
         }),
 {
 }
@@ -296,7 +315,9 @@ pub proof fn lemma_tf8_only_a_size_holds_back(smaller: u64, larger: u64, opened:
 /// body as its size, a file is fetched exactly when that body is accepted. And
 /// a body refused for the preview is fetched for the viewer exactly when the
 /// viewer accepts it.
-pub proof fn lemma_tf9_a_refused_body_is_not_fetched_again(body: u64)
+pub proof fn lemma_tf9_a_refused_body_is_not_fetched_again(body: u64, limits: MediaLimits)
+    requires
+        limits.spec_in_bounds(),
     ensures
         ({
             let answer = |opened: bool|
@@ -308,16 +329,15 @@ pub proof fn lemma_tf9_a_refused_body_is_not_fetched_again(body: u64)
                         size: Some(body),
                         opened,
                     },
+                    limits,
                 );
-            &&& answer(true) is Fetch <==> spec_text_kept(body, true)
-            &&& answer(false) is Fetch <==> spec_text_kept(body, false)
-            &&& answer(true) is TooLarge <==> !spec_text_kept(body, true)
-            &&& answer(false) is TooLarge <==> !spec_text_kept(body, true)
-            &&& answer(false) is NotLoaded <==> !spec_text_kept(body, false) && spec_text_kept(
-                body,
-                true,
-            )
-            &&& spec_text_kept(body, false) ==> spec_text_kept(body, true)
+            &&& answer(true) is Fetch <==> spec_text_kept(body, true, limits)
+            &&& answer(false) is Fetch <==> spec_text_kept(body, false, limits)
+            &&& answer(true) is TooLarge <==> !spec_text_kept(body, true, limits)
+            &&& answer(false) is TooLarge <==> !spec_text_kept(body, true, limits)
+            &&& answer(false) is NotLoaded <==> !spec_text_kept(body, false, limits)
+                && spec_text_kept(body, true, limits)
+            &&& spec_text_kept(body, false, limits) ==> spec_text_kept(body, true, limits)
         }),
 {
 }
@@ -326,31 +346,57 @@ pub proof fn lemma_tf9_a_refused_body_is_not_fetched_again(body: u64)
 /// and the sizes on either side of each.
 pub proof fn lemma_tf7_the_limits_in_values()
     ensures
-        TEXT_PREVIEW_BYTES == 262_144,
-        TEXT_VIEW_BYTES == 4_194_304,
-        spec_text_kept(0, false) && spec_text_kept(0, true),
-        spec_text_kept(262_144, false) && spec_text_kept(262_145, true),
-        !spec_text_kept(262_145, false),
-        spec_text_kept(4_194_304, true),
-        !spec_text_kept(4_194_305, true) && !spec_text_kept(4_194_305, false),
-        !spec_text_kept(u64::MAX, true) && !spec_text_kept(u64::MAX, false),
+        spec_default_limits().spec_text_preview_bytes() == 262_144,
+        spec_default_limits().spec_text_bytes() == 4_194_304,
+        spec_text_kept(0, false, spec_default_limits()) && spec_text_kept(
+            0,
+            true,
+            spec_default_limits(),
+        ),
+        spec_text_kept(262_144, false, spec_default_limits()) && spec_text_kept(
+            262_145,
+            true,
+            spec_default_limits(),
+        ),
+        !spec_text_kept(262_145, false, spec_default_limits()),
+        spec_text_kept(4_194_304, true, spec_default_limits()),
+        !spec_text_kept(4_194_305, true, spec_default_limits()) && !spec_text_kept(
+            4_194_305,
+            false,
+            spec_default_limits(),
+        ),
+        !spec_text_kept(u64::MAX, true, spec_default_limits()) && !spec_text_kept(
+            u64::MAX,
+            false,
+            spec_default_limits(),
+        ),
         ({
+            let limits = spec_default_limits();
             let preview = |size: Option<u64>|
                 spec_text_fetch(
                     SentText { claimed: true, refused: false, pending: false, size, opened: false },
+                    limits,
                 );
             let viewer = |size: Option<u64>|
                 spec_text_fetch(
                     SentText { claimed: true, refused: false, pending: false, size, opened: true },
+                    limits,
                 );
             let upload = |size: Option<u64>, opened: bool|
                 spec_text_fetch(
                     SentText { claimed: true, refused: false, pending: true, size, opened },
+                    limits,
                 );
             let other = |pending: bool, size: Option<u64>, opened: bool|
-                spec_text_fetch(SentText { claimed: false, refused: false, pending, size, opened });
+                spec_text_fetch(
+                    SentText { claimed: false, refused: false, pending, size, opened },
+                    limits,
+                );
             let read = |pending: bool, size: Option<u64>, opened: bool|
-                spec_text_fetch(SentText { claimed: true, refused: true, pending, size, opened });
+                spec_text_fetch(
+                    SentText { claimed: true, refused: true, pending, size, opened },
+                    limits,
+                );
             &&& preview(None) == TextFetch::NotLoaded
             &&& preview(Some(0)) == TextFetch::Fetch
             &&& preview(Some(262_144)) == TextFetch::Fetch
@@ -371,6 +417,66 @@ pub proof fn lemma_tf7_the_limits_in_values()
             &&& read(false, None, true) == TextFetch::NotText
             &&& read(false, Some(4_194_305), true) == TextFetch::NotText
             &&& read(true, Some(10), true) == TextFetch::NotText
+        }),
+{
+    lemma_bl4_the_defaults_in_values();
+}
+
+/// TF-22. Under higher limits nothing is too large, and no body is refused, that
+/// was not before; what was fetched, read from the store or no text still is; and
+/// what was not loaded is not too large, and may be fetched now.
+pub proof fn lemma_tf22_a_higher_limit_refuses_nothing_more(
+    file: SentText,
+    body: u64,
+    opened: bool,
+    lower: MediaLimits,
+    higher: MediaLimits,
+)
+    requires
+        lower.spec_nowhere_over(higher),
+        lower.spec_in_bounds(),
+    ensures
+        ({
+            let before = spec_text_fetch(file, lower);
+            let after = spec_text_fetch(file, higher);
+            &&& before is Fetch || before is Stored || before is NotText ==> after == before
+            &&& before is NotLoaded ==> after is NotLoaded || after is Fetch
+        }),
+        spec_text_kept(body, opened, lower) ==> spec_text_kept(body, opened, higher),
+{
+}
+
+/// TF-22, in values: a user who has 2 MiB shown in the timeline and 20 MiB in the
+/// viewer, and one who has 1 KiB and 1 MiB.
+pub proof fn lemma_tf22_limits_of_ones_own_in_values(limits: MediaLimits)
+    ensures
+        ({
+            let answer = |size: u64, opened: bool|
+                spec_text_fetch(
+                    SentText {
+                        claimed: true,
+                        refused: false,
+                        pending: false,
+                        size: Some(size),
+                        opened,
+                    },
+                    limits,
+                );
+            &&& limits.spec_text_preview_bytes() == 2_097_152 && limits.spec_text_bytes()
+                == 20_971_520 ==> {
+                &&& answer(2_097_152, false) is Fetch && spec_text_kept(2_097_152, false, limits)
+                &&& answer(2_097_153, false) is NotLoaded
+                &&& !spec_text_kept(2_097_153, false, limits)
+                &&& answer(20_971_520, true) is Fetch && spec_text_kept(20_971_520, true, limits)
+                &&& answer(20_971_521, true) is TooLarge && answer(20_971_521, false) is TooLarge
+                &&& !spec_text_kept(20_971_521, true, limits)
+            }
+            &&& limits.spec_text_preview_bytes() == 1_024 && limits.spec_text_bytes() == 1_048_576
+                ==> {
+                &&& answer(1_024, false) is Fetch && spec_text_kept(1_024, false, limits)
+                &&& answer(1_025, false) is NotLoaded && !spec_text_kept(1_025, false, limits)
+                &&& answer(1_048_576, true) is Fetch && answer(1_048_577, true) is TooLarge
+            }
         }),
 {
 }

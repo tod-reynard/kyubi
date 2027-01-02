@@ -1,4 +1,4 @@
-use std::{future, ops::Deref, sync::Arc};
+use std::{collections::BTreeSet, future, ops::Deref, sync::Arc};
 
 use futures_core::Stream;
 use futures_util::StreamExt;
@@ -62,6 +62,10 @@ pub(crate) struct CryptoStoreWrapper {
     device_blocks: Mutex<()>,
 }
 
+/// Kyubi (D1301): the custom value that lists the people who are blocked. The
+/// store encrypts the list and not this name.
+const BLOCKED_USERS: &str = "blocked_users.v1";
+
 /// Capacity of the room keys received broadcast channel.
 pub const ROOM_KEYS_RECEIVED_CAPACITY: usize = 10;
 /// Capacity of the room keys withheld broadcast channel.
@@ -118,16 +122,93 @@ impl CryptoStoreWrapper {
         Box::pin(self.write_changes(changes)).await
     }
 
+    /// Kyubi (D1301): the people who are blocked. A list that does not read is
+    /// an error, never an empty one.
+    async fn blocked_users(&self) -> store::Result<BTreeSet<OwnedUserId>> {
+        let list = self.store.get_custom_value(BLOCKED_USERS).await?;
+        Ok(list.map(|list| serde_json::from_slice(&list)).transpose()?.unwrap_or_default())
+    }
+
+    /// Kyubi (D1301): whether a person is blocked.
+    pub(crate) async fn is_user_blocked(&self, user_id: &UserId) -> store::Result<bool> {
+        Ok(self.blocked_users().await?.contains(user_id))
+    }
+
+    /// Kyubi (D1301): blocks a person, or lifts their block, with every device
+    /// of theirs that is stored; `keep_blocks` blocks the later ones. What ends
+    /// half way leaves devices blocked and the person not.
+    pub(crate) async fn set_user_blocked(
+        &self,
+        user_id: &UserId,
+        blocked: bool,
+    ) -> store::Result<()> {
+        let _saving = self.device_blocks.lock().await;
+        let mut users = self.blocked_users().await?;
+
+        if blocked {
+            self.set_blocks(user_id, LocalTrust::BlackListed).await?;
+            if users.insert(user_id.to_owned()) {
+                self.write_blocked_users(&users).await?;
+            }
+        } else {
+            if users.remove(user_id) {
+                self.write_blocked_users(&users).await?;
+            }
+            self.set_blocks(user_id, LocalTrust::Unset).await?;
+        }
+        Ok(())
+    }
+
+    async fn write_blocked_users(&self, users: &BTreeSet<OwnedUserId>) -> store::Result<()> {
+        if users.is_empty() {
+            self.store.remove_custom_value(BLOCKED_USERS).await
+        } else {
+            self.store.set_custom_value(BLOCKED_USERS, serde_json::to_vec(users)?).await
+        }
+    }
+
+    /// Kyubi (D1301): has every stored device of a person blocked, or none of
+    /// them, in one write. The caller holds `device_blocks`.
+    async fn set_blocks(&self, user_id: &UserId, trust_state: LocalTrust) -> store::Result<()> {
+        let block = trust_state == LocalTrust::BlackListed;
+        let stored = self.store.get_user_devices(user_id).await?;
+        let changed: Vec<_> =
+            stored.into_values().filter(|device| device.is_blacklisted() != block).collect();
+        if changed.is_empty() {
+            return Ok(());
+        }
+        for device in &changed {
+            device.set_trust_state(trust_state);
+        }
+
+        let changes = Changes {
+            devices: DeviceChanges { changed, ..Default::default() },
+            ..Default::default()
+        };
+        Box::pin(self.write_changes(changes)).await
+    }
+
     /// Kyubi (D444): what saves a device read it some time before, so a block
     /// set or lifted since would be undone. Each device keeps the block, or the
-    /// lack of one, that is stored, and a blocked one is not deleted.
+    /// lack of one, that is stored, and a blocked one is not deleted. One that
+    /// is not stored yet starts blocked where its owner is (D1301).
     async fn keep_blocks(&self, devices: &mut DeviceChanges) -> store::Result<()> {
+        let mut blocked_users = None;
         for device in devices.new.iter().chain(&devices.changed) {
             let stored = self.store.get_device(device.user_id(), device.device_id()).await?;
-            if let Some(stored) = stored
-                && stored.is_blacklisted() != device.is_blacklisted()
-            {
-                device.set_trust_state(stored.local_trust_state());
+            if let Some(stored) = stored {
+                if stored.is_blacklisted() != device.is_blacklisted() {
+                    device.set_trust_state(stored.local_trust_state());
+                }
+                continue;
+            }
+
+            let users = match &mut blocked_users {
+                Some(users) => users,
+                none => none.insert(self.blocked_users().await?),
+            };
+            if users.contains(device.user_id()) {
+                device.set_trust_state(LocalTrust::BlackListed);
             }
         }
 

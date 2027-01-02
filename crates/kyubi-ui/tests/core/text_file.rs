@@ -7,6 +7,7 @@
 //! specification functions. Each rule stands here a second time, the way the
 //! prose says it, with the standard library and Unicode's own tables.
 
+use kyubi_core::media_limits::MediaLimits;
 use kyubi_core::received::{MessageFile, Opens, message_opens};
 use kyubi_core::rich_text::Limits;
 use kyubi_core::text_file::{
@@ -163,10 +164,14 @@ fn tf5_to_tf9_what_is_fetched_and_kept() {
                 size,
                 opened,
             };
-            assert_eq!(text_fetch(&file), expected, "{size:?}, opened {opened}");
+            assert_eq!(
+                text_fetch(&file, &MediaLimits::defaults()),
+                expected,
+                "{size:?}, opened {opened}"
+            );
         }
         for body in lengths {
-            let kept = text_kept(body, opened);
+            let kept = text_kept(body, opened, &MediaLimits::defaults());
             assert_eq!(kept, body <= if opened { VIEW } else { PREVIEW });
             // A body that was refused gives no second request.
             let again = SentText {
@@ -176,7 +181,10 @@ fn tf5_to_tf9_what_is_fetched_and_kept() {
                 size: Some(body),
                 opened,
             };
-            assert_eq!(text_fetch(&again) == TextFetch::Fetch, kept);
+            assert_eq!(
+                text_fetch(&again, &MediaLimits::defaults()) == TextFetch::Fetch,
+                kept
+            );
         }
     }
 }

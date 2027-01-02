@@ -170,10 +170,12 @@ impl TextsUi {
     pub(super) fn ask_again(&mut self, of: Option<usize>) {
         let stays = |(account, ..): &Place, shown: Option<&Shown>| {
             of.is_some_and(|of| of != *account)
-                || matches!(
-                    shown,
-                    Some(Shown::Lines(_) | Shown::Nothing(NoText::TooLarge | NoText::NotText))
-                )
+                || match shown {
+                    Some(Shown::Lines(_) | Shown::Nothing(NoText::NotText)) => true,
+                    // It may not be by another setting (D1202).
+                    Some(Shown::Nothing(NoText::TooLarge)) => of.is_some(),
+                    _ => false,
+                }
         };
         self.asked
             .borrow_mut()

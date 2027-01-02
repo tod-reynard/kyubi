@@ -5077,6 +5077,7 @@ dependencies = [
 name = "kyubi-decoder"
 version = "0.0.0"
 dependencies = [
+ "flate2",
  "image",
  "kyubi-core",
  "kyubi-fonts",

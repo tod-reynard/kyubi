@@ -87,7 +87,7 @@ use thiserror as _;
 
 pub use avatar::avatar_png;
 pub use decode::{EncodeTarget, ImageFormat, OutputFormat, dimensions, encode, prepare};
-pub use inventory::inventory;
+pub use inventory::{has_parser, inventory};
 pub use item::{Done, Prepared, TextType, Thumbnail};
 pub use process::{
     Examined, Outcome, Pixels, Settings, examine, is_decoded_apart, process, process_with, to_draw,

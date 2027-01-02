@@ -66,6 +66,7 @@ impl AccountHandle for Holding {
                 text,
                 palette,
                 done,
+                ..
             } => asked.viewed.push((text.0.to_string(), palette, done)),
             Command::ViewImage { palette, done, .. } => {
                 asked.viewed.push(("a file".to_owned(), palette, done));

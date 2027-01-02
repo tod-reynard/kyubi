@@ -466,6 +466,11 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         all("secondary-k", actions::switcher::Open, "Workspace"),
         vim("space space", actions::switcher::Open, WS),
         all("ctrl-q", actions::Quit, "Workspace"),
+        all(
+            "secondary-shift-c",
+            accounts::CopyPlain::default(),
+            "Workspace",
+        ),
         // `escape` is out of reach (D569). In a field the copy of what is
         // selected there comes first, but in Vim, where `y` copies.
         kyubi("ctrl-c", actions::Escape, "Workspace"),
@@ -809,6 +814,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             accounts::composer::Paste,
             "Workspace && !Input",
         ),
+        // A field pastes plain text already where it is no composer.
+        all("secondary-shift-v", accounts::composer::PastePlain, "Input"),
         all("up", edits::EditLast, "(Composer && empty) > Input"),
         all("tab", accounts::composer::Complete, "Composer > Input"),
         all("secondary-e", accounts::composer::PickEmoji, "Composer"),
@@ -851,6 +858,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare("g x", unsent::GiveUp, row),
             bare("g shift-v", identity::VerifyIdentity, row),
             bare("g y", identity::AcceptIdentity, row),
+            bare("g shift-b", identity::BlockIdentity, row),
         ]);
     }
     for asking in [
@@ -1103,6 +1111,16 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         all("escape", message_text::Close, "MessageText > Input"),
     ]);
     rows.push(bare("y", accounts::CopyText, THREAD_ROW));
+    {
+        // Below the keys of a row: of two bindings the later one wins.
+        const ASKING: &str = "identity_blocking && !Input";
+        rows.extend([
+            all("enter", identity::ConfirmBlock, ASKING),
+            bare("y", identity::ConfirmBlock, ASKING),
+            all("escape", identity::CancelBlock, ASKING),
+            bare("n", identity::CancelBlock, ASKING),
+        ]);
+    }
     for row in [ROW, THREAD_ROW] {
         rows.extend(
             DIGITS
@@ -1369,6 +1387,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             all("alt-shift-up", person::SelectPreviousDevice, PERSON),
             bare("shift-b", person::BlockDevice::default(), PERSON),
             all("shift-delete", person::BlockDevice::default(), PERSON),
+            bare("g shift-b", person::BlockPerson, PERSON),
+            all("alt-shift-delete", person::BlockPerson, PERSON),
             all("enter", person::BlockHere, BLOCKING),
             bare("y", person::BlockHere, BLOCKING),
             all("alt-enter", person::BlockForAll, BLOCKING),
@@ -1738,6 +1758,12 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare("s", moderate::ToggleSpaceRooms, ASKING),
             all("alt-s", moderate::ToggleSpaceRooms, ASKING),
             all("alt-s", moderate::ToggleSpaceRooms, FIELD),
+            bare("d", moderate::NextDelete, ASKING),
+            all("alt-d", moderate::NextDelete, ASKING),
+            all("alt-d", moderate::NextDelete, FIELD),
+            bare("shift-d", moderate::PrevDelete, ASKING),
+            all("alt-shift-d", moderate::PrevDelete, ASKING),
+            all("alt-shift-d", moderate::PrevDelete, FIELD),
         ]);
         // What goes with an invitation to a space (`share_ahead.rs`, D1104).
         rows.extend([

@@ -6,29 +6,69 @@
 //! Avatars, previews and the viewer's images all come through here, and
 //! nothing else in this crate decodes what somebody sent.
 
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock, Mutex};
 
 use image::RgbaImage;
-use kyubi_core::decoding::MOST_IN_HAND;
+use kyubi_core::decoding::of_one_account;
+use kyubi_core::media_limits::MediaLimits;
 use kyubi_decoder::film::Opening;
 use kyubi_decoder::{Decoded, Decoder, Drawing, Kind, NotDecoded, Palette};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 use super::drawings::{DrawnAs, DrawnFor};
+use super::previews::locked;
 
 /// As many files as the decoder takes at once, over all accounts. Further
 /// ones wait here instead of each holding a blocking thread.
-static AT_ONCE: Semaphore = Semaphore::const_new(MOST_IN_HAND as usize);
+static AT_ONCE: LazyLock<Places> = LazyLock::new(Places::default);
 
-/// How many of them one account may have, so that files that keep their
-/// processes for long leave the other accounts a place.
-const OF_ONE_ACCOUNT: usize = 2;
+/// Places for files. How many there are follows a setting, and may change
+/// while some are taken (D1201).
+#[derive(Debug)]
+struct Places {
+    free: Arc<Semaphore>,
+    /// How many there are, free and taken.
+    there: Mutex<u32>,
+}
+
+impl Default for Places {
+    fn default() -> Self {
+        Self {
+            free: Arc::new(Semaphore::new(0)),
+            there: Mutex::new(0),
+        }
+    }
+}
+
+impl Places {
+    /// One of the places, of which there are `most` at the time.
+    async fn take(&self, most: impl Fn() -> u32) -> Option<OwnedSemaphorePermit> {
+        loop {
+            {
+                let mut there = locked(&self.there);
+                let more = most().saturating_sub(*there);
+                self.free.add_permits(more as usize);
+                *there += more;
+            }
+            let place = Arc::clone(&self.free).acquire_owned().await.ok()?;
+            let mut there = locked(&self.there);
+            if *there <= most() {
+                return Some(place);
+            }
+            // There are fewer by now, and this is one of those that go.
+            *there -= 1;
+            place.forget();
+        }
+    }
+}
 
 /// One account's way to the decoder. Clones share its places.
 #[derive(Clone, Debug)]
 pub struct Pictures {
     decoder: Decoder,
-    own: Arc<Semaphore>,
+    /// How many of the places it may have ([`of_one_account`]), so that files
+    /// that keep their processes for long leave the other accounts one.
+    own: Arc<Places>,
     /// See [`Pictures::turn_to_send`].
     sending: Arc<Semaphore>,
 }
@@ -56,7 +96,7 @@ impl Pictures {
     pub fn new(decoder: Decoder) -> Self {
         Self {
             decoder,
-            own: Arc::new(Semaphore::new(OF_ONE_ACCOUNT)),
+            own: Arc::default(),
             sending: Arc::new(Semaphore::new(1)),
         }
     }
@@ -89,30 +129,33 @@ impl Pictures {
     }
 
     /// `svg` drawn in the colours of `palette` for what it is
-    /// `wanted` for (D931 to D933): the part that is shown there, and how. It
-    /// waits as [`Self::picture`] does.
+    /// `wanted` for (D931 to D933), within `limits`: the part that is shown
+    /// there, and how. It waits as [`Self::picture`] does.
     pub(super) async fn drawing(
         &self,
         wanted: DrawnFor,
         palette: Palette,
         svg: Svg,
+        limits: MediaLimits,
     ) -> Result<(RgbaImage, DrawnAs), NotDecoded> {
         self.in_turn(move |decoder| {
             decoder
-                .drawing(wanted.side(), palette, svg.bytes())
+                .drawing(wanted.side(), palette, &limits, svg.bytes())
                 .map(|drawing| wanted.shown(drawing, palette))
         })
         .await
     }
 
     /// The SVG in `bytes`, which the user sends, drawn whole at `side` pixels
-    /// and as on paper (D1375). It waits as [`Self::picture`] does.
+    /// and as on paper (D1375), within `limits`. It waits as
+    /// [`Self::picture`] does.
     pub(super) async fn own_drawing(
         &self,
         side: u32,
         bytes: Arc<Vec<u8>>,
+        limits: MediaLimits,
     ) -> Result<Drawing, NotDecoded> {
-        self.in_turn(move |decoder| decoder.drawing(side, Palette::PAPER, &bytes))
+        self.in_turn(move |decoder| decoder.drawing(side, Palette::PAPER, &limits, &bytes))
             .await
     }
 
@@ -121,8 +164,9 @@ impl Pictures {
         &self,
         work: impl FnOnce(&Decoder) -> Result<T, NotDecoded> + Send + 'static,
     ) -> Result<T, NotDecoded> {
-        let own = Arc::clone(&self.own).acquire_owned().await;
-        let (Ok(own), Ok(turn)) = (own, AT_ONCE.acquire().await) else {
+        let at_once = || self.decoder.at_once();
+        let own = self.own.take(|| of_one_account(at_once())).await;
+        let (Some(own), Some(turn)) = (own, AT_ONCE.take(at_once).await) else {
             return Err(NotDecoded::Unavailable);
         };
         let decoder = self.decoder.clone();
@@ -142,7 +186,7 @@ mod tests {
     use std::sync::Arc;
     use std::time::Duration;
 
-    use super::{Decoder, Kind, NotDecoded, OF_ONE_ACCOUNT, Pictures};
+    use super::{Decoder, Kind, NotDecoded, Pictures, Places, of_one_account};
 
     /// An account that waits for its own pictures keeps no other waiting
     /// (B865).
@@ -152,11 +196,11 @@ mod tests {
             Pictures::new(Decoder::default()),
             Pictures::new(Decoder::default()),
         );
-        let _all = busy
-            .own
-            .acquire_many(u32::try_from(OF_ONE_ACCOUNT).expect("a few"))
-            .await
-            .expect("it is open");
+        let places = || of_one_account(busy.decoder.at_once());
+        let mut all = Vec::new();
+        for _ in 0..places() {
+            all.push(busy.own.take(places).await.expect("it is open"));
+        }
         let ask = async |pictures: Pictures| {
             let asked = pictures.picture(Kind::Avatar, 96, Arc::default());
             tokio::time::timeout(Duration::from_millis(200), asked).await
@@ -182,9 +226,26 @@ mod tests {
         assert!(again.is_err(), "it has one turn");
     }
 
-    /// One account leaves the others a place.
-    #[test]
-    fn one_account_cannot_take_every_place() {
-        assert!(OF_ONE_ACCOUNT < super::MOST_IN_HAND as usize);
+    /// More places are there at once, and fewer as soon as those taken are
+    /// given back, also to one who waited before (D1201).
+    #[tokio::test]
+    async fn the_number_of_places_follows_its_setting() {
+        let places = Places::default();
+        let soon = async |most: u32| {
+            let taken = places.take(|| most);
+            tokio::time::timeout(Duration::from_millis(50), taken).await
+        };
+        let first = soon(1).await.expect("there is one");
+        assert!(soon(1).await.is_err(), "there is no second");
+        let second = soon(3).await.expect("there are three now");
+        let third = soon(3).await.expect("there are three now");
+        assert!(soon(3).await.is_err(), "there is no fourth");
+
+        drop((first, second));
+        assert!(soon(1).await.is_err(), "the one there is, is taken");
+        drop(third);
+        let only = soon(1).await.expect("there is one again");
+        assert!(soon(1).await.is_err(), "and no second");
+        drop(only);
     }
 }
