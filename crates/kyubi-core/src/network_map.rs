@@ -2922,6 +2922,541 @@ proof fn lemma_room_ids_set_members(rooms: Seq<RoomObsModel>)
     }
 }
 
+/// Sum of the messages of `person` over the rooms `rs`.
+spec fn spec_rooms_sum(
+    accounts: Seq<AccountObs>,
+    rm: Seq<RoomObsModel>,
+    people: Seq<PersonObs>,
+    person: u64,
+    rs: Seq<u64>,
+) -> nat
+    decreases rs.len(),
+{
+    if rs.len() == 0 {
+        0
+    } else {
+        spec_rooms_sum(accounts, rm, people, person, rs.drop_last()) + spec_person_room_msgs(
+            accounts,
+            rm,
+            people,
+            person,
+            rs.last(),
+        ) as nat
+    }
+}
+
+/// Taking one room out of `rs` takes its messages out of the sum.
+proof fn lemma_rooms_sum_remove(
+    accounts: Seq<AccountObs>,
+    rm: Seq<RoomObsModel>,
+    people: Seq<PersonObs>,
+    person: u64,
+    rs: Seq<u64>,
+    i: int,
+)
+    requires
+        0 <= i < rs.len(),
+    ensures
+        spec_rooms_sum(accounts, rm, people, person, rs) == spec_rooms_sum(
+            accounts,
+            rm,
+            people,
+            person,
+            rs.remove(i),
+        ) + spec_person_room_msgs(accounts, rm, people, person, rs[i]),
+    decreases rs.len(),
+{
+    let rest = rs.drop_last();
+    if i == rs.len() - 1 {
+        assert(rs.remove(i) =~= rest);
+    } else {
+        lemma_rooms_sum_remove(accounts, rm, people, person, rest, i);
+        assert(rs.remove(i).drop_last() =~= rest.remove(i));
+        assert(rs.remove(i).last() == rs.last());
+    }
+}
+
+/// The sum depends on which rooms there are alone, not on their order.
+proof fn lemma_rooms_sum_same_rooms(
+    accounts: Seq<AccountObs>,
+    rm: Seq<RoomObsModel>,
+    people: Seq<PersonObs>,
+    person: u64,
+    a: Seq<u64>,
+    b: Seq<u64>,
+)
+    requires
+        a.no_duplicates(),
+        b.no_duplicates(),
+        forall|r: u64|
+            #![trigger a.contains(r)]
+            #![trigger b.contains(r)]
+            a.contains(r) <==> b.contains(r),
+    ensures
+        spec_rooms_sum(accounts, rm, people, person, a) == spec_rooms_sum(
+            accounts,
+            rm,
+            people,
+            person,
+            b,
+        ),
+    decreases a.len(),
+{
+    if a.len() == 0 {
+        if b.len() > 0 {
+            assert(b.contains(b[0]));
+            assert(a.contains(b[0]));
+        }
+    } else {
+        let x = a.last();
+        let rest = a.drop_last();
+        assert(a[a.len() - 1] == x);
+        assert(a.contains(x));
+        assert(b.contains(x));
+        let i = choose|i: int| 0 <= i < b.len() && b[i] == x;
+        let br = b.remove(i);
+        lemma_rooms_sum_remove(accounts, rm, people, person, b, i);
+        assert(br.no_duplicates());
+        assert forall|r: u64|
+            #![trigger rest.contains(r)]
+            #![trigger br.contains(r)]
+            rest.contains(r) <==> br.contains(r) by {
+            if rest.contains(r) {
+                let k = choose|k: int| 0 <= k < rest.len() && rest[k] == r;
+                assert(a[k] == r);
+                assert(a.contains(r));
+                assert(b.contains(r));
+                let t = choose|t: int| 0 <= t < b.len() && b[t] == r;
+                assert(t != i);
+                if t < i {
+                    assert(br[t] == r);
+                } else {
+                    assert(br[t - 1] == r);
+                }
+            }
+            if br.contains(r) {
+                let t = choose|t: int| 0 <= t < br.len() && br[t] == r;
+                let tb = if t < i {
+                    t
+                } else {
+                    t + 1
+                };
+                assert(b[tb] == r);
+                assert(b.contains(r));
+                assert(a.contains(r));
+                let k = choose|k: int| 0 <= k < a.len() && a[k] == r;
+                assert(k != a.len() - 1);
+                assert(rest[k] == r);
+            }
+        }
+        lemma_rooms_sum_same_rooms(accounts, rm, people, person, rest, br);
+    }
+}
+
+/// The candidate rooms of `person` that the first `n` entries name, in the
+/// order in which they are first named.
+spec fn spec_first_cand_rooms(
+    accounts: Seq<AccountObs>,
+    rm: Seq<RoomObsModel>,
+    people: Seq<PersonObs>,
+    filter: Filter,
+    person: u64,
+    n: int,
+) -> Seq<u64>
+    decreases n,
+{
+    if n <= 0 || n > people.len() {
+        Seq::empty()
+    } else {
+        let prev = spec_first_cand_rooms(accounts, rm, people, filter, person, n - 1);
+        let room = people[n - 1].room;
+        if spec_first_of_room(people, n - 1) && spec_cand_person_edge(
+            accounts,
+            rm,
+            people,
+            filter,
+            person,
+            room,
+        ) {
+            prev.push(room)
+        } else {
+            prev
+        }
+    }
+}
+
+/// `spec_first_cand_rooms` names each candidate room of `people[..n]` once, and
+/// `spec_cand_person_total_prefix` sums over it.
+proof fn lemma_first_cand_rooms_props(
+    accounts: Seq<AccountObs>,
+    rm: Seq<RoomObsModel>,
+    people: Seq<PersonObs>,
+    filter: Filter,
+    person: u64,
+    n: int,
+)
+    requires
+        0 <= n <= people.len(),
+    ensures
+        spec_first_cand_rooms(accounts, rm, people, filter, person, n).no_duplicates(),
+        forall|r: u64| #[trigger]
+            spec_first_cand_rooms(accounts, rm, people, filter, person, n).contains(r) <==> (
+            spec_cand_person_edge(accounts, rm, people, filter, person, r) && exists|k: int|
+                0 <= k < n && (#[trigger] people[k]).room == r),
+        spec_cand_person_total_prefix(accounts, rm, people, filter, person, n) == spec_rooms_sum(
+            accounts,
+            rm,
+            people,
+            person,
+            spec_first_cand_rooms(accounts, rm, people, filter, person, n),
+        ),
+    decreases n,
+{
+    if n > 0 {
+        lemma_first_cand_rooms_props(accounts, rm, people, filter, person, n - 1);
+        let prev = spec_first_cand_rooms(accounts, rm, people, filter, person, n - 1);
+        let cur = spec_first_cand_rooms(accounts, rm, people, filter, person, n);
+        let room = people[n - 1].room;
+        let named = spec_first_of_room(people, n - 1);
+        if named && spec_cand_person_edge(accounts, rm, people, filter, person, room) {
+            assert(!prev.contains(room));
+            assert(cur.drop_last() =~= prev);
+        }
+        assert forall|r: u64| #[trigger]
+            cur.contains(r) <==> (spec_cand_person_edge(accounts, rm, people, filter, person, r)
+                && exists|k: int| 0 <= k < n && (#[trigger] people[k]).room == r) by {
+            if cur.contains(r) {
+                let t = choose|t: int| 0 <= t < cur.len() && cur[t] == r;
+                if t < prev.len() {
+                    assert(prev[t] == r);
+                    assert(prev.contains(r));
+                } else {
+                    assert(people[n - 1].room == r);
+                }
+            }
+            if spec_cand_person_edge(accounts, rm, people, filter, person, r) && exists|k: int|
+                0 <= k < n && (#[trigger] people[k]).room == r {
+                if exists|k: int| 0 <= k < n - 1 && (#[trigger] people[k]).room == r {
+                    assert(prev.contains(r));
+                    let t = choose|t: int| 0 <= t < prev.len() && prev[t] == r;
+                    assert(cur[t] == r);
+                } else {
+                    assert(r == room);
+                    assert(cur[prev.len() as int] == r);
+                }
+            }
+        }
+    }
+}
+
+/// `spec_cand_person_total` is the sum over any list that names each candidate
+/// room of `person` once.
+proof fn lemma_cand_person_total_over(
+    accounts: Seq<AccountObs>,
+    rm: Seq<RoomObsModel>,
+    people: Seq<PersonObs>,
+    filter: Filter,
+    person: u64,
+    rs: Seq<u64>,
+)
+    requires
+        rs.no_duplicates(),
+        forall|r: u64| #[trigger]
+            rs.contains(r) <==> spec_cand_person_edge(accounts, rm, people, filter, person, r),
+    ensures
+        spec_cand_person_total(accounts, rm, people, filter, person) == spec_rooms_sum(
+            accounts,
+            rm,
+            people,
+            person,
+            rs,
+        ),
+        spec_cand_person_msgs(accounts, rm, people, filter, person) == spec_saturated(
+            spec_rooms_sum(accounts, rm, people, person, rs),
+        ),
+{
+    let n = people.len() as int;
+    lemma_first_cand_rooms_props(accounts, rm, people, filter, person, n);
+    let first = spec_first_cand_rooms(accounts, rm, people, filter, person, n);
+    assert forall|r: u64|
+        #![trigger first.contains(r)]
+        #![trigger rs.contains(r)]
+        first.contains(r) <==> rs.contains(r) by {
+        if spec_cand_person_edge(accounts, rm, people, filter, person, r) {
+            let k = choose|k: int|
+                0 <= k < people.len() && spec_account_observes_room(
+                    accounts,
+                    rm,
+                    (#[trigger] people[k]).account,
+                    r,
+                ) && people[k].person == person && people[k].room == r;
+            assert(people[k].room == r);
+        }
+    }
+    lemma_rooms_sum_same_rooms(accounts, rm, people, person, first, rs);
+}
+
+/// A candidate edge names a room that is in `spec_person_cand_rooms`.
+proof fn lemma_cand_rooms_members(
+    accounts: Seq<AccountObs>,
+    rm: Seq<RoomObsModel>,
+    people: Seq<PersonObs>,
+    filter: Filter,
+    person: u64,
+)
+    ensures
+        forall|r: u64| #[trigger]
+            spec_person_cand_rooms(accounts, rm, people, filter, person).contains(r)
+                <==> spec_cand_person_edge(accounts, rm, people, filter, person, r),
+{
+    lemma_room_ids_set_members(rm);
+    assert forall|r: u64|
+        spec_cand_person_edge(
+            accounts,
+            rm,
+            people,
+            filter,
+            person,
+            r,
+        ) implies #[trigger] spec_person_cand_rooms(accounts, rm, people, filter, person).contains(
+        r,
+    ) by {
+        let k = choose|k: int|
+            0 <= k < people.len() && spec_account_observes_room(
+                accounts,
+                rm,
+                (#[trigger] people[k]).account,
+                r,
+            ) && people[k].person == person && people[k].room == r;
+        let a = people[k].account;
+        assert(spec_account_observes_room(accounts, rm, a, r));
+        let kr = choose|kr: int|
+            0 <= kr < rm.len() && (#[trigger] rm[kr]).account == a && rm[kr].room == r;
+        assert(spec_room_ids_set(rm).contains(rm[kr].room));
+    }
+}
+
+/// Values helper: whoever is in one room alone has the messages of that room.
+proof fn lemma_cand_person_msgs_one(
+    accounts: Seq<AccountObs>,
+    rm: Seq<RoomObsModel>,
+    people: Seq<PersonObs>,
+    filter: Filter,
+    person: u64,
+    r1: u64,
+)
+    requires
+        spec_person_cand_rooms(accounts, rm, people, filter, person) == Set::empty().insert(r1),
+    ensures
+        spec_cand_person_msgs(accounts, rm, people, filter, person) == spec_person_room_msgs(
+            accounts,
+            rm,
+            people,
+            person,
+            r1,
+        ),
+{
+    let rs = seq![r1];
+    lemma_cand_rooms_members(accounts, rm, people, filter, person);
+    assert forall|r: u64| #[trigger]
+        rs.contains(r) <==> spec_cand_person_edge(accounts, rm, people, filter, person, r) by {
+        assert(rs[0] == r1);
+        assert(spec_person_cand_rooms(accounts, rm, people, filter, person).contains(r) <==> r
+            == r1);
+    }
+    lemma_cand_person_total_over(accounts, rm, people, filter, person, rs);
+    assert(rs.drop_last() =~= Seq::empty());
+    assert(spec_rooms_sum(accounts, rm, people, person, Seq::empty()) == 0);
+}
+
+/// Values helper: whoever is in two rooms has the messages of both.
+proof fn lemma_cand_person_msgs_two(
+    accounts: Seq<AccountObs>,
+    rm: Seq<RoomObsModel>,
+    people: Seq<PersonObs>,
+    filter: Filter,
+    person: u64,
+    r1: u64,
+    r2: u64,
+)
+    requires
+        r1 != r2,
+        spec_person_cand_rooms(accounts, rm, people, filter, person) == Set::empty().insert(
+            r1,
+        ).insert(r2),
+    ensures
+        spec_cand_person_msgs(accounts, rm, people, filter, person) == spec_saturated(
+            spec_person_room_msgs(accounts, rm, people, person, r1) as nat + spec_person_room_msgs(
+                accounts,
+                rm,
+                people,
+                person,
+                r2,
+            ) as nat,
+        ),
+{
+    let rs = seq![r1, r2];
+    lemma_cand_rooms_members(accounts, rm, people, filter, person);
+    assert forall|r: u64| #[trigger]
+        rs.contains(r) <==> spec_cand_person_edge(accounts, rm, people, filter, person, r) by {
+        assert(rs[0] == r1 && rs[1] == r2);
+        assert(spec_person_cand_rooms(accounts, rm, people, filter, person).contains(r) <==> (r
+            == r1 || r == r2));
+    }
+    lemma_cand_person_total_over(accounts, rm, people, filter, person, rs);
+    assert(rs.drop_last() =~= seq![r1]);
+    assert(seq![r1].drop_last() =~= Seq::empty());
+    assert(spec_rooms_sum(accounts, rm, people, person, Seq::empty()) == 0);
+    assert(spec_rooms_sum(accounts, rm, people, person, seq![r1]) == spec_person_room_msgs(
+        accounts,
+        rm,
+        people,
+        person,
+        r1,
+    ));
+}
+
+/// Rooms of the `Person` edges of `person`, in the order of `edges`.
+spec fn spec_person_edge_rooms(edges: Seq<MemberEdge>, person: u64) -> Seq<u64>
+    decreases edges.len(),
+{
+    if edges.len() == 0 {
+        Seq::empty()
+    } else {
+        let rest = spec_person_edge_rooms(edges.drop_last(), person);
+        let last = edges.last();
+        if last.member_kind == NodeKind::Person && last.member == person {
+            rest.push(last.room)
+        } else {
+            rest
+        }
+    }
+}
+
+/// In sorted `edges`, `spec_person_edge_rooms` names each room of `person` once,
+/// and `spec_person_edges_total` sums over it.
+proof fn lemma_person_edge_rooms_props(
+    accounts: Seq<AccountObs>,
+    rm: Seq<RoomObsModel>,
+    people: Seq<PersonObs>,
+    edges: Seq<MemberEdge>,
+    person: u64,
+)
+    requires
+        spec_member_edges_sorted(edges),
+        forall|i: int|
+            0 <= i < edges.len() && (#[trigger] edges[i]).member_kind == NodeKind::Person
+                ==> edges[i].msgs_in_window == spec_person_room_msgs(
+                accounts,
+                rm,
+                people,
+                edges[i].member,
+                edges[i].room,
+            ),
+    ensures
+        spec_person_edge_rooms(edges, person).no_duplicates(),
+        forall|r: u64| #[trigger]
+            spec_person_edge_rooms(edges, person).contains(r) <==> exists|i: int|
+                0 <= i < edges.len() && (#[trigger] edges[i]).member_kind == NodeKind::Person
+                    && edges[i].member == person && edges[i].room == r,
+        spec_person_edges_total(edges, person) == spec_rooms_sum(
+            accounts,
+            rm,
+            people,
+            person,
+            spec_person_edge_rooms(edges, person),
+        ),
+    decreases edges.len(),
+{
+    if edges.len() > 0 {
+        let rest = edges.drop_last();
+        let last_idx = edges.len() - 1;
+        assert forall|i: int, j: int|
+            #![trigger rest[i], rest[j]]
+            0 <= i < j < rest.len() implies spec_member_edge_lt(rest[i], rest[j]) by {
+            assert(rest[i] == edges[i]);
+            assert(rest[j] == edges[j]);
+        }
+        assert forall|i: int|
+            0 <= i < rest.len() && (#[trigger] rest[i]).member_kind
+                == NodeKind::Person implies rest[i].msgs_in_window == spec_person_room_msgs(
+            accounts,
+            rm,
+            people,
+            rest[i].member,
+            rest[i].room,
+        ) by {
+            assert(rest[i] == edges[i]);
+        }
+        lemma_person_edge_rooms_props(accounts, rm, people, rest, person);
+        let prev = spec_person_edge_rooms(rest, person);
+        let cur = spec_person_edge_rooms(edges, person);
+        let last = edges.last();
+        assert(edges[last_idx] == last);
+        if last.member_kind == NodeKind::Person && last.member == person {
+            assert(!prev.contains(last.room)) by {
+                if prev.contains(last.room) {
+                    let k = choose|k: int|
+                        0 <= k < rest.len() && (#[trigger] rest[k]).member_kind == NodeKind::Person
+                            && rest[k].member == person && rest[k].room == last.room;
+                    assert(edges[k] == rest[k]);
+                    assert(spec_member_edge_lt(edges[k], edges[last_idx]));
+                }
+            }
+            assert(cur.drop_last() =~= prev);
+        }
+        assert forall|r: u64| #[trigger]
+            cur.contains(r) <==> exists|i: int|
+                0 <= i < edges.len() && (#[trigger] edges[i]).member_kind == NodeKind::Person
+                    && edges[i].member == person && edges[i].room == r by {
+            if cur.contains(r) {
+                let t = choose|t: int| 0 <= t < cur.len() && cur[t] == r;
+                if t < prev.len() {
+                    assert(prev[t] == r);
+                    assert(prev.contains(r));
+                    let k = choose|k: int|
+                        0 <= k < rest.len() && (#[trigger] rest[k]).member_kind == NodeKind::Person
+                            && rest[k].member == person && rest[k].room == r;
+                    assert(edges[k] == rest[k]);
+                } else {
+                    assert(edges[last_idx].room == r);
+                }
+            }
+            if exists|i: int|
+                0 <= i < edges.len() && (#[trigger] edges[i]).member_kind == NodeKind::Person
+                    && edges[i].member == person && edges[i].room == r {
+                let k = choose|k: int|
+                    0 <= k < edges.len() && (#[trigger] edges[k]).member_kind == NodeKind::Person
+                        && edges[k].member == person && edges[k].room == r;
+                if k < last_idx {
+                    assert(rest[k] == edges[k]);
+                    assert(prev.contains(r));
+                    let t = choose|t: int| 0 <= t < prev.len() && prev[t] == r;
+                    assert(cur[t] == r);
+                } else {
+                    assert(cur[prev.len() as int] == r);
+                }
+            }
+        }
+    }
+}
+
+/// No edge of a person has more messages than all their edges together.
+proof fn lemma_person_edges_total_ge(edges: Seq<MemberEdge>, person: u64, j: int)
+    requires
+        0 <= j < edges.len(),
+        edges[j].member_kind == NodeKind::Person,
+        edges[j].member == person,
+    ensures
+        edges[j].msgs_in_window <= spec_person_edges_total(edges, person),
+    decreases edges.len(),
+{
+    if j < edges.len() - 1 {
+        assert(edges.drop_last()[j] == edges[j]);
+        lemma_person_edges_total_ge(edges.drop_last(), person, j);
+    }
+}
+
 /// Extract person IDs of `Person` nodes in `nodes`.
 spec fn spec_person_node_ids(nodes: Seq<GraphNodeModel>) -> Seq<u64>
     decreases nodes.len(),
@@ -3122,8 +3657,9 @@ proof fn lemma_room_person_edge_ids_props(edges: Seq<MemberEdge>, room: u64)
 }
 
 /// Find the worst-ranked element of a non-empty strictly ascending sequence `ids`
-/// under `spec_better_person(score(a), rooms(a), a, score(b), rooms(b), b)`.
+/// under `spec_better_person(kept, score(a), rooms(a), a, score(b), rooms(b), b)`.
 proof fn lemma_find_worst_person(
+    kept: Option<u64>,
     ids: Seq<u64>,
     score: spec_fn(u64) -> u64,
     rooms: spec_fn(u64) -> nat,
@@ -3135,6 +3671,7 @@ proof fn lemma_find_worst_person(
         ids.contains(worst),
         forall|i: int|
             0 <= i < ids.len() && (#[trigger] ids[i]) != worst ==> spec_better_person(
+                kept,
                 score(ids[i]),
                 rooms(ids[i]),
                 ids[i],
@@ -3155,7 +3692,7 @@ proof fn lemma_find_worst_person(
             assert(rest[i] == ids[i]);
             assert(rest[j] == ids[j]);
         }
-        let w_rest = lemma_find_worst_person(rest, score, rooms);
+        let w_rest = lemma_find_worst_person(kept, rest, score, rooms);
         let last = ids.last();
         let last_idx = ids.len() - 1;
         assert(ids[last_idx] == last);
@@ -3163,6 +3700,7 @@ proof fn lemma_find_worst_person(
         assert(ids[kw] == w_rest);
         assert(w_rest < last);
         if spec_better_person(
+            kept,
             score(w_rest),
             rooms(w_rest),
             w_rest,
@@ -3172,6 +3710,7 @@ proof fn lemma_find_worst_person(
         ) {
             assert forall|i: int|
                 0 <= i < ids.len() && (#[trigger] ids[i]) != last implies spec_better_person(
+                kept,
                 score(ids[i]),
                 rooms(ids[i]),
                 ids[i],
@@ -3183,6 +3722,7 @@ proof fn lemma_find_worst_person(
                     assert(i < last_idx);
                     assert(rest[i] == ids[i]);
                     assert(spec_better_person(
+                        kept,
                         score(ids[i]),
                         rooms(ids[i]),
                         ids[i],
@@ -3195,6 +3735,7 @@ proof fn lemma_find_worst_person(
             last
         } else {
             assert(spec_better_person(
+                kept,
                 score(last),
                 rooms(last),
                 last,
@@ -3204,6 +3745,7 @@ proof fn lemma_find_worst_person(
             ));
             assert forall|i: int|
                 0 <= i < ids.len() && (#[trigger] ids[i]) != w_rest implies spec_better_person(
+                kept,
                 score(ids[i]),
                 rooms(ids[i]),
                 ids[i],
@@ -3561,7 +4103,7 @@ pub proof fn lemma_post_implies_nm8_total(
     if ps.len() > 0 {
         let score = |p: u64| spec_cand_person_msgs(accounts, rm, people, filter, p);
         let rc = |p: u64| spec_person_cand_room_count(accounts, rm, people, filter, p);
-        let worst = lemma_find_worst_person(ps, score, rc);
+        let worst = lemma_find_worst_person(filter.kept, ps, score, rc);
         assert(spec_has_node(g.nodes, NodeKind::Person, worst));
         let iw = choose|i: int|
             0 <= i < g.nodes.len() && (#[trigger] g.nodes[i]).kind == NodeKind::Person
@@ -3578,7 +4120,15 @@ pub proof fn lemma_post_implies_nm8_total(
                 assert(ps.contains(q));
                 let kq = choose|k: int| 0 <= k < ps.len() && ps[k] == q;
                 assert(q != worst);
-                assert(spec_better_person(score(q), rc(q), q, score(worst), rc(worst), worst));
+                assert(spec_better_person(
+                    filter.kept,
+                    score(q),
+                    rc(q),
+                    q,
+                    score(worst),
+                    rc(worst),
+                    worst,
+                ));
                 assert(spec_has_node(g.nodes, NodeKind::Person, q));
                 let iq = choose|i: int|
                     0 <= i < g.nodes.len() && (#[trigger] g.nodes[i]).kind == NodeKind::Person
@@ -3656,18 +4206,6 @@ pub proof fn lemma_post_implies_nm8_per_room(
                 p,
                 r,
             ) ==> spec_has_person_room_edge(g.member_edges, p, r),
-        forall|i: int, j: int|
-            0 <= i < g.nodes.len() && (#[trigger] g.nodes[i]).kind == NodeKind::Person && 0 <= j
-                < g.member_edges.len() && (#[trigger] g.member_edges[j]).member_kind
-                == NodeKind::Person && g.member_edges[j].member == g.nodes[i].id
-                ==> g.member_edges[j].msgs_in_window <= g.nodes[i].msgs_in_window,
-        forall|i: int|
-            0 <= i < g.nodes.len() && (#[trigger] g.nodes[i]).kind == NodeKind::Person ==> exists|
-                j: int,
-            |
-                0 <= j < g.member_edges.len() && (#[trigger] g.member_edges[j]).member_kind
-                    == NodeKind::Person && g.member_edges[j].member == g.nodes[i].id
-                    && g.member_edges[j].msgs_in_window == g.nodes[i].msgs_in_window,
 {
     lemma_person_node_ids_props(g.nodes);
     let all_ps = spec_person_node_ids(g.nodes);
@@ -3718,16 +4256,79 @@ pub proof fn lemma_post_implies_nm8_per_room(
         assert(g.member_edges[j].member_kind == NodeKind::Person && g.member_edges[j].member == p
             && g.member_edges[j].room == r);
     }
+}
 
+/// Helper for `lemma_post_implies_properties`: a person's messages are those on
+/// their edges together, and who is kept is emitted (NM-8, D1273).
+proof fn lemma_post_implies_nm8_totals_and_kept(
+    accounts: Seq<AccountObs>,
+    rm: Seq<RoomObsModel>,
+    people: Seq<PersonObs>,
+    filter: Filter,
+    g: NetworkGraphModel,
+)
+    requires
+        spec_build_graph_post(accounts, rm, people, filter, g),
+    ensures
+        forall|i: int, j: int|
+            0 <= i < g.nodes.len() && (#[trigger] g.nodes[i]).kind == NodeKind::Person && 0 <= j
+                < g.member_edges.len() && (#[trigger] g.member_edges[j]).member_kind
+                == NodeKind::Person && g.member_edges[j].member == g.nodes[i].id
+                ==> g.member_edges[j].msgs_in_window <= g.nodes[i].msgs_in_window,
+        forall|i: int|
+            0 <= i < g.nodes.len() && (#[trigger] g.nodes[i]).kind == NodeKind::Person
+                ==> g.nodes[i].msgs_in_window == spec_saturated(
+                spec_person_edges_total(g.member_edges, g.nodes[i].id),
+            ),
+        forall|p: u64, r: u64|
+            filter.kept == Some(p) && filter.max_people_per_room > 0 && filter.max_people_total > 0
+                && #[trigger] spec_cand_person_edge(accounts, rm, people, filter, p, r)
+                ==> spec_has_node(g.nodes, NodeKind::Person, p),
+{
+    assert forall|i: int|
+        0 <= i < g.nodes.len() && (#[trigger] g.nodes[i]).kind
+            == NodeKind::Person implies g.nodes[i].msgs_in_window == spec_saturated(
+        spec_person_edges_total(g.member_edges, g.nodes[i].id),
+    ) by {
+        assert(spec_node_matches(accounts, rm, people, filter, g.nodes[i]));
+        let p = g.nodes[i].id;
+        lemma_person_edge_rooms_props(accounts, rm, people, g.member_edges, p);
+        let rs = spec_person_edge_rooms(g.member_edges, p);
+        assert forall|r: u64| #[trigger]
+            rs.contains(r) <==> spec_cand_person_edge(accounts, rm, people, filter, p, r) by {
+            if rs.contains(r) {
+                let j = choose|j: int|
+                    0 <= j < g.member_edges.len() && (#[trigger] g.member_edges[j]).member_kind
+                        == NodeKind::Person && g.member_edges[j].member == p
+                        && g.member_edges[j].room == r;
+                assert(spec_emitted_person_edge(accounts, rm, people, filter, p, r));
+            }
+            if spec_cand_person_edge(accounts, rm, people, filter, p, r) {
+                assert(spec_emitted_person_edge(accounts, rm, people, filter, p, r));
+            }
+        }
+        lemma_cand_person_total_over(accounts, rm, people, filter, p, rs);
+    }
     assert forall|i: int, j: int|
         0 <= i < g.nodes.len() && (#[trigger] g.nodes[i]).kind == NodeKind::Person && 0 <= j
             < g.member_edges.len() && (#[trigger] g.member_edges[j]).member_kind == NodeKind::Person
             && g.member_edges[j].member == g.nodes[i].id implies g.member_edges[j].msgs_in_window
         <= g.nodes[i].msgs_in_window by {
-        assert(spec_node_matches(accounts, rm, people, filter, g.nodes[i]));
-        let p = g.nodes[i].id;
-        let r = g.member_edges[j].room;
-        assert(spec_emitted_person_edge(accounts, rm, people, filter, p, r));
+        lemma_person_edges_total_ge(g.member_edges, g.nodes[i].id, j);
+    }
+    assert forall|p: u64, r: u64|
+        filter.kept == Some(p) && filter.max_people_per_room > 0 && filter.max_people_total > 0
+            && #[trigger] spec_cand_person_edge(
+            accounts,
+            rm,
+            people,
+            filter,
+            p,
+            r,
+        ) implies spec_has_node(g.nodes, NodeKind::Person, p) by {
+        assert(spec_room_outranking_set(accounts, rm, people, filter, r, p) =~= Set::empty());
+        assert(spec_total_outranking_set(accounts, rm, people, filter, p) =~= Set::empty());
+        assert(spec_stage1_edge(accounts, rm, people, filter, p, r));
         let k = choose|k: int|
             0 <= k < people.len() && spec_account_observes_room(
                 accounts,
@@ -3735,218 +4336,9 @@ pub proof fn lemma_post_implies_nm8_per_room(
                 (#[trigger] people[k]).account,
                 r,
             ) && people[k].person == p && people[k].room == r;
-        lemma_cand_person_msgs_prefix_props(accounts, rm, people, filter, p, people.len() as int);
-        assert(g.member_edges[j].msgs_in_window == spec_person_room_msgs(
-            accounts,
-            rm,
-            people,
-            p,
-            r,
-        ));
-        assert(spec_person_room_msgs(accounts, rm, people, p, people[k].room)
-            <= spec_cand_person_msgs(accounts, rm, people, filter, p));
-    }
-
-    assert forall|i: int|
-        0 <= i < g.nodes.len() && (#[trigger] g.nodes[i]).kind == NodeKind::Person implies exists|
-        j: int,
-    |
-        0 <= j < g.member_edges.len() && (#[trigger] g.member_edges[j]).member_kind
-            == NodeKind::Person && g.member_edges[j].member == g.nodes[i].id
-            && g.member_edges[j].msgs_in_window == g.nodes[i].msgs_in_window by {
-        assert(spec_node_matches(accounts, rm, people, filter, g.nodes[i]));
-        let p = g.nodes[i].id;
-        let k0 = choose|k0: int|
-            0 <= k0 < people.len() && spec_stage1_edge(
-                accounts,
-                rm,
-                people,
-                filter,
-                p,
-                (#[trigger] people[k0]).room,
-            );
-        assert(spec_cand_person_edge(accounts, rm, people, filter, p, people[k0].room));
-        lemma_cand_person_msgs_prefix_props(accounts, rm, people, filter, p, people.len() as int);
-        let kw = choose|kw: int|
-            0 <= kw < people.len() && spec_cand_person_edge(
-                accounts,
-                rm,
-                people,
-                filter,
-                p,
-                (#[trigger] people[kw]).room,
-            ) && spec_person_room_msgs(accounts, rm, people, p, people[kw].room)
-                == spec_cand_person_msgs(accounts, rm, people, filter, p);
-        let rw = people[kw].room;
-        assert(spec_emitted_person_edge(accounts, rm, people, filter, p, rw));
-        let j = choose|j: int|
-            0 <= j < g.member_edges.len() && (#[trigger] g.member_edges[j]).member_kind
-                == NodeKind::Person && g.member_edges[j].member == p && g.member_edges[j].room
-                == rw;
-        assert(g.member_edges[j].msgs_in_window == spec_person_room_msgs(
-            accounts,
-            rm,
-            people,
-            p,
-            rw,
-        ));
-    }
-}
-
-/// Helper: `spec_cand_person_msgs_prefix` is an upper bound over candidate
-/// rooms in `people[..n]` and is witnessed by some candidate room whenever at
-/// least one candidate room exists in `people[..n]`.
-proof fn lemma_cand_person_msgs_prefix_props(
-    accounts: Seq<AccountObs>,
-    rm: Seq<RoomObsModel>,
-    people: Seq<PersonObs>,
-    filter: Filter,
-    person: u64,
-    n: int,
-)
-    requires
-        0 <= n <= people.len(),
-    ensures
-        forall|k: int|
-            0 <= k < n && spec_cand_person_edge(
-                accounts,
-                rm,
-                people,
-                filter,
-                person,
-                (#[trigger] people[k]).room,
-            ) ==> spec_person_room_msgs(accounts, rm, people, person, people[k].room)
-                <= spec_cand_person_msgs_prefix(accounts, rm, people, filter, person, n),
-        (exists|k: int|
-            0 <= k < n && spec_cand_person_edge(
-                accounts,
-                rm,
-                people,
-                filter,
-                person,
-                (#[trigger] people[k]).room,
-            )) ==> exists|k: int|
-            0 <= k < n && spec_cand_person_edge(
-                accounts,
-                rm,
-                people,
-                filter,
-                person,
-                (#[trigger] people[k]).room,
-            ) && spec_person_room_msgs(accounts, rm, people, person, people[k].room)
-                == spec_cand_person_msgs_prefix(accounts, rm, people, filter, person, n),
-    decreases n,
-{
-    if n == 0 {
-    } else {
-        lemma_cand_person_msgs_prefix_props(accounts, rm, people, filter, person, n - 1);
-        let prev = spec_cand_person_msgs_prefix(accounts, rm, people, filter, person, n - 1);
-        let cur = spec_cand_person_msgs_prefix(accounts, rm, people, filter, person, n);
-        let room = people[n - 1].room;
-        if spec_cand_person_edge(accounts, rm, people, filter, person, room) {
-            let w = spec_person_room_msgs(accounts, rm, people, person, room);
-            if w > prev {
-                assert(cur == w);
-                assert(people[n - 1].room == room);
-            } else {
-                assert(cur == prev);
-                if exists|k: int|
-                    0 <= k < n - 1 && spec_cand_person_edge(
-                        accounts,
-                        rm,
-                        people,
-                        filter,
-                        person,
-                        (#[trigger] people[k]).room,
-                    ) {
-                    let kw = choose|kw: int|
-                        0 <= kw < n - 1 && spec_cand_person_edge(
-                            accounts,
-                            rm,
-                            people,
-                            filter,
-                            person,
-                            (#[trigger] people[kw]).room,
-                        ) && spec_person_room_msgs(accounts, rm, people, person, people[kw].room)
-                            == prev;
-                    assert(0 <= kw < n);
-                } else {
-                    assert(prev == 0) by {
-                        lemma_cand_person_msgs_prefix_zero(
-                            accounts,
-                            rm,
-                            people,
-                            filter,
-                            person,
-                            n - 1,
-                        );
-                    }
-                    assert(w == 0);
-                    assert(people[n - 1].room == room);
-                }
-            }
-        } else {
-            assert(cur == prev);
-            if exists|k: int|
-                0 <= k < n && spec_cand_person_edge(
-                    accounts,
-                    rm,
-                    people,
-                    filter,
-                    person,
-                    (#[trigger] people[k]).room,
-                ) {
-                let k = choose|k: int|
-                    0 <= k < n && spec_cand_person_edge(
-                        accounts,
-                        rm,
-                        people,
-                        filter,
-                        person,
-                        (#[trigger] people[k]).room,
-                    );
-                assert(k < n - 1);
-                let kw = choose|kw: int|
-                    0 <= kw < n - 1 && spec_cand_person_edge(
-                        accounts,
-                        rm,
-                        people,
-                        filter,
-                        person,
-                        (#[trigger] people[kw]).room,
-                    ) && spec_person_room_msgs(accounts, rm, people, person, people[kw].room)
-                        == prev;
-                assert(0 <= kw < n);
-            }
-        }
-    }
-}
-
-proof fn lemma_cand_person_msgs_prefix_zero(
-    accounts: Seq<AccountObs>,
-    rm: Seq<RoomObsModel>,
-    people: Seq<PersonObs>,
-    filter: Filter,
-    person: u64,
-    n: int,
-)
-    requires
-        0 <= n <= people.len(),
-        forall|k: int|
-            0 <= k < n ==> !spec_cand_person_edge(
-                accounts,
-                rm,
-                people,
-                filter,
-                person,
-                (#[trigger] people[k]).room,
-            ),
-    ensures
-        spec_cand_person_msgs_prefix(accounts, rm, people, filter, person, n) == 0,
-    decreases n,
-{
-    if n > 0 {
-        lemma_cand_person_msgs_prefix_zero(accounts, rm, people, filter, person, n - 1);
+        assert(people[k].room == r);
+        assert(spec_stage1_person(accounts, rm, people, filter, p));
+        assert(spec_emitted_person(accounts, rm, people, filter, p));
     }
 }
 
@@ -3966,8 +4358,16 @@ pub proof fn lemma_post_implies_nm9(
                 && g.nodes[i].activity_score <= 1000,
         forall|i: int|
             0 <= i < g.nodes.len() && (#[trigger] g.nodes[i]).kind != NodeKind::Room
-                ==> g.nodes[i].msgs_per_day_tenths == 0 && g.nodes[i].member_score == 0
-                && g.nodes[i].activity_score == 0,
+                ==> g.nodes[i].msgs_per_day_tenths == 0 && g.nodes[i].activity_score == 0,
+        forall|i: int|
+            0 <= i < g.nodes.len() && ((#[trigger] g.nodes[i]).kind == NodeKind::Account
+                || g.nodes[i].kind == NodeKind::Person) ==> g.nodes[i].member_score == 0,
+        forall|i: int|
+            0 <= i < g.nodes.len() && (#[trigger] g.nodes[i]).kind == NodeKind::Space
+                ==> g.nodes[i].member_score == spec_score_log(
+                g.nodes[i].members,
+                MEMBER_SCORE_CEILING,
+            ),
         forall|i: int|
             0 <= i < g.nodes.len() && (#[trigger] g.nodes[i]).kind == NodeKind::Room
                 ==> g.nodes[i].msgs_per_day_tenths == spec_rate_tenths_per_day(
@@ -3986,6 +4386,8 @@ pub proof fn lemma_post_implies_nm9(
         if g.nodes[i].kind == NodeKind::Room {
             lemma_nm9_score_bounds(g.nodes[i].members, MEMBER_SCORE_CEILING);
             lemma_nm9_score_bounds(g.nodes[i].msgs_per_day_tenths, ACTIVITY_SCORE_CEILING);
+        } else if g.nodes[i].kind == NodeKind::Space {
+            lemma_nm9_score_bounds(g.nodes[i].members, MEMBER_SCORE_CEILING);
         }
     }
 }
@@ -4124,20 +4526,36 @@ pub proof fn lemma_post_implies_properties(
                 == NodeKind::Person && g.member_edges[j].member == g.nodes[i].id
                 ==> g.member_edges[j].msgs_in_window <= g.nodes[i].msgs_in_window,
         forall|i: int|
-            0 <= i < g.nodes.len() && (#[trigger] g.nodes[i]).kind == NodeKind::Person ==> exists|
-                j: int,
-            |
-                0 <= j < g.member_edges.len() && (#[trigger] g.member_edges[j]).member_kind
-                    == NodeKind::Person && g.member_edges[j].member == g.nodes[i].id
-                    && g.member_edges[j].msgs_in_window == g.nodes[i].msgs_in_window,
+            0 <= i < g.nodes.len() && (#[trigger] g.nodes[i]).kind == NodeKind::Person
+                ==> g.nodes[i].msgs_in_window == spec_saturated(
+                spec_person_edges_total(g.member_edges, g.nodes[i].id),
+            ),
+        forall|p: u64, r: u64|
+            filter.kept == Some(p) && filter.max_people_per_room > 0 && filter.max_people_total > 0
+                && #[trigger] spec_cand_person_edge(
+                accounts,
+                spec_rooms_model(rooms),
+                people,
+                filter,
+                p,
+                r,
+            ) ==> spec_has_node(g.nodes, NodeKind::Person, p),
         // NM-9.
         forall|i: int|
             0 <= i < g.nodes.len() ==> (#[trigger] g.nodes[i]).member_score <= 1000
                 && g.nodes[i].activity_score <= 1000,
         forall|i: int|
             0 <= i < g.nodes.len() && (#[trigger] g.nodes[i]).kind != NodeKind::Room
-                ==> g.nodes[i].msgs_per_day_tenths == 0 && g.nodes[i].member_score == 0
-                && g.nodes[i].activity_score == 0,
+                ==> g.nodes[i].msgs_per_day_tenths == 0 && g.nodes[i].activity_score == 0,
+        forall|i: int|
+            0 <= i < g.nodes.len() && ((#[trigger] g.nodes[i]).kind == NodeKind::Account
+                || g.nodes[i].kind == NodeKind::Person) ==> g.nodes[i].member_score == 0,
+        forall|i: int|
+            0 <= i < g.nodes.len() && (#[trigger] g.nodes[i]).kind == NodeKind::Space
+                ==> g.nodes[i].member_score == spec_score_log(
+                g.nodes[i].members,
+                MEMBER_SCORE_CEILING,
+            ),
         forall|i: int|
             0 <= i < g.nodes.len() && (#[trigger] g.nodes[i]).kind == NodeKind::Room
                 ==> g.nodes[i].msgs_per_day_tenths == spec_rate_tenths_per_day(
@@ -4156,6 +4574,7 @@ pub proof fn lemma_post_implies_properties(
     lemma_post_implies_nm5_to_nm7(accounts, rooms, people, filter, g);
     lemma_post_implies_nm8_total(accounts, rm, people, filter, g);
     lemma_post_implies_nm8_per_room(accounts, rm, people, filter, g);
+    lemma_post_implies_nm8_totals_and_kept(accounts, rm, people, filter, g);
     lemma_post_implies_nm9(accounts, rm, people, filter, g);
 }
 
@@ -5053,7 +5472,7 @@ pub proof fn lemma_nm3_opposing_arcs_in_values()
                         members: 2,
                         msgs_in_window: 0,
                         msgs_per_day_tenths: 0,
-                        member_score: 0,
+                        member_score: 201,
                         activity_score: 0,
                     },
                     GraphNodeModel {
@@ -5063,7 +5482,7 @@ pub proof fn lemma_nm3_opposing_arcs_in_values()
                         members: 2,
                         msgs_in_window: 0,
                         msgs_per_day_tenths: 0,
-                        member_score: 0,
+                        member_score: 201,
                         activity_score: 0,
                     },
                     GraphNodeModel {
@@ -5073,7 +5492,7 @@ pub proof fn lemma_nm3_opposing_arcs_in_values()
                         members: 2,
                         msgs_in_window: 0,
                         msgs_per_day_tenths: 0,
-                        member_score: 0,
+                        member_score: 201,
                         activity_score: 0,
                     },
                 ],
@@ -5127,6 +5546,7 @@ pub proof fn lemma_nm3_opposing_arcs_in_values()
             spec_build_graph_post(accounts, rooms, Seq::empty(), filter, expected)
         }),
 {
+    assert(spec_score_log(2, 500) == 201) by (compute_only);
     let accounts = seq![AccountObs { account: 1, user_id: 100 }];
     let rooms = seq![
         RoomObsModel {
@@ -5692,7 +6112,7 @@ pub proof fn lemma_nm6_nm7_filter_and_endpoints_in_values()
                         members: 5,
                         msgs_in_window: 1,
                         msgs_per_day_tenths: 0,
-                        member_score: 0,
+                        member_score: 327,
                         activity_score: 0,
                     },
                 ],
@@ -5719,6 +6139,7 @@ pub proof fn lemma_nm6_nm7_filter_and_endpoints_in_values()
             &&& !spec_emitted_person(accounts, rooms, people, f_acct1, 301)
         }),
 {
+    assert(spec_score_log(5, 500) == 327) by (compute_only);
     let accounts = seq![
         AccountObs { account: 1, user_id: 100 },
         AccountObs { account: 2, user_id: 200 },
@@ -5790,7 +6211,7 @@ pub proof fn lemma_nm6_nm7_filter_and_endpoints_in_values()
                 members: 5,
                 msgs_in_window: 1,
                 msgs_per_day_tenths: 0,
-                member_score: 0,
+                member_score: 327,
                 activity_score: 0,
             },
         ],
@@ -6014,12 +6435,10 @@ pub proof fn lemma_nm8_people_cap_in_values()
     assert(!spec_stage1_edge(accounts, rooms, people, f_per_room_1, 20, 10));
     assert(!spec_stage1_edge(accounts, rooms, people, f_per_room_1, 5, 10));
     assert(spec_stage1_edge(accounts, rooms, people, f_per_room_1, 30, 20));
-    assert(spec_cand_person_msgs(accounts, rooms, people, f_per_room_1, 10) == 10) by {
-        reveal_with_fuel(spec_cand_person_msgs_prefix, 5);
-    }
-    assert(spec_cand_person_msgs(accounts, rooms, people, f_per_room_1, 30) == 15) by {
-        reveal_with_fuel(spec_cand_person_msgs_prefix, 5);
-    }
+    lemma_cand_person_msgs_one(accounts, rooms, people, f_per_room_1, 10, 10);
+    assert(spec_cand_person_msgs(accounts, rooms, people, f_per_room_1, 10) == 10);
+    lemma_cand_person_msgs_one(accounts, rooms, people, f_per_room_1, 30, 20);
+    assert(spec_cand_person_msgs(accounts, rooms, people, f_per_room_1, 30) == 15);
     assert(spec_total_outranking_set(accounts, rooms, people, f_per_room_1, 30) =~= Set::empty());
     assert(spec_total_outranking_set(accounts, rooms, people, f_per_room_1, 10)
         =~= Set::empty().insert(30u64));
@@ -6044,12 +6463,10 @@ pub proof fn lemma_nm8_people_cap_in_values()
     assert(spec_room_outranking_set(accounts, rooms, people, f_total_1, 20, 30) =~= Set::empty());
     assert(spec_stage1_edge(accounts, rooms, people, f_total_1, 10, 10));
     assert(spec_stage1_edge(accounts, rooms, people, f_total_1, 30, 20));
-    assert(spec_cand_person_msgs(accounts, rooms, people, f_total_1, 10) == 10) by {
-        reveal_with_fuel(spec_cand_person_msgs_prefix, 5);
-    }
-    assert(spec_cand_person_msgs(accounts, rooms, people, f_total_1, 30) == 15) by {
-        reveal_with_fuel(spec_cand_person_msgs_prefix, 5);
-    }
+    lemma_cand_person_msgs_one(accounts, rooms, people, f_total_1, 10, 10);
+    assert(spec_cand_person_msgs(accounts, rooms, people, f_total_1, 10) == 10);
+    lemma_cand_person_msgs_one(accounts, rooms, people, f_total_1, 30, 20);
+    assert(spec_cand_person_msgs(accounts, rooms, people, f_total_1, 30) == 15);
     assert(spec_total_outranking_set(accounts, rooms, people, f_total_1, 30) =~= Set::empty());
     assert(spec_total_outranking_set(accounts, rooms, people, f_total_1, 10)
         =~= Set::empty().insert(30u64));
@@ -6089,8 +6506,8 @@ pub proof fn lemma_nm8_stage2_multiroom_and_zero_caps_in_values()
             ];
             // Room 10 Stage 1 (cap 2): keeps person 20 (20) & person 10 (10), drops person 30 (5).
             // Room 20 Stage 1 (cap 2): keeps person 30 (15) & person 10 (10), drops person 20 (5).
-            // Stage 2 (cap 2): peaks are 20 -> 20, 30 -> 15, 10 -> 10 (NOT 10+10=20), so 10 is dropped,
-            // and emitted people 20 & 30 keep ALL candidate edges (including (20, 20) and (30, 10))!
+            // Stage 2 (cap 2): together 20 -> 25, 10 -> 20, 30 -> 20, so 30 is dropped by its id,
+            // and emitted people 20 & 10 keep ALL candidate edges (including (20, 20)).
             let people = seq![
                 PersonObs { account: 1, person: 20, room: 10, msgs_in_window: 20 },
                 PersonObs { account: 1, person: 10, room: 10, msgs_in_window: 10 },
@@ -6241,22 +6658,19 @@ pub proof fn lemma_nm8_stage2_multiroom_and_zero_caps_in_values()
     assert(spec_stage1_edge(accounts, rooms, people, f_2_2, 30, 20));
     assert(spec_stage1_edge(accounts, rooms, people, f_2_2, 10, 20));
     assert(!spec_stage1_edge(accounts, rooms, people, f_2_2, 20, 20));
-    assert(spec_cand_person_msgs(accounts, rooms, people, f_2_2, 10) == 10) by {
-        reveal_with_fuel(spec_cand_person_msgs_prefix, 7);
-    }
-    assert(spec_cand_person_msgs(accounts, rooms, people, f_2_2, 20) == 20) by {
-        reveal_with_fuel(spec_cand_person_msgs_prefix, 7);
-    }
-    assert(spec_cand_person_msgs(accounts, rooms, people, f_2_2, 30) == 15) by {
-        reveal_with_fuel(spec_cand_person_msgs_prefix, 7);
-    }
+    lemma_cand_person_msgs_two(accounts, rooms, people, f_2_2, 10, 10, 20);
+    assert(spec_cand_person_msgs(accounts, rooms, people, f_2_2, 10) == 20);
+    lemma_cand_person_msgs_two(accounts, rooms, people, f_2_2, 20, 10, 20);
+    assert(spec_cand_person_msgs(accounts, rooms, people, f_2_2, 20) == 25);
+    lemma_cand_person_msgs_two(accounts, rooms, people, f_2_2, 30, 10, 20);
+    assert(spec_cand_person_msgs(accounts, rooms, people, f_2_2, 30) == 20);
     assert(spec_total_outranking_set(accounts, rooms, people, f_2_2, 20) =~= Set::empty());
-    assert(spec_total_outranking_set(accounts, rooms, people, f_2_2, 30) =~= Set::empty().insert(
-        20u64,
-    ));
     assert(spec_total_outranking_set(accounts, rooms, people, f_2_2, 10) =~= Set::empty().insert(
         20u64,
-    ).insert(30u64));
+    ));
+    assert(spec_total_outranking_set(accounts, rooms, people, f_2_2, 30) =~= Set::empty().insert(
+        20u64,
+    ).insert(10u64));
 }
 
 /// NM-8 in values (D1071): cross-room edges of an emitted person survive even
@@ -6421,15 +6835,12 @@ pub proof fn lemma_nm8_cross_room_edges_preserved_in_values()
     assert(!spec_stage1_edge(accounts, rooms, people, f_1_2, 20, 10));
     assert(spec_stage1_edge(accounts, rooms, people, f_1_2, 20, 20));
     assert(spec_stage1_edge(accounts, rooms, people, f_1_2, 30, 30));
-    assert(spec_cand_person_msgs(accounts, rooms, people, f_1_2, 50) == 100) by {
-        reveal_with_fuel(spec_cand_person_msgs_prefix, 5);
-    }
-    assert(spec_cand_person_msgs(accounts, rooms, people, f_1_2, 20) == 80) by {
-        reveal_with_fuel(spec_cand_person_msgs_prefix, 5);
-    }
-    assert(spec_cand_person_msgs(accounts, rooms, people, f_1_2, 30) == 10) by {
-        reveal_with_fuel(spec_cand_person_msgs_prefix, 5);
-    }
+    lemma_cand_person_msgs_one(accounts, rooms, people, f_1_2, 50, 10);
+    assert(spec_cand_person_msgs(accounts, rooms, people, f_1_2, 50) == 100);
+    lemma_cand_person_msgs_two(accounts, rooms, people, f_1_2, 20, 10, 20);
+    assert(spec_cand_person_msgs(accounts, rooms, people, f_1_2, 20) == 81);
+    lemma_cand_person_msgs_one(accounts, rooms, people, f_1_2, 30, 30);
+    assert(spec_cand_person_msgs(accounts, rooms, people, f_1_2, 30) == 10);
     assert(spec_total_outranking_set(accounts, rooms, people, f_1_2, 50) =~= Set::empty());
     assert(spec_total_outranking_set(accounts, rooms, people, f_1_2, 20) =~= Set::empty().insert(
         50u64,
@@ -6443,6 +6854,7 @@ pub proof fn lemma_nm8_cross_room_edges_preserved_in_values()
 /// many accounts see it, so 6 and 6 come before 10 in one room; who is kept
 /// ranks before both with a single message; and keeping somebody who is not
 /// there changes nothing.
+#[verifier::spinoff_prover]
 pub proof fn lemma_nm8_totals_and_kept_in_values()
     ensures
         ({
@@ -6502,6 +6914,7 @@ pub proof fn lemma_nm8_totals_and_kept_in_values()
                 PersonObs { account: 1, person: 40, room: 20, msgs_in_window: 6 },
                 PersonObs { account: 1, person: 50, room: 30, msgs_in_window: 10 },
                 PersonObs { account: 1, person: 60, room: 30, msgs_in_window: 1 },
+                PersonObs { account: 1, person: 40, room: 99, msgs_in_window: 100 },
             ];
             let f_none = Filter {
                 account: None,
@@ -6540,9 +6953,318 @@ pub proof fn lemma_nm8_totals_and_kept_in_values()
             &&& !spec_emitted_person(accounts, rooms, people, f_60, 40)
             &&& !spec_emitted_person(accounts, rooms, people, f_60, 50)
             &&& spec_emitted_person(accounts, rooms, people, f_99, 40)
-            &&& !spec_emitted_person(accounts, rooms, people, f_99, 99)
+            &&& !spec_emitted_person(accounts, rooms, people, f_99, 50)
+            &&& !spec_emitted_person(accounts, rooms, people, f_99, 60)
+            &&& !spec_emitted_person(
+                accounts,
+                rooms,
+                people,
+                f_99,
+                99,
+            )
+            // The most a number holds, where the sum is more.
+            &&& spec_saturated(18446744073709551616) == 18446744073709551615
+            &&& spec_saturated(18446744073709551615) == 18446744073709551615
         }),
 {
+    let accounts = seq![
+        AccountObs { account: 1, user_id: 100 },
+        AccountObs { account: 2, user_id: 200 },
+    ];
+    let rooms = seq![
+        RoomObsModel {
+            account: 1,
+            room: 10,
+            is_space: false,
+            members: 9,
+            msgs_in_window: 20,
+            observed_span_days: 7,
+            child_level: 50,
+            children: Seq::empty(),
+            parents: Seq::empty(),
+        },
+        RoomObsModel {
+            account: 2,
+            room: 10,
+            is_space: false,
+            members: 9,
+            msgs_in_window: 20,
+            observed_span_days: 7,
+            child_level: 50,
+            children: Seq::empty(),
+            parents: Seq::empty(),
+        },
+        RoomObsModel {
+            account: 1,
+            room: 20,
+            is_space: false,
+            members: 9,
+            msgs_in_window: 20,
+            observed_span_days: 7,
+            child_level: 50,
+            children: Seq::empty(),
+            parents: Seq::empty(),
+        },
+        RoomObsModel {
+            account: 1,
+            room: 30,
+            is_space: false,
+            members: 9,
+            msgs_in_window: 20,
+            observed_span_days: 7,
+            child_level: 50,
+            children: Seq::empty(),
+            parents: Seq::empty(),
+        },
+    ];
+    let people = seq![
+        PersonObs { account: 1, person: 40, room: 10, msgs_in_window: 6 },
+        PersonObs { account: 2, person: 40, room: 10, msgs_in_window: 4 },
+        PersonObs { account: 1, person: 40, room: 20, msgs_in_window: 6 },
+        PersonObs { account: 1, person: 50, room: 30, msgs_in_window: 10 },
+        PersonObs { account: 1, person: 60, room: 30, msgs_in_window: 1 },
+        PersonObs { account: 1, person: 40, room: 99, msgs_in_window: 100 },
+    ];
+    let f_none = Filter {
+        account: None,
+        window: ActivityWindow::Days7,
+        show_hierarchy: false,
+        show_people: true,
+        max_people_per_room: 1,
+        max_people_total: 1,
+        kept: None,
+    };
+    let f_60 = Filter {
+        account: None,
+        window: ActivityWindow::Days7,
+        show_hierarchy: false,
+        show_people: true,
+        max_people_per_room: 1,
+        max_people_total: 1,
+        kept: Some(60),
+    };
+    let f_99 = Filter {
+        account: None,
+        window: ActivityWindow::Days7,
+        show_hierarchy: false,
+        show_people: true,
+        max_people_per_room: 1,
+        max_people_total: 1,
+        kept: Some(99),
+    };
+    assert(accounts[0].account == 1 && accounts[1].account == 2);
+    assert(accounts[0].user_id == 100 && accounts[1].user_id == 200);
+    assert(rooms[0].room == 10 && rooms[1].room == 10 && rooms[2].room == 20 && rooms[3].room
+        == 30);
+    assert(rooms[1].account == 2);
+    assert(spec_account_observes_room(accounts, rooms, 1, 10));
+    assert(spec_account_observes_room(accounts, rooms, 2, 10));
+    assert(spec_account_observes_room(accounts, rooms, 1, 20));
+    assert(spec_account_observes_room(accounts, rooms, 1, 30));
+    assert(people[0].person == 40 && people[1].person == 40 && people[2].person == 40);
+    assert(people[3].person == 50 && people[4].person == 60);
+    assert(people[5].person == 40 && people[5].room == 99);
+    assert(!spec_account_observes_room(accounts, rooms, 1, 99));
+    lemma_people_ids_set_members(people);
+    lemma_room_ids_set_members(rooms);
+    assert(spec_person_room_msgs(accounts, rooms, people, 40, 10) == 6) by {
+        reveal_with_fuel(spec_person_room_msgs, 7);
+    }
+    assert(spec_person_room_msgs(accounts, rooms, people, 40, 20) == 6) by {
+        reveal_with_fuel(spec_person_room_msgs, 7);
+    }
+    assert(spec_person_room_msgs(accounts, rooms, people, 50, 30) == 10) by {
+        reveal_with_fuel(spec_person_room_msgs, 7);
+    }
+    assert(spec_person_room_msgs(accounts, rooms, people, 60, 30) == 1) by {
+        reveal_with_fuel(spec_person_room_msgs, 7);
+    }
+    assert(spec_person_cand_rooms(accounts, rooms, people, f_none, 40) =~= Set::empty().insert(
+        10u64,
+    ).insert(20u64));
+    lemma_cand_person_msgs_two(accounts, rooms, people, f_none, 40, 10, 20);
+    assert(spec_person_cand_rooms(accounts, rooms, people, f_none, 50) =~= Set::empty().insert(
+        30u64,
+    ));
+    lemma_cand_person_msgs_one(accounts, rooms, people, f_none, 50, 30);
+    assert(spec_person_cand_rooms(accounts, rooms, people, f_none, 60) =~= Set::empty().insert(
+        30u64,
+    ));
+    lemma_cand_person_msgs_one(accounts, rooms, people, f_none, 60, 30);
+    assert(spec_room_outranking_set(accounts, rooms, people, f_none, 10, 40) =~= Set::empty());
+    assert(spec_room_outranking_set(accounts, rooms, people, f_none, 30, 50) =~= Set::empty());
+    assert(spec_room_outranking_set(accounts, rooms, people, f_none, 30, 60)
+        =~= Set::empty().insert(50u64));
+    assert(spec_stage1_edge(accounts, rooms, people, f_none, 40, 10));
+    assert(spec_stage1_edge(accounts, rooms, people, f_none, 50, 30));
+    assert(!spec_stage1_edge(accounts, rooms, people, f_none, 60, 30));
+    assert(spec_total_outranking_set(accounts, rooms, people, f_none, 40) =~= Set::empty());
+    assert(spec_total_outranking_set(accounts, rooms, people, f_none, 50) =~= Set::empty().insert(
+        40u64,
+    ));
+    assert(spec_person_cand_rooms(accounts, rooms, people, f_60, 40) =~= Set::empty().insert(
+        10u64,
+    ).insert(20u64));
+    lemma_cand_person_msgs_two(accounts, rooms, people, f_60, 40, 10, 20);
+    assert(spec_person_cand_rooms(accounts, rooms, people, f_60, 50) =~= Set::empty().insert(
+        30u64,
+    ));
+    lemma_cand_person_msgs_one(accounts, rooms, people, f_60, 50, 30);
+    assert(spec_person_cand_rooms(accounts, rooms, people, f_60, 60) =~= Set::empty().insert(
+        30u64,
+    ));
+    lemma_cand_person_msgs_one(accounts, rooms, people, f_60, 60, 30);
+    assert(spec_room_outranking_set(accounts, rooms, people, f_60, 10, 40) =~= Set::empty());
+    assert(spec_room_outranking_set(accounts, rooms, people, f_60, 30, 50) =~= Set::empty().insert(
+        60u64,
+    ));
+    assert(spec_room_outranking_set(accounts, rooms, people, f_60, 30, 60) =~= Set::empty());
+    assert(spec_stage1_edge(accounts, rooms, people, f_60, 40, 10));
+    assert(!spec_stage1_edge(accounts, rooms, people, f_60, 50, 30));
+    assert(spec_stage1_edge(accounts, rooms, people, f_60, 60, 30));
+    assert(people[4].room == 30);
+    assert(spec_total_outranking_set(accounts, rooms, people, f_60, 60) =~= Set::empty());
+    assert(spec_total_outranking_set(accounts, rooms, people, f_60, 40) =~= Set::empty().insert(
+        60u64,
+    ));
+    assert(Filter { kept: None, ..f_99 } == f_none);
+    assert forall|who: u64| #[trigger]
+        spec_emitted_person(accounts, rooms, people, f_99, who) == spec_emitted_person(
+            accounts,
+            rooms,
+            people,
+            f_none,
+            who,
+        ) by {
+        lemma_nm8_kept_elsewhere_changes_nothing(accounts, rooms, people, f_99, 99, who);
+    }
+}
+
+/// NM-8 (D1273): keeping somebody who is in no room on the map changes nothing
+/// for anybody.
+pub proof fn lemma_nm8_kept_elsewhere_changes_nothing(
+    accounts: Seq<AccountObs>,
+    rooms: Seq<RoomObsModel>,
+    people: Seq<PersonObs>,
+    filter: Filter,
+    kept: u64,
+    person: u64,
+)
+    requires
+        filter.kept == Some(kept),
+        forall|r: u64| !#[trigger] spec_cand_person_edge(accounts, rooms, people, filter, kept, r),
+    ensures
+        spec_emitted_person(accounts, rooms, people, filter, person) == spec_emitted_person(
+            accounts,
+            rooms,
+            people,
+            Filter { kept: None, ..filter },
+            person,
+        ),
+{
+    let none = Filter { kept: None, ..filter };
+    assert forall|q: u64, r: u64| #[trigger]
+        spec_cand_person_edge(accounts, rooms, people, filter, q, r) == spec_cand_person_edge(
+            accounts,
+            rooms,
+            people,
+            none,
+            q,
+            r,
+        ) by {}
+    assert forall|q: u64| #[trigger]
+        spec_person_cand_room_count(accounts, rooms, people, filter, q)
+            == spec_person_cand_room_count(accounts, rooms, people, none, q) by {
+        assert(spec_person_cand_rooms(accounts, rooms, people, filter, q)
+            =~= spec_person_cand_rooms(accounts, rooms, people, none, q));
+    }
+    assert forall|q: u64| #[trigger]
+        spec_cand_person_msgs(accounts, rooms, people, filter, q) == spec_cand_person_msgs(
+            accounts,
+            rooms,
+            people,
+            none,
+            q,
+        ) by {
+        lemma_total_prefix_ignores_kept(accounts, rooms, people, filter, q, people.len() as int);
+    }
+    assert forall|q: u64, r: u64| #[trigger]
+        spec_stage1_edge(accounts, rooms, people, filter, q, r) == spec_stage1_edge(
+            accounts,
+            rooms,
+            people,
+            none,
+            q,
+            r,
+        ) by {
+        if spec_cand_person_edge(accounts, rooms, people, filter, q, r) {
+            assert(spec_room_outranking_set(accounts, rooms, people, filter, r, q)
+                =~= spec_room_outranking_set(accounts, rooms, people, none, r, q));
+        }
+    }
+    assert forall|q: u64| #[trigger]
+        spec_stage1_person(accounts, rooms, people, filter, q) == spec_stage1_person(
+            accounts,
+            rooms,
+            people,
+            none,
+            q,
+        ) by {
+        if spec_stage1_person(accounts, rooms, people, filter, q) {
+            let k = choose|k: int|
+                0 <= k < people.len() && spec_stage1_edge(
+                    accounts,
+                    rooms,
+                    people,
+                    filter,
+                    q,
+                    (#[trigger] people[k]).room,
+                );
+            assert(spec_stage1_edge(accounts, rooms, people, none, q, people[k].room));
+        }
+        if spec_stage1_person(accounts, rooms, people, none, q) {
+            let k = choose|k: int|
+                0 <= k < people.len() && spec_stage1_edge(
+                    accounts,
+                    rooms,
+                    people,
+                    none,
+                    q,
+                    (#[trigger] people[k]).room,
+                );
+            assert(spec_stage1_edge(accounts, rooms, people, filter, q, people[k].room));
+        }
+    }
+    if spec_stage1_person(accounts, rooms, people, filter, person) {
+        assert(spec_total_outranking_set(accounts, rooms, people, filter, person)
+            =~= spec_total_outranking_set(accounts, rooms, people, none, person));
+    }
+}
+
+/// Whom the filter keeps has no part in how much anybody wrote.
+proof fn lemma_total_prefix_ignores_kept(
+    accounts: Seq<AccountObs>,
+    rooms: Seq<RoomObsModel>,
+    people: Seq<PersonObs>,
+    filter: Filter,
+    person: u64,
+    n: int,
+)
+    ensures
+        spec_cand_person_total_prefix(accounts, rooms, people, filter, person, n)
+            == spec_cand_person_total_prefix(
+            accounts,
+            rooms,
+            people,
+            Filter { kept: None, ..filter },
+            person,
+            n,
+        ),
+    decreases n,
+{
+    if 0 < n <= people.len() {
+        lemma_total_prefix_ignores_kept(accounts, rooms, people, filter, person, n - 1);
+    }
 }
 
 /// NM-8 in values (D1071, D89 Finding 2): `spec_person_cand_room_count` counts
@@ -6955,12 +7677,10 @@ pub proof fn lemma_nm8_shared_rooms_tiebreak_in_values()
     assert(spec_stage1_edge(accounts, rooms, people, f_1_2, 40, 20));
     assert(spec_stage1_edge(accounts, rooms, people, f_1_2, 25, 30));
     assert(!spec_stage1_edge(accounts, rooms, people, f_1_2, 30, 30));
-    assert(spec_cand_person_msgs(accounts, rooms, people, f_1_2, 40) == 0) by {
-        reveal_with_fuel(spec_cand_person_msgs_prefix, 6);
-    }
-    assert(spec_cand_person_msgs(accounts, rooms, people, f_1_2, 25) == 0) by {
-        reveal_with_fuel(spec_cand_person_msgs_prefix, 6);
-    }
+    lemma_cand_person_msgs_two(accounts, rooms, people, f_1_2, 40, 10, 20);
+    assert(spec_cand_person_msgs(accounts, rooms, people, f_1_2, 40) == 0);
+    lemma_cand_person_msgs_one(accounts, rooms, people, f_1_2, 25, 30);
+    assert(spec_cand_person_msgs(accounts, rooms, people, f_1_2, 25) == 0);
     assert(spec_total_outranking_set(accounts, rooms, people, f_1_2, 40) =~= Set::empty());
     assert(spec_total_outranking_set(accounts, rooms, people, f_1_2, 25) =~= Set::empty().insert(
         40u64,
@@ -6992,12 +7712,10 @@ pub proof fn lemma_nm8_shared_rooms_tiebreak_in_values()
     assert(spec_stage1_edge(accounts, rooms, people, f_1_1, 40, 20));
     assert(spec_stage1_edge(accounts, rooms, people, f_1_1, 25, 30));
     assert(!spec_stage1_edge(accounts, rooms, people, f_1_1, 30, 30));
-    assert(spec_cand_person_msgs(accounts, rooms, people, f_1_1, 40) == 0) by {
-        reveal_with_fuel(spec_cand_person_msgs_prefix, 6);
-    }
-    assert(spec_cand_person_msgs(accounts, rooms, people, f_1_1, 25) == 0) by {
-        reveal_with_fuel(spec_cand_person_msgs_prefix, 6);
-    }
+    lemma_cand_person_msgs_two(accounts, rooms, people, f_1_1, 40, 10, 20);
+    assert(spec_cand_person_msgs(accounts, rooms, people, f_1_1, 40) == 0);
+    lemma_cand_person_msgs_one(accounts, rooms, people, f_1_1, 25, 30);
+    assert(spec_cand_person_msgs(accounts, rooms, people, f_1_1, 25) == 0);
     assert(spec_total_outranking_set(accounts, rooms, people, f_1_1, 40) =~= Set::empty());
     assert(spec_total_outranking_set(accounts, rooms, people, f_1_1, 25) =~= Set::empty().insert(
         40u64,
@@ -7587,6 +8305,918 @@ pub proof fn lemma_nm13_mode_cycles_and_windows(size_mode: SizeMode, label_mode:
             == label_mode,
         spec_cycle_label_mode(label_mode) != label_mode,
 {
+}
+
+/// NM-1 in values: what one own account sees of another one's messages counts
+/// for that other one, at the most any of them saw, and for itself not.
+pub proof fn lemma_nm1_own_messages_from_any_account_in_values()
+    ensures
+        ({
+            let accounts = seq![
+                AccountObs { account: 1, user_id: 100 },
+                AccountObs { account: 2, user_id: 200 },
+            ];
+            let rooms = seq![
+                RoomObsModel {
+                    account: 1,
+                    room: 10,
+                    is_space: false,
+                    members: 5,
+                    msgs_in_window: 1,
+                    observed_span_days: 7,
+                    child_level: 50,
+                    children: Seq::empty(),
+                    parents: Seq::empty(),
+                },
+                RoomObsModel {
+                    account: 2,
+                    room: 10,
+                    is_space: false,
+                    members: 5,
+                    msgs_in_window: 1,
+                    observed_span_days: 7,
+                    child_level: 50,
+                    children: Seq::empty(),
+                    parents: Seq::empty(),
+                },
+            ];
+            let people = seq![
+                PersonObs { account: 1, person: 100, room: 10, msgs_in_window: 4 },
+                PersonObs { account: 2, person: 100, room: 10, msgs_in_window: 9 },
+            ];
+            &&& spec_account_room_msgs(accounts, rooms, people, 1, 10) == 9
+            &&& spec_account_room_msgs(accounts, rooms, people, 2, 10) == 0
+        }),
+{
+    let accounts = seq![
+        AccountObs { account: 1, user_id: 100 },
+        AccountObs { account: 2, user_id: 200 },
+    ];
+    let rooms = seq![
+        RoomObsModel {
+            account: 1,
+            room: 10,
+            is_space: false,
+            members: 5,
+            msgs_in_window: 1,
+            observed_span_days: 7,
+            child_level: 50,
+            children: Seq::empty(),
+            parents: Seq::empty(),
+        },
+        RoomObsModel {
+            account: 2,
+            room: 10,
+            is_space: false,
+            members: 5,
+            msgs_in_window: 1,
+            observed_span_days: 7,
+            child_level: 50,
+            children: Seq::empty(),
+            parents: Seq::empty(),
+        },
+    ];
+    let people = seq![
+        PersonObs { account: 1, person: 100, room: 10, msgs_in_window: 4 },
+        PersonObs { account: 2, person: 100, room: 10, msgs_in_window: 9 },
+    ];
+    assert(accounts[0].account == 1 && accounts[1].account == 2);
+    assert(rooms[0].account == 1 && rooms[1].account == 2);
+    reveal_with_fuel(spec_account_room_msgs, 4);
+    assert(people.drop_last()[0] == people[0]);
+    assert(people.last() == people[1]);
+    assert(people.drop_last().last() == people[0]);
+}
+
+/// NM-1 in values: of an account that isn't active nothing counts for the
+/// hierarchy: no child it lists, no level that it knows, no claim of a parent,
+/// nor that it takes a room for a space.
+pub proof fn lemma_nm1_inactive_hierarchy_in_values()
+    ensures
+        ({
+            let accounts = seq![AccountObs { account: 1, user_id: 100 }];
+            let rooms = seq![
+                RoomObsModel {
+                    account: 1,
+                    room: 10,
+                    is_space: true,
+                    members: 5,
+                    msgs_in_window: 1,
+                    observed_span_days: 7,
+                    child_level: 50,
+                    children: Seq::empty(),
+                    parents: Seq::empty(),
+                },
+                RoomObsModel {
+                    account: 2,
+                    room: 10,
+                    is_space: true,
+                    members: 5,
+                    msgs_in_window: 1,
+                    observed_span_days: 7,
+                    child_level: 0,
+                    children: seq![20],
+                    parents: Seq::empty(),
+                },
+                RoomObsModel {
+                    account: 1,
+                    room: 20,
+                    is_space: false,
+                    members: 5,
+                    msgs_in_window: 1,
+                    observed_span_days: 7,
+                    child_level: 50,
+                    children: Seq::empty(),
+                    parents: seq![ParentClaim { space: 10, canonical: true, sender_level: 10 }],
+                },
+                RoomObsModel {
+                    account: 2,
+                    room: 20,
+                    is_space: true,
+                    members: 5,
+                    msgs_in_window: 1,
+                    observed_span_days: 7,
+                    child_level: 50,
+                    children: Seq::empty(),
+                    parents: seq![ParentClaim { space: 10, canonical: true, sender_level: 100 }],
+                },
+            ];
+            &&& !spec_space_lists_child(accounts, rooms, 10, 20)
+            &&& !spec_space_allows_sender(accounts, rooms, 10, 10)
+            &&& !spec_has_valid_parent(accounts, rooms, 10, 20, false)
+            &&& !spec_is_merged_space(accounts, rooms, 20)
+            &&& !spec_space_edge_exists(
+                accounts,
+                rooms,
+                Filter {
+                    account: None,
+                    window: ActivityWindow::Days7,
+                    show_hierarchy: true,
+                    show_people: true,
+                    max_people_per_room: 12,
+                    max_people_total: 400,
+                    kept: None,
+                },
+                10,
+                20,
+            )
+        }),
+{
+    let accounts = seq![AccountObs { account: 1, user_id: 100 }];
+    let rooms = seq![
+        RoomObsModel {
+            account: 1,
+            room: 10,
+            is_space: true,
+            members: 5,
+            msgs_in_window: 1,
+            observed_span_days: 7,
+            child_level: 50,
+            children: Seq::empty(),
+            parents: Seq::empty(),
+        },
+        RoomObsModel {
+            account: 2,
+            room: 10,
+            is_space: true,
+            members: 5,
+            msgs_in_window: 1,
+            observed_span_days: 7,
+            child_level: 0,
+            children: seq![20],
+            parents: Seq::empty(),
+        },
+        RoomObsModel {
+            account: 1,
+            room: 20,
+            is_space: false,
+            members: 5,
+            msgs_in_window: 1,
+            observed_span_days: 7,
+            child_level: 50,
+            children: Seq::empty(),
+            parents: seq![ParentClaim { space: 10, canonical: true, sender_level: 10 }],
+        },
+        RoomObsModel {
+            account: 2,
+            room: 20,
+            is_space: true,
+            members: 5,
+            msgs_in_window: 1,
+            observed_span_days: 7,
+            child_level: 50,
+            children: Seq::empty(),
+            parents: seq![ParentClaim { space: 10, canonical: true, sender_level: 100 }],
+        },
+    ];
+    assert(accounts[0].account == 1);
+    assert(rooms[1].children[0] == 20);
+    assert(rooms[3].parents[0].space == 10);
+}
+
+/// NM-2 in values: an account that doesn't know a room as a space adds neither
+/// children nor a level, though another does know it as one.
+pub proof fn lemma_nm2_who_sees_no_space_lists_nothing_in_values()
+    ensures
+        ({
+            let accounts = seq![
+                AccountObs { account: 1, user_id: 100 },
+                AccountObs { account: 2, user_id: 200 },
+            ];
+            let rooms = seq![
+                RoomObsModel {
+                    account: 1,
+                    room: 10,
+                    is_space: true,
+                    members: 5,
+                    msgs_in_window: 1,
+                    observed_span_days: 7,
+                    child_level: 50,
+                    children: Seq::empty(),
+                    parents: Seq::empty(),
+                },
+                RoomObsModel {
+                    account: 2,
+                    room: 10,
+                    is_space: false,
+                    members: 5,
+                    msgs_in_window: 1,
+                    observed_span_days: 7,
+                    child_level: 0,
+                    children: seq![20],
+                    parents: Seq::empty(),
+                },
+                RoomObsModel {
+                    account: 1,
+                    room: 20,
+                    is_space: false,
+                    members: 5,
+                    msgs_in_window: 1,
+                    observed_span_days: 7,
+                    child_level: 50,
+                    children: Seq::empty(),
+                    parents: seq![ParentClaim { space: 10, canonical: true, sender_level: 10 }],
+                },
+            ];
+            &&& spec_is_merged_space(accounts, rooms, 10)
+            &&& !spec_space_lists_child(accounts, rooms, 10, 20)
+            &&& !spec_space_allows_sender(accounts, rooms, 10, 10)
+            &&& !spec_space_edge_exists(
+                accounts,
+                rooms,
+                Filter {
+                    account: None,
+                    window: ActivityWindow::Days7,
+                    show_hierarchy: true,
+                    show_people: true,
+                    max_people_per_room: 12,
+                    max_people_total: 400,
+                    kept: None,
+                },
+                10,
+                20,
+            )
+        }),
+{
+    let accounts = seq![
+        AccountObs { account: 1, user_id: 100 },
+        AccountObs { account: 2, user_id: 200 },
+    ];
+    let rooms = seq![
+        RoomObsModel {
+            account: 1,
+            room: 10,
+            is_space: true,
+            members: 5,
+            msgs_in_window: 1,
+            observed_span_days: 7,
+            child_level: 50,
+            children: Seq::empty(),
+            parents: Seq::empty(),
+        },
+        RoomObsModel {
+            account: 2,
+            room: 10,
+            is_space: false,
+            members: 5,
+            msgs_in_window: 1,
+            observed_span_days: 7,
+            child_level: 0,
+            children: seq![20],
+            parents: Seq::empty(),
+        },
+        RoomObsModel {
+            account: 1,
+            room: 20,
+            is_space: false,
+            members: 5,
+            msgs_in_window: 1,
+            observed_span_days: 7,
+            child_level: 50,
+            children: Seq::empty(),
+            parents: seq![ParentClaim { space: 10, canonical: true, sender_level: 10 }],
+        },
+    ];
+    assert(accounts[0].account == 1 && accounts[1].account == 2);
+    assert(rooms[0].is_space);
+    assert(rooms[1].children[0] == 20);
+    assert(rooms[2].parents[0].space == 10);
+}
+
+/// NM-2 in values: a canonical claim of somebody who may not make it isn't made
+/// good by another claim that is valid and not canonical.
+pub proof fn lemma_nm2_the_canonical_claim_is_valid_itself_in_values()
+    ensures
+        ({
+            let accounts = seq![AccountObs { account: 1, user_id: 100 }];
+            let rooms = seq![
+                RoomObsModel {
+                    account: 1,
+                    room: 10,
+                    is_space: true,
+                    members: 5,
+                    msgs_in_window: 1,
+                    observed_span_days: 7,
+                    child_level: 50,
+                    children: Seq::empty(),
+                    parents: Seq::empty(),
+                },
+                RoomObsModel {
+                    account: 1,
+                    room: 20,
+                    is_space: false,
+                    members: 5,
+                    msgs_in_window: 1,
+                    observed_span_days: 7,
+                    child_level: 50,
+                    children: Seq::empty(),
+                    parents: seq![
+                        ParentClaim { space: 10, canonical: true, sender_level: 0 },
+                        ParentClaim { space: 10, canonical: false, sender_level: 50 },
+                    ],
+                },
+            ];
+            &&& spec_space_edge_exists(
+                accounts,
+                rooms,
+                Filter {
+                    account: None,
+                    window: ActivityWindow::Days7,
+                    show_hierarchy: true,
+                    show_people: true,
+                    max_people_per_room: 12,
+                    max_people_total: 400,
+                    kept: None,
+                },
+                10,
+                20,
+            )
+            &&& spec_space_edge_kind(accounts, rooms, 10, 20) == SpaceEdgeKind::Listed
+        }),
+{
+    let accounts = seq![AccountObs { account: 1, user_id: 100 }];
+    let rooms = seq![
+        RoomObsModel {
+            account: 1,
+            room: 10,
+            is_space: true,
+            members: 5,
+            msgs_in_window: 1,
+            observed_span_days: 7,
+            child_level: 50,
+            children: Seq::empty(),
+            parents: Seq::empty(),
+        },
+        RoomObsModel {
+            account: 1,
+            room: 20,
+            is_space: false,
+            members: 5,
+            msgs_in_window: 1,
+            observed_span_days: 7,
+            child_level: 50,
+            children: Seq::empty(),
+            parents: seq![
+                ParentClaim { space: 10, canonical: true, sender_level: 0 },
+                ParentClaim { space: 10, canonical: false, sender_level: 50 },
+            ],
+        },
+    ];
+    assert(accounts[0].account == 1);
+    assert(rooms[0].room == 10 && rooms[1].room == 20);
+    assert(rooms[1].parents[0].space == 10 && rooms[1].parents[1].space == 10);
+    assert(spec_space_allows_sender(accounts, rooms, 10, 50));
+    assert(spec_obs_valid_parent(accounts, rooms, rooms[1], 10, false));
+}
+
+/// NM-6 in values: with one account chosen, the edges between what it sees are
+/// those that any active account knows of.
+pub proof fn lemma_nm6_a_filter_keeps_what_others_saw_in_values()
+    ensures
+        ({
+            let accounts = seq![
+                AccountObs { account: 1, user_id: 100 },
+                AccountObs { account: 2, user_id: 200 },
+            ];
+            let rooms = seq![
+                RoomObsModel {
+                    account: 1,
+                    room: 10,
+                    is_space: true,
+                    members: 5,
+                    msgs_in_window: 1,
+                    observed_span_days: 7,
+                    child_level: 50,
+                    children: Seq::empty(),
+                    parents: Seq::empty(),
+                },
+                RoomObsModel {
+                    account: 2,
+                    room: 10,
+                    is_space: true,
+                    members: 5,
+                    msgs_in_window: 1,
+                    observed_span_days: 7,
+                    child_level: 50,
+                    children: seq![20],
+                    parents: Seq::empty(),
+                },
+                RoomObsModel {
+                    account: 1,
+                    room: 20,
+                    is_space: false,
+                    members: 5,
+                    msgs_in_window: 1,
+                    observed_span_days: 7,
+                    child_level: 50,
+                    children: Seq::empty(),
+                    parents: Seq::empty(),
+                },
+                RoomObsModel {
+                    account: 2,
+                    room: 20,
+                    is_space: false,
+                    members: 5,
+                    msgs_in_window: 1,
+                    observed_span_days: 7,
+                    child_level: 50,
+                    children: Seq::empty(),
+                    parents: Seq::empty(),
+                },
+            ];
+            let people = seq![
+                PersonObs { account: 1, person: 300, room: 10, msgs_in_window: 5 },
+                PersonObs { account: 2, person: 300, room: 20, msgs_in_window: 7 },
+            ];
+            let f1 = Filter {
+                account: Some(1),
+                window: ActivityWindow::Days7,
+                show_hierarchy: true,
+                show_people: true,
+                max_people_per_room: 12,
+                max_people_total: 400,
+                kept: None,
+            };
+            &&& spec_space_edge_exists(accounts, rooms, f1, 10, 20)
+            &&& spec_cand_person_edge(accounts, rooms, people, f1, 300, 10)
+            &&& spec_cand_person_edge(accounts, rooms, people, f1, 300, 20)
+        }),
+{
+    let accounts = seq![
+        AccountObs { account: 1, user_id: 100 },
+        AccountObs { account: 2, user_id: 200 },
+    ];
+    let rooms = seq![
+        RoomObsModel {
+            account: 1,
+            room: 10,
+            is_space: true,
+            members: 5,
+            msgs_in_window: 1,
+            observed_span_days: 7,
+            child_level: 50,
+            children: Seq::empty(),
+            parents: Seq::empty(),
+        },
+        RoomObsModel {
+            account: 2,
+            room: 10,
+            is_space: true,
+            members: 5,
+            msgs_in_window: 1,
+            observed_span_days: 7,
+            child_level: 50,
+            children: seq![20],
+            parents: Seq::empty(),
+        },
+        RoomObsModel {
+            account: 1,
+            room: 20,
+            is_space: false,
+            members: 5,
+            msgs_in_window: 1,
+            observed_span_days: 7,
+            child_level: 50,
+            children: Seq::empty(),
+            parents: Seq::empty(),
+        },
+        RoomObsModel {
+            account: 2,
+            room: 20,
+            is_space: false,
+            members: 5,
+            msgs_in_window: 1,
+            observed_span_days: 7,
+            child_level: 50,
+            children: Seq::empty(),
+            parents: Seq::empty(),
+        },
+    ];
+    let people = seq![
+        PersonObs { account: 1, person: 300, room: 10, msgs_in_window: 5 },
+        PersonObs { account: 2, person: 300, room: 20, msgs_in_window: 7 },
+    ];
+    let f1 = Filter {
+        account: Some(1),
+        window: ActivityWindow::Days7,
+        show_hierarchy: true,
+        show_people: true,
+        max_people_per_room: 12,
+        max_people_total: 400,
+        kept: None,
+    };
+    assert(accounts[0].account == 1 && accounts[1].account == 2);
+    assert(rooms[0].account == 1 && rooms[1].account == 2 && rooms[2].account == 1
+        && rooms[3].account == 2);
+    assert(rooms[1].children[0] == 20);
+    assert(people[0].person == 300 && people[1].person == 300);
+    assert(spec_account_observes_room(accounts, rooms, 1, 10));
+    assert(spec_account_observes_room(accounts, rooms, 2, 20));
+}
+
+/// NM-8 in values: the place in a room goes to who wrote more there, not to who
+/// wrote more elsewhere.
+pub proof fn lemma_nm8_in_a_room_its_messages_count_in_values()
+    ensures
+        ({
+            let accounts = seq![AccountObs { account: 1, user_id: 100 }];
+            let rooms = seq![
+                RoomObsModel {
+                    account: 1,
+                    room: 10,
+                    is_space: false,
+                    members: 5,
+                    msgs_in_window: 1,
+                    observed_span_days: 7,
+                    child_level: 50,
+                    children: Seq::empty(),
+                    parents: Seq::empty(),
+                },
+                RoomObsModel {
+                    account: 1,
+                    room: 20,
+                    is_space: false,
+                    members: 5,
+                    msgs_in_window: 1,
+                    observed_span_days: 7,
+                    child_level: 50,
+                    children: Seq::empty(),
+                    parents: Seq::empty(),
+                },
+            ];
+            let people = seq![
+                PersonObs { account: 1, person: 40, room: 10, msgs_in_window: 5 },
+                PersonObs { account: 1, person: 40, room: 20, msgs_in_window: 50 },
+                PersonObs { account: 1, person: 50, room: 10, msgs_in_window: 10 },
+            ];
+            let f = Filter {
+                account: None,
+                window: ActivityWindow::Days7,
+                show_hierarchy: false,
+                show_people: true,
+                max_people_per_room: 1,
+                max_people_total: 10,
+                kept: None,
+            };
+            &&& spec_stage1_edge(accounts, rooms, people, f, 50, 10)
+            &&& !spec_stage1_edge(accounts, rooms, people, f, 40, 10)
+        }),
+{
+    let accounts = seq![AccountObs { account: 1, user_id: 100 }];
+    let rooms = seq![
+        RoomObsModel {
+            account: 1,
+            room: 10,
+            is_space: false,
+            members: 5,
+            msgs_in_window: 1,
+            observed_span_days: 7,
+            child_level: 50,
+            children: Seq::empty(),
+            parents: Seq::empty(),
+        },
+        RoomObsModel {
+            account: 1,
+            room: 20,
+            is_space: false,
+            members: 5,
+            msgs_in_window: 1,
+            observed_span_days: 7,
+            child_level: 50,
+            children: Seq::empty(),
+            parents: Seq::empty(),
+        },
+    ];
+    let people = seq![
+        PersonObs { account: 1, person: 40, room: 10, msgs_in_window: 5 },
+        PersonObs { account: 1, person: 40, room: 20, msgs_in_window: 50 },
+        PersonObs { account: 1, person: 50, room: 10, msgs_in_window: 10 },
+    ];
+    let f = Filter {
+        account: None,
+        window: ActivityWindow::Days7,
+        show_hierarchy: false,
+        show_people: true,
+        max_people_per_room: 1,
+        max_people_total: 10,
+        kept: None,
+    };
+    lemma_people_ids_set_members(people);
+    assert(accounts[0].account == 1);
+    assert(rooms[0].room == 10 && rooms[1].room == 20);
+    assert(people[0].person == 40 && people[1].person == 40 && people[2].person == 50);
+    assert(spec_account_observes_room(accounts, rooms, 1, 10));
+    assert(spec_account_observes_room(accounts, rooms, 1, 20));
+    assert(spec_person_room_msgs(accounts, rooms, people, 40, 10) == 5) by {
+        reveal_with_fuel(spec_person_room_msgs, 5);
+    }
+    assert(spec_person_room_msgs(accounts, rooms, people, 50, 10) == 10) by {
+        reveal_with_fuel(spec_person_room_msgs, 5);
+    }
+    assert(spec_cand_person_edge(accounts, rooms, people, f, 40, 10));
+    assert(spec_cand_person_edge(accounts, rooms, people, f, 50, 10));
+    assert(spec_room_outranking_set(accounts, rooms, people, f, 10, 50) =~= Set::empty());
+    assert(spec_room_outranking_set(accounts, rooms, people, f, 10, 40).contains(50));
+    assert(spec_room_outranking_set(accounts, rooms, people, f, 10, 40) =~= Set::empty().insert(
+        50u64,
+    ));
+}
+
+/// NM-11: whatever a hull holds besides the space is its own canonical child,
+/// and not a child's.
+pub proof fn lemma_nm11_a_hull_holds_direct_children(
+    graph: NetworkGraphModel,
+    space_id: u64,
+    m: NodeRef,
+)
+    requires
+        spec_canonical_hull(graph, space_id).contains(m),
+        m != (NodeRef { kind: NodeKind::Space, id: space_id }),
+    ensures
+        exists|e: int|
+            0 <= e < graph.space_edges.len() && (#[trigger] graph.space_edges[e]).parent == space_id
+                && graph.space_edges[e].child == m.id && graph.space_edges[e].kind
+                == SpaceEdgeKind::Canonical,
+{
+    lemma_nm11_canonical_hull_sound(graph, space_id);
+}
+
+/// NM-4: accounts, spaces, rooms, people, whatever their numbers.
+pub proof fn lemma_nm4_order_of_kinds(a: u64, b: u64)
+    ensures
+        spec_node_ref_lt(
+            NodeRef { kind: NodeKind::Account, id: a },
+            NodeRef { kind: NodeKind::Space, id: b },
+        ),
+        spec_node_ref_lt(
+            NodeRef { kind: NodeKind::Space, id: a },
+            NodeRef { kind: NodeKind::Room, id: b },
+        ),
+        spec_node_ref_lt(
+            NodeRef { kind: NodeKind::Room, id: a },
+            NodeRef { kind: NodeKind::Person, id: b },
+        ),
+{
+}
+
+/// NM-12 in values: a node that is listed twice is stepped from where it stands
+/// first.
+pub proof fn lemma_nm12_first_of_duplicates_in_values()
+    ensures
+        ({
+            let a = NodeRef { kind: NodeKind::Account, id: 1 };
+            let s = NodeRef { kind: NodeKind::Space, id: 10 };
+            let r = NodeRef { kind: NodeKind::Room, id: 20 };
+            spec_step_selection(seq![a, s, a, r], Some(a), StepDir::Next) == Some(s)
+        }),
+{
+    reveal_with_fuel(spec_first_index_from, 5);
+}
+
+/// NM-8 in values: a person is seen in a space as in a room.
+pub proof fn lemma_nm8_people_of_spaces_in_values()
+    ensures
+        ({
+            let accounts = seq![AccountObs { account: 1, user_id: 100 }];
+            let rooms = seq![
+                RoomObsModel {
+                    account: 1,
+                    room: 10,
+                    is_space: true,
+                    members: 5,
+                    msgs_in_window: 1,
+                    observed_span_days: 7,
+                    child_level: 50,
+                    children: Seq::empty(),
+                    parents: Seq::empty(),
+                },
+            ];
+            let people = seq![PersonObs { account: 1, person: 300, room: 10, msgs_in_window: 5 }];
+            &&& spec_cand_person_edge(
+                accounts,
+                rooms,
+                people,
+                Filter {
+                    account: None,
+                    window: ActivityWindow::Days7,
+                    show_hierarchy: true,
+                    show_people: true,
+                    max_people_per_room: 12,
+                    max_people_total: 400,
+                    kept: None,
+                },
+                300,
+                10,
+            )
+        }),
+{
+    let accounts = seq![AccountObs { account: 1, user_id: 100 }];
+    let rooms = seq![
+        RoomObsModel {
+            account: 1,
+            room: 10,
+            is_space: true,
+            members: 5,
+            msgs_in_window: 1,
+            observed_span_days: 7,
+            child_level: 50,
+            children: Seq::empty(),
+            parents: Seq::empty(),
+        },
+    ];
+    let people = seq![PersonObs { account: 1, person: 300, room: 10, msgs_in_window: 5 }];
+    assert(accounts[0].account == 1);
+    assert(rooms[0].room == 10 && people[0].person == 300);
+    assert(spec_account_observes_room(accounts, rooms, 1, 10));
+}
+
+/// NM-8 in values: nine messages in one room come before one in each of two.
+pub proof fn lemma_nm8_messages_before_rooms_in_values()
+    ensures
+        ({
+            let accounts = seq![AccountObs { account: 1, user_id: 100 }];
+            let rooms = seq![
+                RoomObsModel {
+                    account: 1,
+                    room: 10,
+                    is_space: false,
+                    members: 5,
+                    msgs_in_window: 1,
+                    observed_span_days: 7,
+                    child_level: 50,
+                    children: Seq::empty(),
+                    parents: Seq::empty(),
+                },
+                RoomObsModel {
+                    account: 1,
+                    room: 20,
+                    is_space: false,
+                    members: 5,
+                    msgs_in_window: 1,
+                    observed_span_days: 7,
+                    child_level: 50,
+                    children: Seq::empty(),
+                    parents: Seq::empty(),
+                },
+                RoomObsModel {
+                    account: 1,
+                    room: 30,
+                    is_space: false,
+                    members: 5,
+                    msgs_in_window: 1,
+                    observed_span_days: 7,
+                    child_level: 50,
+                    children: Seq::empty(),
+                    parents: Seq::empty(),
+                },
+            ];
+            let people = seq![
+                PersonObs { account: 1, person: 40, room: 10, msgs_in_window: 1 },
+                PersonObs { account: 1, person: 40, room: 20, msgs_in_window: 1 },
+                PersonObs { account: 1, person: 50, room: 30, msgs_in_window: 9 },
+            ];
+            let f = Filter {
+                account: None,
+                window: ActivityWindow::Days7,
+                show_hierarchy: false,
+                show_people: true,
+                max_people_per_room: 1,
+                max_people_total: 1,
+                kept: None,
+            };
+            &&& spec_emitted_person(accounts, rooms, people, f, 50)
+            &&& !spec_emitted_person(accounts, rooms, people, f, 40)
+        }),
+{
+    let accounts = seq![AccountObs { account: 1, user_id: 100 }];
+    let rooms = seq![
+        RoomObsModel {
+            account: 1,
+            room: 10,
+            is_space: false,
+            members: 5,
+            msgs_in_window: 1,
+            observed_span_days: 7,
+            child_level: 50,
+            children: Seq::empty(),
+            parents: Seq::empty(),
+        },
+        RoomObsModel {
+            account: 1,
+            room: 20,
+            is_space: false,
+            members: 5,
+            msgs_in_window: 1,
+            observed_span_days: 7,
+            child_level: 50,
+            children: Seq::empty(),
+            parents: Seq::empty(),
+        },
+        RoomObsModel {
+            account: 1,
+            room: 30,
+            is_space: false,
+            members: 5,
+            msgs_in_window: 1,
+            observed_span_days: 7,
+            child_level: 50,
+            children: Seq::empty(),
+            parents: Seq::empty(),
+        },
+    ];
+    let people = seq![
+        PersonObs { account: 1, person: 40, room: 10, msgs_in_window: 1 },
+        PersonObs { account: 1, person: 40, room: 20, msgs_in_window: 1 },
+        PersonObs { account: 1, person: 50, room: 30, msgs_in_window: 9 },
+    ];
+    let f = Filter {
+        account: None,
+        window: ActivityWindow::Days7,
+        show_hierarchy: false,
+        show_people: true,
+        max_people_per_room: 1,
+        max_people_total: 1,
+        kept: None,
+    };
+    lemma_people_ids_set_members(people);
+    lemma_room_ids_set_members(rooms);
+    assert(accounts[0].account == 1);
+    assert(rooms[0].room == 10 && rooms[1].room == 20 && rooms[2].room == 30);
+    assert(people[0].person == 40 && people[1].person == 40 && people[2].person == 50);
+    assert(spec_account_observes_room(accounts, rooms, 1, 10));
+    assert(spec_account_observes_room(accounts, rooms, 1, 20));
+    assert(spec_account_observes_room(accounts, rooms, 1, 30));
+    assert(spec_person_room_msgs(accounts, rooms, people, 40, 10) == 1) by {
+        reveal_with_fuel(spec_person_room_msgs, 5);
+    }
+    assert(spec_person_room_msgs(accounts, rooms, people, 40, 20) == 1) by {
+        reveal_with_fuel(spec_person_room_msgs, 5);
+    }
+    assert(spec_person_room_msgs(accounts, rooms, people, 50, 30) == 9) by {
+        reveal_with_fuel(spec_person_room_msgs, 5);
+    }
+    assert(spec_cand_person_edge(accounts, rooms, people, f, 40, 10));
+    assert(spec_cand_person_edge(accounts, rooms, people, f, 40, 20));
+    assert(spec_cand_person_edge(accounts, rooms, people, f, 50, 30));
+    assert(!spec_cand_person_edge(accounts, rooms, people, f, 40, 30));
+    assert(!spec_cand_person_edge(accounts, rooms, people, f, 50, 10));
+    assert(!spec_cand_person_edge(accounts, rooms, people, f, 50, 20));
+    assert(spec_person_cand_rooms(accounts, rooms, people, f, 40) =~= Set::empty().insert(
+        10u64,
+    ).insert(20u64));
+    assert(spec_person_cand_rooms(accounts, rooms, people, f, 50) =~= Set::empty().insert(30u64));
+    assert(spec_cand_person_msgs(accounts, rooms, people, f, 40) == 2) by {
+        lemma_cand_person_msgs_two(accounts, rooms, people, f, 40, 10, 20);
+    }
+    assert(spec_cand_person_msgs(accounts, rooms, people, f, 50) == 9) by {
+        lemma_cand_person_msgs_one(accounts, rooms, people, f, 50, 30);
+    }
+    assert(spec_room_outranking_set(accounts, rooms, people, f, 30, 50) =~= Set::empty());
+    assert(spec_stage1_edge(accounts, rooms, people, f, 50, 30));
+    assert(spec_total_outranking_set(accounts, rooms, people, f, 50) =~= Set::empty());
+    assert(spec_total_outranking_set(accounts, rooms, people, f, 40) =~= Set::empty().insert(
+        50u64,
+    ));
 }
 
 } // verus!

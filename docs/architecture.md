@@ -22558,6 +22558,108 @@ person's edges outside each room's top `max_people_per_room`.
   fresh OS randomness (D11, D134). Once fetched, `matrix-sdk` persists
   members in SQLite so later opens stay zero-egress.
 
+### D1270. Fetching member lists is a task of its own, and the network map only starts it (accepted)
+
+2027-01-01. Supersedes what [D1071](#decision-records) says of the
+fetch: that it belongs to the map. The owner asked that it goes on when
+the map is closed, as other background work does, and that each room has
+its name while it is fetched (B1632, B1633).
+
+- **It is a task** (D680): it stands in Tasks with a line for each room,
+  by name, can be paused and cancelled there, and what failed can be
+  fetched again from there, through the same account. It goes on when
+  the map is closed, when another profile is shown and when another
+  layout is opened. The user ends it, or the removal of one of its
+  accounts, or the end of its profile's connections. It is not taken up
+  again after a restart.
+- **One at a time.** While one runs, no second starts, so that no two
+  accounts ask at once.
+- **Each list through one account**, the first in the room that is
+  connected, or where none is the first that will be again by itself:
+  the map draws the members of all accounts together, so a second copy
+  would tell it nothing. D1071 had every account in a room ask. The
+  accounts still follow one another with the gaps of D11.
+- **Small rooms first** in each account's turn, and one room alone from
+  its entry in the inspector (`network_map::FetchSelectedMembers`).
+- **It ends at once** for an account that stops or takes another way to
+  its homeserver, for one because Tor is required from now on: no
+  request goes out on the old way. Where the homeserver can't be
+  reached, or two rooms in a row get no answer, that account's other
+  rooms are not asked for.
+- **A room has 90 s**, where it had 20: a homeserver can take more than
+  half a minute for a large room's list
+  ([synapse#16872](https://github.com/element-hq/synapse/issues/16872)).
+- Opening, filtering and watching the map still ask nothing of a
+  homeserver.
+- The core says which lists, in which order and through whom (component
+  212).
+
+### D1271. Kyubi remembers which rooms' member lists were fetched whole (accepted)
+
+2027-01-01. The map forgot which lists it had (B1634). It asked
+`Room::are_members_synced`, and matrix-sdk takes that mark back whenever
+a sync left something out of a room, which the first sync after a pause
+or a profile switch often does, though the members it had stay in its
+store.
+
+- **Three answers** in place of two: a list is *full*, *outdated* (it
+  was fetched whole once, and some changes since may be missing) or
+  *partial*. It is also full where the store holds exactly as many
+  joined members as the homeserver counted, whatever the mark says.
+- **The button** fetches what is partial. Only when nothing is does it
+  offer to fetch the outdated ones again.
+- **What is kept** is the IDs of those rooms, sealed in the account's
+  store like its drafts. A room the account left is dropped from it, and
+  all of it goes with the account.
+
+### D1272. An open network map follows what happens in the rooms (accepted)
+
+2027-01-01. The owner asked that the map be a true live view, and not
+only show messages on their way. It was read anew when the list of rooms
+changed and when a sync ended, so somebody who joined, left or wrote
+enough to be among the most active showed only later, if at all.
+
+- **While a map is looked at**, each account of the profile listens to
+  two things on this computer: the updates of its rooms, and the message
+  index, which also takes in messages that are decrypted or fetched
+  late. A message, a change of a room's state (joins and leaves among
+  them) or a room the account left has the map read that account again,
+  by the rule of D1274. What people type and read has not.
+- **Nothing is asked of a homeserver** for it. A member that the lazy
+  sync leaves out stays unknown until the list is fetched (D1071).
+- **Without news** an account is read again every ten minutes, because
+  messages grow too old for the days that the map counts.
+- **The switch "Live signals"** and reduced motion are about moving
+  pictures. The map follows the rooms with either.
+- A map that is closed, or whose profile is not the one shown, listens
+  to nothing.
+
+### D1273. The network map ranks people by all their messages, keeps one the user looks for, and sizes spaces (accepted)
+
+2027-01-01. Supersedes part of what [D1071](#decision-records) says of
+the ranking of people. The audit of component 183 and the work on the
+map's filters found three rules that don't serve the map.
+
+- **All of a person's messages.** Who gets one of the places for people
+  was decided by their busiest room alone. Somebody who wrote 40
+  messages in each of five rooms came after one who wrote 50 in one,
+  though the map is there to show who connects rooms. Now the messages
+  in all rooms on the map count together, each room once however many
+  accounts see it. That number is also the person's own, by which the
+  map sizes them. Within a room, people still rank by what they wrote
+  there. Ties go as before: more shared rooms, then the lower handle.
+- **One person can be kept.** A person whom the user selected or
+  searched for ranks before all others in both steps, so that they don't
+  vanish from the map when somebody else writes more. The limits hold: a
+  limit of none still shows nobody, and keeping somebody who isn't there
+  changes nothing.
+- **Spaces have a size** by their members, on the scale of rooms. They
+  had none, so that every space was drawn alike. They still have no
+  activity of their own.
+- **The limits** are 50 people a room and 1,500 in all where no setting
+  says otherwise. [D1070](#decision-records) proposed 12 and 400, which
+  the settings have not used for some time.
+
 ### D1274. What the network map reads is read one run at a time (accepted; the length of the pause is proposed)
 
 2027-01-01. The owner found the map out of date (B1631). It was read

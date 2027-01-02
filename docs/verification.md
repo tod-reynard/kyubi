@@ -189,6 +189,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [215. The numbers of the map's controls](#215-the-numbers-of-the-maps-controls)
   - [184. A message on one line](#184-a-message-on-one-line)
   - [211. One run at a time](#211-one-run-at-a-time)
+  - [212. Member lists of the network map](#212-member-lists-of-the-network-map)
   - [185. Encrypted room state](#185-encrypted-room-state)
   - [186. Sharing history with somebody already in the room](#186-sharing-history-with-somebody-already-in-the-room)
   - [187. Fetching old messages](#187-fetching-old-messages)
@@ -380,8 +381,9 @@ attempt, successful or not, is recorded in
 | 180 | Which avatars load, and which are kept | `kyubi-core::avatar_queue` | AV-1 to AV-10 | No want waits twice, at most 256 wait for an account and at most four are fetched; the newest batch of wants goes first, and in a batch the one that was ready first; what no longer fits is named, so that it can be asked for again, and nothing else is lost; a want asked for anew during its load is tried once more if it does not come; a window with more than 1,024 images drops the one drawn longest ago and never one on the screen ([D1155](architecture.md#decision-records)); specified, audited and proved 2027-01-01 |
 | 181 | The poll form | `kyubi-core::poll` (`form`) | PO-1 to PO-10 | The form of a new poll has 2 to 20 answer fields under keys that are never used again, the last one empty unless there are 20, and never two empty ones at the end beyond the first two; the field that is written in never goes, one that is taken out hands the keys to the one before it, and one that is moved stands where it was put, behind no empty field at the end; how many a person may choose is never less than one nor more than the answers there are, so that a poll it gives lacks at most its question or its answers ([D1050](architecture.md#decision-records)); specified, audited and proved 2026-12-26 |
 | 182 | The account's own name and picture in one room | `kyubi-core::own_member` | OM-1 to OM-6 | `/myroomnick` and `/myroomavatar` write the account's member event only where that says that the account is in the room, so they never join one; a blank name or address is refused, a value that is there already is not written again, and else exactly the text asked for is, or with `--clear` the account's own, and no field where it has none; every field that was read is written back but the one changed, `membership`, `join_authorised_via_users_server`, `reason` and `third_party_invite` ([D469](architecture.md#decision-records)); specified and proved 2026-12-26 |
-| 183 | The profile network map | `kyubi-core::network_map` | NM-1 to NM-13 | Only the active profile's running accounts contribute nodes, edges or `seen_by` entries, own accounts fold into `Account -> Room` edges, directed space edges follow SR-6 canonical vs. listed rules with symmetric opposing-arc flags and no self-loops or duplicates, shared rooms merge by maximum without double-counting, single-account filtering preserves endpoint integrity, two-stage people capping ranks by activity, shared emitted-room count, then lower ID and preserves every candidate cross-room edge for kept people, dual integer log scores are monotone in `0..=1000`, opening a room seen by 2+ accounts under `All accounts` asks instead of picking silently, canonical hulls keep only `Canonical` children, and keyboard stepping wraps deterministically ([D1070, D1071](architecture.md#decision-records)); specified, audited and proved 2026-12-29 |
+| 183 | The profile network map | `kyubi-core::network_map` | NM-1 to NM-13 | Only the active profile's running accounts contribute nodes, edges or `seen_by` entries, own accounts fold into `Account -> Room` edges, directed space edges follow SR-6 canonical vs. listed rules with symmetric opposing-arc flags and no self-loops or duplicates, shared rooms merge by maximum without double-counting, single-account filtering preserves endpoint integrity, two-stage people capping ranks by activity (within a room by the messages there, over the map by those in all its rooms together), shared emitted-room count, then lower ID, puts one person who is kept before all others, and preserves every candidate cross-room edge for the people shown, dual integer log scores are monotone in `0..=1000`, opening a room seen by 2+ accounts under `All accounts` asks instead of picking silently, canonical hulls keep only `Canonical` children, and keyboard stepping wraps deterministically ([D1070, D1071](architecture.md#decision-records)); specified, audited and proved 2026-12-29, NM-8 and NM-9 again on 2027-01-01 for [D1273](architecture.md#decision-records) |
 | 211 | One run at a time | `kyubi-core::reruns` | RU-1 to RU-7 | Work that reads what keeps changing never runs twice at once; whatever changes while it runs leads to one more run after a pause, and what the user waits for to one right after it, so that over any run of inputs no change is lost and none puts a run off; nothing runs again by itself, and a view that closed and opened again starts no second run beside the first ([D1274](architecture.md#decision-records)); specified and proved 2027-01-01 |
+| 212 | Member lists of the network map | `kyubi-core::member_lists` | ML-1 to ML-7 | A list that was fetched is never taken for one that was not, a room's list is fetched through one connected account and not again while one of those shown holds it whole, and what is fetched is every list that is missing, or only if none is the outdated ones, the smallest rooms first ([D1270, D1271](architecture.md#decision-records)); specified and proved 2027-01-01 |
 | 215 | The numbers of the map's controls | `kyubi-core::map_controls` | MC-1 to MC-4 | A typed number is itself or the end it is beyond; − and + go to the next mark of a scale whose steps grow with the number, always move unless at the end, and take each other back; a slider's ends are the least and the greatest number, and further along is never less |
 | 184 | A message on one line | `kyubi-core::rich_line` | OL-1 to OL-8 | Of a sanitized message the line over a reply holds the text and the images in their order, each covered exactly when a spoiler node holds it and naming the Matrix link it is in; nothing of a quotation or a table and of a `details` only its own `summary`, the first; where nothing shows, whether the message has nothing to draw or the line left it out; one space exactly where a block or a line ends between two parts; of a code block its first line; and at most 512 bytes and 128 parts, with nothing missing before a cut and every cut said ([D696](architecture.md#decision-records)); specified, audited and proved 2026-12-26 |
 | 185 | Encrypted room state | `kyubi-core::encrypted_state` | ST-1 to ST-9 | From inside an encrypted state event a value is taken only if its sender encrypted it, it is the state its key names and it is of no type a homeserver has to read; a room whose state was ever encrypted stays so; an encrypted value that can be read is shown over any plain one, and one that can't, or a plain one in such a room, is never shown without a mark; nothing leaves for such a room in the clear but the types a homeserver acts on or knows anyway; a value is sent again only as it is shown, and nothing is sent for a new member while the user does nothing, unless they turned that on ([D1090 to D1094](architecture.md#decision-records)); specified, audited and proved 2026-12-26 |
@@ -785,6 +787,7 @@ existing one:
 | Which nodes, directed canonical/listed space edges, dual scores, people caps, canonical hulls, keyboard steps and multi-account room-open decisions the active profile's network map shows | [183. The profile network map](#183-the-profile-network-map) | [D1070](architecture.md#decision-records), [plans/network-map.md](plans/network-map.md) |
 | What a typed number, a press of − or + and a place on a slider make of a number in the map's controls | [215. The numbers of the map's controls](#215-the-numbers-of-the-maps-controls) | [D1293](architecture.md#decision-records) |
 | When the network map reads an account again, and when it builds its graph again | [211. One run at a time](#211-one-run-at-a-time) | [D1274](architecture.md#decision-records) |
+| Which member lists the network map lacks, and through which account each is fetched | [212. Member lists of the network map](#212-member-lists-of-the-network-map) | [D1270, D1271](architecture.md#decision-records) |
 | Whether an edit of a room's settings or permissions may be sent, and what it asks first | [115. Moderation](#115-moderation), MO-11 to MO-15 and MO-22 | [D471](architecture.md#decision-records) |
 | Which servers an access list lets in, what an edit makes of it, and whether it may be sent | [115. Moderation](#115-moderation), MO-16 to MO-20 and MO-23 | [D472](architecture.md#decision-records) |
 | What a page for several rooms says of rooms that differ, which changes the user agrees to there, which are of rooms and which of spaces, what may still be sent to a room just before each request, and in which order | [175. Several rooms at once](#175-several-rooms-at-once) | [D1020, D1021](architecture.md#decision-records) |
@@ -55360,7 +55363,9 @@ pub fn step(s: Reruns, told: Told) -> (Reruns, Act);
 
 - The shell does what each answer says, and keeps the state it gets
   back. `Pause` starts one timer, whose end it tells. `Run` starts one
-  run and ends the timer, if there is one.
+  run and ends the timer, if there is one, and so does a view that
+  closes. A timer that was ended tells nothing: the state can't know its
+  end from that of the next one.
 - Every run's end is told once, also where it could not start, failed or
   gave no result. A run whose end is never told is the last one.
 - A change is told after it can be read: a run that starts after it was
@@ -55410,6 +55415,94 @@ run that ended without a result is not started again for that.
 for one sync's changes to fall into it; and that a run reads everything
 that was told before it.
 
+### 212. Member lists of the network map
+
+**Purpose.** An account holds a part of most rooms' members until it
+asks for the list. How much it holds, whose copy counts where several
+accounts are in a room, which lists are fetched when the user asks, in
+which order and through whom are decisions over plain data
+([D1270, D1271](architecture.md#decision-records)), so under D15 the
+core makes them: `kyubi-core::member_lists`.
+
+**Status.** Specified and proved on 2027-01-01, with its first bodies
+and no assumption (ledger entry "Member lists of the network map,
+verified"). Audited the same day (D89).
+
+*Sketch (each function also has the clauses below):*
+
+```rust
+pub enum Coverage { Partial, Outdated, Full }
+pub struct List { pub marked: bool, pub fetched: bool, pub known: u64, pub joined: u64 }
+pub enum Reach { Never, Later, Now }
+pub struct Holder { pub coverage: Coverage, pub reach: Reach }
+pub struct Held { pub coverage: Coverage, pub through: Option<usize> }
+pub struct Room { pub coverage: Coverage, pub can: bool, pub members: u64 }
+pub fn coverage(list: List) -> Coverage;
+pub fn of_room(views: &[Holder]) -> Held;
+pub fn to_fetch(rooms: &[Room]) -> Vec<usize>;
+```
+
+**What the shell supplies.** The core assumes, and does not prove:
+
+- `marked` is the SDK's own mark (`Room::are_members_synced`), `fetched`
+  is true once it was seen or a fetch succeeded, until the account is
+  seen out of the room, and both numbers are of one moment.
+- The holders of a room are the accounts that are shown and in it, in
+  the order of the account list, each with what `coverage` said of its
+  list. `reach` is `Now` for one that syncs, `Never` for one that the
+  user paused, that is signed out or that was removed, and `Later` for
+  any other. An account whose rooms were not read yet is no holder, so
+  nothing is fetched through it.
+- The rooms are those on the map, each once, with what `of_room` said of
+  it: `can` is whether it named an account, so never for a full list.
+  `members` is the largest number of members that one of the accounts
+  knows of.
+- Each list is fetched through the account `of_room` named, and an
+  account fetches its own in the order given. Which account's turn is
+  first is random (D11).
+
+**Properties.**
+
+- ML-1. Whole. A list is full exactly where the SDK says so, or where
+  the store holds as many joined members as the homeserver counted, and
+  it counted some.
+- ML-2. Not forgotten. A list that was fetched once is never partial.
+  One that was not, and is not full, is.
+- ML-3. Together. A room's list is as good as the best that one of its
+  holders has, and partial where there is none. Second statements: that
+  no holder has more, and that one has as much.
+- ML-4. Through one. A list that is not full is fetched through the
+  first holder that is connected, and where none is, through the first
+  that will be again by itself. None is named exactly where it is full
+  or none can. Second statements: the literal clauses beside
+  `spec_first_with`, one of them that nobody before the one named can as
+  well.
+- ML-5. Which. Every list that is partial and can be fetched. Only where
+  there is none, every outdated one that can be. Never a full one, and
+  none twice. Second statements: the clauses on the places alone, and
+  `lemma_fetched_is_done`, from the accounts' stores to what is fetched:
+  a list that the SDK marks for one of the accounts shown is not
+  fetched, whatever the others hold, and one that was fetched before is
+  not while another never was.
+- ML-6. In which order. Fewer members first, and of two alike the lower
+  place. Second statement: the clause on the places alone.
+- ML-7. When nothing. No place is given exactly where each list that can
+  be fetched is full.
+
+No function has a precondition, and none panics.
+
+**Readings chosen**, where D1270 and D1271 are silent: a count of none
+says nothing, since an account that is in a room is a member itself;
+equal numbers count as the same members; a full list of an account that
+can't be reached counts; a partial list that nobody can fetch does not
+keep the outdated ones from being offered.
+
+**Not proved.** What the shell supplies. That what is fetched again from
+Tasks is still missing: it is asked for through the same account, unless
+that one holds it. That equal numbers mean the same people: one who left
+and one who came while a sync left both out would go unseen until the
+next sync that tells of either.
+
 ### 183. The profile network map
 
 **Purpose.** `ViewKind::NetworkMap` visualizes the active profile's
@@ -55430,14 +55523,19 @@ unfocused with `--no-cheating`, zero trusted assumptions, and zero
 rlimit overrides (`11676 verified, 0 errors`, CI run `52493517344`;
 focused `network_map`: `261 verified, 0 errors`, CI run `52492380785`;
 ledger entry "The profile network map (D1071 NM-8 amendment,
-verified)"). Shell property tests (D77, in
+verified)"). NM-8 and NM-9 were specified again, audited and proved on
+2027-01-01 for [D1273](architecture.md#decision-records):
+`285 verified, 0 errors` for the module, with `--no-cheating`, since the
+independent mutation pass (D84) of 2027-01-02, whose sixteen survivors
+each got a statement (the ledger, "Mutation pass of the network map").
+Shell property tests (D77, in
 `crates/kyubi-matrix/tests/network_map_properties.rs`) check cross-room
-edge preservation, peak activity consistency, and shared-room-count
-tie-breaking. The independent mutation pass (D84) and owner reading of
-the high-stakes properties remain pending. Because NM-1 enforces profile
-isolation (D37, D134) and NM-10 prevents silently acting as the wrong
-account when opening a shared room (D11), those two properties are on
-the
+edge preservation, that a person's activity is the sum over their rooms,
+that a kept person is shown, the scores of each kind of node, and
+shared-room-count tie-breaking. The owner reading of the high-stakes
+properties remain pending. Because NM-1 enforces profile isolation (D37,
+D134) and NM-10 prevents silently acting as the wrong account when
+opening a shared room (D11), those two properties are on the
 [high-stakes list](implementation/verus.md#specifications-that-catch-a-wrong-rule).
 
 *Sketch (each function carries the full contracts in `network_map.rs`):*
@@ -55457,7 +55555,7 @@ pub struct ParentClaim { pub space: u64, pub canonical: bool, pub sender_level: 
 pub struct RoomObs { pub account: u64, pub room: u64, pub is_space: bool, pub members: u64, pub msgs_in_window: u64, pub observed_span_days: u64, pub child_level: i64, pub children: Vec<u64>, pub parents: Vec<ParentClaim> }
 pub struct PersonObs { pub account: u64, pub person: u64, pub room: u64, pub msgs_in_window: u64 }
 pub struct AccountObs { pub account: u64, pub user_id: u64 }
-pub struct Filter { pub account: Option<u64>, pub window: ActivityWindow, pub show_hierarchy: bool, pub show_people: bool, pub max_people_per_room: usize, pub max_people_total: usize }
+pub struct Filter { pub account: Option<u64>, pub window: ActivityWindow, pub show_hierarchy: bool, pub show_people: bool, pub max_people_per_room: usize, pub max_people_total: usize, pub kept: Option<u64> }
 pub struct GraphNode { pub id: u64, pub kind: NodeKind, pub seen_by: Vec<u64>, pub members: u64, pub msgs_in_window: u64, pub msgs_per_day_tenths: u64, pub member_score: u16, pub activity_score: u16 }
 pub struct SpaceEdge { pub parent: u64, pub child: u64, pub kind: SpaceEdgeKind, pub has_opposite: bool }
 pub struct MemberEdge { pub member: u64, pub member_kind: NodeKind, pub room: u64, pub msgs_in_window: u64 }
@@ -55475,13 +55573,13 @@ pub fn next_size_mode(mode: SizeMode) -> SizeMode;
 pub fn cycle_label_mode(mode: LabelMode) -> LabelMode;
 ```
 
-**What the shell supplies.** Callers are planned in `kyubi-matrix`
-(Phase 2 local collector and profile coordinator) and `kyubi-ui` (Phase
-4 `ViewKind::NetworkMap` panel); neither exists yet at spec freeze.
-Inspected on 2026-12-28 against pinned `matrix-sdk 0.20.1` and Kyubi's
-existing local readers (`account/room_settings.rs`, `account/notify.rs`,
-`account/members.rs`, `account/message_index/table.rs`). The core
-assumes, and does not prove:
+**What the shell supplies.** The callers are the collector in
+`kyubi-matrix` (`account/network_map.rs`) and the panel in `kyubi-ui`
+(`workspace/network_map.rs`); neither existed when the first spec was
+frozen. Inspected on 2026-12-28 against pinned `matrix-sdk 0.20.1` and
+Kyubi's existing local readers (`account/room_settings.rs`,
+`account/notify.rs`, `account/members.rs`,
+`account/message_index/table.rs`). The core assumes, and does not prove:
 
 - All numeric room, space and user IDs are interned within the active
   profile's `ProfileIds` (`kyubi-matrix/src/account/notify.rs`), so two
@@ -55505,6 +55603,9 @@ assumes, and does not prove:
   `Room::members_no_sync(RoomMemberships::JOIN)` — never
   `Room::members()`, which would send HTTP requests under sliding sync
   (D13).
+- `kept` is the `ProfileIds` handle of a *person*, the one the user
+  selected or searched for. Handles of rooms and people are counted
+  apart, so the shell checks the kind of the selected node first.
 - Opening a room uses `open_room_decision` and never silently picks an
   account when `ChooseAccount` is returned; zero HTTP requests leave
   while building, filtering or keeping the map open (checked by a
@@ -55525,7 +55626,9 @@ assumes, and does not prove:
   room and both pass the filter. Second statements: the three direct
   NM-1 `ensures` clauses on `build_graph`,
   `lemma_nm1_profile_boundary_and_own_folding_in_values`, and
-  `lemma_nm1_stale_person_obs_unobserved_room_in_values`.
+  `lemma_nm1_stale_person_obs_unobserved_room_in_values`,
+  `lemma_nm1_inactive_hierarchy_in_values` and
+  `lemma_nm1_own_messages_from_any_account_in_values`.
 - NM-2. Canonical vs. listed space edges. When `!filter.show_hierarchy`,
   `space_edges` is empty. Otherwise, for emitted `Space` `p` and emitted
   `Space`/`Room` `c` (`p != c`), `(p -> c)` exists iff an active space
@@ -55535,7 +55638,9 @@ assumes, and does not prove:
   SR-6). Its kind is `Canonical` iff `c` has an active valid
   `ParentClaim` naming `p` with `canonical == true`; otherwise `Listed`.
   Second statements: the direct `!filter.show_hierarchy` clause on
-  `build_graph`, and `lemma_nm2_canonical_vs_listed_in_values`.
+  `build_graph`, and `lemma_nm2_canonical_vs_listed_in_values`,
+  `lemma_nm2_who_sees_no_space_lists_nothing_in_values` and
+  `lemma_nm2_the_canonical_claim_is_valid_itself_in_values`.
 - NM-3. Opposing-arc detection. For every `e` in `space_edges`,
   `e.has_opposite` holds iff `space_edges` also contains
   `(e.child -> e.parent)`. Second statements: the direct `<==>` clause
@@ -55548,7 +55653,8 @@ assumes, and does not prove:
   `(parent, child)`; `member_edges` is strictly sorted by
   `(member_kind_rank, member, room)`. Second statements: the direct
   clauses on `build_graph`, `lemma_nm4_self_loop_and_dedup_in_values`,
-  and the relational uniqueness proof `lemma_nm4_uniqueness`.
+  and the relational uniqueness proof `lemma_nm4_uniqueness`, and
+  `lemma_nm4_order_of_kinds`.
 - NM-5. Shared-room merging without double-counting. For every emitted
   room or space, `members`, `msgs_in_window`, and `observed_span_days`
   are the maximum across active observations (never summed), `is_space`
@@ -55563,7 +55669,8 @@ assumes, and does not prove:
   emitted node has `a` in `seen_by`, every emitted `Account` node has
   `id == a`, and every emitted edge connects emitted nodes. Second
   statements: the direct NM-6 clauses on `build_graph`, and
-  `lemma_nm6_nm7_filter_and_endpoints_in_values`.
+  `lemma_nm6_nm7_filter_and_endpoints_in_values` and
+  `lemma_nm6_a_filter_keeps_what_others_saw_in_values`.
 - NM-7. Endpoint integrity. Every `SpaceEdge.parent` is an emitted
   `Space`, every `SpaceEdge.child` is an emitted `Space` or `Room`,
   every `MemberEdge` has `member_kind` in `{Account, Person}` matching
@@ -55572,7 +55679,7 @@ assumes, and does not prove:
   clauses on `build_graph`, and
   `lemma_nm6_nm7_filter_and_endpoints_in_values`.
 - NM-8. People cap, bridge ranking, and cross-room edge preservation
-  (amended by D1071). When `!filter.show_people`,
+  (amended by D1071 and D1273). When `!filter.show_people`,
   `filter.max_people_per_room == 0`, or `filter.max_people_total == 0`,
   zero `Person` nodes and zero `Person` `MemberEdge`s are emitted (while
   `Account` edges stay). Otherwise, Stage 1 seeds up to
@@ -55580,20 +55687,32 @@ assumes, and does not prove:
   ranked by `(room_msgs_in_window, candidate_room_count, lower id)`, and
   Stage 2 emits up to `filter.max_people_total` distinct `Person` nodes
   from those Stage-1 candidates ranked by
-  `(peak_msgs_in_window, candidate_room_count, lower id)`, so people who
-  bridge multiple rooms rank ahead of single-room lurkers at equal
-  activity. Once a `Person` node is emitted, every locally observed
+  `(total_msgs_in_window, candidate_room_count, lower id)`, where the
+  total is the sum over the distinct emitted rooms, each at the merged
+  maximum of NM-5, saturated at `u64::MAX`. People who bridge rooms rank
+  ahead of single-room lurkers at equal activity. In both stages
+  `filter.kept` ranks before everybody else, so that a kept person whom
+  an active account sees in an emitted room is emitted exactly where the
+  limits leave a place for anybody, and keeping somebody who is in no
+  emitted room gives the same graph as keeping nobody. A `Person` node's
+  `msgs_in_window` is that total, which is also the sum over its emitted
+  edges. Once a `Person` node is emitted, every locally observed
   candidate `(person, room)` edge to an emitted room or space is emitted
   (so a kept person is never severed from another visible room by that
   room's Stage-1 cap), every emitted `Person` has at least one emitted
   `Person` edge, and no room has more than `filter.max_people_total`
   `Person` edges. Second statements: the direct cap, toggle, zero-cap,
-  non-orphan, cross-room completeness, and candidate-peak consistency
-  clauses on `build_graph`, `lemma_nm8_people_cap_in_values`,
+  non-orphan, cross-room completeness, total and kept-person clauses on
+  `build_graph`, `lemma_nm8_people_cap_in_values`,
+  `lemma_nm8_totals_and_kept_in_values`,
+  `lemma_nm8_kept_elsewhere_changes_nothing`,
   `lemma_nm8_stage2_multiroom_and_zero_caps_in_values`,
   `lemma_nm8_cross_room_edges_preserved_in_values`,
   `lemma_nm8_cand_room_count_distinct_and_filtered_in_values`, and
-  `lemma_nm8_shared_rooms_tiebreak_in_values`.
+  `lemma_nm8_shared_rooms_tiebreak_in_values`,
+  `lemma_nm8_in_a_room_its_messages_count_in_values`,
+  `lemma_nm8_messages_before_rooms_in_values` and
+  `lemma_nm8_people_of_spaces_in_values`.
 - NM-9. Normalized activity rates and monotone integer dual scores.
   `rate_tenths_per_day(msgs, window, observed_span_days)` computes
   `floor(msgs * 10 / max(1, min(window_days(window), max(1, observed_span_days))))`
@@ -55606,9 +55725,10 @@ assumes, and does not prove:
   maximum `observed_span_days`), `member_score` against
   `MEMBER_SCORE_CEILING` (`500`), and `activity_score` against
   `ACTIVITY_SCORE_CEILING` (`1200` tenths/day = `120.0 msgs/day`);
-  non-`Room` nodes carry `0` for all three. Second statements: the
-  direct clauses on `rate_tenths_per_day`, `score_log` and
-  `build_graph`, `lemma_nm9_rate_monotone`,
+  `Space` nodes carry a `member_score` by the same rule (D1273) and `0`
+  for the other two; `Account` and `Person` nodes carry `0` for all
+  three. Second statements: the direct clauses on `rate_tenths_per_day`,
+  `score_log` and `build_graph`, `lemma_nm9_rate_monotone`,
   `lemma_nm9_rate_anti_monotone_span`, `lemma_nm9_rate_in_values`,
   `lemma_nm9_score_bounds`, `lemma_nm9_score_monotone`,
   `lemma_nm9_score_anti_monotone_ceiling`, and
@@ -55629,14 +55749,16 @@ assumes, and does not prove:
   `Room` node in `graph.nodes` with a `Canonical` space edge
   `(space_id -> child)` (never `Listed` edges). Second statements: the
   direct clauses on `canonical_hull_members`,
-  `lemma_nm11_canonical_hull_sound`, and `lemma_nm11_hull_in_values`.
+  `lemma_nm11_canonical_hull_sound`, and `lemma_nm11_hull_in_values`,
+  and `lemma_nm11_a_hull_holds_direct_children`.
 - NM-12. Deterministic keyboard selection step. `step_selection` steps
   with wrap-around over `nodes` (`Next`/`Prev`, `None` iff empty) or
   over the order-preserving `Space` subsequence
   (`SpaceNext`/`SpacePrev`, `None` iff no `Space` node), always
   returning an element of `nodes` when `Some`. Second statements: the
   direct clauses on `step_selection`, `lemma_nm12_next_prev_roundtrip`,
-  and `lemma_nm12_step_selection_in_values`.
+  and `lemma_nm12_step_selection_in_values` and
+  `lemma_nm12_first_of_duplicates_in_values`.
 - NM-13. Totality and toolbar mode helpers. No public exec function has
   a precondition, and none panics or diverges. `window_days` returns
   `1`, `7`, `30`, `365`; `next_size_mode` cycles
@@ -55677,20 +55799,25 @@ assumes, and does not prove:
    that account's `Account -> Room` `MemberEdge` only when that account
    also has an active `RoomObs` for the room.
 4. **Two-stage people cap, bridge ranking, and cross-room edge
-   preservation (NM-8, D1071).** Stage 1 seeds up to
+   preservation (NM-8, D1071, D1273).** Stage 1 seeds up to
    `max_people_per_room` eligible non-own persons per emitted
    room/space, ranked by
    `(merged max msgs_in_window in that room DESC, distinct candidate emitted room count DESC, person id ASC)`.
    Stage 2 ranks Stage-1 surviving persons by
-   `(peak max msgs_in_window across all candidate emitted rooms DESC, distinct candidate emitted room count DESC, person id ASC)`
-   (avoiding `u64` sum overflow and double-counting) and emits the top
-   `max_people_total` persons. For every emitted person, every candidate
-   `(person, room)` edge to an emitted room or space is emitted (never
-   pruned by another room's Stage-1 cap), and the person node's
-   `msgs_in_window` equals the maximum `msgs_in_window` across their
-   emitted edges. A person's `seen_by` lists all active accounts that
-   both observe the person and actively observe the room of that
-   observation.
+   `(sum of the merged max msgs_in_window over the distinct candidate emitted rooms DESC, distinct candidate emitted room count DESC, person id ASC)`
+   and emits the top `max_people_total` persons. The sum is saturated,
+   so that two who wrote `u64::MAX` or more are alike; a room that
+   several accounts see counts once. A person who wrote in many rooms
+   can still lose Stage 1 in each of them and not be shown: the limit
+   per room is the user's. Keeping somebody can take the place of
+   another in a room while a place on the map is free, as the limit per
+   room holds for the kept person too. For every emitted person, every
+   candidate `(person, room)` edge to an emitted room or space is
+   emitted (never pruned by another room's Stage-1 cap), and the person
+   node's `msgs_in_window` equals the saturated sum of `msgs_in_window`
+   across their emitted edges. A person's `seen_by` lists all active
+   accounts that both observe the person and actively observe the room
+   of that observation.
 5. **Normalized `msgs/day` rate and piecewise-linear Q4 binary logarithm
    (NM-9).** `observed_span_days` merges across active observations by
    `max` (the account with longer local history knows the true observed
@@ -55702,10 +55829,10 @@ assumes, and does not prove:
    `score = floor(log_units(value) * 1000 / log_units(ceiling))`. `0`
    maps to `0`; positive values with `ceiling == 0 || value >= ceiling`
    map to `1000`. `Room` nodes score `members` against `500` and
-   `msgs_per_day_tenths` against `1200` (`120.0 msgs/day`). Non-`Room`
-   nodes carry `0` for `msgs_per_day_tenths`, `member_score` and
-   `activity_score`, while `Space` nodes retain merged `members` and
-   `msgs_in_window` for the inspector.
+   `msgs_per_day_tenths` against `1200` (`120.0 msgs/day`). `Space`
+   nodes score `members` as rooms do (D1273) and carry `0` for the other
+   two; they keep merged `members` and `msgs_in_window` for the
+   inspector. `Account` and `Person` nodes carry `0` for all three.
 6. **Deterministic output order (NM-4, NM-10, NM-11).** Nodes and
    `NodeRef`s sort by `(kind_rank, id)` with
    `Account < Space < Room < Person`; `seen_by` and `ChooseAccount` sort
@@ -60709,7 +60836,8 @@ island lands.
 | The profile network map | `kyubi-matrix`, `kyubi-ui` | Built 2026-12-29 (`crates/kyubi-matrix/tests/network_map_properties.rs` for NM-1 to NM-13, `crates/kyubi-matrix/tests/network_map.rs` for zero-HTTP local collection against `MatrixMockServer`, `crates/kyubi-ui/src/workspace/view_tests/network_map.rs` for view actions and D11 multi-account chooser, and `#[cfg(kani)]` harnesses in `crates/kyubi-ui/src/workspace/network_map/sim.rs` for finite Bezier evaluation and camera clamping). Written by the shell's implementer from D1070, `plans/network-map.md` and the prose of NM-1 to NM-13 (not independent of the session that drove the feature; an independent D77/D84 mutation pass remains open): random multi-account profiles with inactive-account noise, own-account `PersonObs`, SR-6 space-parent/child graphs with 2-cycles, 3-cycles and self-loops, shared rooms, single-account filters, two-stage people caps, monotone integer scores across edge ceilings, multi-account open decisions, canonical hulls, keyboard wrap-around steps, and exhaustive toolbar mode cycles |
 | The settings outline | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of the settings outline"), by neither Verus role ([D77](architecture.md#decision-records)), from D1192, D661 and the prose of OU-1 to OU-6 without reading the specification functions: every list of up to four sections over three areas, alone and not, under every set of folds, searching and not, with every section in view and none, against a list put together with the standard library; each fold turned over on its own and all at once, against a `BTreeSet` |
 | The numbers of the map's controls | `kyubi-ui` | Partial, built 2027-01-01 (`crates/kyubi-ui/src/workspace/view_tests/network_map_controls.rs`), by the author of the specification: each of typing, dragging, pressing and holding, with the mouse and with the keys, against numbers written out from D1293. Not built: one by neither Verus role ([D77](architecture.md#decision-records)), an open item of [TODO.md](../TODO.md) |
-| One run at a time | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of one run at a time"), by neither Verus role ([D77](architecture.md#decision-records)), from D1274 and the prose of RU-1 to RU-6 without reading the specification functions: random runs of changes, wishes, pauses and ends against a model that keeps the time of each change and of each start |
+| One run at a time | `kyubi-matrix`, `tests/reruns_properties.rs` | By neither Verus role ([D77](architecture.md#decision-records)), from D1274 and the prose of RU-1 to RU-6 without reading the specification functions: random runs of changes, wishes, pauses and ends against a model that keeps the time of each change and of each start; and two wrong steps that the same check catches |
+| Member lists of the network map | `kyubi-matrix`, `tests/member_lists_properties.rs` | By neither Verus role ([D77](architecture.md#decision-records)), from D1270, D1271 and the prose of ML-1 to ML-7 without reading the specification functions: random accounts and rooms, whose lists are fetched in the order given until nothing is left; any rooms and numbers; and two wrong bodies that the same check catches |
 | Several rooms at once | `kyubi-ui` for the page and the list, `kyubi-matrix` for the requests | Not built: an open item of [TODO.md](../TODO.md) ("The property test of several rooms at once"), by neither Verus role ([D77](architecture.md#decision-records)), from D1020, D1021, the plan and the prose of MR-1 to MR-15 and not from the specification functions: random pages of up to six rooms, spaces among them, and every kind of setting, with few values, some not read, some unknown and some fields missing, against a model with the standard library's maps, for the agreement, the groups, the list, its order and both counts; the design's picture, with "Make 7 changes in 4 rooms", and "7 changes in 3 rooms and 1 space" where one is a space; spaces whose facts hold a value for what only rooms have; the changes of a room run to their end against a room the test keeps itself, whose values and spaces somebody else changes at random between the requests: after every reading what is done, what goes and what stops the room, each room left alone whole, no line lost or told twice, power levels in one request after everything else, and requests that are tried again; both rules for the members of its spaces in rooms in one, in none, and in others by the time of the request, with the old rule still and with the new one already; each pair of a change and a permit that differ in the room, the setting or the value alone, and permits for power levels with one entry too few, too many or out of place, and with another old level, the default level without an entry among them, after each of which the room's changes are all there still; two permissions of one room that open something to everyone only together, with the warning gone once either is left out and back once it is ticked again; and the actor against the mock homeserver: a value changed between the list and the first request sends nothing to that room, one changed between two requests stops the later ones and keeps the first, a power lost meanwhile, a room left meanwhile and a line left out each send nothing, an encryption state that is not known is not "off", the rooms a new join rule names are those that were shown, and the rest is sent |
 | A message on one line (OL-1 to OL-8) | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of a message on one line"), by neither Verus role and by somebody who has not read `rich_line`'s specification functions ([D77](architecture.md#decision-records)), from D696 and the prose of OL-1 to OL-8: random trees of every kind of element, spoilers in and around everything, through the real parser and `sanitize`, against a reference that walks the tree and not the tokens, hands each child what is around it and knows no stack; every text inside a spoiler element covered; `details` with no, one and several `summary`s, as children and further in; mentions side by side and with elements in them; messages with nothing to draw and with nothing left, told apart; code blocks with line feeds and `br`s in every place; and texts of characters of one to four bytes around 512 bytes, and parts around 128 |
 | Recently run commands | `kyubi-ui` | `tests/core/recent_props.rs` (2026-12-23), by neither Verus role ([D77](architecture.md#decision-records)), from D334 and without reading `recent`'s specification functions: random runs of a few commands from an empty history, against a model that keeps every run and reads off the last ones; histories no run makes, with a command twice, longer than ten or with numbers no entry has; random entries with a number at several of them against the standard library's stable sort; and both functions with `command_order`: with something typed a recent command stands first among those that fit equally well and never before one that fits better. It caught each of nineteen wrong variants of the two functions. The palette itself is in `workspace/palette_tests.rs`: the commands just run stand first, the latest ahead, each with its own arguments; a command run by its key or naming a place changes nothing; and the entries that count places say so. Not tested: that two profiles' workspaces have a history each, which follows from the history being a field of the workspace |

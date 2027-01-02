@@ -4402,25 +4402,6 @@ What M6 built is under Done. What is left of the rules in
       use it; the theme editor draws its own. *Done when* there is one
       slider in `kyubi-ui`.
 
-- [ ] The property test of one run at a time, component 211
-      ([verification.md §211](docs/verification.md#211-one-run-at-a-time)),
-      by neither Verus role
-      ([D77](docs/architecture.md#decision-records)), from D1274 and the
-      prose of RU-1 to RU-6. Done when it fails on a state that starts a
-      second run or loses a change, and passes on the core's.
-
-- [ ] The independent mutation pass of the profile network map,
-      component 183 (NM-1 to NM-13;
-      [verification.md §183](docs/verification.md#183-the-profile-network-map),
-      [D1070](docs/architecture.md#decision-records);
-      [D84](docs/architecture.md#decision-records)). The specification
-      is frozen and proved (`96616dd9a`), and the independent property
-      suite (`crates/kyubi-matrix/tests/network_map_properties.rs`, D77)
-      passes on CI. Left: run the mutants planned in the ledger entry
-      "The profile network map, not verified" and fix or explain any
-      surviving mutant. Done when each planned mutant is killed by Verus
-      or explained.
-
 - [ ] **The test of which servers a link names** (component 221, VS-1 to
       VS-8), by neither Verus role (D77), since 2027-01-01. Outcome: a
       property test in `kyubi-matrix` over random rooms, written from
@@ -7652,6 +7633,26 @@ to a verified rule begins with the verus-specifier.
   or is noted here as turned down.
 
 ## Done
+
+- [x] The property tests of one run at a time and of the network map's
+      member lists, components 211 and 212
+      ([verification.md §211](docs/verification.md#211-one-run-at-a-time),
+      [§212](docs/verification.md#212-member-lists-of-the-network-map)),
+      by neither Verus role
+      ([D77](docs/architecture.md#decision-records)), 2027-01-02.
+      `reruns_properties.rs` and `member_lists_properties.rs` in
+      `kyubi-matrix/tests` pass on the core's functions, and the same
+      checks fail on two wrong ones each.
+
+- [x] The independent mutation pass of the profile network map,
+      component 183 (NM-1 to NM-13;
+      [verification.md §183](docs/verification.md#183-the-profile-network-map),
+      [D84](docs/architecture.md#decision-records)), and of components
+      211 and 212, 2027-01-02. All planned mutants of 183 and 211 were
+      rejected; nineteen misreadings passed, sixteen of 183 and three of
+      212, and each has a statement now that rejects it. Evidence:
+      [the ledger](docs/verification-ledger.md), "Mutation pass of the
+      network map".
 
 - [x] 2027-01-02: The composer's send key setting
       ([D1193](docs/architecture.md#decision-records)). With

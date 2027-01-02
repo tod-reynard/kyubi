@@ -232,7 +232,10 @@ fn multi_account_profile_rules_hold() {
     // NM-5: Space 10 merged as Space (OR); Room 20 takes max(100,120)=120, max(70,56)=70.
     let space10 = find_node(&graph, NodeKind::Space, 10).expect("space 10");
     assert_eq!(space10.seen_by, vec![1, 2]);
-    assert_eq!(space10.member_score, 0);
+    assert_eq!(
+        space10.member_score,
+        score_log(space10.members, MEMBER_SCORE_CEILING)
+    );
     assert_eq!(space10.activity_score, 0);
 
     let room20 = find_node(&graph, NodeKind::Room, 20).expect("room 20");
@@ -565,9 +568,15 @@ proptest! {
             prop_assert!(node.activity_score <= 1000);
             if node.kind != NodeKind::Room {
                 prop_assert_eq!(node.msgs_per_day_tenths, 0);
-                prop_assert_eq!(node.member_score, 0);
                 prop_assert_eq!(node.activity_score, 0);
             }
+            // D1273: spaces are sized by their members as rooms are, people
+            // and accounts aren't.
+            let of_members = match node.kind {
+                NodeKind::Room | NodeKind::Space => score_log(node.members, MEMBER_SCORE_CEILING),
+                NodeKind::Account | NodeKind::Person => 0,
+            };
+            prop_assert_eq!(node.member_score, of_members);
         }
 
         // NM-2, NM-3, NM-4, NM-7: space edges.
@@ -641,8 +650,8 @@ proptest! {
         // D1071 second check: for every emitted person and every emitted room/space,
         // if any active account observed that room and observed that person in it,
         // the edge MUST be emitted (never stripped by another room's Stage-1 cap),
-        // and Person.msgs_in_window MUST equal the max msgs_in_window over that
-        // person's emitted MemberEdges.
+        // and Person.msgs_in_window MUST equal the sum of msgs_in_window over
+        // that person's emitted MemberEdges (D1273).
         let emitted_people_set: BTreeSet<u64> = emitted_people.iter().copied().collect();
         let emitted_rooms_set: BTreeSet<u64> = graph
             .nodes
@@ -661,6 +670,18 @@ proptest! {
             .filter(|e| e.member_kind == NodeKind::Person)
             .map(|e| ((e.member, e.room), e.msgs_in_window))
             .collect();
+        // Everybody else whom an active account that is shown sees in an
+        // emitted room.
+        let seen_people: BTreeSet<u64> = people
+            .iter()
+            .filter(|po| {
+                account_filter.is_none_or(|only| only == po.account)
+                    && acct_rooms.contains(&(po.account, po.room))
+                    && emitted_rooms_set.contains(&po.room)
+                    && !own_users.contains(&po.person)
+            })
+            .map(|po| po.person)
+            .collect();
         for po in &people {
             if active_set.contains(&po.account)
                 && acct_rooms.contains(&(po.account, po.room))
@@ -676,15 +697,26 @@ proptest! {
             }
         }
         for node in graph.nodes.iter().filter(|n| n.kind == NodeKind::Person) {
-            let max_edge_msgs = graph
+            let all_edge_msgs = graph
                 .member_edges
                 .iter()
                 .filter(|e| e.member_kind == NodeKind::Person && e.member == node.id)
                 .map(|e| e.msgs_in_window)
-                .max()
-                .unwrap_or(0);
-            prop_assert_eq!(node.msgs_in_window, max_edge_msgs);
+                .fold(0, u64::saturating_add);
+            prop_assert_eq!(node.msgs_in_window, all_edge_msgs);
         }
+
+        // D1273: a person who is kept stays wherever there is a place for
+        // anybody, and keeping somebody who isn't there changes nothing.
+        let places = show_people && max_per_room > 0 && max_total > 0;
+        for &person in &seen_people {
+            let keeps = Filter { kept: Some(person), ..filter };
+            let with = build_graph(&active, &rooms, &people, &keeps);
+            let shown = find_node(&with, NodeKind::Person, person).is_some();
+            prop_assert_eq!(shown, places);
+        }
+        let keeps = Filter { kept: Some(99_999), ..filter };
+        prop_assert_eq!(&build_graph(&active, &rooms, &people, &keeps), &graph);
 
         // Order independence: reversing room/person input order yields the exact same graph.
         let mut rev_rooms = rooms.clone();
@@ -811,8 +843,8 @@ proptest! {
 }
 
 /// D1071 deterministic second check: a person who loses Stage 1 in room A (high
-/// activity) but wins Stage 1 in room B keeps BOTH edges and carries peak
-/// activity across all candidate rooms; at equal activity, shared-room count
+/// activity) but wins Stage 1 in room B keeps BOTH edges and carries all they
+/// wrote in both (D1273); at equal activity, shared-room count
 /// breaks ties ahead of lower opaque ID.
 #[test]
 fn d1071_cross_room_edges_and_shared_room_tiebreak() {
@@ -890,7 +922,7 @@ fn d1071_cross_room_edges_and_shared_room_tiebreak() {
         .expect("bridge person 40 wins Stage 1 in room 20 over lower-ID single-room person 10");
     assert_eq!(
         p40.msgs_in_window, 80,
-        "peak activity includes Stage-1-dropped candidate room 10"
+        "what they wrote in room 10 counts though they have no place there"
     );
     let p40_rooms: Vec<u64> = graph
         .member_edges
@@ -905,4 +937,57 @@ fn d1071_cross_room_edges_and_shared_room_tiebreak() {
             .iter()
             .any(|n| n.kind == NodeKind::Person && n.id == 10)
     );
+}
+
+/// D1273: who wrote most in all rooms together has a place before who wrote
+/// most in one.
+#[test]
+fn people_rank_by_all_their_messages() {
+    let active = vec![AccountObs {
+        account: 1,
+        user_id: 999,
+    }];
+    let rooms: Vec<RoomObs> = (10..13)
+        .map(|room| RoomObs {
+            account: 1,
+            room,
+            is_space: false,
+            members: 5,
+            msgs_in_window: 0,
+            observed_span_days: 7,
+            child_level: 50,
+            children: vec![],
+            parents: vec![],
+        })
+        .collect();
+    let wrote = |person, room, msgs_in_window| PersonObs {
+        account: 1,
+        person,
+        room,
+        msgs_in_window,
+    };
+    let people = vec![
+        wrote(50, 10, 50),
+        wrote(60, 10, 40),
+        wrote(60, 11, 40),
+        wrote(60, 12, 40),
+    ];
+    let one = Filter {
+        max_people_total: 1,
+        ..default_filter()
+    };
+    let shown = |filter: &Filter| {
+        let graph = build_graph(&active, &rooms, &people, filter);
+        let people = graph.nodes.into_iter();
+        people
+            .filter(|node| node.kind == NodeKind::Person)
+            .map(|node| (node.id, node.msgs_in_window))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(shown(&one), [(60, 120)]);
+    let kept = Filter {
+        kept: Some(50),
+        ..one
+    };
+    assert_eq!(shown(&kept), [(50, 50)]);
 }

@@ -20,6 +20,7 @@
 pub mod actions;
 mod building;
 mod draw;
+pub(super) mod members;
 mod numbers;
 mod paint;
 mod reading;
@@ -36,47 +37,30 @@ use std::time::Duration;
 use gpui::{
     App, AppContext as _, Bounds, Context, Entity, Hsla, InteractiveElement, Pixels, Task, Window,
 };
-use kyubi_core::account_state::sync_phase;
-use kyubi_core::gate::SyncPhase;
 use kyubi_core::layout::OpenKind;
+use kyubi_core::member_lists::Coverage;
 use kyubi_core::network_map::{
     AccountObs, ActivityWindow, Filter, GraphNode, LabelMode, NetworkGraph, NodeKind, NodeRef,
     OpenDecision, RoomObs, SizeMode, SpaceEdgeKind, StepDir, cycle_label_mode, next_size_mode,
     open_room_decision, step_selection,
 };
 use kyubi_core::reruns::{Reruns, Told};
-use kyubi_core::tasks::Item as TaskItem;
-use kyubi_core::timing::{Draw, GapBounds, fan_out_schedule};
 use kyubi_matrix::account::actor::{AccountState, Command};
-use kyubi_matrix::account::network_map::{
-    NetworkMapSnapshot, NetworkMembersSyncProgress, NetworkPulse,
-};
+use kyubi_matrix::account::network_map::{NetworkMapSnapshot, NetworkPulse};
 use kyubi_matrix::account::rows::{Membership, RoomKey};
-use kyubi_matrix::key_pool::{FAN_OUT_MAX_GAP_MS, FAN_OUT_MIN_GAP_MS};
 use kyubi_settings::groups::{
     NetworkMap as NetworkMapSettings, NetworkMapLabels, NetworkMapSizeMode, NetworkMapWindow,
 };
-use tokio::sync::{mpsc, oneshot, watch};
 
 use self::building::{Built, Parts};
 use self::paint::NetworkMapCanvas;
 use self::reading::AccountReading;
 use self::sim::{Camera, ForceConfig, MAX_PULSES, Pulse, Ripple, Simulation};
 use super::Workspace;
-use super::tasks::{About, What};
 use crate::accounts::Reader;
 use crate::settings::SettingsGlobal;
 use crate::theme::IdentityPalette;
 use crate::views::ViewKind;
-
-/// Scheduled per-account turn for opt-in member-list syncing (D1071, D11).
-type SyncTurn = (
-    usize,
-    u32,
-    Option<oneshot::Sender<()>>,
-    mpsc::UnboundedReceiver<NetworkMembersSyncProgress>,
-    usize,
-);
 
 /// Frame interval (~30 fps) for smooth physics settle and live signal comets.
 const ANIM_STEP: Duration = Duration::from_millis(33);
@@ -99,9 +83,10 @@ pub(super) struct RoomMeta {
     pub(super) encrypted: bool,
     /// Active-profile account indices that observe this room or space.
     pub(super) seen_by_accounts: HashSet<usize>,
-    /// Active-profile account indices whose local store already holds this
-    /// room's full member list (`Room::are_members_synced()`, D1071).
-    pub(super) members_synced_by: HashSet<usize>,
+    /// How much of its member list each of them holds (D1271).
+    pub(super) lists: HashMap<usize, Coverage>,
+    /// How many members it has, as far as the accounts know.
+    pub(super) members: u64,
     /// Per-account `RoomKey` so opening as account `idx` opens that actor's timeline.
     pub(super) keys: HashMap<usize, RoomKey>,
 }
@@ -298,17 +283,9 @@ pub(super) struct NetworkMapUi {
     /// Each account's reading of its rooms, by 0-based index.
     reads: HashMap<usize, AccountReading>,
     pub(super) watching_pulses: HashSet<usize>,
+    /// Accounts that say when what the map reads of them changed.
+    pub(super) watching_changes: HashSet<usize>,
     pub(super) backgrounded: bool,
-    pub(super) syncing_members: bool,
-    pub(super) sync_members_done: usize,
-    pub(super) sync_members_failed: usize,
-    pub(super) sync_members_total: usize,
-    sync_members_task_id: Option<u64>,
-    sync_members_reported_done: usize,
-    sync_members_reported_failed: usize,
-    sync_members_task_steps: usize,
-    sync_members_cancels: HashMap<usize, watch::Sender<bool>>,
-    sync_members_task: Option<Task<()>>,
     /// Whether a graph is being built in the background, and another owed.
     builds: Reruns,
     build_task: Option<Task<()>>,
@@ -320,7 +297,7 @@ impl NetworkMapUi {
     /// Gives back everything the map only needs while it is shown: the graph,
     /// names, each account's answer, the layout and the canvas. Kept are the
     /// user's choices, the view and where the nodes were, so that it opens as
-    /// it was left, and a running fetch of member lists (D1280).
+    /// it was left (D1280).
     fn release(&mut self) {
         let mut old = std::mem::take(self);
         old.sim.close();
@@ -352,17 +329,8 @@ impl NetworkMapUi {
             reduced_motion: old.reduced_motion,
             // What goes on without the map.
             watching_pulses: old.watching_pulses,
+            watching_changes: old.watching_changes,
             backgrounded: old.backgrounded,
-            syncing_members: old.syncing_members,
-            sync_members_done: old.sync_members_done,
-            sync_members_failed: old.sync_members_failed,
-            sync_members_total: old.sync_members_total,
-            sync_members_task_id: old.sync_members_task_id,
-            sync_members_reported_done: old.sync_members_reported_done,
-            sync_members_reported_failed: old.sync_members_reported_failed,
-            sync_members_task_steps: old.sync_members_task_steps,
-            sync_members_cancels: old.sync_members_cancels,
-            sync_members_task: old.sync_members_task,
             build_generation: old.build_generation.wrapping_add(1),
             ..Self::default()
         };
@@ -414,12 +382,6 @@ impl NetworkMapUi {
     #[cfg(test)]
     pub(super) fn pulse_senders(&self) -> Vec<NodeRef> {
         self.pulses.iter().map(|p| p.from).collect()
-    }
-
-    /// Active Background Tasks ID for an in-flight member-list fetch (for tests).
-    #[cfg(test)]
-    pub(super) const fn sync_members_task_id(&self) -> Option<u64> {
-        self.sync_members_task_id
     }
 }
 
@@ -475,17 +437,8 @@ impl Default for NetworkMapUi {
             reduced_motion: false,
             reads: HashMap::new(),
             watching_pulses: HashSet::new(),
+            watching_changes: HashSet::new(),
             backgrounded: false,
-            syncing_members: false,
-            sync_members_done: 0,
-            sync_members_failed: 0,
-            sync_members_total: 0,
-            sync_members_task_id: None,
-            sync_members_reported_done: 0,
-            sync_members_reported_failed: 0,
-            sync_members_task_steps: 0,
-            sync_members_cancels: HashMap::new(),
-            sync_members_task: None,
             builds: Reruns::default(),
             build_task: None,
             anim_task: None,
@@ -675,11 +628,15 @@ pub(super) fn on_actions<E: InteractiveElement>(root: E, cx: &Context<'_, Worksp
             }),
         )
         .on_action(cx.listener(|this, _: &actions::SyncMembers, _, cx| {
-            this.sync_network_members(cx);
+            this.fetch_network_members(cx);
         }))
+        .on_action(
+            cx.listener(|this, _: &actions::FetchSelectedMembers, _, cx| {
+                this.fetch_selected_members(cx);
+            }),
+        )
         .on_action(cx.listener(|this, _: &actions::CancelSyncMembers, _, cx| {
-            this.cancel_network_member_sync_with_cx(cx);
-            this.network_map_acted(cx);
+            this.cancel_network_members(cx);
         }))
 }
 
@@ -726,15 +683,14 @@ impl Workspace {
 
     /// Gives back the map's memory when its last panel closes.
     pub(super) fn network_map_closed(&mut self) {
-        self.cancel_network_member_sync();
         self.release_network_map();
     }
 
-    /// Stops pulse watching and background tasks, and gives back the map's
-    /// memory, when another profile takes the window (D134).
+    /// Stops what the map draws and reads, and gives back its memory, when
+    /// another profile takes the window (D134). Member lists that are being
+    /// fetched go on: that is a task (D1270).
     pub(super) fn network_map_step_back(&mut self, cx: &App) {
         self.network_map.backgrounded = true;
-        self.cancel_network_member_sync();
         self.leave_network_reading();
         self.release_network_map();
         self.sync_network_pulse_watch(cx);
@@ -751,10 +707,10 @@ impl Workspace {
         }
     }
 
-    /// Stops all pulse watches and cancels network map tasks on profile retire / quit.
+    /// Stops all pulse watches and readings when the profile retires or Kyubi
+    /// quits. Its tasks were ended before.
     pub(super) fn network_map_stop_all(&mut self) {
         self.network_map.backgrounded = true;
-        self.cancel_network_member_sync();
         self.leave_network_reading();
         self.release_network_map();
         for index in self.network_map.watching_pulses.drain() {
@@ -762,6 +718,13 @@ impl Workspace {
                 let _gone = account
                     .handle
                     .command(Command::WatchNetworkPulses { enabled: false });
+            }
+        }
+        for index in self.network_map.watching_changes.drain() {
+            if let Some(account) = self.accounts.get(index) {
+                let _gone = account
+                    .handle
+                    .command(Command::WatchNetworkChanges { enabled: false });
             }
         }
     }
@@ -777,8 +740,8 @@ impl Workspace {
 
     /// Re-watches pulses and re-collects after an account's actor is replaced (reroute).
     pub(super) fn network_map_actor_replaced(&mut self, index: usize, cx: &mut Context<'_, Self>) {
-        self.cancel_network_member_sync_for(index);
         self.network_map.watching_pulses.remove(&index);
+        self.network_map.watching_changes.remove(&index);
         self.network_map.snapshots.remove(&index);
         // The actor that read is gone, and its reading with it.
         self.network_map.reads.remove(&index);
@@ -797,10 +760,10 @@ impl Workspace {
         removed: bool,
         cx: &mut Context<'_, Self>,
     ) {
-        self.cancel_network_member_sync_for(index);
         self.network_map.snapshots.remove(&index);
         self.network_map.reads.remove(&index);
         self.network_map.watching_pulses.remove(&index);
+        self.network_map.watching_changes.remove(&index);
         if removed && self.network_map.account_filter == Some(index) {
             self.network_map.account_filter = None;
         }
@@ -818,55 +781,46 @@ impl Workspace {
         }
     }
 
-    /// Synchronizes `Command::WatchNetworkPulses` per active-profile actor so
-    /// live message signals only stream while the map is open, foregrounded,
-    /// live, and not under reduced motion.
+    /// Tells each account of the profile what the map listens to: what
+    /// changes while it is looked at (D1272), and single messages for their
+    /// signals while those are on and motion isn't reduced.
     pub(super) fn sync_network_pulse_watch(&mut self, cx: &App) {
         let reduced = cx.reduce_motion();
         self.network_map.reduced_motion = reduced;
-        let active_open = self.network_map_is_open() && self.network_map_is_foreground();
-        if !active_open {
+        let looked_at = self.network_map_is_open() && self.network_map_is_foreground();
+        if !looked_at {
             self.network_map.anim_task = None;
             self.leave_network_reading();
         }
-        let want = active_open && self.network_map.live_signals && !reduced;
-        if !want {
-            for index in self.network_map.watching_pulses.drain() {
-                if let Some(account) = self.accounts.get(index).filter(|a| !a.removed) {
-                    let _gone = account
-                        .handle
-                        .command(Command::WatchNetworkPulses { enabled: false });
-                }
-            }
-            return;
-        }
+        let pulses = looked_at && self.network_map.live_signals && !reduced;
         let live = self.live_accounts();
-        let drop_list: Vec<usize> = self
-            .network_map
-            .watching_pulses
-            .iter()
-            .copied()
-            .filter(|idx| !live.contains(idx))
-            .collect();
-        for index in drop_list {
-            self.network_map.watching_pulses.remove(&index);
-            if let Some(account) = self.accounts.get(index).filter(|a| !a.removed) {
-                let _gone = account
-                    .handle
-                    .command(Command::WatchNetworkPulses { enabled: false });
-            }
-        }
-        for index in live {
-            if self.network_map.watching_pulses.contains(&index) {
-                continue;
-            }
-            if let Some(account) = self.accounts.get(index)
-                && account
-                    .handle
-                    .command(Command::WatchNetworkPulses { enabled: true })
-                    .is_ok()
-            {
-                self.network_map.watching_pulses.insert(index);
+        let (none, map) = (Vec::new(), &mut self.network_map);
+        for (watching, wanted, command) in [
+            (
+                &mut map.watching_changes,
+                if looked_at { &live } else { &none },
+                (|enabled| Command::WatchNetworkChanges { enabled }) as fn(bool) -> Command,
+            ),
+            (
+                &mut map.watching_pulses,
+                if pulses { &live } else { &none },
+                |enabled| Command::WatchNetworkPulses { enabled },
+            ),
+        ] {
+            let account = |index: usize| self.accounts.get(index).filter(|of| !of.removed);
+            watching.retain(|index| {
+                let goes_on = wanted.contains(index);
+                if !goes_on && let Some(account) = account(*index) {
+                    let _gone = account.handle.command(command(false));
+                }
+                goes_on
+            });
+            for &index in wanted {
+                if !watching.contains(&index)
+                    && account(index).is_some_and(|of| of.handle.command(command(true)).is_ok())
+                {
+                    watching.insert(index);
+                }
             }
         }
     }
@@ -881,435 +835,12 @@ impl Workspace {
     /// Toggles `ViewKind::NetworkMap`: closes it if already open, otherwise opens it.
     pub(super) fn toggle_network_map(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         if let Some(panel) = self.layout.find(ViewKind::NetworkMap.key()) {
-            self.cancel_network_member_sync_with_cx(cx);
             self.edited(window, cx, |l| l.close(panel));
             self.sync_network_pulse_watch(cx);
             cx.notify();
         } else {
             self.open_network_map(window, cx);
         }
-    }
-
-    /// Cancels any running opt-in network-map member-list fetch (D1071) without
-    /// requiring `cx` (used from layout close and stop-all paths).
-    pub(super) fn cancel_network_member_sync(&mut self) {
-        for (_, cancel) in self.network_map.sync_members_cancels.drain() {
-            let _gone = cancel.send(true);
-        }
-        if let Some(id) = self.network_map.sync_members_task_id.take() {
-            self.tasks.cut_silent(id);
-        }
-        self.network_map.sync_members_task = None;
-        self.network_map.syncing_members = false;
-        self.network_map.sync_members_done = 0;
-        self.network_map.sync_members_failed = 0;
-        self.network_map.sync_members_total = 0;
-        self.network_map.sync_members_reported_done = 0;
-        self.network_map.sync_members_reported_failed = 0;
-        self.network_map.sync_members_task_steps = 0;
-    }
-
-    /// Cancels an active member-list fetch and updates its Background Tasks
-    /// entry cleanly when `cx` is available.
-    fn cancel_network_member_sync_with_cx(&mut self, cx: &mut Context<'_, Self>) {
-        let task_id = self.network_map.sync_members_task_id.take();
-        let steps = self.network_map.sync_members_task_steps;
-        let reported = self
-            .network_map
-            .sync_members_reported_done
-            .saturating_add(self.network_map.sync_members_reported_failed);
-        self.cancel_network_member_sync();
-        if let Some(id) = task_id {
-            for step in reported..steps {
-                self.task_heard(id, step, TaskItem::NotSent, None, cx);
-            }
-            self.task_gone(id, cx);
-        }
-    }
-
-    /// Called by Background Tasks (`tasks::end_task`) when the user cancels
-    /// the member-list fetch from the Background Tasks dock.
-    pub(super) fn cancel_network_member_sync_from_task(
-        &mut self,
-        id: u64,
-        cx: &mut Context<'_, Self>,
-    ) {
-        if self.network_map.sync_members_task_id != Some(id) {
-            return;
-        }
-        let steps = self.network_map.sync_members_task_steps;
-        let reported = self
-            .network_map
-            .sync_members_reported_done
-            .saturating_add(self.network_map.sync_members_reported_failed);
-        self.network_map.sync_members_task_id = None;
-        self.cancel_network_member_sync();
-        for step in reported..steps {
-            self.task_heard(id, step, TaskItem::NotSent, None, cx);
-        }
-        self.network_map_acted(cx);
-    }
-
-    /// Advances the Background Tasks entry to match the latest cumulative
-    /// synced/failed room counts.
-    fn report_network_member_task_progress(
-        &mut self,
-        done_now: usize,
-        failed_now: usize,
-        cx: &mut Context<'_, Self>,
-    ) {
-        let Some(id) = self.network_map.sync_members_task_id else {
-            return;
-        };
-        let cap = self.network_map.sync_members_task_steps;
-        let mut cursor = self
-            .network_map
-            .sync_members_reported_done
-            .saturating_add(self.network_map.sync_members_reported_failed);
-        while self.network_map.sync_members_reported_done < done_now && cursor < cap {
-            self.task_heard(id, cursor, TaskItem::Done, None, cx);
-            self.network_map.sync_members_reported_done += 1;
-            cursor += 1;
-        }
-        while self.network_map.sync_members_reported_failed < failed_now && cursor < cap {
-            self.task_heard(id, cursor, TaskItem::Failed, None, cx);
-            self.network_map.sync_members_reported_failed += 1;
-            cursor += 1;
-        }
-    }
-
-    /// Cancels an in-flight or queued member-list fetch for a single account
-    /// (called when that account is paused, stopped, rerouted, removed, or moved).
-    pub(super) fn cancel_network_member_sync_for(&mut self, index: usize) {
-        if let Some(cancel) = self.network_map.sync_members_cancels.remove(&index) {
-            let _gone = cancel.send(true);
-        }
-    }
-
-    /// Whether account `index` is currently runnable (not removed, not manually
-    /// paused, and its verified `kyubi_core::account_state::sync_phase` is
-    /// neither `TokenRejected` nor `Stopped`).
-    fn network_account_runnable(&self, index: usize) -> bool {
-        self.accounts.get(index).is_some_and(|acct| {
-            !acct.removed
-                && !self.rests.by_hand(index)
-                && !matches!(
-                    sync_phase(acct.state),
-                    SyncPhase::TokenRejected | SyncPhase::Stopped
-                )
-        })
-    }
-
-    /// Starts an explicit, paced, cancellable fetch of missing full room member
-    /// lists (`GET /rooms/{roomId}/members`) for the active profile's filtered
-    /// accounts (D1071). When 2+ accounts fetch in one pass, they take turns via
-    /// the verified `kyubi_core::timing::fan_out_schedule` with fresh OS-random
-    /// gaps (D11, D134). Paused, stopped, locked, signed-out, or unsupported
-    /// accounts are never touched.
-    pub(super) fn sync_network_members(&mut self, cx: &mut Context<'_, Self>) {
-        if !self.network_map_is_open() || !self.network_map_is_foreground() {
-            self.status = Some("Refused: open the network map first".into());
-            cx.notify();
-            return;
-        }
-        if self.network_map.syncing_members {
-            return;
-        }
-        let filter = self.network_map.account_filter;
-        let mut eligible: Vec<(usize, usize)> = Vec::new();
-        let mut skipped_inactive = false;
-        for index in self.live_accounts() {
-            if filter.is_some_and(|f| f != index) {
-                continue;
-            }
-            let Some(acct) = self.accounts.get(index) else {
-                continue;
-            };
-            let missing = self.network_map.snapshots.get(&index).map_or_else(
-                || {
-                    acct.rooms
-                        .iter()
-                        .filter(|r| r.membership == Membership::Joined)
-                        .count()
-                },
-                |(_, snap)| snap.rooms.iter().filter(|r| !r.members_synced).count(),
-            );
-            if missing == 0 {
-                continue;
-            }
-            if !self.network_account_runnable(index) {
-                skipped_inactive = true;
-                continue;
-            }
-            eligible.push((index, missing));
-        }
-
-        if eligible.is_empty() {
-            self.status = Some(if skipped_inactive {
-                "Some accounts are paused or signed out; resume them to fetch their missing member lists".into()
-            } else {
-                "All synced rooms already have full member lists".into()
-            });
-            self.network_map_acted(cx);
-            return;
-        }
-
-        // Clear any prior status before the randomness loop so a partial
-        // `random_seed()` failure warning survives into the rendered UI.
-        self.status = None;
-
-        let mut cancels: HashMap<usize, watch::Sender<bool>> = HashMap::new();
-        let mut turns: Vec<SyncTurn> = Vec::new();
-        if let &[(index, est)] = eligible.as_slice() {
-            let (cancel_tx, cancel_rx) = watch::channel(false);
-            let (prog_tx, prog_rx) = mpsc::unbounded_channel();
-            if let Some(acct) = self.accounts.get(index)
-                && acct
-                    .handle
-                    .command(Command::SyncNetworkMembers {
-                        turn: None,
-                        cancel: cancel_rx,
-                        progress: prog_tx,
-                    })
-                    .is_ok()
-            {
-                cancels.insert(index, cancel_tx);
-                turns.push((index, 0, None, prog_rx, est));
-            }
-        } else {
-            let mut draws = Vec::new();
-            let mut waiting: Vec<(u128, usize, usize)> = Vec::new();
-            for (index, est) in eligible {
-                let raw = self.accounts.get(index).map(|m| m.acct.as_u128());
-                let seed = kyubi_matrix::storage::keys::random_seed();
-                let (Some(raw), Ok(seed)) = (raw, seed) else {
-                    self.status = Some(
-                        "No randomness to space accounts' member-list fetches: some accounts skipped"
-                            .into(),
-                    );
-                    continue;
-                };
-                draws.push(Draw {
-                    account: kyubi_core::key_pool::AcctId::new(raw),
-                    seed,
-                });
-                waiting.push((raw, index, est));
-            }
-            let bounds = GapBounds {
-                min: FAN_OUT_MIN_GAP_MS,
-                max: FAN_OUT_MAX_GAP_MS,
-            };
-            for step in fan_out_schedule(&draws, bounds) {
-                let Some(at) = waiting
-                    .iter()
-                    .position(|(raw, ..)| *raw == step.account.raw())
-                else {
-                    continue;
-                };
-                let (_, index, est) = waiting.swap_remove(at);
-                let Some(acct) = self.accounts.get(index) else {
-                    continue;
-                };
-                let (cancel_tx, cancel_rx) = watch::channel(false);
-                let (go, turn) = oneshot::channel();
-                let (prog_tx, prog_rx) = mpsc::unbounded_channel();
-                if acct
-                    .handle
-                    .command(Command::SyncNetworkMembers {
-                        turn: Some(turn),
-                        cancel: cancel_rx,
-                        progress: prog_tx,
-                    })
-                    .is_ok()
-                {
-                    cancels.insert(index, cancel_tx);
-                    turns.push((index, step.wait, Some(go), prog_rx, est));
-                }
-            }
-        }
-
-        if turns.is_empty() {
-            self.network_map_acted(cx);
-            return;
-        }
-
-        let est_total: usize = turns.iter().map(|t| t.4).sum();
-        let task_steps = est_total.max(1);
-        let task_id = self.begin_task(
-            filter,
-            What::NetworkMembers,
-            (0..task_steps).map(|_| About::Unnamed).collect(),
-            None,
-            cx,
-        );
-        self.network_map.syncing_members = true;
-        self.network_map.sync_members_done = 0;
-        self.network_map.sync_members_failed = 0;
-        self.network_map.sync_members_total = est_total;
-        self.network_map.sync_members_task_id = Some(task_id);
-        self.network_map.sync_members_reported_done = 0;
-        self.network_map.sync_members_reported_failed = 0;
-        self.network_map.sync_members_task_steps = task_steps;
-        self.network_map.sync_members_cancels = cancels;
-
-        self.network_map.sync_members_task = Some(cx.spawn(async move |this, cx| {
-            let mut completed_done = 0usize;
-            let mut completed_failed = 0usize;
-            let mut running_total = est_total;
-
-            for (index, wait, go, mut prog_rx, est_missing) in turns {
-                // Skip this account's turn (without sleeping its gap) if it was
-                // cancelled, paused, stopped, rerouted, or removed mid-sync.
-                let still_active = this
-                    .update(cx, |ws, cx| {
-                        if !ws.network_map.syncing_members {
-                            return Some(false);
-                        }
-                        if !ws.network_map.sync_members_cancels.contains_key(&index)
-                            || !ws.network_account_runnable(index)
-                        {
-                            ws.cancel_network_member_sync_for(index);
-                            running_total = running_total.saturating_sub(est_missing);
-                            ws.network_map.sync_members_total =
-                                running_total.max(completed_done.saturating_add(completed_failed));
-                            ws.network_map_acted(cx);
-                            return Some(true);
-                        }
-                        None
-                    })
-                    .unwrap_or(Some(false));
-                match still_active {
-                    Some(false) => return,
-                    Some(true) => continue,
-                    None => {}
-                }
-
-                if let Some(go) = go {
-                    if wait > 0 {
-                        cx.background_executor()
-                            .timer(Duration::from_millis(u64::from(wait)))
-                            .await;
-                    }
-                    // Re-check after the gap wait in case this account changed
-                    // state while sleeping.
-                    let ready = this
-                        .update(cx, |ws, cx| {
-                            if !ws.network_map.syncing_members {
-                                return Some(false);
-                            }
-                            if !ws.network_map.sync_members_cancels.contains_key(&index)
-                                || !ws.network_account_runnable(index)
-                            {
-                                ws.cancel_network_member_sync_for(index);
-                                running_total = running_total.saturating_sub(est_missing);
-                                ws.network_map.sync_members_total = running_total
-                                    .max(completed_done.saturating_add(completed_failed));
-                                ws.network_map_acted(cx);
-                                return Some(true);
-                            }
-                            None
-                        })
-                        .unwrap_or(Some(false));
-                    match ready {
-                        Some(false) => return,
-                        Some(true) => continue,
-                        None => {}
-                    }
-                    let _told = go.send(());
-                }
-
-                let mut adjusted = false;
-                let mut last_synced = 0usize;
-                let mut last_failed = 0usize;
-                let mut last_refreshed = 0usize;
-
-                while let Some(u) = prog_rx.recv().await {
-                    if !adjusted {
-                        adjusted = true;
-                        running_total = running_total
-                            .saturating_sub(est_missing)
-                            .saturating_add(u.total);
-                    }
-                    last_synced = u.synced;
-                    last_failed = u.failed;
-                    let should_refresh = (u.done && u.synced > last_refreshed)
-                        || u.synced.saturating_sub(last_refreshed) >= 5;
-                    if should_refresh {
-                        last_refreshed = u.synced;
-                    }
-                    let done_now = completed_done.saturating_add(u.synced);
-                    let failed_now = completed_failed.saturating_add(u.failed);
-                    let total_now = running_total.max(done_now.saturating_add(failed_now));
-                    let alive = this
-                        .update(cx, |ws, cx| {
-                            if !ws.network_map.syncing_members {
-                                return false;
-                            }
-                            ws.network_map.sync_members_done = done_now;
-                            ws.network_map.sync_members_failed = failed_now;
-                            ws.network_map.sync_members_total = total_now;
-                            ws.report_network_member_task_progress(done_now, failed_now, cx);
-                            if should_refresh {
-                                let told = if u.done { Told::Asked } else { Told::Changed };
-                                ws.network_map_told(index, told, cx);
-                            }
-                            ws.network_map_acted(cx);
-                            true
-                        })
-                        .unwrap_or(false);
-                    if !alive {
-                        return;
-                    }
-                    if u.done {
-                        break;
-                    }
-                }
-                if !adjusted {
-                    running_total = running_total.saturating_sub(est_missing);
-                }
-                completed_done = completed_done.saturating_add(last_synced);
-                completed_failed = completed_failed.saturating_add(last_failed);
-                let _gone = this.update(cx, |ws, cx| {
-                    ws.network_map.sync_members_cancels.remove(&index);
-                    ws.network_map.sync_members_total =
-                        running_total.max(completed_done.saturating_add(completed_failed));
-                    cx.notify();
-                });
-            }
-
-            let _gone = this.update(cx, |ws, cx| {
-                ws.report_network_member_task_progress(completed_done, completed_failed, cx);
-                if let Some(id) = ws.network_map.sync_members_task_id.take() {
-                    let reported = ws
-                        .network_map
-                        .sync_members_reported_done
-                        .saturating_add(ws.network_map.sync_members_reported_failed);
-                    let steps = ws.network_map.sync_members_task_steps;
-                    for step in reported..steps {
-                        ws.task_heard(id, step, TaskItem::Done, None, cx);
-                    }
-                    ws.task_gone(id, cx);
-                }
-                ws.network_map.sync_members_cancels.clear();
-                ws.network_map.sync_members_task = None;
-                ws.network_map.syncing_members = false;
-                ws.network_map.sync_members_done = completed_done;
-                ws.network_map.sync_members_failed = completed_failed;
-                ws.network_map.sync_members_reported_done = 0;
-                ws.network_map.sync_members_reported_failed = 0;
-                ws.network_map.sync_members_task_steps = 0;
-                if completed_failed > 0 {
-                    ws.status = Some(
-                        format!(
-                            "Fetched member lists ({completed_done} rooms; {completed_failed} failed)"
-                        )
-                        .into(),
-                    );
-                }
-                ws.network_map_acted(cx);
-            });
-        }));
-        self.network_map_acted(cx);
     }
 
     /// Whether a `ViewKind::NetworkMap` panel is currently open in this workspace.
@@ -1591,7 +1122,11 @@ impl Workspace {
             show_people: self.network_map.show_people,
             max_people_per_room: self.network_map.max_people_per_room,
             max_people_total: self.network_map.max_people_total,
-            kept: None,
+            kept: self
+                .network_map
+                .selected
+                .filter(|node| node.kind == NodeKind::Person)
+                .map(|node| node.id),
         };
 
         let build_gen = self.network_map.build_generation;
@@ -2210,23 +1745,6 @@ impl Workspace {
         Rc::clone(&kept.nodes)
     }
 
-    /// Whether every account matching the active filter that observes
-    /// `shared_id` already has a full local member list (D1071). Using `.all`
-    /// keeps the HUD/inspector coverage indicator in exact agreement with
-    /// `SyncMembers` eligibility.
-    pub(super) fn network_room_members_synced(&self, shared_id: u64) -> bool {
-        let filter = self.network_map.account_filter;
-        self.network_map.room_meta.get(&shared_id).is_some_and(|m| {
-            let mut matching = m
-                .seen_by_accounts
-                .iter()
-                .copied()
-                .filter(|&acct| filter.is_none_or(|f| f == acct))
-                .peekable();
-            matching.peek().is_some() && matching.all(|acct| m.members_synced_by.contains(&acct))
-        })
-    }
-
     /// Semantic snapshot for `kyubi-ctl` and view tests (D25, D22).
     pub(super) fn network_map_snap(&self) -> NetworkMapSnap {
         let g = &self.network_map.graph;
@@ -2237,14 +1755,14 @@ impl Workspace {
                 NodeKind::Space => {
                     spaces += 1;
                     members_total_rooms += 1;
-                    if self.network_room_members_synced(n.id) {
+                    if self.network_room_coverage(n.id) != Coverage::Partial {
                         members_synced_rooms += 1;
                     }
                 }
                 NodeKind::Room => {
                     rooms += 1;
                     members_total_rooms += 1;
-                    if self.network_room_members_synced(n.id) {
+                    if self.network_room_coverage(n.id) != Coverage::Partial {
                         members_synced_rooms += 1;
                     }
                 }
@@ -2291,7 +1809,7 @@ impl Workspace {
             activity_partial: self.network_map.activity_partial,
             members_synced_rooms,
             members_total_rooms,
-            syncing_members: self.network_map.syncing_members,
+            syncing_members: self.tasks.fetches_members().is_some(),
             zoom_pct: self.network_map.camera.zoom_pct(),
             inspector_open: self.network_map.inspector_open,
             choosing_account,

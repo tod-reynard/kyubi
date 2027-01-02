@@ -6,11 +6,12 @@
 use super::sort::{lemma_concat_contains, lemma_push_contains};
 #[cfg(verus_only)]
 use super::{
-    AccountObs, Filter, PersonObs, RoomObsModel, lemma_people_ids_set_members,
-    lemma_room_ids_set_members, spec_better_person, spec_cand_person_edge, spec_cand_person_msgs,
-    spec_cand_person_msgs_prefix, spec_people_ids_set, spec_person_cand_room_count,
+    AccountObs, Filter, PersonObs, RoomObsModel, lemma_cand_person_total_over,
+    lemma_people_ids_set_members, lemma_room_ids_set_members, spec_better_person,
+    spec_cand_person_edge, spec_cand_person_msgs, spec_people_ids_set, spec_person_cand_room_count,
     spec_person_cand_rooms, spec_person_room_msgs, spec_room_ids_set, spec_room_outranking_set,
-    spec_stage1_edge, spec_stage1_person, spec_total_outranking_set,
+    spec_rooms_sum, spec_saturated, spec_stage1_edge, spec_stage1_person,
+    spec_total_outranking_set,
 };
 use vstd::prelude::*;
 
@@ -30,12 +31,13 @@ pub(super) open spec fn spec_person_scores_distinct(s: Seq<PersonScore>) -> bool
     forall|i: int, j: int| #![trigger s[i], s[j]] 0 <= i < j < s.len() ==> s[i].id != s[j].id
 }
 
-/// Strictly descending by `spec_better_person` (higher `msgs`, then more
+/// Strictly descending by `spec_better_person` (`kept` first, then higher `msgs`, then more
 /// candidate rooms, then lower `id`).
-pub(super) open spec fn spec_person_scores_desc(s: Seq<PersonScore>) -> bool {
+pub(super) open spec fn spec_person_scores_desc(kept: Option<u64>, s: Seq<PersonScore>) -> bool {
     forall|i: int, j: int|
         #![trigger s[i], s[j]]
         0 <= i < j < s.len() ==> spec_better_person(
+            kept,
             s[i].msgs,
             s[i].rooms as nat,
             s[i].id,
@@ -78,24 +80,45 @@ pub(super) open spec fn spec_stage1_edges_sorted(s: Seq<Stage1Edge>) -> bool {
 }
 
 /// Exec comparison matching `spec_better_person`.
-fn better_person_exec(a: PersonScore, b: PersonScore) -> (better: bool)
+fn better_person_exec(kept: Option<u64>, a: PersonScore, b: PersonScore) -> (better: bool)
     ensures
-        better == spec_better_person(a.msgs, a.rooms as nat, a.id, b.msgs, b.rooms as nat, b.id),
+        better == spec_better_person(
+            kept,
+            a.msgs,
+            a.rooms as nat,
+            a.id,
+            b.msgs,
+            b.rooms as nat,
+            b.id,
+        ),
 {
+    if a.id == b.id {
+        return false;
+    }
+    if let Some(k) = kept {
+        if k == b.id {
+            return false;
+        }
+        if k == a.id {
+            return true;
+        }
+    }
     a.msgs > b.msgs || (a.msgs == b.msgs && a.rooms > b.rooms) || (a.msgs == b.msgs && a.rooms
         == b.rooms && a.id < b.id)
 }
 
 /// Merges two strictly descending `PersonScore` slices with disjoint `id` sets.
-fn merge_person_scores_desc(a: &[PersonScore], b: &[PersonScore]) -> (out: Vec<PersonScore>)
+fn merge_person_scores_desc(kept: Option<u64>, a: &[PersonScore], b: &[PersonScore]) -> (out: Vec<
+    PersonScore,
+>)
     requires
-        spec_person_scores_desc(a@),
-        spec_person_scores_desc(b@),
+        spec_person_scores_desc(kept, a@),
+        spec_person_scores_desc(kept, b@),
         forall|i: int, j: int|
             #![trigger a@[i], b@[j]]
             0 <= i < a@.len() && 0 <= j < b@.len() ==> a@[i].id != b@[j].id,
     ensures
-        spec_person_scores_desc(out@),
+        spec_person_scores_desc(kept, out@),
         forall|v: PersonScore|
             #![trigger out@.contains(v)]
             #![trigger a@.contains(v)]
@@ -109,13 +132,20 @@ fn merge_person_scores_desc(a: &[PersonScore], b: &[PersonScore]) -> (out: Vec<P
         invariant
             i <= a@.len(),
             j <= b@.len(),
-            spec_person_scores_desc(a@),
-            spec_person_scores_desc(b@),
+            spec_person_scores_desc(kept, a@),
+            spec_person_scores_desc(kept, b@),
             forall|p: int, q: int|
                 #![trigger a@[p], b@[q]]
                 0 <= p < a@.len() && 0 <= q < b@.len() ==> a@[p].id != b@[q].id,
-            spec_person_scores_desc(out@),
+            spec_person_scores_desc(kept, out@),
+            forall|p: int, q: int|
+                #![trigger out@[p], a@[q]]
+                0 <= p < out@.len() && i <= q < a@.len() ==> out@[p].id != a@[q].id,
+            forall|p: int, q: int|
+                #![trigger out@[p], b@[q]]
+                0 <= p < out@.len() && j <= q < b@.len() ==> out@[p].id != b@[q].id,
             out@.len() > 0 ==> (i < a@.len() ==> spec_better_person(
+                kept,
                 out@.last().msgs,
                 out@.last().rooms as nat,
                 out@.last().id,
@@ -124,6 +154,7 @@ fn merge_person_scores_desc(a: &[PersonScore], b: &[PersonScore]) -> (out: Vec<P
                 a@[i as int].id,
             )),
             out@.len() > 0 ==> (j < b@.len() ==> spec_better_person(
+                kept,
                 out@.last().msgs,
                 out@.last().rooms as nat,
                 out@.last().id,
@@ -140,7 +171,7 @@ fn merge_person_scores_desc(a: &[PersonScore], b: &[PersonScore]) -> (out: Vec<P
                 )),
         decreases (a@.len() - i) + (b@.len() - j),
     {
-        if i < a.len() && (j == b.len() || better_person_exec(a[i], b[j])) {
+        if i < a.len() && (j == b.len() || better_person_exec(kept, a[i], b[j])) {
             let item = a[i];
             let ghost prev_out = out@;
             out.push(item);
@@ -150,6 +181,7 @@ fn merge_person_scores_desc(a: &[PersonScore], b: &[PersonScore]) -> (out: Vec<P
                 assert(a@.take(i + 1) =~= a@.take(i as int).push(item));
                 if i + 1 < a@.len() {
                     assert(spec_better_person(
+                        kept,
                         a@[i as int].msgs,
                         a@[i as int].rooms as nat,
                         a@[i as int].id,
@@ -161,6 +193,7 @@ fn merge_person_scores_desc(a: &[PersonScore], b: &[PersonScore]) -> (out: Vec<P
                 assert forall|p: int, q: int|
                     #![trigger out@[p], out@[q]]
                     0 <= p < q < out@.len() implies spec_better_person(
+                    kept,
                     out@[p].msgs,
                     out@[p].rooms as nat,
                     out@[p].id,
@@ -169,7 +202,9 @@ fn merge_person_scores_desc(a: &[PersonScore], b: &[PersonScore]) -> (out: Vec<P
                     out@[q].id,
                 ) by {
                     if q == prev_out.len() as int && p < prev_out.len() - 1 {
+                        assert(prev_out[p].id != a@[i as int].id);
                         assert(spec_better_person(
+                            kept,
                             prev_out[p].msgs,
                             prev_out[p].rooms as nat,
                             prev_out[p].id,
@@ -189,6 +224,7 @@ fn merge_person_scores_desc(a: &[PersonScore], b: &[PersonScore]) -> (out: Vec<P
                 if i < a@.len() {
                     assert(a@[i as int].id != b@[j as int].id);
                     assert(spec_better_person(
+                        kept,
                         b@[j as int].msgs,
                         b@[j as int].rooms as nat,
                         b@[j as int].id,
@@ -202,6 +238,7 @@ fn merge_person_scores_desc(a: &[PersonScore], b: &[PersonScore]) -> (out: Vec<P
                 assert(b@.take(j + 1) =~= b@.take(j as int).push(item));
                 if j + 1 < b@.len() {
                     assert(spec_better_person(
+                        kept,
                         b@[j as int].msgs,
                         b@[j as int].rooms as nat,
                         b@[j as int].id,
@@ -213,6 +250,7 @@ fn merge_person_scores_desc(a: &[PersonScore], b: &[PersonScore]) -> (out: Vec<P
                 assert forall|p: int, q: int|
                     #![trigger out@[p], out@[q]]
                     0 <= p < q < out@.len() implies spec_better_person(
+                    kept,
                     out@[p].msgs,
                     out@[p].rooms as nat,
                     out@[p].id,
@@ -221,7 +259,9 @@ fn merge_person_scores_desc(a: &[PersonScore], b: &[PersonScore]) -> (out: Vec<P
                     out@[q].id,
                 ) by {
                     if q == prev_out.len() as int && p < prev_out.len() - 1 {
+                        assert(prev_out[p].id != b@[j as int].id);
                         assert(spec_better_person(
+                            kept,
                             prev_out[p].msgs,
                             prev_out[p].rooms as nat,
                             prev_out[p].id,
@@ -243,14 +283,17 @@ fn merge_person_scores_desc(a: &[PersonScore], b: &[PersonScore]) -> (out: Vec<P
 }
 
 /// Merge-sorts `xs[from..to]` strictly descending by `spec_better_person`.
-fn sort_person_scores_desc_range(xs: &[PersonScore], from: usize, to: usize) -> (out: Vec<
-    PersonScore,
->)
+fn sort_person_scores_desc_range(
+    kept: Option<u64>,
+    xs: &[PersonScore],
+    from: usize,
+    to: usize,
+) -> (out: Vec<PersonScore>)
     requires
         from <= to <= xs@.len(),
         spec_person_scores_distinct(xs@),
     ensures
-        spec_person_scores_desc(out@),
+        spec_person_scores_desc(kept, out@),
         forall|v: PersonScore|
             #![trigger out@.contains(v)]
             #![trigger xs@.subrange(from as int, to as int).contains(v)]
@@ -269,8 +312,8 @@ fn sort_person_scores_desc_range(xs: &[PersonScore], from: usize, to: usize) -> 
         return out;
     }
     let mid = from + len / 2;
-    let left = sort_person_scores_desc_range(xs, from, mid);
-    let right = sort_person_scores_desc_range(xs, mid, to);
+    let left = sort_person_scores_desc_range(kept, xs, from, mid);
+    let right = sort_person_scores_desc_range(kept, xs, mid, to);
     proof {
         let s1 = xs@.subrange(from as int, mid as int);
         let s2 = xs@.subrange(mid as int, to as int);
@@ -288,7 +331,7 @@ fn sort_person_scores_desc_range(xs: &[PersonScore], from: usize, to: usize) -> 
             assert(from + i1 < mid + i2);
         }
     }
-    let merged = merge_person_scores_desc(&left, &right);
+    let merged = merge_person_scores_desc(kept, &left, &right);
     proof {
         let s1 = xs@.subrange(from as int, mid as int);
         let s2 = xs@.subrange(mid as int, to as int);
@@ -299,17 +342,19 @@ fn sort_person_scores_desc_range(xs: &[PersonScore], from: usize, to: usize) -> 
 }
 
 /// Merge-sorts distinct `PersonScore`s strictly descending by `spec_better_person`.
-pub(super) fn sort_person_scores_desc(xs: &[PersonScore]) -> (out: Vec<PersonScore>)
+pub(super) fn sort_person_scores_desc(kept: Option<u64>, xs: &[PersonScore]) -> (out: Vec<
+    PersonScore,
+>)
     requires
         spec_person_scores_distinct(xs@),
     ensures
-        spec_person_scores_desc(out@),
+        spec_person_scores_desc(kept, out@),
         forall|v: PersonScore|
             #![trigger out@.contains(v)]
             #![trigger xs@.contains(v)]
             out@.contains(v) <==> xs@.contains(v),
 {
-    let out = sort_person_scores_desc_range(xs, 0, xs.len());
+    let out = sort_person_scores_desc_range(kept, xs, 0, xs.len());
     proof {
         assert(xs@.subrange(0, xs@.len() as int) =~= xs@);
     }
@@ -717,7 +762,7 @@ pub(super) proof fn lemma_stage1_ranked_outranking(
     ranked: Seq<PersonScore>,
 )
     requires
-        spec_person_scores_desc(ranked),
+        spec_person_scores_desc(filter.kept, ranked),
         forall|i: int|
             0 <= i < ranked.len() ==> spec_cand_person_edge(
                 accounts,
@@ -766,6 +811,7 @@ pub(super) proof fn lemma_stage1_ranked_outranking(
                 != prefix[b] by {
                 if a < b {
                     assert(spec_better_person(
+                        filter.kept,
                         ranked[a].msgs,
                         ranked[a].rooms as nat,
                         ranked[a].id,
@@ -775,6 +821,7 @@ pub(super) proof fn lemma_stage1_ranked_outranking(
                     ));
                 } else {
                     assert(spec_better_person(
+                        filter.kept,
                         ranked[b].msgs,
                         ranked[b].rooms as nat,
                         ranked[b].id,
@@ -797,6 +844,7 @@ pub(super) proof fn lemma_stage1_ranked_outranking(
                     let j = choose|j: int| 0 <= j < prefix.len() && prefix[j] == q;
                     assert(ranked[j].id == q);
                     assert(spec_better_person(
+                        filter.kept,
                         ranked[j].msgs,
                         ranked[j].rooms as nat,
                         ranked[j].id,
@@ -822,6 +870,7 @@ pub(super) proof fn lemma_stage1_ranked_outranking(
                         assert(false);
                     } else if j > idx {
                         assert(spec_better_person(
+                            filter.kept,
                             ranked[idx].msgs,
                             ranked[idx].rooms as nat,
                             ranked[idx].id,
@@ -851,7 +900,7 @@ pub(super) proof fn lemma_stage2_ranked_outranking(
     ranked: Seq<PersonScore>,
 )
     requires
-        spec_person_scores_desc(ranked),
+        spec_person_scores_desc(filter.kept, ranked),
         forall|i: int|
             0 <= i < ranked.len() ==> spec_stage1_person(
                 accounts,
@@ -897,6 +946,7 @@ pub(super) proof fn lemma_stage2_ranked_outranking(
                 != prefix[b] by {
                 if a < b {
                     assert(spec_better_person(
+                        filter.kept,
                         ranked[a].msgs,
                         ranked[a].rooms as nat,
                         ranked[a].id,
@@ -906,6 +956,7 @@ pub(super) proof fn lemma_stage2_ranked_outranking(
                     ));
                 } else {
                     assert(spec_better_person(
+                        filter.kept,
                         ranked[b].msgs,
                         ranked[b].rooms as nat,
                         ranked[b].id,
@@ -928,6 +979,7 @@ pub(super) proof fn lemma_stage2_ranked_outranking(
                     let j = choose|j: int| 0 <= j < prefix.len() && prefix[j] == q;
                     assert(ranked[j].id == q);
                     assert(spec_better_person(
+                        filter.kept,
                         ranked[j].msgs,
                         ranked[j].rooms as nat,
                         ranked[j].id,
@@ -963,6 +1015,7 @@ pub(super) proof fn lemma_stage2_ranked_outranking(
                         assert(false);
                     } else if j > idx {
                         assert(spec_better_person(
+                            filter.kept,
                             ranked[idx].msgs,
                             ranked[idx].rooms as nat,
                             ranked[idx].id,
@@ -982,101 +1035,84 @@ pub(super) proof fn lemma_stage2_ranked_outranking(
     }
 }
 
-/// Upper bound on `spec_cand_person_msgs_prefix`.
-proof fn lemma_cand_prefix_le(
+/// `spec_cand_person_msgs` from a maximal contiguous slice `cand_pr[start..end]`
+/// of sorted candidate `(person, room)` edges, whose rooms are `rs` (D1273).
+pub(super) proof fn lemma_cand_person_msgs_from_slice(
     accounts: Seq<AccountObs>,
     rm: Seq<RoomObsModel>,
     people: Seq<PersonObs>,
     filter: Filter,
+    cand_pr: Seq<Stage1Edge>,
+    start: int,
+    end: int,
     person: u64,
-    peak: u64,
-    n: int,
+    rs: Seq<u64>,
 )
     requires
-        0 <= n <= people.len(),
-        forall|r: u64|
-            #![trigger spec_cand_person_edge(accounts, rm, people, filter, person, r)]
-            spec_cand_person_edge(accounts, rm, people, filter, person, r)
-                ==> spec_person_room_msgs(accounts, rm, people, person, r) <= peak,
-    ensures
-        spec_cand_person_msgs_prefix(accounts, rm, people, filter, person, n) <= peak,
-    decreases n,
-{
-    if n > 0 {
-        lemma_cand_prefix_le(accounts, rm, people, filter, person, peak, n - 1);
-    }
-}
-
-/// Lower bound on `spec_cand_person_msgs_prefix` from a witnessing entry `k < n`.
-proof fn lemma_cand_prefix_ge(
-    accounts: Seq<AccountObs>,
-    rm: Seq<RoomObsModel>,
-    people: Seq<PersonObs>,
-    filter: Filter,
-    person: u64,
-    k: int,
-    n: int,
-)
-    requires
-        0 <= k < n <= people.len(),
-        spec_cand_person_edge(accounts, rm, people, filter, person, people[k].room),
-    ensures
-        spec_cand_person_msgs_prefix(accounts, rm, people, filter, person, n)
-            >= spec_person_room_msgs(accounts, rm, people, person, people[k].room),
-    decreases n,
-{
-    if n - 1 > k {
-        lemma_cand_prefix_ge(accounts, rm, people, filter, person, k, n - 1);
-    }
-}
-
-/// Declarative characterization of `spec_cand_person_msgs`: if `peak` bounds
-/// all candidate room scores of `person` and is achieved by at least one
-/// candidate room, then `spec_cand_person_msgs == peak`.
-pub(super) proof fn lemma_cand_person_msgs_is_max(
-    accounts: Seq<AccountObs>,
-    rm: Seq<RoomObsModel>,
-    people: Seq<PersonObs>,
-    filter: Filter,
-    person: u64,
-    peak: u64,
-)
-    requires
-        forall|r: u64|
-            #![trigger spec_cand_person_edge(accounts, rm, people, filter, person, r)]
-            spec_cand_person_edge(accounts, rm, people, filter, person, r)
-                ==> spec_person_room_msgs(accounts, rm, people, person, r) <= peak,
-        exists|r: u64|
-            #![trigger spec_cand_person_edge(accounts, rm, people, filter, person, r)]
-            spec_cand_person_edge(accounts, rm, people, filter, person, r) && spec_person_room_msgs(
+        0 <= start < end <= cand_pr.len(),
+        spec_stage1_edges_sorted(cand_pr),
+        forall|k: int| start <= k < end ==> (#[trigger] cand_pr[k]).person == person,
+        start > 0 ==> cand_pr[start - 1].person < person,
+        end < cand_pr.len() ==> person < cand_pr[end].person,
+        forall|i: int|
+            0 <= i < cand_pr.len() ==> spec_cand_person_edge(
                 accounts,
                 rm,
                 people,
-                person,
-                r,
-            ) == peak,
+                filter,
+                (#[trigger] cand_pr[i]).person,
+                cand_pr[i].room,
+            ),
+        forall|p: u64, r: u64|
+            #![trigger spec_cand_person_edge(accounts, rm, people, filter, p, r)]
+            spec_cand_person_edge(accounts, rm, people, filter, p, r) ==> exists|i: int|
+                0 <= i < cand_pr.len() && (#[trigger] cand_pr[i]).person == p && cand_pr[i].room
+                    == r,
+        rs.len() == end - start,
+        forall|j: int| 0 <= j < rs.len() ==> (#[trigger] rs[j]) == cand_pr[start + j].room,
     ensures
-        spec_cand_person_msgs(accounts, rm, people, filter, person) == peak,
+        spec_cand_person_msgs(accounts, rm, people, filter, person) == spec_saturated(
+            spec_rooms_sum(accounts, rm, people, person, rs),
+        ),
 {
-    lemma_cand_prefix_le(accounts, rm, people, filter, person, peak, people.len() as int);
-    let r = choose|r: u64|
-        #![trigger spec_cand_person_edge(accounts, rm, people, filter, person, r)]
-        spec_cand_person_edge(accounts, rm, people, filter, person, r) && spec_person_room_msgs(
-            accounts,
-            rm,
-            people,
-            person,
-            r,
-        ) == peak;
-    let k = choose|k: int|
-        0 <= k < people.len() && super::spec_account_observes_room(
-            accounts,
-            rm,
-            (#[trigger] people[k]).account,
-            r,
-        ) && people[k].person == person && people[k].room == r;
-    assert(people[k].room == r);
-    lemma_cand_prefix_ge(accounts, rm, people, filter, person, k, people.len() as int);
+    assert(rs.no_duplicates()) by {
+        assert forall|a: int, b: int| 0 <= a < rs.len() && 0 <= b < rs.len() && a != b implies rs[a]
+            != rs[b] by {
+            if a < b {
+                assert(spec_stage1_edge_lt(cand_pr[start + a], cand_pr[start + b]));
+            } else {
+                assert(spec_stage1_edge_lt(cand_pr[start + b], cand_pr[start + a]));
+            }
+        }
+    }
+    assert forall|r: u64| #[trigger]
+        rs.contains(r) <==> spec_cand_person_edge(accounts, rm, people, filter, person, r) by {
+        if rs.contains(r) {
+            let j = choose|j: int| 0 <= j < rs.len() && rs[j] == r;
+            assert(cand_pr[start + j].person == person && cand_pr[start + j].room == r);
+        }
+        if spec_cand_person_edge(accounts, rm, people, filter, person, r) {
+            let i = choose|i: int|
+                0 <= i < cand_pr.len() && (#[trigger] cand_pr[i]).person == person
+                    && cand_pr[i].room == r;
+            if i < start {
+                if i < start - 1 {
+                    assert(spec_stage1_edge_lt(cand_pr[i], cand_pr[start - 1]));
+                }
+                assert(cand_pr[i].person <= cand_pr[start - 1].person);
+                assert(false);
+            }
+            if i >= end {
+                if i > end {
+                    assert(spec_stage1_edge_lt(cand_pr[end], cand_pr[i]));
+                }
+                assert(cand_pr[i].person >= cand_pr[end].person);
+                assert(false);
+            }
+            assert(rs[i - start] == r);
+        }
+    }
+    lemma_cand_person_total_over(accounts, rm, people, filter, person, rs);
 }
 
 /// Cardinality of `spec_person_cand_rooms` from a maximal contiguous slice

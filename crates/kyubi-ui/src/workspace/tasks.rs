@@ -57,6 +57,7 @@ use super::deleting::{self, Message};
 use super::inbox::Place;
 use super::labels::moment;
 use super::message_tasks::{OnMessages, OneMessage};
+use super::network_map::members::Wanted;
 use super::room_commands::{self, Which};
 use super::status::StatusLine;
 use super::{PanelKind, Workspace, move_in};
@@ -284,8 +285,9 @@ pub(super) enum What {
     Save { name: String, bytes: Option<u64> },
     /// It loads the images of this room.
     Images(RoomKey),
-    /// It fetches missing full member lists for the profile network map (D1071).
-    NetworkMembers,
+    /// It fetches the member lists of rooms for the network map, of one
+    /// account or of several (D1270).
+    Members,
     /// It shares the older messages of rooms ahead, with so many people
     /// invited to this space (D1104). The account does it, at times of its
     /// own.
@@ -304,11 +306,15 @@ impl What {
     const fn kind(&self) -> Kind {
         match self {
             Self::People { .. } => Kind::People,
-            Self::Rooms { .. } | Self::Ahead { .. } | Self::Read | Self::LookFor(_) => Kind::Rooms,
+            Self::Rooms { .. }
+            | Self::Ahead { .. }
+            | Self::Read
+            | Self::Members
+            | Self::LookFor(_) => Kind::Rooms,
             Self::Messages { .. } | Self::OnMessages { .. } => Kind::Messages,
             Self::Settings(_) | Self::Several(_) => Kind::Settings,
             Self::Broadcast { .. } => Kind::Broadcast,
-            Self::Save { .. } | Self::NetworkMembers => Kind::Save,
+            Self::Save { .. } => Kind::Save,
             Self::Images(_) => Kind::Images,
             Self::Fetch(_) => Kind::Fetch,
         }
@@ -639,12 +645,6 @@ impl TasksUi {
         self.list.iter().find(|task| task.id == id)
     }
 
-    pub(super) fn cut_silent(&mut self, id: u64) {
-        if let Some(task) = self.task_mut(id) {
-            task.work.cut();
-        }
-    }
-
     fn task_mut(&mut self, id: u64) -> Option<&mut Task> {
         self.list.iter_mut().find(|task| task.id == id)
     }
@@ -732,6 +732,13 @@ impl TasksUi {
         self.list.iter().any(marks)
     }
 
+    /// The task that fetches member lists, be it paused, and how far it is.
+    pub(super) fn fetches_members(&self) -> Option<(u64, Tally)> {
+        let fetches = |task: &&Task| matches!(task.what, What::Members) && task.over.is_none();
+        let task = self.list.iter().find(fetches)?;
+        Some((task.id, task.tally()))
+    }
+
     /// Forgets the tasks of a removed account, and the names of its rooms.
     pub(super) fn forget_account(&mut self, account: usize) {
         let _fetched = self.fetching_gone(account);
@@ -743,11 +750,11 @@ impl TasksUi {
             }
             stays
         });
-        // Marking rooms of several accounts read ends whole.
+        // What goes through several accounts, one after another, ends whole.
         let marks = self.list.iter_mut().filter(|task| {
             let of_it =
                 |s: &Step| matches!(s.about, About::Sent { account: of, .. } if of == account);
-            matches!(task.what, What::Read) && task.steps.iter().any(of_it)
+            matches!(task.what, What::Read | What::Members) && task.steps.iter().any(of_it)
         });
         for task in marks {
             if task.work.end()
@@ -1513,13 +1520,13 @@ impl Workspace {
         match task.what {
             What::Broadcast { .. } => self.end_broadcast(id, cx),
             What::Save { .. } => self.give_up_save(id, cx),
-            What::NetworkMembers => self.cancel_network_member_sync_from_task(id, cx),
             What::People { .. }
             | What::Rooms { .. }
             | What::Messages { .. }
             | What::LookFor(_)
             | What::OnMessages { .. }
             | What::Read
+            | What::Members
             | What::Settings(_)
             | What::Several(_)
             | What::Images(_)
@@ -1673,6 +1680,22 @@ impl Workspace {
                     .collect();
                 self.read_the_rest(id, &rooms, cx);
             }
+            What::Members => {
+                let rooms = left.filter_map(|step| match &step.about {
+                    About::Sent {
+                        account,
+                        room,
+                        name,
+                    } => Some(Wanted {
+                        account: *account,
+                        room: *room,
+                        name: name.clone(),
+                    }),
+                    _ => None,
+                });
+                let rooms = rooms.collect();
+                self.fetch_members_again(id, rooms, cx);
+            }
             What::Settings(room) => {
                 // Its fields still hold what was not saved, where the view
                 // stayed open.
@@ -1705,11 +1728,7 @@ impl Workspace {
                 }
             }
             What::Broadcast { .. } => self.retry_broadcast(window, cx),
-            What::Save { .. }
-            | What::Images(_)
-            | What::Ahead { .. }
-            | What::NetworkMembers
-            | What::Fetch(_) => {}
+            What::Save { .. } | What::Images(_) | What::Ahead { .. } | What::Fetch(_) => {}
         }
     }
 
@@ -1971,9 +1990,18 @@ impl Workspace {
                 counted(*people, "person", "people"),
                 self.task_room_name(task.account, *space)
             ),
-            What::NetworkMembers => {
-                format!("Fetch member lists for {}", counted(steps, "room", "rooms"))
-            }
+            What::Members => match task.steps.as_slice() {
+                [
+                    Step {
+                        about: About::Sent { name, .. },
+                        ..
+                    },
+                ] => format!("Fetch the member list of {name}"),
+                _ => format!(
+                    "Fetch the member lists of {}",
+                    counted(steps, "room", "rooms")
+                ),
+            },
             What::Images(room) => format!(
                 "Load {} in {}",
                 counted(task.images, "image", "images"),
@@ -2105,6 +2133,17 @@ impl Workspace {
             Some(About::Sent { name, .. }) => named(name.clone()),
             Some(About::Unnamed) | None => named("A room of a removed account".to_owned()),
         }
+    }
+
+    /// Every task's title, with the names of its steps.
+    #[cfg(test)]
+    pub(super) fn tasks_named(&self) -> Vec<(String, Vec<String>)> {
+        let named = |task: &Task| {
+            let steps = 0..task.steps.len();
+            let steps = steps.map(|at| self.step_name(task, at).label).collect();
+            (self.task_title(task), steps)
+        };
+        self.tasks.list.iter().map(named).collect()
     }
 
     /// Speaks of tasks that end (BT-14), wherever the keys are.
