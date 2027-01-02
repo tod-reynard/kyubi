@@ -867,6 +867,9 @@ fn keys_go_to_a_file_and_come_from_one(cx: &mut TestAppContext) {
     });
     cx.run_until_parked();
     assert_eq!(panel(&workspace, cx).key_file, Some("export_room"));
+    let tree = cx.update(|window, _| window.debug_a11y_tree_json().expect("a tree"));
+    let name = workspace.read_with(cx, |ws, _| ws.accounts[0].room_name(RoomKey(1)).to_string());
+    assert!(tree.contains(&format!("Export the message keys of {name}")));
     type_passphrases(&workspace, cx, &[KEY, KEY]);
     press(cx, ".submit_key_file");
     cx.simulate_new_path_selection(|_| Some(PathBuf::from("kept.txt")));

@@ -244,7 +244,7 @@ impl Workspace {
                         d.child(self.render_flows(p, state))
                     })
                     .child(self.render_recovery(p, state))
-                    .child(self.render_key_file(p, state.key_file.as_ref())),
+                    .child(self.render_key_file(p, account, state.key_file.as_ref())),
             );
         scrolled(
             format!("verification-{p}-scroll"),

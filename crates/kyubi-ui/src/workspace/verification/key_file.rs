@@ -308,7 +308,12 @@ impl Workspace {
     }
 
     /// The buttons that ask for a file of keys, or the form once one did.
-    pub(super) fn render_key_file(&self, p: u64, form: Option<&KeyFile>) -> AnyElement {
+    pub(super) fn render_key_file(
+        &self,
+        p: u64,
+        account: usize,
+        form: Option<&KeyFile>,
+    ) -> AnyElement {
         let t = &self.tokens;
         let Some(form) = form else {
             return div()
@@ -334,9 +339,11 @@ impl Workspace {
         };
         let (title, note, submit) = match form.act {
             Act::Export(room) => (
-                match room {
-                    None => "Export message keys",
-                    Some(_) => "Export the message keys of this room",
+                match (room, self.accounts.get(account)) {
+                    (Some(room), Some(model)) => {
+                        format!("Export the message keys of {}", model.room_name(room)).into()
+                    }
+                    _ => SharedString::from("Export message keys"),
                 },
                 "The file opens every message these keys are for. Whoever has it can try \
                  passphrases for as long as they like, so choose a long one. Nothing can open \
@@ -344,7 +351,7 @@ impl Workspace {
                 "Choose where to save it",
             ),
             Act::Import(_) => (
-                "Import message keys",
+                "Import message keys".into(),
                 "Take only a file that this account exported, here or in another app. Keys of \
                  another account of yours would be kept and backed up with this one's.",
                 "Import",
@@ -360,7 +367,7 @@ impl Workspace {
         div()
             .id(SharedString::from(format!("verification-{p}-key-file")))
             .role(Role::Dialog)
-            .aria_label(title)
+            .aria_label(title.clone())
             .accessibility_id(part(p, "key_file"))
             .flex()
             .flex_col()
