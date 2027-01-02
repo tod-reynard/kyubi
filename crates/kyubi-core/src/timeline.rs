@@ -1522,9 +1522,7 @@ pub fn asks_for_first_screen(batch: &[DiffKind], rows: usize, screen: usize, fet
         ask <==> fetched && rows < screen && exists|i: int|
             0 <= i < batch@.len() && ((#[trigger] batch@[i]) is Clear || batch@[i] is Reset),
 {
-    // The frozen spec's stub.
-    let _ = (batch, rows, screen, fetched);
-    false
+    fetched && rows < screen && refills_first_screen(batch)
 }
 
 /// EF-12 in values, with a first screen of 30 rows. A list given again with

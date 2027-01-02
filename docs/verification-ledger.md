@@ -30401,6 +30401,60 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Human help**: none.
 
+### 2027-01-02, Timeline filter (EF-12), verified
+
+- **Component and properties**: EF-12 of
+  [30. Timeline filter](verification.md#30-timeline-filter),
+  `asks_for_first_screen` in `kyubi-core::timeline`: the body and the
+  proof of the spec in the two entries before this one, for bug B687 of
+  the [bug ledger](bug-ledger.md). Proved: EF-12. Not proved: none.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: the specification, as the entries before this
+  one say. The body, `claude-opus-5-6`, as the verus-prover, a subagent
+  (Claude Code harness, cloud container); its reasoning-effort setting
+  was not shown to it. No escalation to the specifier and no switch of
+  model.
+- **Size**: one line, in place of the stub's three:
+  `fetched && rows < screen && refills_first_screen(batch)`. No hint, no
+  lemma, no invariant and no specification function was added, since
+  EF-10's contract gives both clauses. Counted by hand.
+- **Effort**: one session, on the cloud machine, as the launching
+  session asked, and not on CI. The body is the one the specifier had
+  tried, and it went through at the first run: 42 verified, 0 errors on
+  the module `timeline`, in 6 minutes of wall clock, the build of the
+  crate included. The gate, `just verus kyubi-core` with
+  `--no-cheating`: 14,970 verified, 0 errors, in 19 minutes with other
+  builds running beside it. No failed run but that of the mutants.
+- **Exec bugs a failed proof exposed**: none.
+- **Second statements**: as in the specification's entry.
+- **Mutants**: the launching session asked the prover to run four of the
+  plan, so these are not the independent pass of D84, which is still
+  due. All four were put beside the proved function as copies, in one
+  run of the module, and taken out again; Verus refused each. Slips, the
+  body alone, each refused by both clauses of the function: (5) EF-10's
+  answer without the count; (6) `rows` and `screen` exchanged; (7) the
+  first diff looked at alone. Misreading, the specification function and
+  the body together: (8) `fetched` left out, refused by the literal
+  clause, by the two values before the turn and by the last clause of
+  `lemma_ef12_the_count_decides_for_a_replaced_list`. The misreadings
+  (1) to (4) were not run again on the proved body.
+- **Second check**: `kyubi-matrix`'s `first_screen_rule.rs`, by neither
+  role (D77), 2027-01-02: every batch of up to three diffs with 0 to 31
+  rows, against diffs that are really applied to a list. It catches
+  seven planted mistakes.
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: the verus-auditor's, in the entry before this one.
+  The prover changed no specification function, `ensures` or lemma, and
+  found no gap.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: what section 30 lists for EF-12 under
+  *Not proved*.
+- **Notes**: the function had no caller when it was proved.
+
 ### 2026-12-26, Emoji that are found, not verified
 
 - **Component and properties**:

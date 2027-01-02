@@ -7637,6 +7637,22 @@ Backfilled on 2026-12-19 (issue 2).
   request for each. It passed 64 times with 16 at once.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2027-01-02, `opening_and_closing_ask_nothing_until_told_to_fetch` still counts a page too many, real bug
+
+- **Check**: the same test without its allowance, 48 times with 16 at
+  once in a cloud container, and another build beside it.
+- **Change under test**: the repair of B687, by the count of rows that
+  are left (EF-12). All of `kyubi-matrix`'s tests had passed with it.
+- **What failed**: one more request for older messages, 44 times of 48.
+- **Cause**: the account's copy of the list runs behind on a busy
+  machine. What it was given again, 22 rows, was the list of before the
+  first page, which had long come.
+- **Bug**: B687.
+- **Follow-up**: where the answer is yes, the account asks the core
+  again with the rows of the SDK's list as it is by then. The test
+  passes 48 times of 48 under the same load.
+- **Model**: Claude Opus 5.6.
+
 ### 2027-01-02, `a_sound_plays_in_its_message`, wrong check
 
 - **Check**: view test of `kyubi-ui`, in a cloud thread's own container

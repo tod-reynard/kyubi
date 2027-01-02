@@ -945,12 +945,10 @@ async fn opening_and_closing_ask_nothing_until_told_to_fetch() {
     let syncs = more_syncs(&account).await;
     assert!(syncs.iter().all(|r| subscription(r).is_some()));
     // On a slow machine the SDK gives the whole list again once the
-    // members' names are in it, and the timeline then asks for a page more,
-    // which is not this command's doing (B687).
-    let asked = account.messages_requests().await;
+    // members' names are in it. It is no shorter for that, so nothing is
+    // asked (B687, EF-12).
     account.settle().await;
-    let given_again = account.resets.len();
-    assert!(asked <= pages + given_again, "nothing is new");
+    assert_eq!(account.messages_requests().await, pages, "nothing is new");
     assert_eq!(account.asked("/members").await, 1, "the members, once");
 
     // The polls module goes off and on again, as a setting does for every
