@@ -115,7 +115,7 @@ account.rerouted info|warn changed:boolean,written:boolean,started:boolean
 account.rested info|warn act:string,written:boolean
 account.rooms_subscribed debug rooms:number
 account.bot_commands debug commands:number
-account.bot_commands_asked debug bots:number,ok:boolean
+account.bot_commands_asked debug|warn bots:number,ok:boolean,why:string,status:number,code:string
 account.poll_sent info|warn command:string,ok:boolean,reason:string
 account.poll_backfilled debug|warn ok:boolean,pages:number
 account.poll_backfill_asked debug by:string,run:number
@@ -141,7 +141,7 @@ account.receipt_not_needed debug kind:string,thread:boolean
 account.room_marked_read debug public:boolean
 account.room_mark_failed warn reason:string,why:string,status:number,code:string
 config.schemas_not_written warn why:string
-config.files_not_watched warn of:string,some:boolean
+config.files_not_watched warn of:string,some:boolean,why:string
 ui.fonts_not_loaded warn count:number
 ui.backdrop_refused warn code:number
 account.avatar debug outcome:string

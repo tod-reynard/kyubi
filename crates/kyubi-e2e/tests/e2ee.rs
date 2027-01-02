@@ -379,6 +379,7 @@ impl Account {
             | AccountEvent::SpaceChildren(_)
             | AccountEvent::Profile(_)
             | AccountEvent::Avatar { .. }
+            | AccountEvent::AvatarsPutOff { .. }
             | AccountEvent::Preview { .. }
             | AccountEvent::TextPreview { .. }
             | AccountEvent::FileFacts { .. }

@@ -28,7 +28,8 @@ use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command, SendError}
 use kyubi_matrix::account::avatars::Face;
 use kyubi_matrix::account::receipts::ReceiptCommand;
 use kyubi_matrix::account::rows::{
-    Person, RoomEntry, RoomKey, RootSummary, RowPool, RowThread, UserKey,
+    Person, QuoteShown, QuoteText, ReplyPreview, RoomEntry, RoomKey, RootSummary, RowPool,
+    RowThread, UserKey,
 };
 use kyubi_matrix::account::threads::{
     Counts, ListUpdate, Paging, ThreadCommand, ThreadEntry, ThreadError, ThreadEvent, ThreadInfo,
@@ -205,7 +206,6 @@ fn entry(thread: u64, messages: u64) -> ThreadEntry {
         },
         root_body: format!("root {thread}"),
         latest: None,
-        latest_body: None,
         replies: 1,
         last_activity: 0,
         info: ThreadInfo {
@@ -801,7 +801,7 @@ fn a_threads_messages_are_slid_to(cx: &mut TestAppContext) {
     let up = if mac { "ctrl-alt-up" } else { "ctrl-up" };
     workspace.update_in(cx, Workspace::focus_composer);
     cx.run_until_parked();
-    cx.update(|_, cx| cx.set_reduce_motion(false));
+    cx.update(|_, cx| crate::os_window::pretend_less_motion(false, cx));
     let at_tail = |cx: &mut VisualTestContext| {
         workspace.read_with(cx, |ws, _| ws.threads.at_tail(panel.raw()))
     };
@@ -1041,8 +1041,7 @@ fn pooled_root(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) {
         root.thread = Some(RowThread::Root(Arc::new(RootSummary {
             thread: ThreadKey(7),
             replies: 1,
-            latest_sender: None,
-            latest_body: None,
+            latest: None,
             info: None,
         })));
         if let Some(model) = ws.accounts.get_mut(0) {
@@ -1494,4 +1493,46 @@ fn a_click_opens_a_listed_thread_and_its_label_names_no_user_id(cx: &mut TestApp
         focused_kind(&workspace, cx),
         PanelKind::Thread(0, RoomKey(1), ThreadKey(3))
     );
+}
+
+/// A latest reply of several lines is one line under its root (D1250), as
+/// high as one that has one line, and inside the frame around it.
+#[gpui::test]
+fn a_latest_reply_of_several_lines_is_one_line(cx: &mut TestAppContext) {
+    let (handle, _heard, _replies) = Recording::start(false, false);
+    let (workspace, cx) = workspace(cx, handle);
+    let p = workspace.update_in(cx, |ws, window, cx| {
+        ws.open_room(0, RoomKey(1), OpenKind::Target, window, cx);
+        ws.layout.focused_panel().raw()
+    });
+    let mut line = |text: &str| {
+        let mut root = message_row(1, false);
+        root.thread = Some(RowThread::Root(Arc::new(RootSummary {
+            thread: ThreadKey(7),
+            replies: 2,
+            latest: Some(ReplyPreview {
+                shown: QuoteShown::Own,
+                sender_name: "Dave".to_owned(),
+                text: Some(QuoteText::Said(text.to_owned())),
+                ..ReplyPreview::default()
+            }),
+            info: None,
+        })));
+        workspace.update(cx, |ws, cx| {
+            let values = std::iter::once(root).collect();
+            let model = ws.accounts.get_mut(0).expect("the account");
+            let batch = model.apply_timeline(RoomKey(1), vec![VectorDiff::Reset { values }], &[]);
+            ws.timeline_batch(0, RoomKey(1), &batch, cx);
+        });
+        cx.run_until_parked();
+        let bounds = |selector: String, cx: &mut VisualTestContext| {
+            cx.debug_bounds(selector.leak()).expect("it is drawn")
+        };
+        let latest = bounds(format!("thread-{p}-1-latest"), cx);
+        let row = bounds(format!("row-{p}-1-frame"), cx);
+        assert!(latest.bottom() <= row.bottom(), "{latest:?} in {row:?}");
+        latest.size.height
+    };
+    let one = line("a reply");
+    assert_eq!(line("a reply\n\nwith more\nand more"), one);
 }

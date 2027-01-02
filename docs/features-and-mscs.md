@@ -2103,14 +2103,16 @@ is true when `threads.subscriptions` is on. The SDK still checks
 **Main timeline.** The room timeline uses
 `TimelineFocus::Live { hide_threaded_events: true }`. Thread replies
 leave the main timeline. Each root item shows its `thread_summary`:
-reply count, latest reply sender and snippet, and an unread dot. Where
-the server does not support threads, the focus is
-`hide_threaded_events: false` and thread replies appear inline, with a
-"in thread" link to the root; the root's reply count is text there and
-no button. A room opened before the account knows whether the module is
-active is built again once it does (B612). matrix-sdk 0.20.1 stores an
-event without its summary and makes none for a thread it reads back, so
-a root without one shows the replies the store holds (B611).
+reply count, latest reply sender and snippet, and an unread dot. The
+snippet is one line, made as a quote's is
+([D1250](architecture.md#decision-records)). Where the server does not
+support threads, the focus is `hide_threaded_events: false` and thread
+replies appear inline, with a "in thread" link to the root; the root's
+reply count is text there and no button. A room opened before the
+account knows whether the module is active is built again once it does
+(B612). matrix-sdk 0.20.1 stores an event without its summary and makes
+none for a thread it reads back, so a root without one shows the replies
+the store holds (B611).
 
 **Thread panel.** A thread opens as a panel of view *thread*. The view
 is hosted in `kyubi-ui`, because it is a timeline plus a composer, and
@@ -2814,7 +2816,7 @@ with what each one reveals and how each network policy routes it.
 | 3773 | Thread notifications | v1.4 | `unread_thread_notifications` / flag `org.matrix.msc3773` | event cache per-thread `num_unread_*` | `threads` | first release | |
 | 4306 | Thread subscriptions | In review | none / endpoint `…/unstable/io.element.msc4306/…/subscription`, flag `org.matrix.msc4306`, push rules `.io.element.msc4306.rule.(un)subscribed_thread` | `Room::subscribe_thread`, `unsubscribe_thread`, `fetch_thread_subscription`, `Client::enabled_thread_subscriptions` | `threads` | first release | Unstable tier only; off on Synapse by default |
 | 4308 | Thread subscriptions in SSS | In review | none / `…/unstable/io.element.msc4308/thread_subscriptions` | `RoomListService` adds the extension; `Client::fetch_thread_subscriptions` | `threads` | first release | ruma `unstable-msc4308` |
-| 4362 | Encrypted state events | Open draft | none / state `m.room.encrypted` with the key `<type>:<state key>`, `io.element.msc4362.encrypt_state_events` in `m.room.encryption` | `Room::decrypt_event`; for sending, matrix-sdk's feature `experimental-encrypted-state-events` | core | first release | Reading built 2026-12-26, always on (D1090, D1091): a room's encrypted name, topic and other state count over the plain ones. Sending built the same day (D1092, D1095): in such a room names, topics and pinned messages leave encrypted. Turning it on, for a new room or in Manage, with `labs.encrypted_state` (D1093), and sending it again for new members (D1094), the same day. What is left: [plans/encrypted-state.md](plans/encrypted-state.md) |
+| 4362 | Encrypted state events | Open draft | none / state `m.room.encrypted` with the key `<type>:<state key>`, `io.element.msc4362.encrypt_state_events` in `m.room.encryption` | `Room::decrypt_event`; for sending, matrix-sdk's feature `experimental-encrypted-state-events` | core | first release | Reading built 2026-12-26, always on (D1090, D1091): a room's encrypted name, topic and other state count over the plain ones. Sending built the same day (D1092, D1095): in such a room names, topics and pinned messages leave encrypted. Turning it on, for a new room or in Manage, with `labs.encrypted_state` (D1093), and sending it again for new members (D1094), the same day. What an encrypted change changed is said in the timeline since 2027-01-01 (D1098). What is left: [plans/encrypted-state.md](plans/encrypted-state.md) |
 | 1772 | Spaces | v1.2 | `m.space.child`, `m.space.parent` / none | `SpaceService` | `spaces` | first release | [Spaces](#spaces); module and space browser built 2026-12-03 |
 | 2946 | Space hierarchy | v1.2 | `GET /v1/rooms/{id}/hierarchy` / none | `SpaceRoomList::paginate` | `spaces` | first release | Pages only through the panel's account, under the core's `HierarchyPermit` (built 2026-12-03) |
 | 4186 | Simplified sliding sync | FCP done, spec PR missing | none / `…/unstable/org.matrix.simplified_msc3575/sync`, flags `org.matrix.simplified_msc3575`, `org.matrix.simplified_msc3575.stable` | `SyncService`, `RoomListService`, `VersionBuilder::Discover` | core | core | Required ([D13](architecture.md#decision-records), [Q7](open-questions.md#settled-by-a-test-or-prototype)); not a module |
