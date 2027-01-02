@@ -13582,3 +13582,27 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the test keeps that part apart (`Box::pin`), so that
   the next field of an account does not bring it back.
 - **Model**: Claude Opus 5.6.
+
+### 2027-01-02, `only_what_arrives_counts_from_when_it_is_chosen` on Windows, wrong check
+
+- **Check**: `kyubi-matrix`'s test in `ci-windows.yml` on `master`, run
+  53259059919, job 164933770942.
+- **Change under test**: none that it needs to fail. The run was the
+  first on Windows to get as far as the tests since 4e8d24de4, and the
+  test has had the fault since D893.
+- **What failed**: one page was asked for that was missing before the
+  user chose *only what arrives*.
+- **Cause**: the test took the room to be followed once its first
+  messages were found, and waited 200 ms more for the first sync's gap
+  to be on record. Messages can be found before that. Where the first
+  gap came later still, the test took it for the second sync's, chose
+  *only what arrives*, and the second gap was then noted after the
+  choice, from when it rightly counts. With the first sync told to the
+  index 0.8 s late and the second 0.25 s, the old test fails on Linux
+  with the same page each time.
+- **Bug**: none. What a sync leaves out counts from when it is noted, a
+  fraction of a second after it came.
+- **Follow-up**: the test waits for each of the two gaps by its moment
+  and for no fixed time. It passed with nine pairs of delays up to 2.5
+  s. The repair of 2026-12-27 of this test had left the fixed wait in.
+- **Model**: Claude Opus 5.6 in Claude Code.
