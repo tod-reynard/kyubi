@@ -257,6 +257,7 @@ fn asks(command: &Command) -> Asks<'_> {
             | LinkCommand::Permalink { .. }
             | LinkCommand::Locate { .. }
             | LinkCommand::Replied { .. }
+            | LinkCommand::Answered { .. }
             | LinkCommand::Look { .. }
             | LinkCommand::Person { .. },
         )

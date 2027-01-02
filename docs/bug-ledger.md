@@ -65,7 +65,7 @@ found is answered under I or V, which would have come before it.
 | I. Independent tests | random inputs to a verified component, made as its callers make them and through the real library where one is involved (ruma's encoders, GPUI's keymap, matrix-sdk-ui's timeline), written by neither Verus role (D77) | an oracle written from the design, not from the spec: no byte of a planted identifier survives redaction; the library's own answer agrees with the component's; the design's sentences hold after every step | 89: B18, B19, B20, B27, B28, B29, B30, B31, B32, B33, B34, B35, B36, B37, B42, B43, B46, B47, B50, B57, B61, B63, B64, B96, B97, B150, B151, B152, B209, B231, B255, B260, B261, B263, B264, B265, B267, B268, B270, B272, B274, B275, B290, B353, B388, B403, B404, B409, B430, B476, B477, B478, B502, B505, B512, B713, B724, B727, B740, B747, B951, B1011, B1017, B1068, B1091, B1092, B1156, B1270, B1271, B1273, B1274, B1275, B1276, B1278, B1279, B1305, B1306, B1308, B1309, B1310, B1311, B1450, B1451, B1600, B1601, B1602, B1660, B1661, B1662 | in part: `conflict_tests` for the keymap's conflict findings since 2026-12-19, and `announce_tests.rs` with hand-built diffs; the rest are planned per component in [verification.md](verification.md#property-tests-in-the-shell) and `TODO.md` |
 | N. Faulty network | random faults on each account's connection at the harness relay (cuts, stalls, resets, redirects, bodies cut short, 5xx) for random spans, while the accounts send messages of random lengths | once the faults stop, every account syncs again within its bound, and every message sent meanwhile goes out once; the state shown names the fault's class; a request refused for good is named in the room it holds back | 43: B2, B4, B39, B182, B206, B207, B208, B222, B250, B252, B253, B254, B331, B458, B511, B546, B592, B670, B694, B741, B744, B954, B1066, B1112, B1117, B1151, B1185, B1260, B1261, B1262, B1263, B1264, B1267, B1268, B1290, B1294, B1295, B1317, B1337, B1339, B1340, B1634, B1635 | in part: `Relay::cut` on a fixed schedule since B2's fix; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
 | P. Randomised peers | end-to-end scenarios whose peer actions (key rotations, new devices, messages, requests) come in a random order, the seed logged | everything a peer sends kyubi is shown, and every peer stands at the last message they read | 17: B1, B91, B251, B457, B759, B1000, B1113, B1118, B1231, B1232, B1235, B1236, B1237, B1280, B1291, B1292, B1490 | no; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
-| C. Interleavings | every schedule of the threads or tasks that share a structure, through loom or shuttle | the result of the same operations run one after another | 47: B7, B51, B130, B141, B226, B240, B262, B300, B356, B380, B387, B459, B490, B501, B510, B543, B595, B612, B623, B692, B712, B714, B729, B745, B863, B901, B903, B927, B952, B1023, B1026, B1072, B1131, B1133, B1153, B1157, B1244, B1245, B1249, B1265, B1266, B1319, B1320, B1322, B1323, B1342, B1700 | no; `TODO.md`, "Interleavings of the shell's shared structures" |
+| C. Interleavings | every schedule of the threads or tasks that share a structure, through loom or shuttle | the result of the same operations run one after another | 48: B7, B51, B130, B141, B226, B240, B262, B300, B356, B380, B387, B459, B490, B501, B510, B543, B595, B612, B623, B692, B712, B714, B729, B745, B863, B901, B903, B927, B952, B1023, B1026, B1072, B1131, B1133, B1153, B1157, B1244, B1245, B1249, B1265, B1266, B1319, B1320, B1322, B1323, B1342, B1700, B1720 | no; `TODO.md`, "Interleavings of the shell's shared structures" |
 | R. Library sequences | random sequences of calls through the real library | an invariant kyubi relies on (a record inside an account span carries its account; every room the client holds is listed; a call about one room changes no other) | 35: B6, B80, B127, B212, B215, B220, B224, B302, B320, B321, B611, B614, B783, B923, B925, B928, B1012, B1080, B1217, B1230, B1233, B1234, B1281, B1296, B1313, B1491, B1492, B1493, B1494, B1495, B1496, B1497, B1663, B1664, B1665 | no |
 | S. Idle soak | an hour of an idle app with fixture accounts on each OS | rate budgets on log events (wakes, restarts, requests a minute) | 8: B11, B725, B781, B784, B788, B1013, B1014, B1110 | no; `TODO.md`, "An idle soak with rate budgets" |
 | Q. Clean machines | the packages and the installed app, each installed, started, updated over an older version and removed on machines that never built or ran kyubi: old and new releases of several systems | it starts and shows its window, its helper answers, what the system's menu shows is complete, the user's files stay byte for byte, and nothing of the program is left behind | 9: B810, B811, B812, B813, B814, B932, B966, B1300, B1702 | yes for the packages, but for an update under a running app, since 2026-12-23: `packages.yml`, with `packaging/linux/try.sh` and `packaging/windows/try.ps1` |
@@ -18931,6 +18931,79 @@ found is answered under I or V, which would have come before it.
 - **Fixed by**: this entry's commit: levels that could not be read count
   as a list that is missing.
 
+### B1441. 2027-01-01, a pause or a cancel of the fetching is lost when the account stops during a request
+
+- **Found by**: the `shell-reviewer`, in the review of the row in Tasks
+  (D685).
+- **Where**: `kyubi-matrix`'s `account/history.rs` (`History::stop`) and
+  `account/actor.rs` (`serve`), unverified shell.
+- **What goes wrong**: the task that fetches looks at no command while
+  it waits for an answer, which can take two minutes. An account that
+  stopped in that time, as when Kyubi quits, threw the command away. The
+  next start went on fetching although the view had said "Paused".
+- **Since**: D893.
+- **Would have caught it first**: a stop of the actor after every
+  command, with a request on its way, and a look at whether the next run
+  goes by the command.
+- **Regression test**: `what_the_user_asked_for_last_outlives_a_stop`.
+- **Fixed by**: this entry's commit: the end of the task takes in the
+  commands that came, and keeps what they ask for.
+
+### B1442. 2027-01-01, what a cancel gave up is listed as being fetched
+
+- **Found by**: the `shell-reviewer`, in the same review.
+- **Where**: `kyubi-matrix`'s `account/history.rs` (`next`) and
+  `kyubi-ui`'s `workspace/tasks/fetching.rs`, unverified shell.
+- **What goes wrong**: where the setting that a cancel writes does not
+  take effect, the account holds to the cancel by itself, and still told
+  the view of every room with something missing. At the next start a
+  task was listed that never moved, and "Go on with all" after "Pause
+  all" took the cancel back. Where a policy or the command line held the
+  setting, the status line said nothing of it.
+- **Since**: D893 for what the account says; the task never landed so.
+- **Would have caught it first**: a run of the account and the view
+  together over every way a setting can be held, judged by "nothing is
+  listed that sends nothing".
+- **Regression test**: `what_the_user_asked_for_last_outlives_a_stop`
+  and `a_cancel_is_said_where_the_setting_is_held`.
+- **Fixed by**: this entry's commit: an account that holds to a cancel
+  names no room, and the view begins no task where all is done.
+
+### B1443. 2027-01-01, an account fetches old messages without a task in the list
+
+- **Found by**: the `shell-reviewer`, in the same review.
+- **Where**: `kyubi-ui`'s `workspace/tasks/fetching.rs`, unverified
+  shell.
+- **What goes wrong**: two ways. After a cancel the view waited for the
+  account to say that it was done, which it never says where another
+  depth was chosen at once. And a room that was finished in a task and
+  had more to fetch again was forgotten when that task ended. Either way
+  nothing could be paused or cancelled.
+- **Since**: never landed.
+- **Would have caught it first**: a random walk of the account's words
+  and the user's presses, judged by "an account that says it fetches has
+  a task".
+- **Regression test**: `a_cancel_keeps_what_arrives_only`,
+  `a_finished_room_comes_again_in_the_next_task` and
+  `every_room_is_told_again_after_a_cancel`.
+- **Fixed by**: this entry's commit: the account says how many cancels
+  it has heard of and then names every room again, and such a room is
+  kept for the next task.
+
+### B1444. 2027-01-01, a paused fetch is read out as ended when its account stops
+
+- **Found by**: the `shell-reviewer`, in the same review.
+- **Where**: `kyubi-ui`'s `workspace/tasks.rs` (`actor_gone`),
+  unverified shell.
+- **What goes wrong**: every paused task of the account was cut off, and
+  said so to a screen reader, before the fetch was taken off the list,
+  of which nothing is to be said (D683).
+- **Since**: never landed.
+- **Would have caught it first**: a check over every kind of task, going
+  on and paused, of what is read out when its account stops.
+- **Regression test**: `it_leaves_with_its_account`.
+- **Fixed by**: this entry's commit: the fetch leaves the list first.
+
 ### B1450. 2027-01-01, the question about a paste is not drawn on the page of an invitation
 
 - **Found by**: the `shell-reviewer`, before the repairs of B476 landed.
@@ -19942,3 +20015,24 @@ found is answered under I or V, which would have come before it.
   comment there says why the script goes in whole.
 - **Fixed by**: the branch's commit "Name the shortcut of app-install
   with a script PowerShell runs whole".
+
+### B1720. 2027-01-02, history that is shared ahead goes beside the account's commands after a pause
+
+- **Found by**: the shell-reviewer, in the change that puts an account's
+  requests into the verified line (D1361).
+- **Where**: `kyubi_matrix::account::history_share::ahead`
+  (`Shared::give`), unverified shell.
+- **What goes wrong**: a room's share keeps the account's turn for all
+  its requests. A pause while the file is uploaded gives the turn back.
+  Once the user goes on, a new turn was taken for each person and given
+  back in the same statement, before the message with the key went out.
+  So it went beside a command's request, and against the one request at
+  a time of D681.
+- **Since**: D1104.
+- **Would have caught it first**: interleavings of a share with a
+  command and with pauses, judged by no two requests being out at once
+  ([C](#checks-the-entries-call-for)).
+- **Regression test**:
+  `after_a_pause_a_message_goes_in_a_turn_of_its_own`.
+- **Fixed by**: this entry's commit: the turn is held until the message
+  went.

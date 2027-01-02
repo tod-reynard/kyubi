@@ -348,6 +348,9 @@ pub mod composer {
             /// Have the reply that is being written notify the person it
             /// answers, or not: the bell on the reply (D695).
             ToggleReplyBell,
+            /// Go to the message that the reply being written answers
+            /// (D1251). One the room has not loaded opens in an event panel.
+            GoToReplied,
             /// Answer no message any more, and keep what was written.
             CancelReply,
             /// Pick an emoji for the composer from the emoji picker.
@@ -1168,6 +1171,7 @@ impl AccountModel {
             | AccountEvent::Answered(_)
             // And a search's results and what a room is to their views.
             | AccountEvent::Search(_)
+            // And where the fetching of old messages stands to its task.
             | AccountEvent::History(_)
             | AccountEvent::RoomInfo(_)
             | AccountEvent::Person(_)

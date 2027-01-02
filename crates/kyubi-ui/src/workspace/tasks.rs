@@ -20,7 +20,8 @@
 //! the clock and the words.
 //!
 //! A command on several people or rooms that a quit cuts off is kept and
-//! listed again (`tasks/kept.rs`).
+//! listed again (`tasks/kept.rs`). An account's old messages are fetched by
+//! the account itself, and listed from what it says (`tasks/fetching.rs`).
 //!
 //! A task names people and rooms on screen alone. A snapshot and a log line
 //! have its number, its kind and its counts (D22, D54).
@@ -61,7 +62,9 @@ use crate::live_region::LiveRegion;
 use crate::views::ViewKind;
 use kyubi_core::moderation::Act;
 
+mod fetching;
 mod kept;
+use fetching::{Fetching, reached_words};
 use kept::{Keeping, KeptStep};
 
 /// The view's actions (D25).
@@ -282,6 +285,8 @@ pub(super) enum What {
     /// invited to this space (D1104). The account does it, at times of its
     /// own.
     Ahead { space: RoomKey, people: usize },
+    /// It fetches the old messages of its account.
+    Fetch(Fetching),
 }
 
 /// What is done to messages.
@@ -300,6 +305,7 @@ impl What {
             Self::Broadcast { .. } => Kind::Broadcast,
             Self::Save { .. } => Kind::Save,
             Self::Images(_) => Kind::Images,
+            Self::Fetch(_) => Kind::Fetch,
         }
     }
 }
@@ -350,6 +356,9 @@ pub(super) enum About {
         room: RoomKey,
         name: String,
     },
+    /// A room whose old messages are fetched. Nothing is missing since this
+    /// moment, in milliseconds since the Unix epoch.
+    Fetched { room: RoomKey, since_ms: u64 },
     /// Someone in a room, or a room, of a command that was read back (D682),
     /// while the account has not said that it has the room.
     Kept(KeptStep),
@@ -398,8 +407,14 @@ impl About {
 /// One step of a task.
 struct Step {
     about: About,
-    /// Why it was not done.
+    /// Why it was not done, or what was left out.
     why: Option<String>,
+}
+
+impl Step {
+    const fn of(about: About) -> Self {
+        Self { about, why: None }
+    }
 }
 
 /// How a step is named.
@@ -476,6 +491,17 @@ impl Task {
             .flatten()
     }
 
+    /// What holds it up, or how it ended before its time.
+    fn held_up(&self) -> Option<String> {
+        let held = hold_words(self.phase(), self.waits(), self.read_back);
+        held.or_else(|| match &self.what {
+            What::Fetch(fetching) if self.phase() == Phase::Running => {
+                fetching.waits_for().map(str::to_owned)
+            }
+            _ => None,
+        })
+    }
+
     /// How a step stands.
     pub(super) fn step(&self, at: usize) -> Option<Item> {
         self.work.item(at)
@@ -487,8 +513,10 @@ impl Task {
         let over = self.over.map(|(_, over)| over).filter(|_| !self.read_back);
         let step = self.steps.get(at)?;
         let item = self.work.item(at)?;
-        let gone = match &step.about {
-            About::Kept(kept) if item != Item::Done => kept.gone_words(),
+        let gone = match (&step.about, item) {
+            (About::Kept(kept), _) if item != Item::Done => kept.gone_words(),
+            (About::Fetched { since_ms, .. }, Item::Waiting) => return reached_words(*since_ms),
+            (About::Fetched { .. }, Item::NotSent) => Some("Not finished"),
             _ => None,
         };
         Some(step_words(item, over, step.why.as_deref().or(gone)))
@@ -534,9 +562,12 @@ pub(super) struct TasksUi {
     /// Draws a countdown or a time again while it is on screen.
     tick: Option<gpui::Task<()>>,
     /// What was said last of a task that ended.
-    said: SharedString,
+    pub(super) said: SharedString,
     again: bool,
     keeping: Keeping,
+    /// How many cancels of its fetching each account's actor was sent: what
+    /// it says before it has heard of them all is out of date.
+    cancels: HashMap<usize, u32>,
 }
 
 /// A clock's time in milliseconds.
@@ -560,6 +591,7 @@ impl TasksUi {
             said: SharedString::default(),
             again: false,
             keeping: Keeping::default(),
+            cancels: HashMap::new(),
         }
     }
 
@@ -594,17 +626,24 @@ impl TasksUi {
     }
 
     /// How many accounts' work is paused: nothing of it is awaited, for the
-    /// idle signal. A broadcast's accounts have nothing under way then.
+    /// idle signal. A broadcast's accounts have nothing under way then, and
+    /// the fetching of old messages is not counted there.
     pub(super) fn held(&self) -> usize {
+        let counts = |task: &&Task| {
+            !matches!(task.what.kind(), Kind::Broadcast | Kind::Fetch)
+                && task.phase() == Phase::Held
+        };
         self.list
             .iter()
-            .filter(|task| task.what.kind() != Kind::Broadcast && task.phase() == Phase::Held)
+            .filter(counts)
             .map(Task::accounts_left)
             .sum()
     }
 
     /// Whether a task has something left to do at account `account`, be it
-    /// paused: an account that rested would cut it off.
+    /// paused: an account that rested would cut it off. The fetching of old
+    /// messages takes days and goes on by itself at the next connection, so it
+    /// keeps no account from resting.
     pub(super) fn go_on_at(&self, account: usize) -> bool {
         let goes_on = |task: &Task, at: usize| {
             matches!(task.work.item(at), Some(Item::Waiting | Item::Out))
@@ -615,6 +654,7 @@ impl TasksUi {
         };
         self.list
             .iter()
+            .filter(|task| task.what.kind() != Kind::Fetch)
             .any(|task| (0..task.steps.len()).any(|at| goes_on(task, at)))
     }
 
@@ -652,6 +692,7 @@ impl TasksUi {
 
     /// Forgets the tasks of a removed account, and the names of its rooms.
     pub(super) fn forget_account(&mut self, account: usize) {
+        let _fetched = self.fetching_gone(account);
         self.list.retain(|task| {
             let stays = task.account != Some(account);
             // Its actor may go on for a while: the account moves elsewhere.
@@ -841,7 +882,7 @@ pub(super) fn time_words(time: Duration) -> String {
 
 /// How far a task is, in numbers: of how many steps how many are done, and
 /// what became of those that are not.
-fn counts_words(tally: Tally, over: bool) -> String {
+fn counts_words(kind: Kind, tally: Tally, over: bool) -> String {
     let all = tally.waiting
         + tally.out
         + tally.done
@@ -854,11 +895,16 @@ fn counts_words(tally: Tally, over: bool) -> String {
     } else {
         format!("{} of {all} done", tally.done)
     };
+    let left = match kind {
+        // A room may have been fetched in part.
+        Kind::Fetch => "not finished",
+        _ => "not sent",
+    };
     for (n, what) in [
         (tally.refused, "not possible"),
         (tally.failed, "failed"),
         (tally.unclear, "not known"),
-        (tally.not_sent, "not sent"),
+        (tally.not_sent, left),
     ] {
         if n > 0 {
             let _ok = write!(words, ", {n} {what}");
@@ -888,16 +934,16 @@ fn hold_words(phase: Phase, waits: Option<Duration>, read_back: bool) -> Option<
     Some(state.to_owned())
 }
 
-/// What a task's line says beside its name: how it stands, then its counts.
+/// What a task's line says beside its name: `state`, which holds it up, then
+/// its counts.
 fn state_words(
     kind: Kind,
     phase: Phase,
     tally: Tally,
     steps: usize,
-    (waits, read_back): (Option<Duration>, bool),
+    state: Option<String>,
     lasted: Duration,
 ) -> String {
-    let state = hold_words(phase, waits, read_back);
     if steps <= 1 {
         return state.unwrap_or_else(|| match phase {
             Phase::Over(Over::Done) => "Done".to_owned(),
@@ -908,7 +954,7 @@ fn state_words(
             _ => "Under way".to_owned(),
         });
     }
-    let counts = sentence(&counts_words(tally, matches!(phase, Phase::Over(_))));
+    let counts = sentence(&counts_words(kind, tally, matches!(phase, Phase::Over(_))));
     match state {
         Some(state) => format!("{state}. {counts}"),
         None => counts,
@@ -961,8 +1007,8 @@ pub struct TaskSnap {
     /// Its account's position, from 1; none for a message that goes through
     /// several.
     pub account: Option<usize>,
-    /// `people`, `rooms`, `messages`, `settings`, `broadcast`, `save` or
-    /// `images`.
+    /// `people`, `rooms`, `messages`, `settings`, `broadcast`, `save`,
+    /// `images` or `fetch`.
     pub kind: &'static str,
     /// `running`, `pausing`, `paused`, `cancelling`, `done`, `missed`,
     /// `cancelled` or `cut_off`.
@@ -1007,10 +1053,7 @@ impl Workspace {
             account,
             work: Work::begin(what.kind(), steps.len()),
             what,
-            steps: steps
-                .into_iter()
-                .map(|about| Step { about, why: None })
-                .collect(),
+            steps: steps.into_iter().map(Step::of).collect(),
             stopper,
             images: 0,
             began,
@@ -1091,6 +1134,9 @@ impl Workspace {
     /// not come. A paused one has none, and must not go on at the next actor
     /// (D682). Images that loaded there do not come any more.
     pub(super) fn actor_gone(&mut self, account: usize, cx: &mut Context<'_, Self>) {
+        // It goes on by itself when the account is back, and nothing is said
+        // of it, paused or not (D683).
+        let fetched = self.tasks.fetching_gone(account);
         let paused = |task: &&Task| task.account == Some(account) && task.phase() == Phase::Held;
         let paused: Vec<u64> = self
             .tasks
@@ -1104,6 +1150,11 @@ impl Workspace {
         }
         self.previews_let_go(account, cx);
         self.forget_network_map_account(account, false, cx);
+        if fetched {
+            self.tasks_moved(cx);
+        } else {
+            self.refresh_tasks(cx);
+        }
     }
 
     /// Whether task `id` was cut off.
@@ -1348,8 +1399,10 @@ impl Workspace {
         if let Some(stopper) = &task.stopper {
             stopper.hold();
         }
-        if matches!(task.what, What::Broadcast { .. }) {
-            self.hold_broadcast(id, cx);
+        match task.what {
+            What::Broadcast { .. } => self.hold_broadcast(id, cx),
+            What::Fetch(_) => self.hold_fetching(id, true),
+            _ => {}
         }
         self.task_moved(id, cx);
     }
@@ -1366,8 +1419,10 @@ impl Workspace {
         if let Some(stopper) = &task.stopper {
             stopper.go_on();
         }
-        if matches!(task.what, What::Broadcast { .. }) {
-            self.go_on_with_broadcast(id, cx);
+        match task.what {
+            What::Broadcast { .. } => self.go_on_with_broadcast(id, cx),
+            What::Fetch(_) => self.hold_fetching(id, false),
+            _ => {}
         }
         self.task_moved(id, cx);
     }
@@ -1408,6 +1463,7 @@ impl Workspace {
             | What::Several(_)
             | What::Images(_)
             | What::Ahead { .. } => {}
+            What::Fetch(_) => self.end_fetching(id, cx),
         }
         self.task_moved(id, cx);
     }
@@ -1593,7 +1649,7 @@ impl Workspace {
                 }
             }
             What::Broadcast { .. } => self.retry_broadcast(window, cx),
-            What::Save { .. } | What::Images(_) | What::Ahead { .. } => {}
+            What::Save { .. } | What::Images(_) | What::Ahead { .. } | What::Fetch(_) => {}
         }
     }
 
@@ -1717,9 +1773,12 @@ impl Workspace {
     pub(super) fn task_room(&self, task: &Task, step: Option<usize>) -> Option<(usize, RoomKey)> {
         let (account, room) = match (&task.what, &task.steps.get(step.unwrap_or(0))?.about) {
             (What::Images(room) | What::OnMessages { room, .. }, _)
-            | (_, About::Room(Which::Room(room)) | About::Setting(room, _)) => {
-                (task.account?, *room)
-            }
+            | (
+                _,
+                About::Room(Which::Room(room))
+                | About::Setting(room, _)
+                | About::Fetched { room, .. },
+            ) => (task.account?, *room),
             (_, About::Person(target)) => (task.account?, target.room),
             (_, About::Message(message)) => (task.account?, message.by.room),
             (_, About::Sent { account, room, .. }) => (*account, *room),
@@ -1859,18 +1918,35 @@ impl Workspace {
                 counted(task.images, "image", "images"),
                 self.task_room_name(task.account, *room)
             ),
+            What::Fetch(_) => match task.steps.as_slice() {
+                [
+                    Step {
+                        about: About::Fetched { room, .. },
+                        ..
+                    },
+                ] => format!(
+                    "Fetch old messages of {}",
+                    self.task_room_name(task.account, *room)
+                ),
+                _ => format!("Fetch old messages of {}", counted(steps, "room", "rooms")),
+            },
         }
     }
 
     /// What a task's line says beside its name.
     pub(super) fn task_words(&self, task: &Task) -> String {
         let until = task.over.map_or(self.tasks.now, |(at, _)| at);
+        // How far back its one room is.
+        let reached = || match task.what {
+            What::Fetch(_) if task.steps.len() == 1 => task.step_words(0),
+            _ => None,
+        };
         state_words(
             task.what.kind(),
             task.phase(),
             task.tally(),
             task.steps.len(),
-            (task.waits(), task.read_back),
+            task.held_up().or_else(reached),
             Duration::from_millis(until.saturating_sub(task.began)),
         )
     }
@@ -1878,10 +1954,7 @@ impl Workspace {
     /// What the question a task came from says of it beside its counts.
     pub(super) fn task_note(&self, id: u64) -> Option<String> {
         let task = self.tasks.task(id)?;
-        Some(format!(
-            "{}.",
-            hold_words(task.phase(), task.waits(), task.read_back)?
-        ))
+        Some(format!("{}.", task.held_up()?))
     }
 
     /// What one step is about.
@@ -1943,7 +2016,9 @@ impl Workspace {
                 (None, Some(name)) => named(name.clone()),
                 (None, None) => named("A room without a name".to_owned()),
             },
-            Some(About::Room(Which::Room(room))) => named(self.task_room_name(task.account, *room)),
+            Some(About::Room(Which::Room(room)) | About::Fetched { room, .. }) => {
+                named(self.task_room_name(task.account, *room))
+            }
             Some(About::Room(Which::Link { address, .. })) => StepName {
                 label: format!("Room {}", at + 1),
                 drawn: None,
@@ -2100,7 +2175,7 @@ mod tests {
             phase,
             tally,
             12,
-            (waits, false),
+            hold_words(phase, waits, false),
             Duration::ZERO,
         )
     }
