@@ -11,6 +11,8 @@
 //! with zero Matrix identifiers (D25, D92), and every click dispatches a named
 //! `network_map::*` or `tasks::*` action (D200).
 
+use std::fmt::Write as _;
+
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Action, AnyElement, Context, Div, FontWeight, Hsla, InteractiveElement as _, IntoElement as _,
@@ -523,10 +525,14 @@ impl Workspace {
         } else {
             format!("{} people", snap.people)
         };
-        let summary = format!(
+        let mut summary = format!(
             "{} spaces · {} rooms · {people_text}",
             snap.spaces, snap.rooms
         );
+        let (lines, drawn) = self.network_map.lines();
+        if drawn < lines {
+            let _written = write!(summary, " · {drawn}/{lines} lines");
+        }
         div()
             .id(SharedString::from(format!("network-map-{p}-stats")))
             .role(Role::Status)

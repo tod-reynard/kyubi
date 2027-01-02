@@ -452,6 +452,7 @@ fn asks(command: &Command) -> Asks<'_> {
         | Command::Saved(_)
         | Command::ReadKeyLoss { .. }
         | Command::CollectNetworkMap { .. }
+        | Command::LeaveNetworkMap
         | Command::WatchNetworkPulses { .. }
         | Command::SyncNetworkMembers { .. }
         | Command::Shutdown

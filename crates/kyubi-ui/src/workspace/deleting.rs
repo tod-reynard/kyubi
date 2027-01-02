@@ -25,6 +25,7 @@
 
 use std::collections::HashMap;
 use std::fmt::Write as _;
+use std::rc::Rc;
 
 use gpui::{Context, Entity, InteractiveElement, UniformListScrollHandle, Window};
 use gpui_base::input::InputState;
@@ -32,13 +33,15 @@ use kyubi_core::key_pool::{RowAction, needs_confirmation};
 use kyubi_core::sweep::DeleteRefusal;
 use kyubi_core::tasks::Item;
 use kyubi_matrix::account::actor::Command;
-use kyubi_matrix::account::deleting::{Answer, Batch, Outcome, Search, Told, Which};
+use kyubi_matrix::account::deleting::{Answer, Batch, Found, Outcome, Search, Sender, Told, Which};
 use kyubi_matrix::account::moderation::{self, Failure, ModerationCommand, Stopper, stopper};
 use kyubi_matrix::account::rows::{RoomKey, RowKey, TimelineRow};
+use kyubi_matrix::reason::Reason;
 use kyubi_matrix::storage::AcctId;
 
 use super::Workspace;
 use super::acting::{Target, answer_text, counted};
+use super::cleaning::CleanUp;
 use super::reason_field::{chars, reason_field, typed};
 use super::row_actions::provenance;
 use super::staged::InPlace as _;
@@ -107,6 +110,9 @@ pub(super) fn decrypted_for(row: &TimelineRow) -> Option<AcctId> {
 pub(super) enum Of {
     /// Those a command describes, which are looked for first.
     Described(Search),
+    /// Those in these rooms of people who were removed or banned, which a
+    /// search after that did not find (D1261).
+    After(Rc<CleanUp>, Vec<RoomKey>),
     /// These, in this order.
     Listed(Vec<Message>),
 }
@@ -125,6 +131,30 @@ pub(super) struct Wanted {
     /// The composer it was typed in, where it is a command. The command
     /// leaves it once there is something to delete.
     pub(super) typed: Option<TypedIn>,
+}
+
+/// A list on its way to the account.
+struct Sending {
+    account: usize,
+    batch: Batch,
+    /// What the batch lists, in its order.
+    messages: Vec<Message>,
+    events: bool,
+    /// The task that asked again about what it left, which goes.
+    before: Option<u64>,
+    /// The question it comes from, its run, and the places of the messages
+    /// in its list; none where no question is open about it.
+    asked: Option<(u64, u64, Vec<usize>)>,
+    left: Left,
+}
+
+/// What a list leaves out of what was to be deleted.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Left {
+    /// Messages the account may not delete.
+    pub(super) refused: usize,
+    /// Rooms that could not be read to their end.
+    pub(super) unread: usize,
 }
 
 /// How far a question has come.
@@ -256,6 +286,8 @@ pub(super) struct Deleting {
     pub(super) groups: Vec<Group>,
     /// The rooms that could not be read to their end, and why.
     pub(super) missed: Vec<(RoomKey, Failure)>,
+    /// The act on people whose messages these are, where it asks after one.
+    after: Option<Rc<CleanUp>>,
     yes: bool,
     pub(super) dry: bool,
     typed: Option<TypedIn>,
@@ -469,6 +501,15 @@ impl DeletingUi {
         self.pending
     }
 
+    /// A search without a question of its own begins, or is over.
+    pub(super) const fn raise(&mut self) {
+        self.pending += 1;
+    }
+
+    pub(super) const fn lower(&mut self) {
+        self.pending = self.pending.saturating_sub(1);
+    }
+
     /// The question drawn in panel `panel`.
     pub(super) fn question(&self, panel: u64) -> Option<&Deleting> {
         self.question.as_ref().filter(|q| q.panel == panel)
@@ -554,9 +595,10 @@ impl Workspace {
         let base = format!("kyubi.panel.{}.{panel}.deleting", self.focused_view());
         let reason = reason_field(&base, &wanted.reason, window, cx);
         let id = self.deleting.next();
-        let (search, listed) = match wanted.of {
-            Of::Described(search) => (Some(search), Vec::new()),
-            Of::Listed(messages) => (None, messages),
+        let (search, listed, after) = match wanted.of {
+            Of::Described(search) => (Some(search), Vec::new(), None),
+            Of::After(act, rooms) => (Some(act.search(rooms)), Vec::new(), Some(act)),
+            Of::Listed(messages) => (None, messages, None),
         };
         if search.is_none() && listed.is_empty() {
             return self.refuse("Refused: no message is chosen", cx);
@@ -579,6 +621,7 @@ impl Workspace {
             listed: unanswered(listed),
             groups: Vec::new(),
             missed: Vec::new(),
+            after,
             yes: wanted.yes,
             dry: wanted.dry,
             typed: wanted.typed,
@@ -671,7 +714,7 @@ impl Workspace {
     }
 
     /// Whether `command` reached the account `account`.
-    fn sent_to(&self, account: usize, command: Command) -> bool {
+    pub(super) fn sent_to(&self, account: usize, command: Command) -> bool {
         self.accounts
             .get(account)
             .filter(|m| !m.removed)
@@ -686,7 +729,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        let Some(outcome) = outcome else {
+        let Some(mut outcome) = outcome else {
             self.close_deleting(window, cx);
             self.status = Some(StatusLine::failed(
                 "Not deleted: the account stopped while the messages were read",
@@ -698,44 +741,30 @@ impl Workspace {
         };
         question.stopper = None;
         question.missed = outcome.missed;
+        if let Some(act) = &question.after {
+            outcome.found = act.takes(&outcome.found);
+        }
         if outcome.found.is_empty() {
             let missed = question
                 .missed
                 .first()
                 .map(|(_, failure)| answer_text(moderation::Answer::Failed(*failure)));
+            // All was read that the task before did not: nothing is left of it.
+            let after = question.after.is_some();
+            let before = question.task.filter(|_| after && missed.is_none());
             // The command stays in its composer, to be put right.
             self.close_deleting(window, cx);
+            if let Some(before) = before {
+                self.drop_task(before, cx);
+            }
             self.status = Some(match missed {
                 Some(why) => StatusLine::failed(format!("No message found: {why}")),
+                None if after => "They wrote nothing there in that time".into(),
                 None => StatusLine::refused("Refused: no message there is one you described"),
             });
             return;
         }
-        let senders: HashMap<u64, _> = outcome
-            .senders
-            .into_iter()
-            .map(|sender| (sender.user.0, (sender.name, sender.id)))
-            .collect();
-        let messages = outcome.found.into_iter().map(|found| {
-            let (name, id) = senders
-                .get(&found.by.0)
-                .map_or((None, None), |(name, id)| (name.clone(), Some(id.clone())));
-            Message {
-                by: Target {
-                    room: found.room,
-                    user: found.by,
-                    name,
-                    id,
-                },
-                at_ms: found.at_ms,
-                edit: found.edit,
-                refused: found.refused,
-                // It was read by the account itself.
-                keys_of: None,
-                which: Which::Found(found),
-            }
-        });
-        question.listed = unanswered(messages.collect());
+        question.listed = unanswered(messages_of(outcome.found, outcome.senders));
         question.regroup();
         self.ask_or_delete(window, cx);
     }
@@ -837,21 +866,21 @@ impl Workspace {
             .iter()
             .filter_map(|at| question.listed.get(*at).map(|l| l.message.clone()))
             .collect();
-        let reason = typed(&question.reason, cx);
-        let batch = Batch {
-            list: messages.iter().map(|m| m.which.clone()).collect(),
-            reason: reason.clone(),
-            agreed: agreed.then_some(messages.len()),
-            yes: question.yes,
-            unasked: Vec::new(),
+        let sending = Sending {
+            account: question.account,
+            batch: Batch {
+                list: messages.iter().map(|m| m.which.clone()).collect(),
+                reason: typed(&question.reason, cx),
+                agreed: agreed.then_some(messages.len()),
+                yes: question.yes,
+                unasked: Vec::new(),
+            },
+            messages,
+            events: question.events,
+            before: question.task.take(),
+            asked: Some((question.id, run, places.clone())),
+            left: Left::default(),
         };
-        let (mut stopper, stop) = stopper();
-        let (answers, mut come) = tokio::sync::mpsc::unbounded_channel();
-        let command = Command::Moderation(ModerationCommand::DeleteMessages {
-            batch,
-            stop,
-            answers,
-        });
         question.run = run;
         question.stage = Stage::Acting;
         for at in &places {
@@ -861,14 +890,75 @@ impl Workspace {
         }
         question.regroup();
         self.status = None;
-        let before = question.task.take();
-        let (id, account, events) = (question.id, question.account, question.events);
-        let mut ways = stopper.ways();
         self.data_revision += 1;
         cx.notify();
-        if !self.sent_to(account, command) {
+        let Some(task) = self.send_deletions(sending, window, cx) else {
             self.close_deleting(window, cx);
             return self.refuse("Refused: the account is not connected", cx);
+        };
+        if let Some(question) = self.deleting.question.as_mut() {
+            question.task = Some(task);
+        }
+    }
+
+    /// Deletes `messages` as `account`, which the user agreed to in another
+    /// question: that about the act on who wrote them (D1261). Nothing is
+    /// asked and nothing takes the keys. `left` is what stays of what they
+    /// wrote. Whether it reached the account.
+    pub(super) fn delete_agreed(
+        &mut self,
+        account: usize,
+        (messages, left): (Vec<Message>, Left),
+        reason: Option<Reason>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> bool {
+        let sending = Sending {
+            account,
+            batch: Batch {
+                list: messages.iter().map(|m| m.which.clone()).collect(),
+                reason,
+                agreed: None,
+                yes: true,
+                unasked: Vec::new(),
+            },
+            messages,
+            events: false,
+            before: None,
+            asked: None,
+            left,
+        };
+        self.send_deletions(sending, window, cx).is_some()
+    }
+
+    /// Hands a list to the account, as a background task, whose number it
+    /// answers; none where the account is not connected.
+    fn send_deletions(
+        &mut self,
+        sending: Sending,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Option<u64> {
+        let Sending {
+            account,
+            batch,
+            messages,
+            events,
+            before,
+            asked,
+            left,
+        } = sending;
+        let reason = batch.reason.clone();
+        let (mut stopper, stop) = stopper();
+        let (answers, mut come) = tokio::sync::mpsc::unbounded_channel();
+        let command = Command::Moderation(ModerationCommand::DeleteMessages {
+            batch,
+            stop,
+            answers,
+        });
+        let mut ways = stopper.ways();
+        if !self.sent_to(account, command) {
+            return None;
         }
         if let Some(before) = before {
             self.drop_task(before, cx);
@@ -877,14 +967,12 @@ impl Workspace {
             act: MessagesAct::Delete { reason },
             events,
         };
+        let count = messages.len();
         let steps = messages.into_iter().map(About::Message).collect();
         let task = self.begin_task(Some(account), what, steps, Some(stopper), cx);
-        if let Some(question) = self.deleting.question.as_mut() {
-            question.task = Some(task);
-        }
         self.deleting.pending += 1;
         cx.spawn_in(window, async move |this, cx| {
-            let mut told: Vec<Option<Answer>> = vec![None; places.len()];
+            let mut told: Vec<Option<Answer>> = vec![None; count];
             loop {
                 let next = match &mut ways {
                     Some(ways) => {
@@ -921,7 +1009,9 @@ impl Workspace {
                         let (item, why) = step_of(*answer);
                         this.task_heard(task, *at, item, why, cx);
                     }
-                    if let Some(question) = this.deleting.of_run(id, run) {
+                    if let Some((id, run, places)) = &asked
+                        && let Some(question) = this.deleting.of_run(*id, *run)
+                    {
                         for (at, answer) in &new {
                             let listed = places.get(*at);
                             if let Some(listed) = listed.and_then(|at| question.listed.get_mut(*at))
@@ -938,16 +1028,18 @@ impl Workspace {
             let _updated = this.in_place(cx, |this, window, cx| {
                 this.deleting.pending = this.deleting.pending.saturating_sub(1);
                 this.task_gone(task, cx);
-                if this.deleting.of_run(id, run).is_some() {
-                    this.deleting_over(&places, window, cx);
-                } else {
-                    this.say_deleted(&told, events);
+                match &asked {
+                    Some((id, run, places)) if this.deleting.of_run(*id, *run).is_some() => {
+                        this.deleting_over(places, window, cx);
+                    }
+                    _ => this.say_deleted(&told, events, left),
                 }
                 this.data_revision += 1;
                 cx.notify();
             });
         })
         .detach();
+        Some(task)
     }
 
     /// The run over those at `went` is over: the question closes where all
@@ -994,7 +1086,7 @@ impl Workspace {
     }
 
     /// What the status bar says of a run whose question is gone.
-    fn say_deleted(&mut self, told: &[Option<Answer>], events: bool) {
+    fn say_deleted(&mut self, told: &[Option<Answer>], events: bool, left: Left) {
         let count = |of: fn(&Answer) -> bool| {
             let answers = told.iter().flatten();
             answers.filter(|answer| of(answer)).count()
@@ -1002,7 +1094,7 @@ impl Workspace {
         let done = count(|answer| matches!(answer, Answer::Done));
         // What a cancel left out is not a failure of its own.
         let unsent = count(|answer| *answer == Answer::Failed(Failure::Stopped));
-        let missed = told.len() - done - unsent;
+        let missed = told.len() - done - unsent + left.refused;
         let (one, many) = if events {
             ("event", "events")
         } else {
@@ -1015,7 +1107,11 @@ impl Workspace {
         if unsent > 0 {
             let _ok = write!(text, "; {unsent} not sent");
         }
-        if missed + unsent == 0 {
+        if left.unread > 0 {
+            let rooms = counted(left.unread, "room", "rooms");
+            let _ok = write!(text, "; {rooms} could not be read, see Tasks");
+        }
+        if missed + unsent + left.unread == 0 {
             self.notice = Some(text.into());
         } else {
             self.status = Some(StatusLine::failed(text));
@@ -1140,6 +1236,34 @@ impl Workspace {
             reason_chars: chars(&q.reason, cx),
         })
     }
+}
+
+/// What a search found, each message with who sent it.
+pub(super) fn messages_of(found: Vec<Found>, senders: Vec<Sender>) -> Vec<Message> {
+    let senders: HashMap<u64, _> = senders
+        .into_iter()
+        .map(|sender| (sender.user.0, (sender.name, sender.id)))
+        .collect();
+    let messages = found.into_iter().map(|found| {
+        let (name, id) = senders
+            .get(&found.by.0)
+            .map_or((None, None), |(name, id)| (name.clone(), Some(id.clone())));
+        Message {
+            by: Target {
+                room: found.room,
+                user: found.by,
+                name,
+                id,
+            },
+            at_ms: found.at_ms,
+            edit: found.edit,
+            refused: found.refused,
+            // It was read by the account itself.
+            keys_of: None,
+            which: Which::Found(found),
+        }
+    });
+    messages.collect()
 }
 
 /// A list nobody has answered for yet.

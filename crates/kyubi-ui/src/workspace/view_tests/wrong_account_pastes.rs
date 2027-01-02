@@ -57,7 +57,7 @@ use super::attaching::picture;
 use super::search::details;
 use super::source::{message, reset};
 use super::workspace_of;
-use super::{bot_buttons, moderation, room_preview};
+use super::{bot_buttons, click, moderation, room_preview};
 use crate::a11y::Pressables;
 use crate::accounts;
 use crate::paste_check::{self, Origin, PASTE_CHECK};
@@ -639,6 +639,7 @@ fn choose_act(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, act: Ac
         yes: false,
         choose: true,
         dry: false,
+        delete: None,
         typed: None,
     };
     workspace.update_in(cx, |ws, window, cx| ws.act_on_people(wanted, window, cx));
@@ -829,8 +830,9 @@ each_field_asks! {
 }
 
 /// The other gestures that paste in some programs bring nothing into the
-/// composer, and its menu offers no paste. An entry or a key added later
-/// that pastes has to be driven through [`each_field_asks`].
+/// composer, and the one entry of its menu that pastes asks. An entry or a
+/// key added later that pastes has to be driven here or through
+/// [`each_field_asks`].
 #[gpui::test]
 fn no_other_gesture_pastes_unasked(cx: &mut TestAppContext) {
     let (workspace, cx, _) = window(cx);
@@ -861,8 +863,13 @@ fn no_other_gesture_pastes_unasked(cx: &mut TestAppContext) {
             .collect()
     });
     assert!(!entries.is_empty(), "the composer has a menu");
-    let pastes = |id: &String| id.to_lowercase().contains("paste");
-    assert!(!entries.iter().any(pastes), "{entries:?}");
+    let pastes = |id: &&String| id.to_lowercase().contains("paste");
+    let pastes: Vec<&String> = entries.iter().filter(pastes).collect();
+    assert_eq!(pastes, ["kyubi.menu.item.paste_plain"], "{entries:?}");
+    click(cx, "kyubi.menu.item.paste_plain");
+    cx.run_until_parked();
+    assert!(question(&workspace, cx).is_some(), "the menu's plain paste");
+    assert_eq!(composer.chars(cx), 0, "not before the answer");
 }
 
 /// Pastes as account `into` with an empty composer, and says whether it

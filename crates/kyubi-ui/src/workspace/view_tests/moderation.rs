@@ -463,6 +463,7 @@ fn act_on(
         yes,
         choose: false,
         dry: false,
+        delete: None,
         typed: None,
     };
     workspace.update_in(cx, |ws, window, cx| ws.act_on_people(wanted, window, cx));

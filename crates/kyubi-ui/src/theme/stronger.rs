@@ -15,7 +15,7 @@ use super::library::Colours;
 
 /// What a token's colour is for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Kind {
+pub(super) enum Kind {
     /// Something is read on it.
     Ground,
     /// As a ground, but its colour is made from the surface and this token,
@@ -33,14 +33,15 @@ enum Kind {
 
 /// What is filled with a colour.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Fill {
+pub(super) enum Fill {
     /// Buttons, badges and the pills of a drag.
     Control,
     /// The label of a key.
     Hint,
 }
 
-const fn kind(token: Token) -> Kind {
+/// The kind of a token.
+pub(super) const fn kind(token: Token) -> Kind {
     match token {
         Token::Background
         | Token::Surface

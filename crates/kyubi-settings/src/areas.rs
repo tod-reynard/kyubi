@@ -98,6 +98,7 @@ pub const AREAS: &[Area] = &[
         sections: &[
             section("timeline", "Timeline"),
             section("media", "Pictures and videos"),
+            section("media_limits", "Size limits of media"),
             section("reactions", "Reactions"),
             section("threads", "Threads"),
             section("search", "Search"),
@@ -130,6 +131,7 @@ pub const AREAS: &[Area] = &[
         sections: &[
             section("activity", "Receipts and typing"),
             section("media", "Loading media and avatars"),
+            section("people", "Looking at people"),
             section("tooltips", "Tooltips of links"),
             section("links", "Links you share"),
             section("attachments", "What attachments give away"),
@@ -155,7 +157,10 @@ pub const AREAS: &[Area] = &[
     Area {
         name: "advanced",
         title: "Advanced",
-        sections: &[section("logs", "Logs")],
+        sections: &[
+            section("logs", "Logs"),
+            section("decoding", "Decoding pictures"),
+        ],
     },
     Area {
         name: LABS,
