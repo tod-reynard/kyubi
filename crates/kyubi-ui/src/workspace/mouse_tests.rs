@@ -929,7 +929,7 @@ fn a_messages_buttons_have_one_place(cx: &mut TestAppContext) {
                 row == 1
             );
             for chosen in [false, true] {
-                let at = point(frame.left() + px(60.), frame.bottom() - px(3.));
+                let at = point(frame.left() + px(90.), frame.bottom() - px(3.));
                 point_at(cx, at);
                 if chosen {
                     clicks(cx, at, 1);
@@ -948,7 +948,7 @@ fn a_messages_buttons_have_one_place(cx: &mut TestAppContext) {
             point_at(cx, before.center());
             clicks(
                 cx,
-                point(before.left() + px(60.), before.bottom() - px(3.)),
+                point(before.left() + px(90.), before.bottom() - px(3.)),
                 1,
             );
             cx.simulate_keystrokes("j");

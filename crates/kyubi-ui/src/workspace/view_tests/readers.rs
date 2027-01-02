@@ -120,9 +120,10 @@ fn the_readers_stand_at_the_right_edge(cx: &mut TestAppContext) {
     }
 }
 
-/// D1400: the readers of a message stand in the middle of the last line of
-/// what it shows, its text's or its reactions', whatever lies above it, and
-/// its text ends before them however full its lines are. The same message
+/// D1400, D1431: the readers of a message stand in the middle of the last
+/// line of what it shows, its text's or its reactions', whatever lies above
+/// it. The text has the whole width, and where its last line has no room for
+/// them they stand under it, so they never lie over it. The same message
 /// without readers is as high.
 #[gpui::test]
 fn the_readers_stand_on_the_last_line(cx: &mut TestAppContext) {
@@ -167,24 +168,30 @@ fn the_readers_stand_on_the_last_line(cx: &mut TestAppContext) {
         put(&workspace, cx, with(&[2, 3, 4, 5]));
         assert_eq!(frames(cx), without, "{width}: readers move nothing");
         let mut lines = std::collections::BTreeSet::new();
+        let (mut beside, mut under) = (0, 0);
         for (key, frame) in keys.iter().zip(&without) {
             let case = format!("{width} px wide, row {key}");
             let column = part(cx, panel, *key, "readers-column").expect("the column");
             let readers = part(cx, panel, *key, "readers").expect("the readers");
             let edited = part(cx, panel, *key, "edited").expect("the mark");
-            assert!(edited.right() <= column.left(), "{case}: {edited:?}");
             let last = if *key == 90 {
                 part(cx, panel, 90, "reaction-0").expect("the reaction")
             } else {
                 edited
             };
-            assert!(
-                near(readers.center().y, last.center().y),
-                "{case}: {readers:?} beside {last:?}"
-            );
+            if near(readers.center().y, last.center().y) {
+                assert!(last.right() <= column.left(), "{case}: {last:?}");
+                beside += 1;
+            } else {
+                let down = readers.center().y - last.center().y;
+                assert!(near(down, column.size.height), "{case}: a line under");
+                assert!(last.right() > column.left(), "{case}: for want of room");
+                under += 1;
+            }
             lines.insert(f32::from(frame.size.height).round().to_string());
         }
         assert!(lines.len() > 2, "of several heights: {lines:?}");
+        assert!(beside > 9 && under > 0, "{width}: {beside}, {under}");
     }
 }
 

@@ -32,11 +32,9 @@ use super::context_menu::actions::Subject;
 use super::focused_row::Shows;
 use super::rich_rows::actions::ToggleDetails;
 use super::row_actions::{Dispatched, row_kind};
-use super::row_notes::LOCK_APART;
 use super::row_readers::Group;
 use super::timeline_view::{
-    AVATAR_GAP, BODY_LINE, FRAME_APART, FRAME_PAD, RoundEdge, account_edge, divider_text,
-    frame_from,
+    AVATAR_GAP, BODY_LINE, FRAME_APART, ROW_SIDE, RoundEdge, account_edge, divider_text,
 };
 use super::{Workspace, id_draw, labels, text_select};
 use crate::a11y::Pressable as _;
@@ -611,8 +609,7 @@ impl Workspace {
             })
             .relative()
             .w_full()
-            .pl(scaled(frame_from(view)))
-            .pr(scaled(FRAME_APART))
+            .px(scaled(FRAME_APART))
             .child(
                 div()
                     .id(SharedString::from(format!("{id}-{key}-frame")))
@@ -625,8 +622,7 @@ impl Workspace {
                     .when(shape::message_cards().is_some(), |d| {
                         d.border(OUTLINE).border_color(gpui::transparent_black())
                     })
-                    .pl(scaled(FRAME_PAD))
-                    .pr(scaled(FRAME_PAD + LOCK_APART))
+                    .px(scaled(ROW_SIDE))
                     .py(spaced(2.))
                     .flex()
                     .flex_row()

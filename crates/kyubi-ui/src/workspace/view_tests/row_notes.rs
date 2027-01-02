@@ -20,6 +20,7 @@ use kyubi_matrix::account::rows::{
 use kyubi_matrix::storage::AcctId;
 
 use super::super::Workspace;
+use super::super::message_ticks::actions::MarkMessage;
 use super::super::row_notes::{Kind, placed};
 use super::super::whole_time;
 use super::message_row;
@@ -179,7 +180,7 @@ fn every_note_has_its_place_in_every_row_kind(cx: &mut TestAppContext) {
                 "{case}: the time {time:?} ends the head {head:?}"
             );
             assert!(
-                lock.left() > time.right(),
+                near(lock.left(), time.right()),
                 "{case}: {lock:?} after {time:?}"
             );
             let (ends, starts) = *columns.get_or_insert((time.right(), lock.left()));
@@ -192,8 +193,8 @@ fn every_note_has_its_place_in_every_row_kind(cx: &mut TestAppContext) {
                 let case = format!("{case}, {name} at {note:?}");
                 match name {
                     "shield" | "badge" => {
-                        assert!(near(note.left(), lock.left()), "{case}: in {lock:?}");
-                        assert!(note.right() <= lock.right(), "{case}: in {lock:?}");
+                        let (note_at, side) = (note.center().x, lock.center().x);
+                        assert!(near(note_at, side), "{case}: in the middle of {lock:?}");
                         assert!(
                             note.top() < time.bottom() && time.top() < note.bottom(),
                             "{case}: on the time's line {time:?}"
@@ -213,9 +214,66 @@ fn every_note_has_its_place_in_every_row_kind(cx: &mut TestAppContext) {
     }
 }
 
+/// D1430: both sides of a message are as wide, whatever stands in them: its
+/// box for ticking it in the middle of the left one, the mark of its
+/// encryption in the middle of the right one. Ticking it moves nothing.
+#[gpui::test]
+fn a_message_has_equal_sides(cx: &mut TestAppContext) {
+    let (workspace, cx, panel) = drawn_rows(cx);
+    let by = workspace.update(cx, |ws, _| ws.accounts.first().map(|a| a.acct));
+    let pooled = {
+        let mut row = timed(message_row(2, false));
+        row.pool = Some(RowPool::Shown {
+            by: by.expect("an account"),
+            room: RoomKey(1),
+            shield: Shield::Grey("unverified device"),
+        });
+        row
+    };
+    super::source::reset(&workspace, cx, vec![timed(message_row(1, false)), pooled]);
+    for width in [1000., 560.] {
+        cx.simulate_resize(gpui::size(gpui::px(width), gpui::px(900.)));
+        draw(cx);
+        let mut before = None;
+        for ticked in [false, true] {
+            if ticked {
+                workspace.update_in(cx, |_, window, cx| {
+                    window.dispatch_action(Box::new(MarkMessage { row: 2 }), cx);
+                });
+                draw(cx);
+            }
+            let case = format!("{width} px wide, ticked: {ticked}");
+            let tick = cx
+                .debug_bounds(format!("kyubi.panel.timeline.{panel}.row.2.tick.box").leak())
+                .expect("the box");
+            let frame = part(cx, panel, 2, "frame").expect("the row");
+            let avatar = part(cx, panel, 2, "avatar").expect("the avatar");
+            let time = part(cx, panel, 2, "time").expect("the time");
+            let mark = part(cx, panel, 2, "shield").expect("the mark");
+            let near = |a: Pixels, b: Pixels| (f32::from(a) - f32::from(b)).abs() <= SNAP;
+            let left = avatar.left() - frame.left();
+            let right = frame.right() - time.right();
+            assert!(near(left, right), "{case}: {left:?}, {right:?}");
+            let box_at = tick.center().x - frame.left();
+            assert!(near(box_at, left / 2.), "{case}: {tick:?}");
+            let mark_at = frame.right() - mark.center().x;
+            assert!(near(mark_at, right / 2.), "{case}: {mark:?}");
+            let words = part(cx, panel, 2, "words").expect("the text");
+            assert_eq!(
+                *before.get_or_insert((frame, words)),
+                (frame, words),
+                "{case}"
+            );
+        }
+        workspace.update_in(cx, |_, window, cx| {
+            window.dispatch_action(Box::new(MarkMessage { row: 2 }), cx);
+        });
+    }
+}
+
 /// D703: the notes of a message follow the last word of its text, on that
 /// word's line, whether it is one line or several, and never leave the
-/// text's width.
+/// text's width, which is the message's (D1431).
 #[gpui::test]
 fn a_message_s_own_notes_follow_its_last_word(cx: &mut TestAppContext) {
     let said = |key: u64, words: usize| {
@@ -243,10 +301,16 @@ fn a_message_s_own_notes_follow_its_last_word(cx: &mut TestAppContext) {
             let edited = part(cx, panel, key, "edited").expect("edited");
             let pinned = part(cx, panel, key, "pinned").expect("pinned");
             assert!(pinned.left() > edited.right(), "{case}");
-            assert!(pinned.right() <= column.left(), "{case}: {pinned:?}");
+            assert!(pinned.right() <= column.right(), "{case}: {pinned:?}");
             assert!(pinned.top() < edited.bottom() && edited.top() < pinned.bottom());
-            // On the last line: less than a line above the row's end.
-            let under = frame.bottom() - edited.bottom();
+            // On the last line, less than a line above the row's end, or the
+            // one before it where the readers have no room beside them.
+            let line = if pinned.right() + gpui::px(8.) > column.left() {
+                column.size.height
+            } else {
+                gpui::px(0.)
+            };
+            let under = frame.bottom() - edited.bottom() - line;
             assert!(
                 under >= gpui::px(0.) && under < edited.size.height,
                 "{case}"
@@ -285,6 +349,10 @@ fn a_shield_and_a_shared_key_have_one_place(cx: &mut TestAppContext) {
     draw(cx);
     assert!(part(cx, panel, 1, "shield").is_some());
     assert_eq!(part(cx, panel, 1, "badge"), None, "one icon");
+    assert!(
+        cx.debug_bounds("shield-and-key").is_some(),
+        "the shield has a key at its corner (D1430)"
+    );
 }
 
 /// D138: each note kind is drawn as its icon, and its tooltip gives its

@@ -3,16 +3,17 @@
 
 //! The people who have read up to a timeline row (D185,
 //! [ui-and-keyboard.md, Read receipts](../../../../docs/ui-and-keyboard.md#read-receipts)):
-//! their avatars in a column at the row's right edge, on the last line of
-//! what the message shows (D1400). The column is as wide on every row, so a
-//! receipt that moves changes no row's height. Which rows' readers stand at a row, who is left out, the order
-//! and how many are avatars are the core's (`kyubi_core::readers`).
+//! their avatars at the row's right edge, on the last line of what the
+//! message shows (D1400). That line has as much room for them on every row,
+//! so a receipt that moves changes no row's height (D1431). Which rows'
+//! readers stand at a row, who is left out, the order and how many are
+//! avatars are the core's (`kyubi_core::readers`).
 
 use std::rc::Rc;
 
 use eyeball_im::Vector;
 use gpui::prelude::*;
-use gpui::{Action, AnyElement, AnyView, App, Div, Role, SharedString, Window, div};
+use gpui::{Action, AnyElement, AnyView, App, Div, Role, SharedString, TextLayout, Window, div};
 use gpui_component::tooltip::Tooltip;
 use kyubi_core::layout::PanelId;
 use kyubi_core::readers::{Receipt, readers_end, row_readers};
@@ -22,16 +23,19 @@ use kyubi_matrix::account::rows::{RoomKey, RowKey, RowReader, TimelineRow};
 use super::navigator_view::Tip;
 use super::people::{label_of, listed};
 use super::people_lines::{self, DRAWN, PersonLine};
-use super::row_notes::MARK_GAP;
-use super::timeline_view::click_all;
+use super::row_notes::{MARK_GAP, RoomAtEnd};
+use super::timeline_view::{BODY_LINE, click_all};
 use super::{PanelKind, Workspace, labels, row_actions};
 use crate::a11y::Pressable as _;
 use crate::accounts;
-use crate::theme::{fonts, scaled};
+use crate::theme::{TEXT, fonts, scaled};
 
 /// The column's width, in design pixels: three overlapping avatars, or two
 /// and a count of two digits.
 const COLUMN: f32 = 44.;
+
+/// The gap before that column, in design pixels.
+const COLUMN_GAP: f32 = 8.;
 
 /// An avatar's diameter, in design pixels.
 const FACE: f32 = 16.;
@@ -131,6 +135,41 @@ pub(super) fn beside(marks: Div, and_readers: bool) -> Div {
         .min_w(scaled(COLUMN))
         .justify_end()
         .when(and_readers, |d| d.child(readers))
+}
+
+/// What a message shows, `below` its head, with its readers' `column` at the
+/// right end of the last line (D1431). Where the message `ends` with a text,
+/// that has the whole width and leaves the column room on its last line, or
+/// under it where that is full: always, so that nothing moves when somebody
+/// reads it. `ends` is the text's layout and the width of what it needs room
+/// for besides the readers: the notes after it, and a state before them.
+/// Anything else that ends it is as much narrower as the column is wide.
+pub(super) fn at_end(
+    mut below: Vec<AnyElement>,
+    ends: Option<(TextLayout, f32)>,
+    column: Div,
+) -> Div {
+    let all = div().flex().flex_col().gap(scaled(3.));
+    if let Some((end, besides)) = ends {
+        return all
+            .relative()
+            .child(div().flex().flex_col().children(below).child(RoomAtEnd {
+                end,
+                room: besides + COLUMN_GAP + COLUMN,
+                line: TEXT * BODY_LINE,
+            }))
+            .child(column.absolute().right_0().bottom_0().mt_0());
+    }
+    let last = below.pop();
+    all.children(below).child(
+        div()
+            .flex()
+            .flex_row()
+            .items_start()
+            .gap(scaled(COLUMN_GAP))
+            .child(div().flex_1().min_w_0().children(last))
+            .child(column),
+    )
 }
 
 impl Workspace {

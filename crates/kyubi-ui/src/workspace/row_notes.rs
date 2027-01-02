@@ -16,15 +16,16 @@ use std::cell::RefCell;
 
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, App, Bounds, Context, Display, Div, Element, ElementId, GlobalElementId,
-    InspectorElementId, LayoutId, Pixels, Position, Role, SharedString, Style, TextLayout, Window,
-    div, point,
+    AnyElement, App, AvailableSpace, Bounds, Context, Display, Div, Element, ElementId,
+    GlobalElementId, InspectorElementId, LayoutId, Pixels, Position, Role, SharedString, Size,
+    Style, TextLayout, Window, div, point, size,
 };
 use kyubi_matrix::account::rows::{RowKey, RowPool, SendState, TimelineRow};
 
 use super::head_line::HeadText;
 use super::id_draw::{self, Drawn};
 use super::navigator_view::id_ranges;
+use super::timeline_view::ROW_SIDE;
 use super::trust_mark::{self, Level};
 use super::whole_time;
 use super::{Workspace, row_actions};
@@ -35,15 +36,8 @@ use crate::theme::{Mark, Tokens, fonts, mark_icon, scaled};
 /// The size of a note's icon, in design pixels.
 const MARK: f32 = 11.;
 
-/// How far a row's texts, time and readers end before the row's right edge,
-/// in design pixels: the column of [`lock_column`] and the gap before it.
-pub(super) const LOCK_APART: f32 = MARK + LOCK_GAP;
-
 /// The gap before a note after a text, in design pixels.
 const ABOUT_GAP: f32 = 6.;
-
-/// The gap before [`lock_column`], in design pixels.
-const LOCK_GAP: f32 = 8.;
 
 /// The gap between two of a row's marks, and between them and what stands
 /// beside them.
@@ -151,6 +145,31 @@ impl Kind {
     }
 }
 
+/// The shield of `level` with a small key on its corner: a message with a
+/// shield that another account's keys decrypted (D1430). The shield is drawn
+/// as it is alone, in its size and colour, and the key in its own.
+fn shield_and_key(t: &Tokens, level: Level) -> AnyElement {
+    // Their files are drawn on a grid of 30 units, on which the shield has
+    // the 24 it has alone.
+    const SIZE: f32 = MARK * 30. / 24.;
+    let shield = match level {
+        Level::Red => mark_icon(t, Icon::ShieldWithKey, SIZE, Mark::Broken, &t.row_grounds()),
+        Level::Grey => icon(Icon::ShieldWithKey, SIZE)
+            .text_color(t.text_muted)
+            .into_any_element(),
+    };
+    let key = mark_icon(t, Icon::KeyOfShield, SIZE, Mark::Careful, &t.row_grounds());
+    // It takes the shield's place, so that shields stand under each other.
+    div()
+        .relative()
+        .flex_none()
+        .size(scaled(MARK))
+        .debug_selector(|| "shield-and-key".to_owned())
+        .child(div().absolute().top_0().left_0().child(shield))
+        .child(div().absolute().top_0().left_0().child(key))
+        .into_any_element()
+}
+
 /// A row's notes where they are drawn (D703).
 #[derive(Default)]
 pub(super) struct Placed {
@@ -185,21 +204,35 @@ pub(super) fn placed(notes: Vec<Note>) -> Placed {
     at
 }
 
-/// The column at a row's right edge with the note of its encryption, or
-/// empty: as wide on every row, so that they stand under each other.
-pub(super) fn lock_column(note: Option<AnyElement>) -> Div {
+/// The right side of a row, with the `note` of its encryption in its middle
+/// or empty: as wide on every row, so that they stand under each other, and
+/// as wide as the left one (D1430).
+pub(super) fn lock_side(note: Option<AnyElement>) -> Div {
     div()
         .flex_none()
-        .w(scaled(MARK))
-        .ml(scaled(LOCK_GAP))
+        .w(scaled(ROW_SIDE))
+        .flex()
+        .justify_center()
         .children(note)
+}
+
+/// How wide the marks of `sending` are beside a row's readers, with the gap
+/// after each, in design pixels.
+pub(super) fn sending_width(sending: usize) -> f32 {
+    f32::from(u8::try_from(sending).unwrap_or(u8::MAX)) * (MARK + MARK_GAP)
+}
+
+/// How wide the `notes` after a text are, with the gap before each, in
+/// design pixels.
+pub(super) fn about_width(notes: usize) -> f32 {
+    f32::from(u8::try_from(notes).unwrap_or(u8::MAX)) * (MARK + ABOUT_GAP)
 }
 
 /// `body` with the notes `about` it after the last word of its text, whose
 /// layout is `end`. A body that ends with something else, as a picture, has
 /// them beside it at its foot.
 pub(super) fn after_text(body: AnyElement, end: Option<TextLayout>, about: Vec<AnyElement>) -> Div {
-    let count = f32::from(u8::try_from(about.len()).unwrap_or(u8::MAX));
+    let wide = about_width(about.len());
     let about = div()
         .flex()
         .flex_row()
@@ -209,7 +242,7 @@ pub(super) fn after_text(body: AnyElement, end: Option<TextLayout>, about: Vec<A
         Some(end) => div()
             .relative()
             // Its lines leave them their place, wherever the last one ends.
-            .pr(scaled(count * (MARK + ABOUT_GAP)))
+            .pr(scaled(wide))
             .child(body)
             .child(AtEnd {
                 end,
@@ -231,6 +264,75 @@ pub(super) fn after_text(body: AnyElement, end: Option<TextLayout>, about: Vec<A
 struct AtEnd {
     end: TextLayout,
     child: AnyElement,
+}
+
+/// A line under the text laid out in `end`, `line` high and empty, where the
+/// last line of the text leaves less than `room` free, and nothing where it
+/// leaves that much, both in design pixels. It is laid out after the text.
+pub(super) struct RoomAtEnd {
+    pub(super) end: TextLayout,
+    pub(super) room: f32,
+    pub(super) line: f32,
+}
+
+impl Element for RoomAtEnd {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        window: &mut Window,
+        _cx: &mut App,
+    ) -> (LayoutId, ()) {
+        let rem = window.rem_size();
+        let end = self.end.clone();
+        let room = scaled(self.room).to_pixels(rem);
+        let line = scaled(self.line).to_pixels(rem);
+        let lay = move |known: Size<Option<Pixels>>, free: Size<AvailableSpace>| {
+            let width = known.width.or(match free.width {
+                AvailableSpace::Definite(width) => Some(width),
+                AvailableSpace::MinContent | AvailableSpace::MaxContent => None,
+            });
+            let full = width.is_some_and(|width| last_width(&end) + room > width);
+            size(Pixels::ZERO, if full { line } else { Pixels::ZERO })
+        };
+        let id = window
+            .request_measured_layout(Style::default(), move |known, free, _, _| lay(known, free));
+        (id, ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        _bounds: Bounds<Pixels>,
+        (): &mut (),
+        _window: &mut Window,
+        _cx: &mut App,
+    ) {
+    }
+
+    fn paint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        _bounds: Bounds<Pixels>,
+        (): &mut (),
+        (): &mut (),
+        _window: &mut Window,
+        _cx: &mut App,
+    ) {
+    }
 }
 
 /// How wide the last of the lines is that the end of a text was wrapped
@@ -374,7 +476,10 @@ impl Note {
             .flex()
             .items_center()
             .debug_selector(move || format!("row-{p}-{key}-{name}"))
-            .child(self.kind.drawn(&ws.tokens))
+            .child(match (self.kind, self.also) {
+                (Kind::Shield(level, _), Some(Kind::Pool)) => shield_and_key(&ws.tokens, level),
+                (kind, _) => kind.drawn(&ws.tokens),
+            })
             .into_any_element()
     }
 }
