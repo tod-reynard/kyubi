@@ -502,7 +502,8 @@ fn forgotten(error: &matrix_sdk::Error) -> bool {
 
 /// Asks for the next page of `list`. Where the homeserver no longer knows how
 /// far the pages came, they start over (B1862), up to the first that lists
-/// more rooms than were listed.
+/// more rooms than were listed. A page that adds none is the last that is
+/// asked for by itself, so that no homeserver keeps this going.
 async fn next_page(list: &SpaceRoomList) -> Result<(), matrix_sdk::Error> {
     let listed = list.rooms().await.len();
     let asked = list.paginate().await;
@@ -511,13 +512,15 @@ async fn next_page(list: &SpaceRoomList) -> Result<(), matrix_sdk::Error> {
         _ => return asked,
     }
     list.reset().await;
+    let mut again = 0;
     loop {
         list.paginate().await?;
+        let before = std::mem::replace(&mut again, list.rooms().await.len());
         let end = matches!(
             list.pagination_state(),
             SpaceRoomListPaginationState::Idle { end_reached: true }
         );
-        if end || list.rooms().await.len() > listed {
+        if end || again > listed || again == before {
             return Ok(());
         }
     }

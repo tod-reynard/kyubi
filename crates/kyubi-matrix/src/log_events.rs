@@ -253,7 +253,7 @@ pub const ACCOUNT_SPACE_ORDER_SENT: &str = "account.space_order_sent";
 /// `ms` how long the homeserver took.
 pub const ACCOUNT_HIERARCHY_PAGED: &str = "account.hierarchy_paged";
 /// What the homeserver said of a space's rooms could not be kept for the next
-/// time (D1440).
+/// time, or not deleted once the space was left (D1440).
 pub const ACCOUNT_SPACE_LIST_NOT_KEPT: &str = "account.space_list.not_kept";
 /// A thread timeline was opened.
 pub const ACCOUNT_THREAD_OPENED: &str = "account.thread_opened";

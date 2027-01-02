@@ -24373,9 +24373,11 @@ for the answer, and so did everything else the account was asked to do
   nothing is waited for: the homeserver leaves out what the account may
   not see. When loading fails, the rows stay.
 - **Whose word counts.** A room that the account is in is drawn from its
-  own store, which follows it. Any other is drawn from the page, and
-  until a page has it from the kept answer. A room that the space no
-  longer names isn't shown from the kept answer.
+  own store, which follows it. A room joined a moment ago, of which no
+  sync has brought anything yet, still is drawn as the homeserver
+  described it. Any other is drawn from the page, and until a page has
+  it from the kept answer. A room that the space no longer names isn't
+  shown from the kept answer.
 - **The kept answer** (**proposed**) is one value for each space in the
   account's own store, sealed under the account's store key, and named
   by a keyed hash of the space's ID. It has each room's ID, name, topic,
@@ -24384,18 +24386,21 @@ for the answer, and so did everything else the account was asked to do
   what it lists, and the last one the whole. It has no setting: the same
   store holds the names of the account's own rooms. No other account
   reads it, in the same profile either ([D11, D134](#decision-records)).
-  It goes with the account.
+  It is deleted when the account leaves the space, and with the account.
 - **Pages are as large as the homeserver makes them.** Small ones would
   come sooner, but other programs on matrix-rust-sdk send no `limit`
   here, so one would tell Kyubi's users apart
   ([D23](#decision-records)).
 - **Pages, joins and previews run beside the account's other commands.**
   A join through a slow server held the account up in the same way. A
-  page that is under way ends when its browser closes.
+  page that is under way ends when its browser closes. A join under way
+  doesn't, so a room can still be joined after its space was left; it is
+  then in the list of rooms.
 - **Pages that the homeserver forgot start over.** Synapse forgets after
   some minutes how far the pages came, and then refuses the next one.
   "Load more" failed from then on (B1862). Now the pages are asked for
-  again from the first, up to one that has something new.
+  again from the first, up to one that has something new, or one that
+  adds nothing.
 - **The core decides** which rooms have a row, in which order, from
   which source, how many are waited for, and what is kept
   (`kyubi_core::space_list`, CH-1 to CH-7,

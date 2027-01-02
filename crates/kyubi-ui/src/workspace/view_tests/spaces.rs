@@ -348,7 +348,9 @@ fn the_selection_stays_on_its_room_while_others_come(cx: &mut TestAppContext) {
     };
     let (handle, _heard) = editing(EditorLocal::default(), Vec::new());
     let (workspace, cx) = workspace_of(cx, vec![handle]);
-    let held = eyeball_im::vector![named("planning", Membership::Joined)];
+    let held = [named("planning", Membership::Joined)]
+        .into_iter()
+        .collect();
     let team_ref = SpaceRef::of(&keys, team).expect("an interned room");
     open_browser(&workspace, cx, (team, team_ref), held);
     let planning = room_of("!planning:example.org");

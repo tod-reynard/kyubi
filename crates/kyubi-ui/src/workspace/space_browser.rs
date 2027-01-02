@@ -589,7 +589,11 @@ impl BrowserUi {
     fn footer(&self) -> String {
         let unfolding = self.expanded.iter().any(|e| e.paging == Paging::Loading);
         let under = self.expanded.iter().filter(|e| e.paging == Paging::Loading);
-        let under: usize = under.map(|e| e.waiting).sum();
+        // What failed to load is the browser's own list, and no other's.
+        let under: usize = match self.paging {
+            Paging::Failed => 0,
+            _ => under.map(|e| e.waiting).sum(),
+        };
         let paging = match self.paging {
             Paging::Idle { .. } if under > 0 => Paging::Loading,
             paging => paging,
@@ -2888,6 +2892,9 @@ mod tests {
         assert_eq!(ui.footer(), "Loading…");
         ui.expanded[0].waiting = 4;
         assert_eq!(ui.footer(), "Loading 4 more rooms…");
+        ui.paging = Paging::Failed;
+        assert_eq!(ui.footer(), "Loading failed.");
+        ui.paging = end;
         ui.expanded[0].paging = end;
         assert_eq!(ui.footer(), "");
     }

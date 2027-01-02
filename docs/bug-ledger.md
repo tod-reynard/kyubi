@@ -66,7 +66,7 @@ found is answered under I or V, which would have come before it.
 | N. Faulty network | random faults on each account's connection at the harness relay (cuts, stalls, resets, redirects, bodies cut short, 5xx) for random spans, while the accounts send messages of random lengths | once the faults stop, every account syncs again within its bound, and every message sent meanwhile goes out once; the state shown names the fault's class; a request refused for good is named in the room it holds back | 44: B2, B4, B39, B182, B206, B207, B208, B222, B250, B252, B253, B254, B331, B458, B511, B546, B592, B670, B694, B741, B744, B954, B1066, B1112, B1117, B1151, B1185, B1260, B1261, B1262, B1263, B1264, B1267, B1268, B1290, B1294, B1295, B1317, B1337, B1339, B1340, B1498, B1860, B1862 | in part: `Relay::cut` on a fixed schedule since B2's fix; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
 | P. Randomised peers | end-to-end scenarios whose peer actions (key rotations, new devices, messages, requests) come in a random order, the seed logged | everything a peer sends kyubi is shown, and every peer stands at the last message they read | 17: B1, B91, B251, B457, B759, B1000, B1113, B1118, B1231, B1232, B1235, B1236, B1237, B1280, B1291, B1292, B1490 | no; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
 | C. Interleavings | every schedule of the threads or tasks that share a structure, through loom or shuttle | the result of the same operations run one after another | 48: B7, B51, B130, B141, B226, B240, B262, B300, B356, B380, B387, B459, B490, B501, B510, B543, B595, B612, B623, B692, B712, B714, B729, B745, B863, B901, B903, B927, B952, B1023, B1026, B1072, B1131, B1133, B1153, B1157, B1244, B1245, B1249, B1265, B1266, B1319, B1320, B1322, B1323, B1342, B1700, B1720 | no; `TODO.md`, "Interleavings of the shell's shared structures" |
-| R. Library sequences | random sequences of calls through the real library | an invariant kyubi relies on (a record inside an account span carries its account; every room the client holds is listed; a call about one room changes no other) | 36: B6, B80, B127, B212, B215, B220, B224, B302, B320, B321, B611, B614, B783, B923, B925, B928, B1012, B1080, B1217, B1230, B1233, B1234, B1281, B1296, B1313, B1491, B1492, B1493, B1494, B1495, B1496, B1497, B1663, B1664, B1665, B1861 | no |
+| R. Library sequences | random sequences of calls through the real library | an invariant kyubi relies on (a record inside an account span carries its account; every room the client holds is listed; a call about one room changes no other) | 37: B6, B80, B127, B212, B215, B220, B224, B302, B320, B321, B611, B614, B783, B923, B925, B928, B1012, B1080, B1217, B1230, B1233, B1234, B1281, B1296, B1313, B1491, B1492, B1493, B1494, B1495, B1496, B1497, B1663, B1664, B1665, B1861, B1863 | no |
 | S. Idle soak | an hour of an idle app with fixture accounts on each OS | rate budgets on log events (wakes, restarts, requests a minute) | 9: B11, B725, B781, B784, B788, B1013, B1014, B1110, B1640 | no; `TODO.md`, "An idle soak with rate budgets" |
 | Q. Clean machines | the packages and the installed app, each installed, started, updated over an older version and removed on machines that never built or ran kyubi: old and new releases of several systems | it starts and shows its window, its helper answers, what the system's menu shows is complete, the user's files stay byte for byte, and nothing of the program is left behind | 9: B810, B811, B812, B813, B814, B932, B966, B1300, B1702 | yes for the packages, but for an update under a running app, since 2026-12-23: `packages.yml`, with `packaging/linux/try.sh` and `packaging/windows/try.ps1` |
 | T. Account timing | runs of two or more accounts in more than one profile, under random user actions that reach several accounts (settings changes, undecryptable rows, paging keys, drags that span frames) while the shell is busy, on a virtual clock | D11's budget, read from each account's request instants: no two accounts' requests that one action caused are closer than the least gap | 19: B52, B53, B54, B55, B193, B195, B383, B384, B472, B473, B681, B682, B685, B865, B1015, B1314, B1336, B1452, B1454 | no; `TODO.md`, "Account timing under D11's budget" |
@@ -74,7 +74,7 @@ found is answered under I or V, which would have come before it.
 | O. Every OS | the same tests on each OS | two outputs that describe one thing agree (the accessibility tree's key and the automation endpoint's); a name kyubi asks the platform for (a face's family) resolves there | 12: B16, B93, B126, B269, B350, B1051, B1540, B1541, B1542, B1543, B1544, B1581 | nightly only on macOS |
 | V. Second statements | each rule stated a second time from the design in another form: the design's worked examples and sentences in values, cases at its corners, relational properties (a set in another order is the same set) (D77) | Verus proves each against the frozen spec | 5: B24, B25, B26, B551, B653 | yes, for properties specified or changed since 2026-12-12 (D77); older properties have them where a change touched them |
 | A. Spec audit | nothing run: an agent that did not write the spec reads the design, then the frozen spec and the source of the libraries it relies on (D89) | each case the spec permits that the design rules out | 14: B40, B41, B44, B45, B48, B142, B271, B326, B482, B760, B1214, B1411, B1683, B1701 | yes, at every freeze since 2026-12-16; the one-time audit of 2026-12-16 ran it late over specs proved before |
-| E. The change's own tests | the fixed cases written with a change, from its design | the outcome the design states | 83: B49, B109, B110, B173, B174, B177, B197, B238, B354, B355, B393, B405, B437, B438, B439, B550, B562, B566, B571, B572, B583, B585, B586, B597, B624, B673, B674, B690, B691, B693, B695, B696, B697, B730, B785, B786, B815, B816, B861, B862, B866, B867, B900, B902, B904, B905, B921, B922, B926, B929, B953, B959, B1070, B1081, B1090, B1111, B1114, B1182, B1184, B1200, B1201, B1202, B1203, B1204, B1206, B1241, B1315, B1316, B1318, B1321, B1335, B1338, B1346, B1400, B1480, B1481, B1510, B1669, B1670, B1671, B1672, B1710, B1750 | yes, with every change |
+| E. The change's own tests | the fixed cases written with a change, from its design | the outcome the design states | 84: B49, B109, B110, B173, B174, B177, B197, B238, B354, B355, B393, B405, B437, B438, B439, B550, B562, B566, B571, B572, B583, B585, B586, B597, B624, B673, B674, B690, B691, B693, B695, B696, B697, B730, B785, B786, B815, B816, B861, B862, B866, B867, B900, B902, B904, B905, B921, B922, B926, B929, B953, B959, B1070, B1081, B1090, B1111, B1114, B1182, B1184, B1200, B1201, B1202, B1203, B1204, B1206, B1241, B1315, B1316, B1318, B1321, B1335, B1338, B1346, B1400, B1480, B1481, B1510, B1669, B1670, B1671, B1672, B1710, B1750, B1864 | yes, with every change |
 | L. Planted data | a session whose accounts, drafts, room names, refusal texts and module texts hold planted identifiers and text, in sessions that are and are not fixture sessions, under random endpoint requests, actions and failures | no reply, log line or record handed to the OS carries a planted byte except where the design lets it out (a reveal permit for its kind) | 18: B58, B81, B211, B407, B474, B475, B532, B582, B787, B938, B955, B1130, B1150, B1154, B1155, B1324, B1680, B1775 | in part, since 2026-12-23: `planted_tests` in `kyubi-automation`, over the endpoint's replies in sessions the core refuses and in fixture sessions; not over log lines on disk, notifications or the tree handed to the OS |
 | D. Data-root states | random data roots (accounts stored under the keyring's or the fixture store's key, a harness file absent, damaged or naming other homeservers, a kyubi already running there) started with each flag and build kind | the design's start rules: the endpoint starts only when every stored account is on the allowlist, and a start the rules refuse changes nothing in the root | 6: B65, B533, B800, B1041, B1050, B1132 | yes, since 2026-12-23: `start_rules_tests` in `kyubi`, over every root as plain data and, for a development build, on disk |
 | Z. Paint order | every frame a view test or the workspace walk draws | nothing is painted over an element except by its own descendants and by overlays (tooltip, menu, dialog, toast, palette); a child that overhangs its parent, such as a badge on an avatar's edge, is not painted over by the parent's border or background; an overlay stays inside the window | 9: B56, B71, B111, B116, B120, B216, B217, B671, B939 | yes, since 2026-12-19: `kyubi-ui`'s `paint::checks`, after every step of the workspace walk and callable from any view test; quads only, text and icons unchecked (`TODO.md`, "A random walk of the workspace"); overlays inside the window: the palette alone, by its own test |
@@ -21022,12 +21022,12 @@ found is answered under I or V, which would have come before it.
   D1440.
 - **Where**: `kyubi_matrix::account::spaces`, unverified shell, which
   trusted `SpaceRoomList` (matrix-sdk-ui 0.21.0).
-- **What goes wrong**: when the account's membership of a listed room
-  changes, the SDK puts a new entry in its place, made from the client's
-  room alone, without the `via` servers and the "suggested" mark that
-  the space gave. A join from that row then named no server. The
-  homeserver, which may have left the room with its last user, had
-  nobody to ask, and the mark was gone from the row.
+- **What goes wrong**: when a sync names a room that the browser lists,
+  the SDK puts a new entry in its place, made from the client's room
+  alone, without the `via` servers and the "suggested" mark that the
+  space gave. A join from that row then named no server. The homeserver,
+  which may have left the room with its last user, had nobody to ask,
+  and the mark was gone from the row.
 - **Since**: the space browser was first built (2026-12-03).
 - **Would have caught it first**: random sequences through the real
   library ([R](#checks-the-entries-call-for)): pages, joins, leaves and
@@ -21051,4 +21051,40 @@ found is answered under I or V, which would have come before it.
   that forgets every token it gave, judged by: once it answers again,
   every list can be read to its end. It does not exist.
 - **Regression test**: `forgotten_pages_start_over` in `kyubi-matrix`.
+- **Fixed by**: this feature's commit (D1440).
+
+### B1863. 2027-01-02, a space's row says what an old or an empty store says
+
+- **Found by**: the `shell-reviewer`, before the change landed.
+- **Where**: `kyubi_matrix::account::space_list`, unverified shell.
+- **What goes wrong**: two facts came from the account's store where the
+  homeserver knew better. Of a space that the account had left, the
+  servers to join a room over were those of its old state, which may be
+  gone. And a room that had just been joined was drawn without a name
+  until a sync brought its state.
+- **Since**: the same change (D1440), never on `origin/master`.
+- **Would have caught it first**: random sequences through the real
+  library ([R](#checks-the-entries-call-for)): pages, syncs, joins and
+  leaves of rooms and of the space in any order, judged by: a row never
+  says less than the last page said of its room, and a join names the
+  servers of the newest word there is of it. They do not exist for
+  spaces.
+- **Regression test**: `a_left_space_is_as_the_homeserver_says` and
+  `a_room_just_joined_keeps_its_name` in `kyubi-matrix`.
+- **Fixed by**: this feature's commit (D1440).
+
+### B1864. 2027-01-02, the space browser says that rooms could not be read while they load
+
+- **Found by**: the `shell-reviewer`, before the change landed.
+- **Where**: `kyubi-ui`'s `workspace/space_browser.rs`, unverified
+  shell.
+- **What goes wrong**: where the browser's own list had failed and a
+  subspace shown in place was loading, the line below the rows counted
+  the subspace's rooms among those that could not be read.
+- **Since**: the same change (D1440), never on `origin/master`.
+- **Would have caught it first**: the change's own tests
+  ([E](#checks-the-entries-call-for)) over every pair of states of the
+  two lists, judged by: what is said of a list is true of that list.
+- **Regression test**: `the_footer_says_what_is_still_to_come` in
+  `kyubi-ui`.
 - **Fixed by**: this feature's commit (D1440).

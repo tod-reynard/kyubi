@@ -162,6 +162,7 @@ use super::send_as::{Asked, Confirms, SendAs, SendChecks, SendRefusal, Target, r
 use super::services::ServiceStart;
 use super::space_children::space_children;
 use super::space_edits::{self, EditorLocal, SpaceEdit, SpaceEditError};
+use super::space_list;
 use super::spaces::{
     self, ChildPreview, Hierarchies, HierarchyError, HierarchyUpdate, JoinedRoom, LeaveRoom,
     SpaceRef, SpaceTarget,
@@ -2700,6 +2701,8 @@ pub async fn start_prepared(
         clock: notify::now_ms,
     });
     tasks.push(tokio::spawn(arrivals.instrument(span.clone())));
+    let left_spaces = space_list::forget_left(client.clone(), Arc::clone(&thread_key));
+    tasks.push(tokio::spawn(left_spaces.instrument(span.clone())));
 
     let threads_active = ThreadsActive::default();
     let levels = Levels::new(client.clone(), acct, options.room_settings.clone());

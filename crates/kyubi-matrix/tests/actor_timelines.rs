@@ -54,7 +54,9 @@ use kyubi_matrix::account::rows::{
     Keys, RoomEntry, RoomKey, RowContent, RowKey, SpaceTab, TimelineRow,
 };
 use kyubi_matrix::account::send_as::{SendAs, Target};
-use kyubi_matrix::account::spaces::SpaceTarget;
+use kyubi_matrix::account::spaces::{
+    HierarchyUpdate, SpaceChild, SpaceTarget, join_reply, space_reply,
+};
 use kyubi_matrix::account::threads::{ThreadCommand, ThreadEvent, ThreadKey};
 use kyubi_matrix::account::{
     AccountDirs, BackupDownload, ClientSpec, ReceiveFrom, Threading, Versions, build_client,
@@ -377,6 +379,8 @@ pub(crate) struct Account {
     pub(crate) details: Option<Box<RoomDetails>>,
     /// How a room open in Manage has its name, as each read gave it.
     pub(crate) managed: Vec<Option<kyubi_core::encrypted_state::Shown>>,
+    /// The rows of the one space browser a test opens.
+    children: Vector<SpaceChild>,
 }
 
 impl Account {
@@ -514,6 +518,7 @@ impl Account {
             resets: Vec::new(),
             focus_rows: Vector::new(),
             details: None,
+            children: Vector::new(),
             managed: Vec::new(),
         }
     }
@@ -546,6 +551,15 @@ impl Account {
         }
         let (room, diffs) = match event {
             AccountEvent::Timeline { room, diffs, .. } => (room, diffs),
+            AccountEvent::Hierarchy {
+                update: HierarchyUpdate::Rooms(diffs),
+                ..
+            } => {
+                for diff in diffs {
+                    diff.apply(&mut self.children);
+                }
+                return;
+            }
             AccountEvent::Threads(ThreadEvent::Timeline { diffs, .. }) => {
                 for diff in diffs {
                     diff.apply(&mut self.thread_rows);
@@ -2022,15 +2036,42 @@ async fn two_accounts_of_a_profile_number_a_room_alike() {
     }
 }
 
-/// B1860: while the homeserver takes its time over a page of a space, the
-/// actor does what else it is asked.
+/// B1860: while the homeserver takes its time over a page of a space, a join
+/// from it and a summary, the actor does what else it is asked, and stops
+/// when it is told to.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_slow_space_holds_no_other_command_up() {
     let mut account = Account::start("slow-space", 1, 1).await;
-    let slow = ResponseTemplate::new(200).set_delay(STEP * 2);
-    let page = Mock::given(path_regex("/hierarchy$"));
-    let page = page.respond_with(slow);
-    page.mount(account.server.server()).await;
+    let child = room_id!("!child:hs.test");
+    let summary = |id: &RoomId, children: Value| {
+        json!({
+            "room_id": id,
+            "num_joined_members": 1,
+            "world_readable": false,
+            "guest_can_join": false,
+            "join_rule": "public",
+            "children_state": children,
+        })
+    };
+    let names_child = json!([{
+        "type": "m.space.child",
+        "state_key": child,
+        "content": { "via": ["hs.test"] },
+        "sender": SENDER,
+        "origin_server_ts": 1,
+    }]);
+    let space = <&RoomId>::try_from(ROOM).expect("a room ID");
+    let rooms = json!({
+        "rooms": [summary(space, names_child), summary(child, json!([]))],
+        "next_batch": "more",
+    });
+    let first = Mock::given(path_regex("/hierarchy$"));
+    let first = first.respond_with(ResponseTemplate::new(200).set_body_json(rooms));
+    let first = first.up_to_n_times(1);
+    first.mount(account.server.server()).await;
+    let slow = Mock::given(path_regex("/hierarchy$|/join/|summary"));
+    let slow = slow.respond_with(ResponseTemplate::new(200).set_delay(STEP * 2));
+    slow.mount(account.server.server()).await;
     let one = AcctRef::new(1);
     // Any room will do for a space: the account's own one.
     account.command(Command::OpenHierarchy {
@@ -2043,14 +2084,36 @@ async fn a_slow_space_holds_no_other_command_up() {
         account: one,
         space: 7,
     };
-    let permit = hierarchy_permit(Some(context), one, 7).expect("the browser's own account");
-    account.command(Command::PageHierarchy { browser: 1, permit });
-    while account.asked("/hierarchy").await == 0 {
-        tokio::time::sleep(Duration::from_millis(20)).await;
+    let page = || {
+        let permit = hierarchy_permit(Some(context), one, 7);
+        let permit = permit.expect("the browser's own account");
+        Command::PageHierarchy { browser: 1, permit }
+    };
+    account.command(page());
+    account.until(|account| account.children.len() == 1).await;
+    let room = account.children[0].room;
+    let (done, joined) = join_reply();
+    account.command(Command::JoinChild {
+        browser: 1,
+        room,
+        done,
+    });
+    let (done, previewed) = space_reply();
+    account.command(Command::PreviewChild {
+        browser: 1,
+        room,
+        done,
+    });
+    account.command(page());
+    for (part, times) in [("/join/", 1), ("summary", 1), ("/hierarchy", 2)] {
+        while account.asked(part).await < times {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
     }
     account.served().await;
-    account.command(Command::CloseHierarchy { browser: 1 });
     account.stop().await;
+    assert!(joined.await.is_err(), "the one who asked hears of the end");
+    assert!(previewed.await.is_err());
 }
 
 /// The actor hears of the deletions of its syncs, and of what the user has

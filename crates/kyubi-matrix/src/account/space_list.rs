@@ -24,6 +24,7 @@ use std::sync::Arc;
 
 use eyeball_im::{Vector, VectorDiff};
 use futures_util::{FutureExt as _, Stream, StreamExt as _};
+use kyubi_core::room_list::Membership;
 use kyubi_core::space_list::{HeldRoom, ListRow, Source, kept_next, space_rows};
 use matrix_sdk::ruma::room::RoomType;
 use matrix_sdk::ruma::{OwnedRoomId, OwnedServerName, RoomId};
@@ -237,10 +238,10 @@ impl Listing {
         }
     }
 
-    /// Takes in what pages listed. A room the SDK replaces is one whose
-    /// membership or state changed, which is read from the client, and its
-    /// replacement lacks what the space says of it; a list that starts over
-    /// (B1862) takes nothing away.
+    /// Takes in what pages listed. A room the SDK replaces is one that a sync
+    /// named, which is read from the client, and its replacement lacks what
+    /// the space says of it; a list that starts over (B1862) takes nothing
+    /// away.
     fn take(&mut self, diffs: Vec<VectorDiff<SpaceRoom>>) {
         for diff in diffs {
             match diff {
@@ -255,10 +256,15 @@ impl Listing {
         }
     }
 
+    /// Adds what a page said of `room`. A whole list comes again when this task
+    /// was behind, as after every page of more than 16 rooms, with the SDK's
+    /// replacements in it. They name no server, which no room of a page does,
+    /// and take no fact's place (B1861).
     fn add(&mut self, room: &SpaceRoom) {
         let fact = Fact::of(room);
         match self.paged.iter_mut().find(|held| held.room == fact.room) {
-            Some(held) => *held = fact,
+            Some(held) if !fact.via.is_empty() => *held = fact,
+            Some(_) => {}
             None => self.paged.push(fact),
         }
     }
@@ -281,8 +287,15 @@ impl Listing {
     /// `via` servers of the rows go where a join finds them.
     fn rows(&self) -> (Vec<SpaceChild>, usize) {
         let Parts { client, keys, .. } = &self.parts;
+        let space = client.get_room(&self.parts.space);
+        let space = space.map(|space| super::actor::membership(space.state()));
         let mut known: HashMap<u64, Known<'_>> = HashMap::new();
-        let named: Option<Vec<u64>> = self.named.as_ref().map(|named| {
+        // Of a space the account isn't in, its store may have an old state,
+        // whose word counts for nothing (CH-2), for the servers to join over
+        // either.
+        let counts = space == Some(Membership::Joined);
+        let named = self.named.as_ref().filter(|_| counts);
+        let named: Option<Vec<u64>> = named.map(|named| {
             let of = |named| Known::at(&mut known, &self.parts, Said::Named(named));
             named.iter().map(of).collect()
         });
@@ -295,15 +308,20 @@ impl Listing {
         let held: Vec<HeldRoom> = known
             .iter()
             .filter_map(|(room, known)| {
+                let held = known.held.as_ref()?;
+                // A room that was joined a moment ago has nothing in the store
+                // until a sync brings it. What the homeserver said of it is
+                // drawn until then.
+                let told = known.paged.is_some() || !self.whole && known.kept.is_some();
+                if told && held.create_content().is_none() {
+                    return None;
+                }
                 Some(HeldRoom {
                     room: *room,
-                    membership: super::actor::membership(known.held.as_ref()?.state()),
+                    membership: super::actor::membership(held.state()),
                 })
             })
             .collect();
-        let space = client
-            .get_room(&self.parts.space)
-            .map(|space| super::actor::membership(space.state()));
         let list = space_rows(named.as_deref(), space, &held, &paged, &kept, self.whole);
         let rows = list
             .rows
@@ -359,9 +377,14 @@ impl Listing {
         self.gone |= sent.is_err();
     }
 
-    /// Keeps what the homeserver said for the next time (CH-6).
+    /// Keeps what the homeserver said for the next time (CH-6), unless the
+    /// account has left the space ([`forget_left`]).
     async fn keep(&mut self) {
         let Some(key) = &self.parts.key else { return };
+        let space = self.parts.client.get_room(&self.parts.space);
+        if space.is_some_and(|space| left(&space)) {
+            return;
+        }
         let of = |facts: &[Fact]| -> Vec<u64> {
             let keys = &self.parts.keys;
             facts.iter().map(|fact| keys.room(&fact.room).0).collect()
@@ -415,6 +438,56 @@ impl Parts {
             .and_then(|bytes| open(key.as_bytes(), purpose, &bytes).ok())
             .and_then(|json| serde_json::from_slice(&json).ok())
             .unwrap_or_default()
+    }
+}
+
+/// Whether the account was in `space` and isn't any more.
+fn left(space: &Room) -> bool {
+    matches!(space.state(), RoomState::Left | RoomState::Banned)
+}
+
+/// Deletes what is kept of each space the account leaves, from now on, and
+/// first of those it left before. Called before the sync starts, so that no
+/// answer is missed.
+pub(super) fn forget_left(
+    client: Client,
+    key: Arc<StoreKey>,
+) -> impl Future<Output = ()> + Send + 'static {
+    let mut updates = client.subscribe_to_all_room_updates();
+    async move {
+        sweep(&client, &key).await;
+        loop {
+            match updates.recv().await {
+                Ok(update) => {
+                    for id in update.left.keys() {
+                        forget(&client, &key, id).await;
+                    }
+                }
+                Err(RecvError::Lagged(_)) => sweep(&client, &key).await,
+                Err(RecvError::Closed) => return,
+            }
+        }
+    }
+}
+
+async fn sweep(client: &Client, key: &StoreKey) {
+    for room in client.rooms() {
+        if left(&room) {
+            forget(client, key, room.room_id()).await;
+        }
+    }
+}
+
+async fn forget(client: &Client, key: &StoreKey, space: &RoomId) {
+    let (place, _) = place(key, space);
+    let store = client.state_store();
+    // Most of what was left is no space, and a removal writes.
+    if matches!(store.get_custom_value(&place).await, Ok(None)) {
+        return;
+    }
+    if let Err(error) = store.remove_custom_value(&place).await {
+        let why = Fault::of(&error).why;
+        tracing::warn!(name: log_events::ACCOUNT_SPACE_LIST_NOT_KEPT, why);
     }
 }
 
@@ -527,5 +600,68 @@ impl<'a> Known<'a> {
             .find(|via| !via.is_empty())
             .cloned()
             .unwrap_or_default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use matrix_sdk::ruma::room_id;
+    use matrix_sdk::test_utils::mocks::MatrixMockServer;
+    use matrix_sdk_test::{JoinedRoomBuilder, LeftRoomBuilder};
+
+    use super::{Arc, Client, RoomId, StoreKey, forget_left, place};
+    use crate::storage::{AcctId, FileStore};
+
+    async fn kept(client: &Client, key: &StoreKey, space: &RoomId) -> bool {
+        let (place, _) = place(key, space);
+        let store = client.state_store();
+        let value = store.get_custom_value(&place).await;
+        value.expect("the store reads").is_some()
+    }
+
+    /// What was kept of a space goes when the account leaves it, and at the
+    /// next start if it was left while nobody looked. That of another stays.
+    #[tokio::test]
+    async fn what_is_kept_goes_with_the_space() {
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        let dir = std::env::temp_dir().join(format!("kyubi-spaces-{}", AcctId::new_random()));
+        let secrets = FileStore::new(&dir).expect("a fixture store");
+        let key = StoreKey::create(&secrets, AcctId::new_random()).expect("a store key");
+        let key = Arc::new(key);
+        let [before, now, stays] = [
+            room_id!("!before:a.example"),
+            room_id!("!now:a.example"),
+            room_id!("!stays:a.example"),
+        ];
+        server.sync_joined_room(&client, now).await;
+        server.sync_joined_room(&client, stays).await;
+        server
+            .sync_room(&client, LeftRoomBuilder::new(before))
+            .await;
+        for space in [before, now, stays] {
+            let (place, _) = place(&key, space);
+            let written = client.state_store().set_custom_value(&place, vec![1]).await;
+            written.expect("the store writes");
+        }
+        let task = tokio::spawn(forget_left(client.clone(), Arc::clone(&key)));
+        let gone = async |space| {
+            while kept(&client, &key, space).await {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        };
+        let limit = Duration::from_secs(10);
+        let swept = tokio::time::timeout(limit, gone(before)).await;
+        swept.expect("swept at the start");
+        assert!(kept(&client, &key, now).await);
+        server.sync_room(&client, LeftRoomBuilder::new(now)).await;
+        let left = tokio::time::timeout(limit, gone(now)).await;
+        left.expect("gone with the space");
+        server.sync_room(&client, JoinedRoomBuilder::new(now)).await;
+        assert!(kept(&client, &key, stays).await);
+        task.abort();
+        let _gone = std::fs::remove_dir_all(dir);
     }
 }

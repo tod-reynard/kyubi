@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 95,
+  "protocol_version": 96,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -1414,8 +1414,14 @@ expression: schema
                 "description": "`more`, `loading`, `end` or `failed`.",
                 "type": "string"
               },
+              "waiting": {
+                "description": "How many more rooms the space names, of which nothing is known\nuntil the homeserver has answered (protocol 96).",
+                "type": "integer",
+                "format": "uint",
+                "minimum": 0
+              },
               "entries": {
-                "description": "The children loaded so far, in the SDK's order.",
+                "description": "The children with a row, in the space's order.",
                 "type": "array",
                 "items": {
                   "$ref": "#/$defs/SpaceEntrySnapshot"
@@ -1470,6 +1476,7 @@ expression: schema
               "space",
               "space_name",
               "paging",
+              "waiting",
               "entries"
             ]
           },

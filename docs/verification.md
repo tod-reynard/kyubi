@@ -60458,7 +60458,10 @@ assumed and not proved:
   since its rooms were removed, gives `Some` of an empty list: with
   `None`, its last removed room would come back as a kept one.
 - `space` and `held`: `Room::state` of the account's client. A room that
-  it does not know is in no entry.
+  it does not know is in no entry, and neither is one that was joined a
+  moment ago, whose state no sync has brought, where a page, or the kept
+  answer before the whole one, tells of it: its facts are then theirs.
+  Where the account isn't in the space, `named` is `None`.
 - `paged`: the rooms of one `SpaceRoomList`, in its order. matrix-sdk-ui
   0.21.0 (`src/spaces/room_list.rs`) sorts the rooms of each page by the
   space's order, puts them after those of the earlier pages, and then

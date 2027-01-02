@@ -22,11 +22,11 @@ use kyubi_matrix::storage::{AcctId, StoreKey};
 use matrix_sdk::Client;
 use matrix_sdk::ruma::events::AnySyncStateEvent;
 use matrix_sdk::ruma::serde::Raw;
-use matrix_sdk::ruma::{RoomId, RoomVersionId, owned_server_name};
+use matrix_sdk::ruma::{RoomId, RoomVersionId};
 use matrix_sdk::test_utils::mocks::MatrixMockServer;
 use matrix_sdk::test_utils::wiremock::ResponseTemplate;
-use matrix_sdk_test::JoinedRoomBuilder;
 use matrix_sdk_test::event_factory::EventFactory;
+use matrix_sdk_test::{JoinedRoomBuilder, LeftRoomBuilder};
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
@@ -217,6 +217,36 @@ impl Browser {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
         assert_eq!(self.shown(), wanted);
+    }
+
+    /// Waits until the first row has this name.
+    async fn names_first(&mut self, name: &str) {
+        for _ in 0..100 {
+            self.take();
+            if self.rows[0].name == name {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert_eq!(self.rows[0].name, name);
+    }
+
+    /// Joins the first row, which is `room`.
+    async fn join_first(&self, room: &str) {
+        let mock = self.server.mock_room_join_by_id_or_alias(id(room));
+        mock.ok(id(room)).mount().await;
+        let first = self.rows[0].room;
+        let join = self.hierarchies.join(&self.client, &self.keys, 1, first);
+        join.await.expect("joined");
+    }
+
+    /// Whether a join named `server`.
+    async fn joined_over(&self, server: &str) -> bool {
+        let requests = self.server.server().received_requests().await;
+        let requests = requests.expect("they are kept").into_iter();
+        requests
+            .filter(|request| request.url.path().contains("/join/"))
+            .any(|request| request.url.query().unwrap_or_default().contains(server))
     }
 
     /// The queries of the requests for pages.
@@ -435,16 +465,30 @@ async fn a_slow_page_holds_nothing_up() {
 }
 
 /// B1861: a room that the account left again is still joined over the servers
-/// that the space names, not over none.
+/// that the space names, not over none, also where the SDK has put an entry
+/// without them in its place and sends the whole list again.
 #[tokio::test]
 async fn a_left_room_keeps_its_servers() {
     let mut browser = Browser::new(false).await;
     browser.open().await;
-    browser.answers(page(&[MINE], false)).await;
+    browser.answers(page(&[MINE], true)).await;
     browser.page().await.expect("a page");
     assert_eq!(browser.rows[0].membership, Membership::Joined);
-    let left = matrix_sdk_test::LeftRoomBuilder::new(id(MINE));
-    browser.server.sync_room(&browser.client, left).await;
+    let user = browser.client.user_id().expect("logged in").to_owned();
+    let factory = EventFactory::new().sender(&user);
+    let renamed = JoinedRoomBuilder::new(id(MINE)).add_state_event(factory.room_name("ours"));
+    browser.server.sync_room(&browser.client, renamed).await;
+    browser.names_first("ours").await;
+    // More than the SDK's stream holds for one who hasn't read it.
+    let many: Vec<String> = (0..40).map(|n| format!("!many{n}:c.example")).collect();
+    let many: Vec<&str> = many.iter().map(String::as_str).collect();
+    browser.answers(page(&many, false)).await;
+    browser.page().await.expect("the last page");
+    assert_eq!(browser.rows.len(), 41);
+    browser
+        .server
+        .sync_room(&browser.client, LeftRoomBuilder::new(id(MINE)))
+        .await;
     for _ in 0..100 {
         browser.take();
         if browser.rows[0].membership == Membership::Left {
@@ -453,24 +497,64 @@ async fn a_left_room_keeps_its_servers() {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     assert_eq!(browser.rows[0].membership, Membership::Left);
-    let room = browser.rows[0].room;
-    let mock = browser.server.mock_room_join_by_id_or_alias(id(MINE));
-    mock.ok(id(MINE)).mock_once().mount().await;
-    let join = browser
-        .hierarchies
-        .join(&browser.client, &browser.keys, 1, room);
-    join.await.expect("joined");
-    let requests = browser.server.server().received_requests().await;
-    let via = owned_server_name!("via.example");
-    assert!(
-        requests
-            .expect("they are kept")
-            .iter()
-            .filter(|request| request.url.path().contains("/join/"))
-            .all(|request| request
-                .url
-                .query()
-                .is_some_and(|query| query.contains(via.as_str()))),
-        "over the space's server"
-    );
+    browser.join_first(MINE).await;
+    assert!(browser.joined_over("via.example").await);
+}
+
+/// What an old state of a space says counts for nothing once the account has
+/// left the space, for the servers of a join either; and nothing is kept of
+/// it.
+#[tokio::test]
+async fn a_left_space_is_as_the_homeserver_says() {
+    let mut browser = Browser::new(true).await;
+    browser.names(&[(FIRST, &["old.example"])]).await;
+    browser
+        .server
+        .sync_room(&browser.client, LeftRoomBuilder::new(id(SPACE)))
+        .await;
+    browser.open().await;
+    assert_eq!(browser.shown(), (Vec::new(), 0));
+    browser.answers(page(&[FIRST], false)).await;
+    browser.page().await.expect("a page");
+    assert_eq!(browser.shown(), (vec![FIRST.to_owned()], 0));
+    browser.join_first(FIRST).await;
+    assert!(browser.joined_over("via.example").await);
+    assert!(!browser.joined_over("old.example").await);
+    browser.open().await;
+    assert_eq!(browser.shown(), (Vec::new(), 0), "nothing was kept");
+}
+
+/// A room that was joined a moment ago, of which no sync has brought anything,
+/// is still drawn as the homeserver described it.
+#[tokio::test]
+async fn a_room_just_joined_keeps_its_name() {
+    let mut browser = Browser::new(false).await;
+    browser.open().await;
+    browser.answers(page(&[FIRST, LAST], true)).await;
+    browser.page().await.expect("a page");
+    browser.join_first(FIRST).await;
+    browser.answers(page(&[OTHER], false)).await;
+    browser.page().await.expect("the last page");
+    assert_eq!(browser.rows[0].name, format!("{FIRST} by the server"));
+    assert_eq!(browser.rows[0].membership, Membership::Joined);
+    browser.open().await;
+    assert_eq!(browser.rows[0].name, format!("{FIRST} by the server"));
+}
+
+/// Pages that start over end, whatever the homeserver answers.
+#[tokio::test]
+async fn pages_without_end_are_not_asked_for() {
+    let mut browser = Browser::new(false).await;
+    browser.open().await;
+    browser.answers(page(&[FIRST, LAST], true)).await;
+    browser.page().await.expect("the first page");
+    let mock = browser.server.mock_get_hierarchy();
+    let mock = mock.respond_with(ResponseTemplate::new(400));
+    mock.mock_once().mount().await;
+    let mock = browser.server.mock_get_hierarchy();
+    mock.ok_json(page(&[], true)).mount().await;
+    browser.page().await.expect("a page");
+    assert_eq!(browser.rows.len(), 2);
+    assert_eq!(browser.paging, Some(Paging::Idle { end: false }));
+    assert_eq!(browser.asked().await.len(), 3);
 }

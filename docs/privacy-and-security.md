@@ -3783,8 +3783,10 @@ is proposed:*
   such value for each space that was browsed, named by a keyed hash of
   the space's ID, which its label holds too. It is read when the browser
   of that space opens, by the same account alone, and asks the
-  homeserver nothing. A value that does not open is read as none. It
-  goes with the store when the account is removed.
+  homeserver nothing. A value that does not open is read as none. It is
+  deleted when the account leaves the space, or at the next start if it
+  was left elsewhere meanwhile, and goes with the store when the account
+  is removed.
 - **How often each reaction was sent** (2026-12-25,
   [D516](architecture.md#decision-records),
   `kyubi_matrix::account::reaction_uses`): at most 64 emoji or addresses
