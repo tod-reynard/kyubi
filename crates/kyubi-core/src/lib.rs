@@ -67,6 +67,9 @@
 //! For Vim keys: what a key means in the composer's modes, what a command
 //! does to a text, its caret and the registers, and the counts outside text
 //! ([`vim`]).
+//! For the browser of a space: which rooms it lists before the homeserver has
+//! answered and after, where the facts of each come from, how many are waited
+//! for, and what of the answer is kept for the next time ([`space_list`]).
 //! For the space rail and the account rail: which spaces and accounts they
 //! show in which order, which orders a move changes, and which of them may be
 //! sent to the homeserver ([`rail_order`]).
@@ -646,6 +649,8 @@ pub mod source_copy;
 pub mod several_rooms;
 
 pub mod space;
+
+pub mod space_list;
 
 pub mod space_order;
 

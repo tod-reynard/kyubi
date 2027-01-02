@@ -415,7 +415,10 @@ pub enum ModelSnap {
         space_name: String,
         /// `more`, `loading`, `end` or `failed`.
         paging: &'static str,
-        /// The children loaded so far, in the SDK's order.
+        /// How many more rooms the space names, of which nothing is known
+        /// yet.
+        waiting: usize,
+        /// The children with a row, in the space's order.
         entries: Vec<SpaceEntrySnap>,
         /// The room key of the child the browser asks to join, while it
         /// waits.

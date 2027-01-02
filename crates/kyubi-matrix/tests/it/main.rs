@@ -259,6 +259,10 @@ mod several_messages;
 mod several_rooms;
 #[path = "../space_edits.rs"]
 mod space_edits;
+#[path = "../space_list.rs"]
+mod space_list;
+#[path = "../space_list_props.rs"]
+mod space_list_props;
 #[path = "../space_parent.rs"]
 mod space_parent;
 #[path = "../spaces.rs"]

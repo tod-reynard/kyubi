@@ -79,3 +79,19 @@ jobs:
       # the check makes with `just automation-build` when it is missing.
       - run: just release-check
         shell: bash
+
+  # The next of master's slow checks (D1179). The end of a run that GitHub's own
+  # token started starts nothing by itself, so this asks for it.
+  next:
+    needs: [release-check]
+    if: ${{ !cancelled() && github.ref == 'refs/heads/master' }}
+    continue-on-error: true
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - run: gh workflow run master-checks.yml --ref master -f after=release-check.yml
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}

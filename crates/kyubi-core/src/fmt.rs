@@ -4527,6 +4527,36 @@ impl fmt::Debug for crate::space::JoinedRooms {
     }
 }
 
+// The rooms a space's browser lists (CH-1 to CH-7): interned keys.
+debug_variants!(crate::space_list::Source { Own, Page, Kept });
+
+impl fmt::Debug for crate::space_list::HeldRoom {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("HeldRoom")
+            .field("room", &self.room)
+            .field("membership", &self.membership)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::space_list::ListRow {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ListRow")
+            .field("room", &self.room)
+            .field("from", &self.from)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::space_list::SpaceRows {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SpaceRows")
+            .field("rows", &self.rows)
+            .field("waiting", &self.waiting)
+            .finish()
+    }
+}
+
 // The sending-account checks (SA-1 to SA-8): interned accounts, rooms and
 // threads, `acct-id` numbers and flags.
 debug_variants!(crate::send::ReceiptKind { Read, Typing });
