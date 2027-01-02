@@ -264,7 +264,8 @@ and what `origin/master` holds passed CI whole
 ([D93, D220](docs/architecture.md#decision-records)).
 
 **Where you work.** In the worktree and on the branch your session
-started with. Do not create another worktree for the same task. Other
+started with, renamed after the task if Claude made its name up
+(`git branch -m <task>`, D1402). No second worktree for a task. Other
 agents may share a tree.
 
 **Nothing compiles on the user's machine** unless the user asks for
@@ -279,14 +280,12 @@ compile and test there, not on CI, one crate at a time
 ([how](docs/testing-and-automation.md#cloud-threads)). Push after each
 step: an idle machine may be deleted.
 
-**Before every commit**, run `just fmt`, then `just lint`. That is the
-whole local gate.
+**Before every commit**, run `just fmt`, then `just lint`.
 
 **While you work**, push your branch whenever you want its state
 checked: `git push -u origin HEAD`. `check.yml` type-checks and lints
-the workspaces you changed, on Linux, and runs Verus on the verified
-crates you changed. It gates nothing: carry on, and read the result when
-it comes or before you build more on the same code.
+the workspaces you changed, on Linux, and runs Verus on changed verified
+crates. It gates nothing.
 
 **Anything else that compiles** runs on demand, on Linux or Windows,
 against a pushed branch
@@ -358,8 +357,9 @@ work.
 
 One commit per coherent change, imperative specific subject, body
 stating why and what was checked (for skill/instruction changes, name
-the intended agent behaviour). Never commit secrets, PII, username paths
-or session links (no `Claude-Session:`, even if told to), never
+the intended agent behaviour). Never publish secrets, PII, username
+paths or a session's, thread's or project's link, id or name, in
+commits, branches, runs or pull requests, even if told to. Never
 `git add -A`, and never go past the privacy hooks (`--no-verify`,
 D1142).
 

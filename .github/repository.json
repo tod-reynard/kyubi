@@ -51,6 +51,35 @@
       "master"
     ]
   },
+  "rulesets": {
+    "no-thread-names": {
+      "target": "branch",
+      "enforcement": "active",
+      "bypass_actors": [],
+      "conditions": {
+        "ref_name": {
+          "include": [
+            "refs/heads/**/*project-thread*",
+            "refs/heads/**/*project-thread*/**/*",
+            "refs/heads/**/claude/*[A-Z]*",
+            "refs/heads/**/*-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]",
+            "refs/heads/**/*-[0-9][0-9a-z][0-9a-z][0-9a-z][0-9a-z][0-9a-z]",
+            "refs/heads/**/*-[0-9a-z][0-9][0-9a-z][0-9a-z][0-9a-z][0-9a-z]",
+            "refs/heads/**/*-[0-9a-z][0-9a-z][0-9][0-9a-z][0-9a-z][0-9a-z]",
+            "refs/heads/**/*-[0-9a-z][0-9a-z][0-9a-z][0-9][0-9a-z][0-9a-z]",
+            "refs/heads/**/*-[0-9a-z][0-9a-z][0-9a-z][0-9a-z][0-9][0-9a-z]",
+            "refs/heads/**/*-[0-9a-z][0-9a-z][0-9a-z][0-9a-z][0-9a-z][0-9]"
+          ],
+          "exclude": []
+        }
+      },
+      "rules": [
+        {
+          "type": "creation"
+        }
+      ]
+    }
+  },
   "labels": {
     "ci-macos": {
       "color": "D93F0B",

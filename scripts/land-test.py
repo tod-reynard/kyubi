@@ -201,6 +201,16 @@ def test_a_session_link_stays_out() -> None:
         expect("and nothing was pushed", box.git("ls-remote", "origin"), before)
 
 
+def test_a_threads_name_stays_out() -> None:
+    with sandbox() as box:
+        box.git("checkout", "-q", "-b", "claude/project-" + "thread-a1b2c3")
+        box.commit("step one", b="b1\n")
+        before = box.git("ls-remote", "origin")
+        status, report = box.land()
+        expect("a branch with a Claude thread's name does not land", (status, "git branch -m" in report), (2, True))
+        expect("and its name is not pushed", box.git("ls-remote", "origin"), before)
+
+
 def test_landing() -> None:
     with sandbox() as box:
         box.commit("step one", b="b1\n")
@@ -1362,7 +1372,8 @@ def test_local_master() -> None:
             (0, landed, "b2\n", "theirs\n", False))
 
 
-TESTS = (test_attention, test_landing, test_a_session_link_stays_out, test_local_master, test_failure, test_unanswered,
+TESTS = (test_attention, test_landing, test_a_session_link_stays_out, test_a_threads_name_stays_out,
+         test_local_master, test_failure, test_unanswered,
          test_lock, test_free, test_refusals, test_two_commits, test_records, test_batch, test_place, test_unblocks,
          test_prepared, test_lock_deleted, test_hurry, test_batch_of_others, test_forgotten_failure, test_leases,
          test_shared_entry, test_additions, test_protocol, test_removals, test_install, test_urls)

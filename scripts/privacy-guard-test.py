@@ -22,13 +22,15 @@ from pathlib import Path
 GUARD = Path(__file__).resolve().parent / "privacy_guard.py"
 # Put together here, so that this file holds neither.
 NAME = "Zor" + "blax"
+THREAD = "project-" + "thread-" + "a1b2c3"
+ID = "_01" + "AbCdEfGhIjKlMnOpQrStUv"
 STRANGER = "C:" + "\\Users\\" + "Quentin\\code"
 failures: list[str] = []
 
 
 def run(where: Path, *args: str, data: str | None = None) -> subprocess.CompletedProcess[str]:
     env = {k: v for k, v in os.environ.items() if k not in ("CI", "USER", "LOGNAME", "GIT_DIR", "GIT_INDEX_FILE")}
-    env |= {"USERNAME": NAME, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+    env |= {"TZ": "UTC", "CLAUDE_CODE_REMOTE_SESSION_ID": "cse_" + "9z" * 12, "USERNAME": NAME, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
     return subprocess.run(args, cwd=where, env=env, input=data, capture_output=True, text=True, encoding="utf-8")
 
 
@@ -82,6 +84,11 @@ def main() -> int:
             "a log": ("b.log", b"fine"),
             "an unknown kind of binary": ("b.bin", b"a\0b"),
             "a session's link": ("b.txt", b"https://claude.ai/code/" + b"session_" + b"0123456789abcdefghij"),
+            "a project's link": ("b.txt", ("https://claude.ai/code/project/" + "chan" + ID + "?thread=x").encode()),
+            "a page's link": ("b.txt", ("https://claude.ai/" + "artifact/" + "U1aB2cD3eF4gH5iJ6kL7mN").encode()),
+            "a bare id of Claude's": ("b.txt", ("see cmsg" + ID + ".").encode()),
+            "this session's id under another word": ("b.txt", ("session-" + "9z" * 12).encode()),
+            "a thread's name": ("b.txt", f"on claude/{THREAD}, yesterday".encode()),
         }
         for label, (path, data) in ways.items():
             file = repo / path
@@ -104,6 +111,72 @@ def main() -> int:
         refused("the name in a pushed message", git("push", "-q", "origin", "work"))
         git("reset", "-q", "--hard", "origin/work")
         refused("the name in a branch", git("push", "-q", "origin", f"work:refs/heads/{NAME}/x"))
+        for ref in (f"claude/{THREAD}", f"land/claude/{THREAD}", f"{THREAD.upper()}/x", THREAD[:-7],
+                    "claude/brave-noether-2MaZ1", "land/claude/brave-noether-EhDOB", "dev/brave-noether-9849c2",
+                    "claude/mend-the-list-011AbCdEfGhIjKlMnOpQrSt"):
+            refused(f"a branch that Claude Code named ({len(ref)} letters)",
+                    git("push", "-q", "origin", f"work:refs/heads/{ref}"))
+        (repo / "words.md").write_text("Hashes are of SHA256, and the inbox holds them.\n", encoding="utf-8")
+        git("add", "words.md")
+        git("commit", "-qm", "Use some words")
+        for ref in ("claude/hash-by-sha256", "claude/mend-the-inbox", "claude/some-crate-0.21", "claude/mend-the-list", "again"):
+            expect(f"{ref} goes", git("push", "-q", "--dry-run", "origin", f"work:refs/heads/{ref}").returncode, 0)
+        refused("a code of small letters alone", git("push", "-q", "origin", "work:refs/heads/claude/mend-the-list-zxqedl"))
+        sha = git("rev-parse", "work").stdout.strip()
+        expect("a commit by its hash goes", git("push", "-q", "--dry-run", "origin", f"{sha}:refs/heads/again").returncode, 0)
+        refused("a message that names such a branch", git("commit", "-q", "--allow-empty", "-m",
+                                                          "Merge branch 'claude/brave-noether-2MaZ1'"))
+        run(remote, "git", "update-ref", f"refs/heads/claude/{THREAD}", git("rev-parse", "work").stdout.strip())
+        expect("one that got out can be deleted", git("push", "-q", "origin", f":refs/heads/claude/{THREAD}").returncode, 0)
+        git("switch", "-q", "-c", f"claude/{THREAD}")
+        refused("a landing from a branch with a thread's name", run(repo, sys.executable, str(GUARD), "landing", "HEAD"))
+        refused("CI's look at such a branch", run(repo, "git", "-c", f"alias.ci=!GITHUB_REF_NAME=claude/{THREAD} "
+                                                  f"'{Path(sys.executable).as_posix()}' '{GUARD.as_posix()}' commits", "ci"))
+        git("commit", "-q", "--allow-empty", "-m", "Ours")
+        git("branch", "side", "work")
+        git("switch", "-q", "side")
+        git("commit", "-q", "--allow-empty", "-m", "Theirs")
+        git("switch", "-q", f"claude/{THREAD}")
+        expect("a merge goes", git("merge", "-q", "--no-edit", "side").returncode, 0)
+        expect("and does not name the branch it is on", git("log", "-1", "--format=%s").stdout.strip(), "Merge branch 'side'")
+        git("switch", "-q", "side")
+        git("commit", "-q", "--allow-empty", "-m", "More of theirs")
+        refused("a merge that names a thread's branch", git("merge", "-q", "--no-edit", f"claude/{THREAD}"))
+        git("merge", "--abort")
+        git("switch", "-q", "work")
+        git("branch", "-qD", "side", f"claude/{THREAD}")
+
+        abroad = ("-c", "alias.abroad=!TZ=Etc/GMT-9 git commit -q --allow-empty -m Fine", "abroad")
+        refused("a commit in another time zone", git(*abroad))
+        git("-c", "alias.abroad=!TZ=Etc/GMT-9 git commit -q --no-verify --allow-empty -m Fine", "abroad")
+        refused("a push of one", git("push", "-q", "origin", "work"))
+        git("config", "kyubi.anyTimeZone", "true")
+        expect("who allows it may", git("push", "-q", "--dry-run", "origin", "work").returncode, 0)
+        git("config", "--unset", "kyubi.anyTimeZone")
+        git("reset", "-q", "--hard", "origin/work")
+
+        gh = lambda *args: run(repo, sys.executable, str(GUARD), "gh", *args)  # noqa: E731
+        body = Path(folder) / "body.md"
+        body.write_text(f"Asked for in {THREAD}\n", encoding="utf-8")
+        for label, args in {
+            "a run's title": ("workflow", "run", "on-ci.yml", "--ref", "x", "-f", f"run=echo {NAME}"),
+            "a run on a thread's branch": ("workflow", "run", "on-ci.yml", "--ref", f"claude/{THREAD}"),
+            "a pull request": ("pr", "create", "--body", "https://claude.ai/code/project/" + "chan" + ID),
+            "a text in a file": ("pr", "create", "--body-file", str(body)),
+            "a text in a file, in one word": ("pr", "create", f"--body-file={body}"),
+            "a field from a file": ("api", "repos/a/b/issues", "-F", f"body=@{body}"),
+            "a request from a file": ("api", "-X", "POST", "repos/a/b/issues", "--input", str(body)),
+            "a branch made by the API": ("api", "repos/a/b/git/refs", "-f", f"ref=refs/heads/claude/{THREAD}"),
+        }.items():
+            refused(f"{label} through gh", gh(*args))
+        expect("a text from a pipe is refused", gh("api", "-XPOST", "x", "--input", "-").returncode, 1)
+        for args in (("workflow", "run", "on-ci.yml", "--ref", "work", "-f", "run=just check"),
+                     ("api", f"repos/a/b/branches/claude/{THREAD}"),
+                     ("api", "-X", "GET", "repos/a/b/actions/runs", "-f", f"branch=claude/{THREAD}"),
+                     ("api", "-X", "DELETE", f"repos/a/b/git/refs/heads/claude/{THREAD}"),
+                     ("run", "list", "--branch", f"claude/{THREAD}")):
+            expect(f"gh {args[0]} goes", gh(*args).returncode, 0)
+
         git("tag", "-a", "v1", "-m", f"by {NAME}")
         refused("the name in a tag", git("push", "-q", "origin", "v1"))
         git("config", "user.email", f"{NAME}@host.example")

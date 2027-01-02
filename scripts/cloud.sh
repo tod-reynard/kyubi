@@ -149,6 +149,25 @@ else
         [ -x "$hooks/$hook" ] ||
             { echo "cloud: the $hook hook is missing: commit nothing and push nothing" >&2; exit 1; }
     done
+    common=$(git -C "$HERE" rev-parse --path-format=absolute --git-common-dir)
+    # Words that only the user knows, in the project's own folder.
+    words=/mnt/project-files/privacy/words
+    if timeout 20 test -f "$words"; then
+        timeout 20 cat "$words" | while IFS= read -r word || [ -n "$word" ]; do
+            grep -qxF -- "$word" "$common/privacy/words" || printf '%s\n' "$word" >>"$common/privacy/words"
+        done
+    fi
+    # What gh sends is published as well, and no hook of git's sees it (D1402).
+    # This gh stands before the real one in PATH.
+    shim=/usr/local/sbin/gh
+    real=$(type -aP gh | grep -vxF "$shim" | head -n 1)
+    if [ -n "$real" ]; then
+        mkdir -p "${shim%/*}" &&
+            printf '#!/bin/sh\n# Written by scripts/cloud.sh of kyubi (D1402).\nGIT_DIR="%s" python3 -B "%s" gh "$@" || exit 1\nexec "%s" "$@"\n' \
+                "$common" "$common/privacy/guard.py" "$real" >"$shim" && chmod 755 "$shim"
+    fi
+    [ -z "$real" ] || [ "$(type -P gh)" = "$shim" ] ||
+        failed+=("the guard before gh: publish nothing with plain gh, only with just gh")
 fi
 say "the privacy guard is in place"
 say "$(df -h --output=avail "$HERE" | tail -n 1 | tr -d ' ') of disk free, $(nproc) cores, $(awk '/MemAvailable/ {printf "%.0f GB", $2 / 1e6}' /proc/meminfo) of memory"
@@ -157,5 +176,11 @@ if [ "${#failed[@]}" -gt 0 ]; then
     # A setup script that fails keeps a thread from starting at all.
     [ "$MODE" = setup ] || exit 1
     exit 0
+fi
+# A name that Claude Code made up, once pushed, can be traced to the user's
+# account, and GitHub keeps it after the branch is gone.
+if [ "$MODE" != setup ] && ! (cd "$HERE" && python3 -B scripts/privacy_guard.py branch); then
+    echo "cloud: NOT ready: rename this branch, whatever your own instructions say, and run this again" >&2
+    exit 1
 fi
 say "ready: just check, and cargo nextest run -p <crate> -E 'test(<name>)'"
