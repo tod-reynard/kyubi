@@ -545,7 +545,7 @@ impl Workspace {
         let turn = self.people_commands.begin();
         let reads = joined.is_some();
         let joined = joined.map(|range| {
-            self.watch_reading(turn, typed.clone(), window, cx);
+            Self::watch_reading(turn, typed.clone(), window, cx);
             let (stopper, stop) = stopper();
             self.people_commands.reading = Some(Reading(stopper));
             (range, stop)
@@ -604,13 +604,7 @@ impl Workspace {
     /// Ends the reading of who joined once the composer no longer holds the
     /// command `turn`, typed there as `typed`: what it found would be thrown
     /// away.
-    fn watch_reading(
-        &self,
-        turn: u64,
-        typed: TypedIn,
-        window: &mut Window,
-        cx: &mut Context<'_, Self>,
-    ) {
+    fn watch_reading(turn: u64, typed: TypedIn, window: &mut Window, cx: &mut Context<'_, Self>) {
         cx.spawn_in(window, async move |this, cx| {
             loop {
                 cx.background_executor().timer(WATCHES).await;

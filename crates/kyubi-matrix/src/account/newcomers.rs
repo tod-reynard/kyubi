@@ -134,18 +134,17 @@ fn before<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Option<Before>, D
 /// promises nothing.
 async fn names_replaced(client: &Client, stop: &mut Stop) -> bool {
     let held = client.supported_versions_cached().await.ok().flatten();
-    let supported = match held {
-        Some(held) => held,
-        None => {
-            let asked = patiently(stop, || async {
-                let asked = client.fetch_server_versions(Some(once())).await;
-                asked.map_err(Into::into)
-            });
-            let Ok(answer) = asked.await else {
-                return false;
-            };
-            answer.as_supported_versions()
-        }
+    let supported = if let Some(held) = held {
+        held
+    } else {
+        let asked = patiently(stop, async || {
+            let asked = client.fetch_server_versions(Some(once())).await;
+            asked.map_err(Into::into)
+        });
+        let Ok(answer) = asked.await else {
+            return false;
+        };
+        answer.as_supported_versions()
     };
     let promises = |version: &MatrixVersion| *version >= MatrixVersion::V1_19;
     supported.versions.iter().any(promises)

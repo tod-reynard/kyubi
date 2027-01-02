@@ -68,7 +68,6 @@ fn whoever_joined_lately_is_asked_about(cx: &mut TestAppContext) {
     let asked = w.acting().expect("it asks");
     assert_eq!((asked.stage, asked.going), ("asked", 2));
     assert_eq!(asked.delete_past.as_deref(), Some("1h"));
-    let panel = w.focused().raw();
     assert_eq!(w.left_out(), Some(2));
     w.keys("y");
     let batch = w.asked().acted.pop().expect("they are banned");
