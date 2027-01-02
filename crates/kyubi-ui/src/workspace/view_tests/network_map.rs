@@ -1212,3 +1212,29 @@ fn a_map_that_opens_again_waits_for_the_reading_on_its_way(cx: &mut TestAppConte
     cx.run_until_parked();
     assert_eq!(readings(&logs[1]), other + 1);
 }
+
+/// A notch of the wheel zooms the map by one step while scrolling is smooth
+/// too: the parts of a glide would each be a step (B1670).
+#[gpui::test]
+fn a_notch_zooms_the_map_by_one_step(cx: &mut TestAppContext) {
+    let (ws, _logs, cx) = setup_two_accounts(cx);
+    cx.dispatch_action(Open);
+    cx.run_until_parked();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    let size = cx.update(|window, _| window.viewport_size());
+    let before = map_snap(&ws, cx).zoom_pct;
+    for less in [true, false] {
+        cx.update(|_, cx| cx.set_reduce_motion(less));
+        for (lines, now) in [(3., before * 112 / 100), (-3., before)] {
+            cx.simulate_event(ScrollEvent {
+                position: point(size.width * 0.5, size.height * 0.5),
+                delta: ScrollDelta::Lines(point(0., lines)),
+                ..ScrollEvent::default()
+            });
+            super::smooth::frames(&ws, cx);
+            let zoom = map_snap(&ws, cx).zoom_pct;
+            assert!(zoom.abs_diff(now) <= 1, "{less} {lines}: {zoom} {now}");
+        }
+    }
+}

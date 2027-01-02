@@ -20340,9 +20340,10 @@ So:
 - **A line is 100/3 pixels** at an interface zoom of 100 %, in every
   view and on every system. Where the wheel is heard first (D862, D1041)
   the lines become pixels, so that no element measures them itself.
-- **It follows the interface zoom** (**proposed**), so that three lines
-  stay about as much text at 200 % as at 100 %. A browser does not do
-  this.
+- **It follows the size of what is drawn** (**proposed**), by the
+  interface zoom and by whatever else makes the text larger, such as the
+  system's text size, so that three lines stay about as much text at 200
+  % as at 100 %. A browser does not do this.
 - **`mouse.wheel_speed`** (**proposed**) makes it longer or shorter, in
   percent from 10 to 1000, 100 by default, per profile. A touchpad gives
   pixels and keeps its own way.
@@ -20351,7 +20352,8 @@ So:
   quarters of the panel under the pointer, or of the window where no
   panel is (**proposed**): a list is lower than its panel, and a page
   that skips a row is worse than one that is short. Neither the zoom nor
-  `mouse.wheel_speed` changes it. This was B1190.
+  `mouse.wheel_speed` changes it; `alt` makes it several pages, as it
+  makes any scroll longer (D862). This was B1190.
 - **What counts notches gets them whole.** The network map and the image
   viewer zoom by a step for each event, so nothing glides over them. The
   parts of a glide each zoomed the map by a step (B1670).
@@ -20382,14 +20384,17 @@ second, and supersedes *Kept in the window's profile* and
   profile sets the zoom, a reset takes that zoom away, and the profile
   has the one it would have without it: that of a profile it extends, or
   the application's. Where no profile sets one, a reset makes the
-  application's 100 %. So the key may take two presses to reach 100 %,
-  and it always ends there. Until now each press of a zoom key wrote a
-  zoom to the profile, so those who used the keys have one in each, and
-  one reset in each ends that, whatever the application's zoom is by
-  then.
+  application's 100 %. So the key may take more than one press to reach
+  100 %, and it always ends there. Until now each press of a zoom key
+  wrote a zoom to the profile, so those who used the keys have one in
+  each, and one reset in each ends that, whatever the application's zoom
+  is by then.
 - **The status line says which it was**: "Zoom: 125 %" for the
   application's, "Zoom: 125 %, this profile's own", and "Zoom: 125 %,
   from a profile this one extends".
+- **A held zoom stays.** While a policy, the command line or the session
+  holds the zoom, a press writes nothing and the status line says what
+  holds it, as before.
 - A profile gets a zoom of its own in the settings, at its level
   (**proposed**): no key does it.
 
@@ -21531,10 +21536,11 @@ the next frame is drawn).
 - **The wheel.** The place that hears the wheel first (D862) keeps the
   event back and sends it again in parts, one before each frame, until
   the whole of it was sent. Every list, field and page scrolls by them
-  as by any event, with its own height of a line and its own end, and
-  what follows a scroll follows these: older messages, read receipts,
-  the unread marks. The parts are ways and not places, so messages that
-  load above during a glide move nothing.
+  as by any event, with its own height of a line (superseded by D1310:
+  the parts are pixels since 2027-01-01) and its own end, and what
+  follows a scroll follows these: older messages, read receipts, the
+  unread marks. The parts are ways and not places, so messages that load
+  above during a glide move nothing.
 - **A jump** is first made as it always was, which decides where the
   list ends up. The list is then put back by what is to be shown and
   scrolls that way by the same rule. A list that is to follow its newest

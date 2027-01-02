@@ -74,7 +74,7 @@ found is answered under I or V, which would have come before it.
 | O. Every OS | the same tests on each OS | two outputs that describe one thing agree (the accessibility tree's key and the automation endpoint's); a name kyubi asks the platform for (a face's family) resolves there | 6: B16, B93, B126, B269, B350, B1051 | nightly only on macOS |
 | V. Second statements | each rule stated a second time from the design in another form: the design's worked examples and sentences in values, cases at its corners, relational properties (a set in another order is the same set) (D77) | Verus proves each against the frozen spec | 5: B24, B25, B26, B551, B653 | yes, for properties specified or changed since 2026-12-12 (D77); older properties have them where a change touched them |
 | A. Spec audit | nothing run: an agent that did not write the spec reads the design, then the frozen spec and the source of the libraries it relies on (D89) | each case the spec permits that the design rules out | 12: B40, B41, B44, B45, B48, B142, B271, B326, B482, B760, B1214, B1411 | yes, at every freeze since 2026-12-16; the one-time audit of 2026-12-16 ran it late over specs proved before |
-| E. The change's own tests | the fixed cases written with a change, from its design | the outcome the design states | 77: B49, B109, B110, B173, B174, B177, B197, B238, B354, B355, B393, B405, B437, B438, B439, B550, B562, B566, B571, B572, B583, B585, B586, B597, B624, B673, B674, B690, B691, B693, B695, B696, B697, B730, B785, B786, B815, B816, B861, B862, B866, B867, B900, B902, B904, B905, B921, B922, B926, B929, B953, B959, B1070, B1081, B1090, B1111, B1114, B1182, B1184, B1200, B1201, B1202, B1203, B1204, B1206, B1241, B1315, B1316, B1318, B1321, B1335, B1338, B1346, B1400, B1480, B1481, B1510 | yes, with every change |
+| E. The change's own tests | the fixed cases written with a change, from its design | the outcome the design states | 80: B49, B109, B110, B173, B174, B177, B197, B238, B354, B355, B393, B405, B437, B438, B439, B550, B562, B566, B571, B572, B583, B585, B586, B597, B624, B673, B674, B690, B691, B693, B695, B696, B697, B730, B785, B786, B815, B816, B861, B862, B866, B867, B900, B902, B904, B905, B921, B922, B926, B929, B953, B959, B1070, B1081, B1090, B1111, B1114, B1182, B1184, B1200, B1201, B1202, B1203, B1204, B1206, B1241, B1315, B1316, B1318, B1321, B1335, B1338, B1346, B1400, B1480, B1481, B1510, B1670, B1671, B1672 | yes, with every change |
 | L. Planted data | a session whose accounts, drafts, room names, refusal texts and module texts hold planted identifiers and text, in sessions that are and are not fixture sessions, under random endpoint requests, actions and failures | no reply, log line or record handed to the OS carries a planted byte except where the design lets it out (a reveal permit for its kind) | 17: B58, B81, B211, B407, B474, B475, B532, B582, B787, B938, B955, B1130, B1150, B1154, B1155, B1324, B1680 | in part, since 2026-12-23: `planted_tests` in `kyubi-automation`, over the endpoint's replies in sessions the core refuses and in fixture sessions; not over log lines on disk, notifications or the tree handed to the OS |
 | D. Data-root states | random data roots (accounts stored under the keyring's or the fixture store's key, a harness file absent, damaged or naming other homeservers, a kyubi already running there) started with each flag and build kind | the design's start rules: the endpoint starts only when every stored account is on the allowlist, and a start the rules refuse changes nothing in the root | 6: B65, B533, B800, B1041, B1050, B1132 | yes, since 2026-12-23: `start_rules_tests` in `kyubi`, over every root as plain data and, for a development build, on disk |
 | Z. Paint order | every frame a view test or the workspace walk draws | nothing is painted over an element except by its own descendants and by overlays (tooltip, menu, dialog, toast, palette); a child that overhangs its parent, such as a badge on an avatar's edge, is not painted over by the parent's border or background; an overlay stays inside the window | 9: B56, B71, B111, B116, B120, B216, B217, B671, B939 | yes, since 2026-12-19: `kyubi-ui`'s `paint::checks`, after every step of the workspace walk and callable from any view test; quads only, text and icons unchecked (`TODO.md`, "A random walk of the workspace"); overlays inside the window: the palette alone, by its own test |
@@ -17093,9 +17093,10 @@ found is answered under I or V, which would have come before it.
 - **Would have caught it first**: The automated walk on Windows, with
   each value of the system's wheel setting: a notch moves a list by a
   screen at most. ([P](#checks-the-entries-call-for)).
-- **Regression test**: none yet.
-- **Fixed by**: open: an item of TODO.md ("Smooth scrolling, what is
-  left").
+- **Regression test**: `one_screen_at_a_time_is_most_of_the_panel`.
+- **Fixed by**: D1310, 2027-01-01: the core makes a screen of it
+  (`kyubi_core::wheel`). Not tried on Windows yet: an item of TODO.md
+  ("Try the wheel on Windows").
 
 ### B1200. 2026-12-26, dragging an answer of a poll takes the keys from its field
 
@@ -19160,6 +19161,67 @@ found is answered under I or V, which would have come before it.
 - **Regression test**: `changes_during_a_reading_lead_to_one_more` and
   `a_map_that_opens_again_waits_for_the_reading_on_its_way`.
 - **Fixed by**: this entry's commit (D1274).
+
+### B1670. 2027-01-01, a notch of the wheel zooms the network map by many steps
+
+- **Found by**: Claude Opus 5.6 reading what hears the wheel, for D1310.
+- **Where**: `kyubi-ui`'s `workspace/wheel.rs` with
+  `workspace/network_map/paint.rs`, unverified shell.
+- **What goes wrong**: the map zooms by 12 % for each scroll event,
+  however long. Since a notch glides it comes as about nine events, so
+  one notch zoomed the map by nearly three times instead of 12 %.
+- **Since**: the network map, which came after smooth scrolling (D1040).
+- **Would have caught it first**: a view test of every view that hears
+  the wheel, which sends a notch with and without smooth scrolling and
+  holds that both do the same ([E](#checks-the-entries-call-for)). The
+  map's own test sent a touchpad's pixels, and view tests ask for less
+  motion.
+- **Regression test**: `a_notch_zooms_the_map_by_one_step`.
+- **Fixed by**: this entry's commit: nothing glides over what counts
+  notches.
+
+### B1671. 2027-01-01, the wheel scrolls a room less far than other programs, and other views by another way
+
+- **Found by**: the owner, in the installed build on Windows.
+- **Where**: `gpui` 0.3.0 (`elements/list.rs`), a dependency, as
+  `kyubi-ui` uses it.
+- **What goes wrong**: a list of messages takes a line of the wheel for
+  20 pixels, so a notch of three is 60 where a browser scrolls 100, and
+  it stays 60 when the interface is zoomed. Every other view takes the
+  height of a line of its text.
+- **Since**: always.
+- **Would have caught it first**: a view test that sends one notch to
+  every view that scrolls, at two zooms, and holds that all go equally
+  far and grow with the zoom ([E](#checks-the-entries-call-for)).
+- **Regression test**: `a_notch_goes_as_far_as_in_a_browser` and
+  `a_notch_scrolls_the_settings_as_far_as_a_room`.
+- **Fixed by**: this entry's commit (D1310).
+
+### B1672. 2027-01-01, the wheel does nothing while the pointer is on a message's buttons
+
+- **Found by**: the owner, in the installed build on Windows. The other
+  places by Claude Opus 5.6, who read every `.occlude()` of `kyubi-ui`.
+- **Where**: `kyubi-ui`'s `workspace/timeline_view.rs`,
+  `workspace/reading.rs`, `workspace/completion.rs`,
+  `workspace/dividers.rs`, `workspace/media_viewer.rs` and
+  `workspace/network_map/view.rs`, unverified shell.
+- **What goes wrong**: the buttons that appear on the message under the
+  pointer were drawn with `.occlude()`, which keeps the wheel from
+  everything behind them, the list they belong to included. A list that
+  scrolls brings the buttons of the next message under the pointer, and
+  stands still there. So did the buttons that lead to the newest or the
+  first unread message, the hint of a command, the border between two
+  panels, the message of the media viewer, and the legend, numbers and
+  zoom buttons of the network map.
+- **Since**: each of them was first drawn.
+- **Would have caught it first**: a view test that turns the wheel at
+  points all over a view that scrolls, with the pointer resting there
+  first, and holds that the view moves at each
+  ([E](#checks-the-entries-call-for)).
+- **Regression test**: `nothing_over_the_messages_holds_the_wheel`, for
+  what lies over a room's messages. The media viewer, the map and the
+  command hint have none.
+- **Fixed by**: this entry's commit: `.block_mouse_except_scroll()`.
 
 ### B1680. 2027-01-01, a copied link to a message names the user's own homeservers
 

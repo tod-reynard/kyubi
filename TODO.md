@@ -1165,6 +1165,8 @@ What M6 built is under Done. What is left of the rules in
     thread's split, verified".
   - Component 181, "The poll form, not verified".
   - Component 144, "Asking to join, not verified", which holds the plan.
+  - Components 219 and 220, "How far the wheel scrolls, and where a zoom
+    is saved, verified".
 
 - [ ] The tests of when an account is connected (CW-1 to CW-18,
       component 146, and PD-15 and PD-16, component 126;
@@ -3759,11 +3761,8 @@ What M6 built is under Done. What is left of the rules in
       jump over messages that were never drawn, such as from the unread
       mark to the newest, for GPUI knows no height of them. On X11 a
       touchpad's quick scroll arrives as whole lines and glides like a
-      wheel's, and on Windows a wheel set to "one screen at a time"
-      scrolls to the end of the list, with or without the glide, since
-      GPUI 0.3.0 takes that setting for a number of lines
-      (`WHEEL_PAGESCROLL`; read in its source, not tried). Done when
-      each is built, or decided against with the reason here.
+      wheel's. Done when each is built, or decided against with the
+      reason here.
 
 - [ ] **The property test of smooth scrolling** (GL-1 to GL-10,
       [verification.md §179](docs/verification.md#179-smooth-scrolling)),
@@ -7371,6 +7370,20 @@ to a verified rule begins with the verus-specifier.
       D1103), done 2027-01-01. Evidence:
       `an_encrypted_room_name_is_read_with_the_shared_keys`, with two
       accounts and the bundle one of them sends.
+
+- [x] **Try the wheel on Windows** (D1310, B1190, from 2027-01-01). That
+      a notch goes as far as in a browser, and three quarters of a panel
+      with the system at "one screen at a time", rested on GPUI's source
+      and on view tests that send its events. Measured on 2027-01-02 on
+      Windows Server 2025 (`on-ci.yml`, run 53219917226), by turning the
+      wheel over the settings with `mouse_event` and comparing
+      screenshots: 100 pixels with the system at three lines, down and
+      up, 33 at one, 167 at five, 125 at three with a zoom of 125 %, and
+      462 of a panel 616 high at one screen. Kyubi heard each change of
+      the system's setting without a restart. `ctrl` and the wheel wrote
+      the zoom to the application's file. A room's list was not among
+      it, since no homeserver runs there; the view tests hold that it
+      goes as far as the settings.
 
 - [x] The shared CI runs stay
       ([D1175](docs/architecture.md#decision-records)), decided

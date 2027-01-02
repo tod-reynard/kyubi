@@ -615,11 +615,24 @@ Do not use gpui-component's `MessageScroller` for the timeline: it fixes
 **A scroll glides without the element knowing** (`gpui` 0.3.0, D1041).
 `workspace/wheel.rs` keeps back a wheel's event (`ScrollDelta::Lines`)
 and sends it again in parts from `Window::on_next_frame`, so a new
-scroller needs nothing. A new place that jumps to a row of a `ListState`
-puts `jump_begins` and `jump_ends` (`workspace/slide.rs`) around the
-calls that jump, and one that moves a selection by key calls `end_slide`
+scroller needs nothing. The parts are `ScrollDelta::Pixels`, and so is a
+turn that does not glide (D1310): `gpui::list` takes a line for 20
+pixels whatever the zoom, and a `div` for the height of its text, so no
+element is given lines. What counts notches, as a zoom does, would take
+each part for one: name it in `counts_notches` there, and it gets the
+event as it came. A new place that jumps to a row of a `ListState` puts
+`jump_begins` and `jump_ends` (`workspace/slide.rs`) around the calls
+that jump, and one that moves a selection by key calls `end_slide`
 first. View tests ask for less motion; one that turns it off makes its
 own frames (`view_tests/smooth.rs`), since a test window has none.
+
+**What lies over a list lets the wheel through** (`gpui` 0.3.0, B1672).
+`.occlude()` keeps the wheel from everything behind an element, also
+from the list it is a child of. Something small drawn over what scrolls,
+such as a message's buttons, takes `.block_mouse_except_scroll()`:
+clicks and hover stop there, the wheel does not. `.occlude()` is for
+what scrolls itself and for what covers the view, such as a menu or a
+dialog.
 
 **A list's scroll bar needs a height for every row** (`gpui` 0.3.0,
 `list.rs`, read 2026-12-22). A `ListState` counts a row it has not drawn
