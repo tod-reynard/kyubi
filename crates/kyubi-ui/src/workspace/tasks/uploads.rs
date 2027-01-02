@@ -106,6 +106,11 @@ impl Workspace {
         let (item, why) = match stands {
             UploadStands::Going | UploadStands::Waits => return self.tasks_moved(cx),
             UploadStands::Done => (Item::Done, None),
+            // Nobody knows how it ended, so nothing is said of it.
+            UploadStands::Gone => {
+                self.tasks.list.retain(|listed| listed.id != task);
+                return self.tasks_moved(cx);
+            }
             UploadStands::Refused(why) => (Item::Failed, Some(format!("Not sent: {}", why.text()))),
             UploadStands::Cancelled => {
                 // Also where the user took it back in its room.

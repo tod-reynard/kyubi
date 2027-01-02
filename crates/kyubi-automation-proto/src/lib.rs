@@ -1925,7 +1925,7 @@ pub struct TaskSnapshot {
     /// `acct:<n>`; none for a message that goes out through several.
     pub account: Option<String>,
     /// `people`, `rooms`, `messages`, `settings`, `broadcast`, `save`,
-    /// `upload`, `images` or `fetch`.
+    /// `upload`, `images`, `removal`, `tor`, `recovery` or `fetch`.
     pub kind: String,
     /// `running`, `pausing`, `paused`, `cancelling`, `done`, `missed`,
     /// `cancelled` or `cut_off`.

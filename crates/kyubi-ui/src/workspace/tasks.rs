@@ -69,6 +69,7 @@ mod fetching;
 pub(super) mod job;
 mod kept;
 mod uploads;
+pub(super) mod watched;
 use fetching::{Fetching, reached_words};
 use kept::{Keeping, KeptStep};
 use uploads::{sent_share, sent_words};
@@ -289,6 +290,8 @@ pub(super) enum What {
     Upload(UploadNow),
     /// It loads the images of this room.
     Images(RoomKey),
+    /// Somebody else does it, and nobody can stop it.
+    Watched(watched::Watched),
     /// It fetches missing full member lists for the profile network map (D1071).
     NetworkMembers,
     /// It shares the older messages of rooms ahead, with so many people
@@ -315,7 +318,9 @@ impl What {
             Self::Broadcast { .. } => Kind::Broadcast,
             // For what the core decides an upload is a file as well.
             Self::Save { .. } | Self::Upload(_) | Self::NetworkMembers => Kind::Save,
-            Self::Images(_) => Kind::Images,
+            // For what the core decides, what nobody can stop is like the
+            // images of a room.
+            Self::Images(_) | Self::Watched(_) => Kind::Images,
             Self::Fetch(_) => Kind::Fetch,
         }
     }
@@ -324,6 +329,7 @@ impl What {
     const fn name(&self) -> &'static str {
         match self {
             Self::Upload(_) => "upload",
+            Self::Watched(watched) => watched.name(),
             _ => kind_name(self.kind()),
         }
     }
@@ -539,6 +545,7 @@ impl Task {
                 fetching.waits_for().map(str::to_owned)
             }
             What::Upload(now) if self.phase() == Phase::Running => Some(sent_words(now)),
+            What::Watched(watched) if self.phase() == Phase::Running => watched.stands(),
             _ => None,
         })
     }
@@ -548,6 +555,9 @@ impl Task {
     pub(super) fn share(&self) -> Option<f32> {
         if let What::Upload(now) = &self.what {
             return Some(sent_share(now));
+        }
+        if let What::Watched(watched) = &self.what {
+            return watched.share;
         }
         let tally = self.tally();
         let told = tally.done + tally.refused + tally.failed + tally.unclear + tally.not_sent;
@@ -1084,7 +1094,7 @@ pub struct TaskSnap {
     /// several.
     pub account: Option<usize>,
     /// `people`, `rooms`, `messages`, `settings`, `broadcast`, `save`,
-    /// `upload`, `images` or `fetch`.
+    /// `upload`, `images`, `removal`, `tor`, `recovery` or `fetch`.
     pub kind: &'static str,
     /// `running`, `pausing`, `paused`, `cancelling`, `done`, `missed`,
     /// `cancelled` or `cut_off`.
@@ -1556,6 +1566,7 @@ impl Workspace {
             | What::Settings(_)
             | What::Several(_)
             | What::Images(_)
+            | What::Watched(_)
             | What::Ahead { .. } => {}
             What::Fetch(_) => self.end_fetching(id, cx),
         }
@@ -1741,6 +1752,7 @@ impl Workspace {
             What::Save { .. }
             | What::Upload(_)
             | What::Images(_)
+            | What::Watched(_)
             | What::Ahead { .. }
             | What::NetworkMembers
             | What::Fetch(_) => {}
@@ -2022,6 +2034,7 @@ impl Workspace {
             What::NetworkMembers => {
                 format!("Fetch member lists for {}", counted(steps, "room", "rooms"))
             }
+            What::Watched(watched) => watched.title(),
             What::Images(room) => format!(
                 "Load {} in {}",
                 counted(task.images, "image", "images"),
@@ -2049,7 +2062,9 @@ impl Workspace {
         let reached = || match task.what {
             What::Fetch(_) if task.steps.len() == 1 => task.step_words(0),
             // Why it was not sent.
-            What::Upload(_) if task.step(0) == Some(Item::Failed) => task.step_words(0),
+            What::Upload(_) | What::Watched(_) if task.step(0) == Some(Item::Failed) => {
+                task.step_words(0)
+            }
             _ => None,
         };
         state_words(

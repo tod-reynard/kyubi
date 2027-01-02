@@ -130,10 +130,11 @@ Each lands by itself.
        `account/pace.rs`, `only_tasks_steers_a_job`).
 5. [ ] What is not in Tasks yet. Uploads, with how far they are, and a
        space that is left with its rooms are (2027-01-02:
-       `tasks/uploads.rs`, `leave_space_and`). Left: the removal of an
-       account; the start of Tor; the key backup. Files that are saved
-       and a room's images get `run_job` and their own line here, and so
-       does a message to several rooms.
+       `tasks/uploads.rs`, `leave_space_and`). So are the removal of an
+       account, the start of Tor and the setting up of recovery
+       (`tasks/watched.rs`, D1366). Left: files that are saved and a
+       room's images get `run_job` and their own line here, and so does
+       a message to several rooms.
 6. [ ] The fetching of member lists and of old messages, once the work
    on both has landed.
 7. [ ] What is awaited and turns out to be slow.

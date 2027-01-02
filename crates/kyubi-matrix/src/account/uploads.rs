@@ -18,7 +18,7 @@
 //! What an earlier run left is found once the queues were switched on
 //! ([`Uploads::look`]), since reading a room's queue starts it (D320).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
@@ -27,7 +27,7 @@ use matrix_sdk::ruma::{OwnedTransactionId, RoomId};
 use matrix_sdk::send_queue::{LocalEcho, LocalEchoContent, RoomSendQueueUpdate, SendHandle};
 use matrix_sdk::{Client, Room};
 use tokio::sync::broadcast::error::RecvError;
-use tokio::sync::{broadcast, mpsc};
+use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio::task::{AbortHandle, JoinSet};
 use tokio::time::{Instant, timeout};
 
@@ -58,6 +58,8 @@ pub enum UploadStands {
     Done,
     /// It was taken back.
     Cancelled,
+    /// It is over, and how was missed.
+    Gone,
 }
 
 /// An upload, as it stands now.
@@ -94,6 +96,8 @@ enum Ask {
     Look,
     /// Take this one back.
     Cancel(u64),
+    /// Say when no cancel is on its way any more.
+    Settle(oneshot::Sender<()>),
 }
 
 /// What the actor asks the [`Follower`] with.
@@ -112,12 +116,23 @@ impl Uploads {
     pub(super) fn cancel(&self, id: u64) {
         let _gone = self.asks.send(Ask::Cancel(id));
     }
+
+    /// Waits until each cancel asked for so far is carried out: one that a
+    /// stop cuts off would be lost, and its file go out at the next start.
+    pub(super) async fn settle(&self) {
+        let (done, settled) = oneshot::channel();
+        if self.asks.send(Ask::Settle(done)).is_ok() {
+            let _gone = settled.await;
+        }
+    }
 }
 
 /// An upload that is not over.
 struct Upload {
     now: UploadNow,
     handle: SendHandle,
+    /// Whether the user takes it back. What came of that says how it ends.
+    cancels: bool,
     /// When it was last told of.
     told: Instant,
 }
@@ -140,8 +155,11 @@ pub(super) struct Follower {
     /// The rooms that are listened to.
     rooms: HashMap<RoomKey, AbortHandle>,
     listeners: JoinSet<()>,
-    /// The cancels on their way.
-    cancels: JoinSet<()>,
+    /// Whether the queues were switched on.
+    looked: bool,
+    /// The cancels on their way: each answers whether its message is taken
+    /// back, or nothing where the store failed.
+    cancels: JoinSet<(OwnedTransactionId, Option<bool>)>,
     progress: (
         mpsc::UnboundedSender<Progress>,
         mpsc::UnboundedReceiver<Progress>,
@@ -227,6 +245,7 @@ impl Follower {
             uploads: HashMap::new(),
             rooms: HashMap::new(),
             listeners: JoinSet::new(),
+            looked: false,
             cancels: JoinSet::new(),
             progress: mpsc::unbounded_channel(),
         };
@@ -247,10 +266,19 @@ impl Follower {
                     Err(RecvError::Lagged(_)) => self.look_again().await,
                     Err(RecvError::Closed) => return,
                 },
-                Some(_ended) = self.cancels.join_next() => {}
+                Some(ended) = self.cancels.join_next() => self.cancelled(ended.ok()).await,
                 ask = self.asks.recv() => match ask {
-                    Some(Ask::Look) => self.look().await,
+                    Some(Ask::Look) => {
+                        self.looked = true;
+                        self.look().await;
+                    }
                     Some(Ask::Cancel(id)) => self.cancel(id),
+                    Some(Ask::Settle(done)) => {
+                        while let Some(ended) = self.cancels.join_next().await {
+                            self.cancelled(ended.ok()).await;
+                        }
+                        let _gone = done.send(());
+                    }
                     None => return,
                 },
                 Some(progress) = self.progress.1.recv() => self.moved(&progress),
@@ -287,7 +315,10 @@ impl Follower {
             // The event names the file by the homeserver's address now.
             RoomSendQueueUpdate::ReplacedLocalEvent { transaction_id, .. }
             | RoomSendQueueUpdate::SentEvent { transaction_id, .. } => {
-                self.over(&transaction_id, UploadStands::Done);
+                // A cancel may still take its message back.
+                if !self.uploads.get(&transaction_id).is_some_and(|u| u.cancels) {
+                    self.over(&transaction_id, UploadStands::Done);
+                }
             }
             RoomSendQueueUpdate::MediaUpload { .. } => {}
         }
@@ -298,11 +329,16 @@ impl Follower {
         let Some((name, bytes, handle)) = file_of(echo) else {
             return;
         };
-        if self.uploads.contains_key(&echo.transaction_id) {
-            return;
-        }
         let key = self.keys.room(room.room_id());
         let refused = held::refused(echo);
+        if let Some(known) = self.uploads.get(&echo.transaction_id) {
+            // That it was refused may have been missed.
+            let was = matches!(known.now.stands, UploadStands::Refused(_));
+            if let Some(why) = refused.filter(|_| !was) {
+                self.stands(&echo.transaction_id, UploadStands::Refused(why));
+            }
+            return self.listens(room, key).await;
+        }
         let now = UploadNow {
             id: LAST.fetch_add(1, Ordering::Relaxed) + 1,
             room: key,
@@ -315,9 +351,15 @@ impl Follower {
         let upload = Upload {
             now,
             handle: handle.clone(),
+            cancels: false,
             told: Instant::now(),
         };
         self.uploads.insert(echo.transaction_id.clone(), upload);
+        self.listens(room, key).await;
+    }
+
+    /// Listens to `room`, `key` here, for how much is sent.
+    async fn listens(&mut self, room: &Room, key: RoomKey) {
         if !self.rooms.contains_key(&key)
             && let Ok(Ok((_echoes, updates))) = timeout(READ, room.send_queue().subscribe()).await
         {
@@ -391,10 +433,14 @@ impl Follower {
         }
     }
 
-    /// Updates were missed: what no queue uploads any more is over.
+    /// Updates were missed: what no queue uploads any more is over. Before
+    /// the queues were switched on only those are read that have a file on
+    /// its way, and so run already.
     async fn look_again(&mut self) {
-        self.look().await;
-        let rooms: Vec<RoomKey> = self.rooms.keys().copied().collect();
+        if self.looked {
+            self.look().await;
+        }
+        let rooms: HashSet<RoomKey> = self.uploads.values().map(|u| u.now.room).collect();
         for key in rooms {
             let room = self.keys.room_id(key);
             let Some(room) = room.and_then(|id| self.client.get_room(&id)) else {
@@ -404,11 +450,15 @@ impl Follower {
             let Ok(Ok((echoes, _updates))) = read else {
                 continue;
             };
+            for echo in &echoes {
+                self.begun(&room, echo).await;
+            }
             let gone: Vec<OwnedTransactionId> = self
                 .uploads
                 .iter()
                 .filter(|(of, upload)| {
                     upload.now.room == key
+                        && !upload.cancels
                         && !echoes
                             .iter()
                             .any(|echo| echo.transaction_id == **of && file_of(echo).is_some())
@@ -416,19 +466,46 @@ impl Follower {
                 .map(|(of, _)| of.clone())
                 .collect();
             for of in gone {
-                self.over(&of, UploadStands::Done);
+                self.over(&of, UploadStands::Gone);
             }
         }
     }
 
-    /// Takes upload `id` back. The queue says so once it is done, which may
-    /// wait for what it is at (D794).
+    /// Takes upload `id` back, which may wait for what its queue is at
+    /// (D794). A message that is on its way by then is deleted once it is
+    /// sent.
     fn cancel(&mut self, id: u64) {
-        let upload = self.uploads.values().find(|upload| upload.now.id == id);
-        if let Some(handle) = upload.map(|upload| upload.handle.clone()) {
+        let upload = self
+            .uploads
+            .iter_mut()
+            .find(|(_, upload)| upload.now.id == id && !upload.cancels);
+        if let Some((of, upload)) = upload {
+            upload.cancels = true;
+            let (of, handle) = (of.clone(), upload.handle.clone());
             self.cancels.spawn(async move {
-                let _aborted = handle.abort().await;
+                let taken = handle.abort().await.ok();
+                (of, taken)
             });
+        }
+    }
+
+    /// A cancel ended so; `None` is one that was cut off.
+    async fn cancelled(&mut self, ended: Option<(OwnedTransactionId, Option<bool>)>) {
+        let Some((of, taken)) = ended else {
+            return;
+        };
+        match taken {
+            Some(true) => self.over(&of, UploadStands::Cancelled),
+            // Its message was sent before.
+            Some(false) => self.over(&of, UploadStands::Done),
+            // The SDK takes it from the queue before it cleans up, so what the
+            // queue has now says what came of it.
+            None => {
+                if let Some(upload) = self.uploads.get_mut(&of) {
+                    upload.cancels = false;
+                    self.look_again().await;
+                }
+            }
         }
     }
 

@@ -620,6 +620,8 @@ async fn leave_in_turn(
         let sdk_room = room_of(client, keys, key);
         let permit = match answer(sdk_room.as_ref(), key, MembershipAsk::Leave, true) {
             Step::Leave(permit) => permit,
+            // It was left since the question, as on another device.
+            Step::Refuse(Refusal::NotJoined) if sdk_room.is_some() => return Ok(()),
             Step::Refuse(refusal) => return Err(MembershipError::refused(refusal)),
             // No answers to a confirmed leave (JL-1, JL-3).
             Step::Confirm | Step::Join => return Err(MembershipError::Refused),

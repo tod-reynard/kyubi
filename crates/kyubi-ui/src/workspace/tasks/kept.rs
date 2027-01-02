@@ -303,6 +303,7 @@ impl Workspace {
             | What::Broadcast { .. }
             | What::Save { .. }
             | What::Images(_)
+            | What::Watched(_)
             | What::NetworkMembers
             | What::Fetch(_)
             // The send queue keeps it.

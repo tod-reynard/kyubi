@@ -2514,6 +2514,11 @@ bottom dock, and the button in the [status bar](#the-status-bar) or
   not sent says why, and its room asks what to do with it. A file that
   an earlier start left in the queue is listed again
   ([D1365](architecture.md#decision-records)).
+- **What nobody can stop** is listed once it is slow, without buttons
+  ([D1366](architecture.md#decision-records)): an account that is
+  removed, with the step it is at; Kyubi's own Tor that starts, with its
+  percentage, where an account of the window uses it; and the setting up
+  of recovery, with how many room keys are saved.
 - **Leaving a space with its rooms** is one task, whose steps are the
   rooms and then the space. A room that could not be left does not stop
   the others.
