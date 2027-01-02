@@ -440,6 +440,8 @@ mod theme_files_tests;
 mod theme_fonts;
 #[cfg(test)]
 mod theme_fonts_tests;
+#[cfg(test)]
+mod theme_pictures;
 mod thread_paging;
 mod thread_reactions;
 mod thread_rows;

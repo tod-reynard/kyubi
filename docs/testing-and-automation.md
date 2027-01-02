@@ -3168,6 +3168,12 @@ layout at a glance), never as the only evidence.
 | macOS | `render_to_image()` through Metal | Code read in source; live use inferred ([Q86](open-questions.md#settled-by-a-test-or-prototype)) | `xcap` or ScreenCaptureKit, which need Screen Recording permission |
 | Linux | no `render_to_image` in the X11 or Wayland window code | Not available | `xcap` on X11; on Wayland xcap marks window capture as not fully supported; in CI, `HeadlessAppContext` with the wgpu headless renderer and Mesa |
 
+On Linux
+`KYUBI_PICTURES=<folder> cargo test -p kyubi-ui --lib -- --ignored theme_pictures`
+draws the whole window to picture files that way, in every bundled theme
+or those `KYUBI_THEMES` names, with one room and with two. It shows no
+window frame, and nothing of what the system draws behind a window.
+
 `kyubi-ctl screenshot <file.png>` writes the full PNG to the file given,
 or under `<target>/kyubi-ctl/screenshots/` when none is given, and
 prints its absolute path and size; the agent opens the file with its own
