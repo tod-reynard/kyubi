@@ -23892,6 +23892,27 @@ only names and patterns.
 Reason: the moderators of public rooms name this as what they do first
 in a wave, and no Matrix client has it.
 
+### D1263. A list of newcomers says whom it leaves out, and takes nobody by a slip (accepted)
+
+2027-01-02. It adds to D1262 what the review of `--joined` (D90) found
+missing.
+
+- **A reason goes behind `--reason`** where `--joined` is given. A name
+  or a pattern that is not whole would otherwise be the reason, and the
+  command would take everybody who joined.
+- **`--yes` does not answer where somebody is unclear.** D1262 has the
+  question say of how many people the homeserver doesn't tell when they
+  came. With `--yes` there would be no question, and the user would
+  believe that the whole wave is dealt with.
+- **Only the rooms that were read.** The question doesn't offer the
+  other rooms of a space, as it does for people who were named: nobody
+  looked when these people came into those.
+- **The reading ends with its command.** Once the command is changed or
+  cleared, or the next one runs, nothing more is read for it.
+
+Reason: these commands act on people whom the user has not named, so
+what they do has to be on the screen first.
+
 ### D1280. The network map's layout is computed in the background, and a closed map holds nothing (accepted)
 
 Amends [D1070](#decision-records) on 2027-01-01. The owner found that

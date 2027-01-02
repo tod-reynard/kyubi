@@ -57,6 +57,7 @@ use super::deleting;
 use super::encrypted_state::{self, Inside};
 use super::history_share::ahead::{AheadChoice, AheadNote, AheadNotes};
 use super::members::{self, Member};
+use super::newcomers;
 use super::own_member::{OwnChange, OwnChanged, OwnError, change_own};
 use super::pictures::Pictures;
 use super::reach::{OwnAsked, ReachStep, Reaches};
@@ -342,6 +343,15 @@ pub enum ModerationCommand {
         stop: Stop,
         /// How far it is, and what it found.
         told: mpsc::UnboundedSender<deleting::Told>,
+    },
+    /// Finds who came into rooms in the last minutes (D1262). Only reads.
+    FindArrivals {
+        /// Which rooms, how far back, and what for.
+        search: newcomers::Search,
+        /// Ends the reading, and then nobody is found.
+        stop: Stop,
+        /// Whom it found, or `None` once it is stopped.
+        done: oneshot::Sender<Option<newcomers::Arrived>>,
     },
     /// Deletes messages, each one the core allows (D468).
     DeleteMessages {
@@ -1657,6 +1667,14 @@ impl Moderation {
                 let stop = stop.at(&self.turns);
                 self.spawn(async move {
                     deleting::run_search(&client, &keys, &gate, &search, stop, &told).await;
+                });
+            }
+            ModerationCommand::FindArrivals { search, stop, done } => {
+                let client = self.client.clone();
+                let keys = self.keys.clone();
+                let stop = stop.at(&self.turns);
+                self.spawn(async move {
+                    let _gone = done.send(newcomers::run(&client, &keys, &search, stop).await);
                 });
             }
             ModerationCommand::DeleteMessages {

@@ -141,6 +141,8 @@ mod network_map;
 mod network_map_properties;
 #[path = "../network_members.rs"]
 mod network_members;
+#[path = "../newcomers.rs"]
+mod newcomers;
 #[path = "../notify.rs"]
 mod notify;
 #[path = "../notify_apart.rs"]

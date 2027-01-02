@@ -59126,9 +59126,9 @@ in the list that was handed over, as in component 176's `listed`.
 **What the shell supplies.** `follow` is called by the task behind the
 question about a removal or a ban (`workspace/cleaning.rs` in
 `kyubi-ui`), and `offers_to_delete` by the question itself (`can_delete`
-in `workspace/acting.rs`). The caller of the rest, `Arrivals`, is
-planned: `/kick` and `/ban` with `--joined`. The core assumes, and does
-not prove:
+in `workspace/acting.rs`), and `Arrivals` by the search behind `/kick`
+and `/ban` with `--joined` (`account/newcomers.rs` in `kyubi-matrix`).
+The core assumes, and does not prove:
 
 - **`pairs` is the whole batch**, each (room, person) pair that the act
   was asked for with what came of it, those that were never reached

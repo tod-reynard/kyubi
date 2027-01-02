@@ -82,6 +82,7 @@ pub mod network_changes;
 pub mod network_map;
 pub mod network_members;
 pub mod new_room;
+pub mod newcomers;
 pub mod notify;
 pub mod one_line;
 pub mod own_deleted;

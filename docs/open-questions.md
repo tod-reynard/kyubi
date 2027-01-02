@@ -7966,7 +7966,10 @@ document in brackets at the end of an entry is the one that raised it.
   joinings; what Synapse, Tuwunel, Continuwuity and Dendrite say in each
   event of `/messages` and in `/versions`. If a common homeserver says
   neither, `--joined` is of little use there, and the question should
-  say why. [verification.md §209]
+  say why. Of these, Tuwunel (the harness's version, 2027-01-02)
+  advertises v1.19 and gives `replaces_state` with `prev_content` for
+  each event that replaced one, so nobody is unclear there; the others
+  are still to be tried. [verification.md §209]
 
 - **Q1350. A report of an end without a panic.** (Raised 2027-01-01 with
   [D1160](architecture.md#decision-records).) An access violation, a

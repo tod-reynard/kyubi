@@ -12953,3 +12953,20 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: this entry's commit splits the block; clippy over the
   workspace runs on Windows before the landing is asked for again.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, `only_tasks_steers_a_job` on a landing of four features, slip
+
+- **Check**: `kyubi-e2e`'s `inventory` test in CI's run on `ci/landing`,
+  and in another feature's own run before it.
+- **Change under test**: `--joined` of `/kick` and `/ban` (D1263).
+- **What failed**: `people_commands.rs` calls `stopper()` itself, which
+  since D1364 only `job.rs` of Tasks may.
+- **Cause**: D1364 came to `master` while the request waited, and a
+  clean merge of the text said nothing of a rule over all source files.
+- **Bug**: none.
+- **Follow-up**: the reading of who joined takes its two ends from
+  `unlisted()` and is on the test's list: it is what a question waits
+  for, and ends with its command. A request that waits long is merged
+  with `master` and the inventory test run again before it is filed
+  anew.
+- **Model**: Claude Opus 5.6 in Claude Code.
