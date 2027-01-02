@@ -43,8 +43,33 @@ on everything they exchanged and on the key, and once for each run.
 - Names, the encapsulation key with the ciphertext, and the ratchet key
   have to be in the transcript. Without each of them the two can end an
   exchange while they disagree about it. `run.py` takes each out and
-  checks that the model notices. The attempt number, the versions and
-  what each says it has stay in by caution. No scenario needs them.
+  checks that the model notices. The offer's number, the versions and
+  what each says it has stay in by caution. The number is one that the
+  attacker may choose. No scenario needs them.
+
+## Two devices and a homeserver
+
+`two_devices.py` is a model of another kind: the rules of
+[component 240](../../verification.md#240-the-post-quantum-upgrade-of-a-session)
+for two honest devices, and a homeserver that delays, reorders, drops
+and damages what they send. It walks through every state they can reach
+with two to four offers. It needs Python alone.
+
+```sh
+python docs/models/post-quantum-sessions/two_devices.py
+```
+
+All eight scenarios are as wanted, 2027-01-02. In none can the two get
+stuck on different sessions. A question to the user comes only where a
+device lost its session or several messages in a row were damaged, and
+never while two devices upgrade or repeat the upgrade, whatever the
+order of their messages.
+
+The first version of the rules failed it. An answerer that gave its
+session up after a while, or for an offer that came late, left the other
+device on a session that nobody could read. In a repeat neither noticed.
+So offers got rising numbers, and the answerer keeps the session of the
+newest one until it is used.
 
 ## What the model leaves out
 
@@ -57,8 +82,8 @@ on everything they exchanged and on the key, and once for each run.
 - In scenarios 03 and 06 to 11 the curve is a table of results without
   its algebra, since ProVerif doesn't finish with the equation. 01, 02,
   04 and 05 have the equation.
-- The pin, losing state, repeating and the cutting into pieces. The pin
-  and its rules are for the verified core.
+- The pin, losing state, repeating and the cutting into pieces. All but
+  the last are in `two_devices.py` and for the verified core.
 - Ed25519 keys and cross-signing. A device that somebody else signed
   into the account is, for the model, an honest name.
 - Timing, sizes and what a homeserver can guess from them.

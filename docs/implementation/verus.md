@@ -146,7 +146,9 @@ Verification reaches as far as Verus can express and is never narrowed
 to save effort
 ([Reach of verification](../verification.md#reach-of-verification-d18)).
 
-An account's line (component 229) is `task_line`'s.
+An account's line (component 229) is `task_line`'s. The post-quantum
+upgrade of a session (component 240) is `pq_session`'s, and what is said
+of it (component 241) `pq_claim`'s.
 
 Quick reactions (component 165) are `quick_reactions`'s. Emoji that are
 found (component 193) are `emoji_search`'s. Device trust (component 217)
@@ -366,6 +368,8 @@ From
   `vpn_exits`).
 - **`KB-`** is the prefix of key badges (component 154).
 - **`PB-`** is the prefix of the block of a person (component 218).
+- **`PQ-`** is the prefix of post-quantum sessions, in `pq_session` and
+  `pq_claim` (components 240 and 241).
 - **`LU-`** is the prefix of the badge of the log's button (component
   151).
 - **`ST-`** is the prefix of encrypted room state (component 185).
@@ -2255,6 +2259,11 @@ fetched, and VX-10, which list is refused.
 
 Component 225 (the wish to choose a profile) is on it too: CP-3, that a
 start with the wish connects nothing.
+
+Components 240 and 241 (post-quantum sessions) are on it too: PQ-1 to
+PQ-3, PQ-5 and PQ-7 to PQ-9, through which session a key may go and when
+a session is believed, and PQ-10 and PQ-12, when a message is called
+protected.
 
 Component 141 (app links) is on it too: KL-13 to KL-17, which answer
 opens a link that a stranger chose. Component 183 (the profile network

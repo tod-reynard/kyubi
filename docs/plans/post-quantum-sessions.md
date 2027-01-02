@@ -79,8 +79,8 @@ first of the new one.
 | | From | Holds | Size of the Olm message (bytes) |
 |---|---|---|---|
 | Hello | either | the versions it can speak | about 900, as any small message |
-| Offer | the other | an attempt number, a fresh ML-KEM encapsulation key, 32 random bytes | 3,008 |
-| Answer | the first | the attempt number, the ciphertext, 32 random bytes, a fresh X25519 ratchet key, a confirmation tag | 3,104 |
+| Offer | the other | the offer's number, a fresh ML-KEM encapsulation key, 32 random bytes | 3,008 |
+| Answer | the first | the offer's number, the ciphertext, 32 random bytes, a fresh X25519 ratchet key, a confirmation tag | 3,104 |
 | Finish | the offerer | anything, in the new session | as any message |
 
 Sizes are for ML-KEM-1024, modelled on the SDK's JSON with made-up
@@ -89,7 +89,8 @@ identifiers, before base64. ML-KEM-768 gives 2,496 and 2,464. An
 
 A device that does not know the hello ignores it (*inferred* for other
 clients, Q1612), and it never gets anything larger. So a device running
-Element costs one small message, once.
+Element costs one small message for each run of Kyubi, and three more at
+most if a message of it can't be read.
 
 **Keys.** With `T` the hash of the transcript:
 
@@ -100,7 +101,7 @@ root, chain, confirm =
 ```
 
 `T` covers the version, both user and device IDs, both devices'
-Curve25519 and Ed25519 keys, the attempt number, whether the old session
+Curve25519 and Ed25519 keys, the offer's number, whether the old session
 was itself an upgraded one, the encapsulation key, the ciphertext, both
 random values and the new ratchet key. Each field has its length in
 front. Covering the encapsulation key and the ciphertext matters: an
@@ -151,10 +152,12 @@ would give the upgrade away.
 
 - If both offer at once, the offer of the device with the smaller
   Curve25519 key counts, and the other is dropped on both sides.
-- The answerer stores its new session before it sends the answer. A
-  repeated offer gets the same answer again, never a second key.
+- Offers have rising numbers. The answerer stores its new session before
+  it sends the answer. The same offer gets the same answer again, never
+  a second key, an older one gets nothing, and only a newer one replaces
+  the session. So the answerer can't lose a session that the other uses.
 - The offerer installs the session and deletes the ML-KEM secret in one
-  write to the store. An answer to any other attempt is ignored.
+  write to the store. An answer to any other offer is ignored.
 - Without an answer the offerer tries again after an hour, a day and a
   week, each time with a new key, and then stops until it hears from the
   device. Nothing waits for it meanwhile unless the room
@@ -202,10 +205,14 @@ broken, and nobody is told.
 Once a pair is confirmed, the vendored crate **pins** it. Room keys,
 secrets, forwarded keys and history bundles for that device leave only
 through an upgraded session, whichever newer sessions exist. A classical
-session may still be made and read, and it carries only a request to
-start over. A broken message in the name of a pinned device is answered
-with a small one in the upgraded session, at most once an hour. Only a
-device that can't read that one asks to start over.
+session may still be made and read, but for the exchange it carries only
+a request to start over. A room key that arrives through one is kept,
+since the other device may not have had the finish yet, and its messages
+are not called protected. A broken message in the name of a pinned
+device is answered with a small one in the upgraded session, at most
+once an hour. Only a device that has no such session, or that can't read
+several in a row, asks to start over
+([all the cases](post-quantum-sessions-protocol.md#4-what-each-side-does)).
 
 Dropped messages can't cause a fallback. They can only stop or delay an
 upgrade, and then the interface says that the device is not upgraded. A
@@ -219,13 +226,18 @@ messages that wait instead of messages it can record.
 A device whose whole store is gone signs in as a new device. So a known
 device that has lost only its upgraded session is rare: its data folder
 was restored from an older copy, or its store was damaged. Its request
-to start over comes through a classical session, and somebody who can
-break the curve by then could send the same request.
+to start over comes through a classical session. It names a message it
+couldn't read, so a homeserver can't make one out of an old message, but
+somebody who can break the curve by then could send the same.
 
 Keys for that device therefore wait, other devices get theirs as usual,
 and a notice over the message field says that the device of that person
 asks to start the post-quantum protection again, with "Start again" and
-"Not now". A setting allows it to happen by itself with only a note
+"Not now". A homeserver can bring this question about by damaging every
+message of a device for hours, so the notice says that too. The device's
+page has "Send as before" for somebody who has to go on without the
+protection. It lasts until they ask for another try. Nothing else unpins
+a device. A setting allows it to happen by itself with only a note
 afterwards. Asking is the default, by the owner's rule that the private
 choice is.
 
@@ -402,20 +414,23 @@ ML-KEM-1024 in an unoptimised build. Time is no argument here.
 **In Verus** (*planned*, components c240 and c241):
 
 - The steps of an upgrade: no input in any order, repeated or missing,
-  leads to two different keys for one attempt or to an installed session
-  without a checked tag. Deleting the ML-KEM secret and installing the
-  session are one action.
+  leads to two different keys for one offer, to an installed session
+  without a checked tag, or to a deleted session that the other may use.
+  Deleting the ML-KEM secret and installing the session are one action.
 - The route: for a pinned pair, a permit to send a room key or a secret
   exists only for an upgraded session. Without the permit the shell has
   nothing to call the send with. This is "no silent fallback".
 - Starting over needs the user's yes, or the setting.
 - Key separation as far as it is plain data: the transcript's encoding
   is injective, so two different exchanges never give the same bytes,
-  and the labels of different uses differ.
+  and the labels of different uses differ. This and how pieces are put
+  together are specified with step 2, where the bytes are made.
 - The claim: the interface gets the word "protected" for a message only
-  if every device that got the key was upgraded before the key was made,
-  none is a dehydrated one, the key is in no backup Kyubi knows of, and
-  every recipient Kyubi that said it backs up keys is counted.
+  if this device sent it, every device that got the key got it through
+  an upgraded session, none is a dehydrated one, the key is in no backup
+  Kyubi knows of, and every one of those devices had said before that it
+  backs nothing up. Of a received message only its sender knows who else
+  got the key, so Kyubi says that it came protected and no more.
 
 **Assumed:** ML-KEM, HKDF, X25519, vodozemac, the SDK, and that the
 vendored changes call the core where they should. The last is covered by

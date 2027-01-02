@@ -68,7 +68,7 @@ let Offerer(a: device, xa: scalar, b: device, pb: point, honest: bool,
             mine: secret32, strict: bool) =
   let k = oldkey(dh_first(xa, pb)) in
   let has = (mine <> noshared) in
-  new attempt: bitstring;
+  in(net, attempt: bitstring); (* a number that anybody may know or choose *)
   new d: kemsk;
   new na: secret32;
   out(net, senc((OFFER, attempt, kpub(d), na, has), k));

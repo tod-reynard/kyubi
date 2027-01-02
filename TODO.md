@@ -4427,6 +4427,14 @@ What M6 built is under Done. What is left of the rules in
       The mutants planned in the ledger entry wait for the next
       independent pass (D84).
 
+- [ ] Post-quantum sessions, components 240 and 241 (PQ-1 to PQ-13;
+      [verification.md §240](docs/verification.md#240-the-post-quantum-upgrade-of-a-session),
+      [D1420](docs/architecture.md#decision-records)). Specified on
+      2027-01-02 with stub bodies, which fail their contracts. Left: the
+      proof, with step 2 of the plan, when the shell that calls it is
+      designed; the property test of *Property tests in the shell*; the
+      mutation pass (D84). Done when all three are.
+
 - [ ] Person block, component 218 (PB-1 to PB-6;
       [verification.md §218](docs/verification.md#218-person-block),
       [D1301](docs/architecture.md#decision-records)). Specified on
@@ -6196,11 +6204,12 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       *Intended outcome:* two Kyubi devices mix an ML-KEM secret into
       their session, the SDK never goes back to another for them, and
       the interface claims it only where the core allows. Done so far:
-      the formal model and the exact exchange (2027-01-02).
-      *Left, in order:* the specifications of components 240 and 241;
-      rooms left out of the key backup; own devices; a look at Matrix's
-      own; direct chats; rooms. *Done* when the owner stops it at a step
-      or the last one is built. On by default is no part of it.
+      the formal model, the exact exchange and the specifications of
+      components 240 and 241 (2027-01-02). *Left, in order:* reading
+      vodozemac's issue 477; rooms left out of the key backup; own
+      devices; a look at Matrix's own; direct chats; rooms. *Done* when
+      the owner stops it at a step or the last one is built. On by
+      default is no part of it.
 
 - [ ] A second check on encryption trust
       ([plan](docs/plans/trust-check.md), D1414 to D1416; Q1605 and

@@ -214,6 +214,8 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [229. An account's line](#229-an-accounts-line)
   - [231. The same file again](#231-the-same-file-again)
   - [234. VPN exits](#234-vpn-exits)
+  - [240. The post-quantum upgrade of a session](#240-the-post-quantum-upgrade-of-a-session)
+  - [241. What is said of post-quantum protection](#241-what-is-said-of-post-quantum-protection)
 - [Order of work](#order-of-work)
   - [168. The playing process](#168-the-playing-process)
 - [Property tests in the shell](#property-tests-in-the-shell)
@@ -415,6 +417,8 @@ attempt, successful or not, is recorded in
 | 229 | An account's line | `kyubi-core::task_line` | TQ-1 to TQ-10 | What the user waits for on screen is under way at once and is counted against nothing; of an account's commands and of what goes on behind no more than the line's width is under way together; a command goes before what goes on behind, and of one rank the one that stood first, so two commands take turns step by step; what goes on behind begins only once nothing awaited and no command has been in the line for half a second; the homeserver's pause holds for both, and never gets shorter; where there is room somebody is always next, at once or after exactly the time that is named, and nobody who left holds anybody up ([D1361](architecture.md#decision-records)); specified, audited and proved 2027-01-01 |
 | 231 | The same file again | `kyubi-core::same_file` | SF-1 to SF-4 | A message to another room names the address and key of a received file only if the same account received it and sends it, the file is encrypted, on a server and not known to be altered, the setting is on for both rooms, the room it goes to is known to be encrypted and does not refuse what was not found clean; the permit is for one account, one room and one file, and is spent; and the review opens on the file itself only where this holds for every room it goes to ([D1372](architecture.md#decision-records)); specified and proved 2027-01-02 |
 | 234 | VPN exits | `kyubi-core::vpn_exits` | VX-1 to VX-10 | A list of exits holds only addresses inside its provider's VPN, and the user's own only private and loopback ones; an exit is drawn only from entries that are up and in an allowed country, never the one the account has nor one that another account has, and none exactly when nothing fits; one that no other account had comes first, then, where that is preferred, one in a country without another account's exit, and each of those alike can be drawn; an exit changes without a press exactly when its profile is activated and the setting says so; a list is fetched only after a press, by the proxy inside that VPN and under a permit for a third party by a proxy; and one that is too large or has no usable entry changes nothing ([D1390, D1391](architecture.md#decision-records)); specified, audited, amended and proved 2027-01-02 |
+| 240 | The post-quantum upgrade of a session | `kyubi-core::pq_session` | PQ-1 to PQ-9 | Once two devices use an upgraded session, no message and no order of messages sends a key through another, only the user can allow it, and a key needs a permit that names the session and is checked again when it is used; a session is installed only for an answer with a right tag to the offer that waits; no offer gets two keys; the one that answered keeps the session until it is used or a newer one replaces it; of two offers at once one counts; starting over after a lost session asks first; a device with the secret of own devices insists on it ([D1420](architecture.md#decision-records)); specified 2027-01-02, not proved |
+| 241 | What is said of post-quantum protection | `kyubi-core::pq_claim` | PQ-10 to PQ-13 | A message is called protected exactly where this device sent it, every device that got its key got it through an upgraded session, none is dehydrated, and no backup that Kyubi knows or has to expect holds it; else the first reason is named ([D1420](architecture.md#decision-records)); specified 2027-01-02, not proved |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -61070,6 +61074,233 @@ shell is to do:
 
 **Effort.** The ledger entries give it.
 
+### 240. The post-quantum upgrade of a session
+
+**Purpose.** Two Kyubi devices mix an ML-KEM secret into their Olm
+session ([D1420](architecture.md#decision-records);
+[the exchange](plans/post-quantum-sessions-protocol.md)). When to offer,
+what to answer, when the new session is used, what a lost one leads to
+and through which session a key may go are decisions over a few plain
+facts, so the core makes them (D15): `kyubi-core::pq_session`. A mistake
+in them fails silently, since a key that goes the old way arrives all
+the same.
+
+**Status.** Specified with stub bodies on 2027-01-02 (ledger entry
+"Post-quantum sessions, not verified"). Not proved. Nothing calls it
+yet: the shell is step 2 of the
+[plan](plans/post-quantum-sessions.md#steps-each-with-a-place-to-stop).
+
+*Sketch (as specified):*
+
+```rust
+pub fn step(pair: Pair, input: Input, policy: Policy) -> (out: (Pair, Act));
+pub fn route(account: AcctId, device: (u128, u128), pair: Pair, required: bool)
+    -> (permit: Option<KeyPermit>);
+pub fn comes_first(a: (u128, u128), b: (u128, u128)) -> (first: bool);
+impl KeyPermit {
+    pub fn spend(self, account: AcctId, device: (u128, u128), now: Pair)
+        -> (through: Option<Through>);
+}
+```
+
+**What the shell supplies**, assumed and not proved:
+
+- One `Pair` for each other device, stored with the account's keys, and
+  one step at a time for it. The pair, the sessions and what the `Act`
+  needs are one write, and only then is anything sent. What the pair
+  doesn't name any more is deleted in the same write: an ML-KEM secret,
+  a session made for an answer, the answer itself. A session that was in
+  use is kept for reading instead, as the exchange says, and as long as
+  `plain` holds.
+- `now`, the clock, lies within this century. `spend` and the encryption
+  are one turn with the pair that `spend` was given.
+- `tag` is the comparison of section 3 of the exchange, and right only
+  if the keys were computed from what this device sent and the answer
+  holds. It is false where the ciphertext can't be used at all.
+- `via` is `Upgraded` only for the session in use. An earlier upgraded
+  one is `Other`.
+- Whatever is decrypted is given first as what it shows: `Read` in the
+  session in use, `Finish` in that of `Pair::answer`, `Elsewhere` in any
+  other. Then it is given as what it says.
+- `Unreadable` for an encrypted message in the other device's name that
+  no session reads, and not for one that repeats a message already read.
+- `Lost` only for a request that names the ratchet key of the last
+  message that this device sent in the session in use, and only if
+  nothing was read in that session since.
+- `rested` is the hour of the exchange, and the times of `Due` are its
+  times for trying again, for giving up and for repeating.
+- `shared` of an offer or an answer is what the other device says.
+  `policy.shared` says that this device has the secret and that the
+  other belongs to the same account. `policy.on` says that the exchange
+  is on for the other device, by the settings and by the user's yes
+  where it is somebody else's.
+- Everything that goes over Olm asks `route`: room keys, forwarded keys,
+  secrets and the keys of history bundles. Messages of the exchange and
+  the SDK's own `m.dummy` don't.
+- A question is shown once, however often its `Act` comes. One about
+  starting over is shown while `lost` is `Asked`.
+
+**Properties.**
+
+- PQ-1. No silent fallback. A pair that uses an upgraded session goes on
+  doing so until the user says that keys may go as before
+  (`GoOnWithout`). Second statements: the first two clauses of `step` on
+  `session`, and `lemma_pq1_no_silent_fallback`, over every sequence of
+  inputs, each with any policy.
+- PQ-2. A session is installed exactly for an answer with a right tag,
+  to the offer that waits, through a session that counts. Second
+  statements: the two clauses of `step` on `Install`, and
+  `lemma_pq_exchange_in_values`.
+- PQ-3. An offer is answered anew only if its number is higher than
+  every one answered before, and the last one gets the same answer
+  again. So no offer gets two keys. Second statements: the clauses on
+  `Answer` and `AnswerAgain` and on the two numbers,
+  `lemma_pq3_one_key_for_an_offer` over every sequence of inputs, and
+  the values.
+- PQ-4. Where both offer at once, the offer of the smaller key counts.
+  Second statements: the clause of `step` on a waiting offer, that of
+  `comes_first` on the two keys as numbers, and
+  `lemma_pq4_one_offer_counts`, that exactly one of the two is answered.
+- PQ-5. A device that answered keeps the session until it reads
+  something in it, and uses it from then on and not before. A newer
+  answer, a session of its own or the user alone take it away, and, if
+  its offer came from outside the session in use while the two started
+  over, something read in the one in use. Second statements: the clauses
+  on `Confirm` and on `answer`, `lemma_pq5_an_answer_is_kept`, and the
+  values.
+- PQ-6. An offer goes only to a device that said hello or offered, while
+  the exchange is on and the user didn't say to do without. Four without
+  success are the last until it says hello, is read in the session in
+  use, or the user asks. Second statements: the three clauses on `Offer`
+  and `tries`, `spec_sound`, and the values.
+- PQ-7. A session in use counts as lost only after the other device said
+  so, or after three unreadable messages in a row and one more. The two
+  start over only after the user's yes or the setting's. Until then
+  nothing that came through another session has an effect, and something
+  read in the one in use ends the matter. A device that reads or can't
+  read something where it should not sends what shows the other the
+  session that works. Second statements: the clauses of `step` under
+  this number, and `lemma_pq7_a_loss_in_values`.
+- PQ-8. A device that has the secret of own devices neither answers nor
+  installs a session without it, unless the user waived it, and the pair
+  says of its session whether the secret is in it. Second statements:
+  the three clauses on `policy.shared`, those on `Install` and `Answer`,
+  and `lemma_pq8_insisting_in_values`.
+- PQ-9. A key goes through the upgraded session exactly where the pair
+  uses one that isn't lost. It goes as before exactly where the pair
+  uses none and the room asks for no more. Everywhere else there is no
+  permit, and the key waits. The permit names account, device and
+  session, is spent once, and is worth nothing once the pair has changed
+  its session. Second statements: the four cases of `route`, the clauses
+  of `spend`, and the values.
+- No function has a precondition, and none panics.
+
+**Readings chosen.**
+
+1. **Starting over doesn't lower the guard.** After the yes the keys
+   still wait until the new exchange has ended. Only `GoOnWithout` sends
+   them the old way. That lasts until the user asks for another try. If
+   one of two pinned devices does that, the other stays pinned until its
+   user does the same.
+2. **The answerer stays as it was until the finish**, so its own keys go
+   through the old session until then.
+3. **A hello starts something only for a pair without an upgraded
+   session**, or for one that starts over.
+4. **A wrong tag is one of the four tries** and has no count of its own.
+5. **An offer refused for want of the shared secret stays refused.**
+   Once the user waives the secret, the next offer is answered.
+6. **A homeserver can bring the question of starting over about**, by
+   damaging four messages in a row over three hours. It learns nothing
+   from it, and its other choice is to deliver nothing at all.
+7. **The same question can come again** after something was read in the
+   session in use, since only then can a request be new.
+8. **A session confirmed without the secret of own devices**, because
+   the secret came to this device after its answer, is used. The pair
+   says that it lacks the secret, and the next repeat insists on it.
+9. **A device without Kyubi** whose message can't be read may get a
+   "can't read" that it ignores, three times at most. A device that lost
+   everything is as unknown to this one, so it can't be left out.
+   matrix-sdk sends an `m.dummy` at that moment too.
+10. **A room key that comes from a pinned device through another session
+    is kept.** The other may not have read the finish yet. No received
+    message is called protected, so nothing false is said of it.
+11. **A clock that ran ahead and was put back**, together with a lost
+    store, makes the other device ignore this one's offers until the
+    clock has caught up. Its own offers still work.
+
+**Not proved**: everything under *What the shell supplies*; the
+exchange's own secrecy, for which there is a
+[formal model](models/post-quantum-sessions/README.md); that two devices
+that follow these rules end on one session, which the model of two
+devices beside it shows within small bounds; that the SDK sends through
+the session it is told to. The encoding of the transcript and the
+putting together of pieces have no specification yet. They come with
+step 2.
+
+### 241. What is said of post-quantum protection
+
+**Purpose.** D720 forbids the interface to suggest that messages have
+post-quantum protection. [D1420](architecture.md#decision-records) lifts
+that for a message for which it is true, and what makes it true is a
+decision over plain facts (D15): `kyubi-core::pq_claim`.
+
+**Status.** Specified with a stub body on 2027-01-02 (ledger entry
+"Post-quantum sessions, not verified"). Not proved, and nothing calls it
+yet.
+
+*Sketch (as specified):*
+
+```rust
+pub fn claim(recipients: &[Recipient], own_backup: bool, complete: bool) -> (says: Claim);
+```
+
+**What the shell supplies**, assumed and not proved:
+
+- `recipients` is every device that this device gave the message's room
+  key to, and every one that it knows got it from others.
+- `upgraded` is about the session each time the key went out. A device
+  that is upgraded later stays as it was for that key.
+- `backs_up` is about this key: `No` only if the device had said no
+  (message 5 of the exchange) before the key went to it, and has not
+  said otherwise since.
+- `own_backup` is true where the key was ever uploaded, and where this
+  device would upload it as things stand.
+- `complete` is true only for a key that this device made.
+
+**Properties.**
+
+- PQ-10. A message is called protected exactly where this device made
+  its key, each of the devices got it through an upgraded session, is no
+  dehydrated one and had said that it backs nothing up, and the key is
+  in no backup of this device. Second statements: the clause of `claim`
+  on `Protected`, and `lemma_pq10_chats_in_values`.
+- PQ-11. Otherwise the first of these reasons is named: a dehydrated
+  device, one that got the key outside an upgraded session, the own
+  backup, somebody else's, that not everybody is known. Second
+  statements: the clauses on `Dehydrated`, `OwnBackup` and `Unknown`,
+  and the values.
+- PQ-12. Another device with the key never makes a message protected,
+  and neither does a backup or a recipient that turns out less safe.
+  Second statement: `lemma_pq12_a_copy_never_helps`.
+- PQ-13. Totality. The function has no precondition and never panics.
+
+**Readings chosen.**
+
+1. **What is not known counts against.** A device that had not said what
+   it does with keys counts as backing them up.
+2. **A received message is never called protected**, since its sender
+   alone knows who else got the key. The interface may say that it came
+   protected.
+3. **A message that no other device got is protected**, as long as it is
+   in no backup.
+4. **The word is about recordings.** It says nothing of who wrote the
+   message, of a thief of a device, or of somebody who could break the
+   curve while two devices upgraded.
+
+**Not proved**: everything under *What the shell supplies*. A device can
+also lie about its backup, its user can export its keys, and it can give
+a key to another device in a way this one never hears of.
+
 ## Order of work
 
 **Proposed.** Every function in a verified crate verifies from its first
@@ -61385,6 +61616,7 @@ island lands.
 | What the picture of a Tor circuit says | `kyubi-ui` | Built 2027-01-01 in `tests/core/tor_circuit.rs` by the verus-prover, who had read the specification functions, so not yet the independent check of [D77](architecture.md#decision-records): that it be written or gone through by neither Verus role and by somebody who has not read them is an open item of [TODO.md](../TODO.md) ("The property test of the picture of a Tor circuit"). From D1350, D1351 and the prose of section 227: `stops` over every list of up to nine hops (29,524), built through a `match` with no wildcard, against a reader that takes the list apart from its two ends; `said` over every policy, every state, `unsettled`, and no answer or one about the same, an earlier and a later run with 0, 1 and the largest number of circuits, of age 0, 10,000, 10,001 and the largest, and `asks_now` over everything `said` can say, `watched`, `out`, and no question or one 0, 2,999, 3,000, 9,999, 10,000 and the largest number of milliseconds ago, against a table of D1350's sentences. Passes on the proved bodies; all three tests fail on the frozen stubs |
 | Device trust | `kyubi-matrix` | Built 2027-01-01, `tests/device_trust_props.rs`, by the author of D1300, who had read the specification: it failed on the stubs and passes on the proved bodies. From D1300's list and the prose of section 217, not from the specification functions ([D77](architecture.md#decision-records)), and exhaustive, with each list built through a `match` with no wildcard: `device_trust` over all 1,152 inputs (3 own identities, 3 owners', 2^5 flags, 4 trust states) against D1300's six conditions, each written as a test of its own, and the first that holds taken; `vouched_for` over the six answers; `this_device` over its 9 inputs against a table written by hand; and for this device with facts that agree, *verified* in one exactly when in the other |
 | An account's line (TQ-1 to TQ-10) | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of an account's line"), by neither Verus role and by an agent that has not read `task_line`'s specification functions ([D77](architecture.md#decision-records)), from D1361 and the prose of section 229: random runs of stands, begins, leaves and pauses over lines of width 0 to 4, on a clock that moves on, against a reference that keeps a list of names for each rank and searches the time when a name may begin by asking for every millisecond; that no run has more under way than the width, that each `Wait` is the shortest that helps, and that after everybody left nothing holds a newcomer up but the pause and the half second; two commands of ten steps beside a fetch, whose order is written out; and both ends of the half second, of each limit of the pause and of the clock |
+| Post-quantum sessions (PQ-1 to PQ-13) | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("Post-quantum sessions, components 240 and 241"). By neither Verus role, from the [exchange](plans/post-quantum-sessions-protocol.md) and the prose of sections 240 and 241: two devices and a homeserver that drops, repeats, delays and reorders their messages, over random runs, against the sentences of the exchange, and `claim` over every list of up to three recipients |
 
 Each trusted library specification of a verified island is exercised the
 same way, by a property test in the island's crate that calls the real

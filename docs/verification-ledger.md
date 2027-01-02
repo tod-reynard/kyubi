@@ -94113,3 +94113,96 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `Clock::heard`, the last picture that waits, and `silent` only until
   sound comes or the file jumps; and that the process gives sound half a
   second ahead.
+
+### 2027-01-02, Post-quantum sessions, not verified
+
+- **Component and properties**: 240, `kyubi-core::pq_session`, PQ-1 to
+  PQ-9, and 241, `kyubi-core::pq_claim`, PQ-10 to PQ-13
+  ([verification.md §240](verification.md#240-the-post-quantum-upgrade-of-a-session)).
+
+- **Kind**: specification with stub bodies, frozen before any proof
+  (D71). The four bodies fail their contracts on purpose.
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-opus-5-6` (Claude Code harness, cloud
+  container), which also wrote D1420, the exchange and its formal model.
+
+- **Size**: 1,181 lines with comments, none of them proved exec code.
+
+- **Effort**: one session, written twice and repaired once more. Each
+  version was tried on a scratch copy of both modules with trial bodies,
+  by the `verus` binary in 3 to 10 s a run. The first came to 28
+  verified, 0 errors, and was audited (below). The second came to 41
+  verified, 0 errors. The trial bodies are not in the repository. What
+  failed on the way: clauses of PQ-6 and PQ-7 for pairs that no run of
+  `step` makes, so they now speak of sound or pinned pairs; and the
+  contract of `step` together with its body, which went over the default
+  `rlimit`. With the body in a private function that ensures only
+  `spec_step`, called by `step`, both pass under it.
+
+- **Exec bugs a failed proof exposed**: none, there is no code yet.
+  Specifying and auditing showed three flaws of the exchange as first
+  written. A request to start over named nothing, so a homeserver could
+  have held one back and used it later. An answerer gave its session up
+  after a while or for an older offer that came late, and then the other
+  device sent in a session that nobody could read. And an offer could be
+  answered with two keys.
+
+- **Second statements**: for every property, named in sections 240 and
+  241.
+
+- **Mutants**: 31 on the scratch copy of the last version, all refused.
+  Misreadings, in the body and the specification together: a loss unpins
+  (PQ-1); the tag is ignored, and any number matches (PQ-2); an older
+  offer is answered, a repeated one anew, and the numbers are forgotten
+  when the user goes on without (PQ-3); both offers are answered, and
+  the larger key wins (PQ-4); the answerer uses its session at once, and
+  a new try drops it (PQ-5); offers go to anybody (PQ-6); another
+  session counts while pinned, the setting is ignored, one damaged
+  message is a loss, a wrong session goes unanswered, an answer from
+  outside outlives the question, and the user's word does not last
+  (PQ-7); the waiver is ignored, and the shared secret is recorded
+  wrongly (PQ-8); a lost session sends the old way, and an old permit
+  still serves (PQ-9); an unknown backup counts as none, a received
+  message is protected, and the own backup is named first (PQ-10,
+  PQ-11). Slips, in the body alone: tries are not counted, an offer
+  waits on after a loss, a read keeps the count, the permit serves any
+  device, offers go out while the exchange is off, a room's requirement
+  is ignored, and the last device is missed. The independent pass is
+  owed (D84).
+
+- **Second check**: planned as a property test, see
+  *Property tests in the shell*. Not written. The model of two devices
+  (`docs/models/post-quantum-sessions/two_devices.py`), by the author of
+  the specification, has the same rules in Python and checks that the
+  two agree in the end.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: audited twice by `claude-opus-5-6` as the
+  verus-auditor (D89), which did not write it. The first audit, of the
+  first version, had ten findings. The ones that mattered: the answerer
+  could drop the session of its answer while the offerer used it; a
+  received message could be called protected; a key that was in another
+  device's backup became protected once that device turned its backup
+  off; and an offer could get two keys. The specification was written
+  again. The second audit called the ten settled, two of them but for a
+  rest, and had five more: an answer made through a classical session
+  while the two start over outlived the message that ended the question;
+  a permit could be spent after the pair had changed; a device without
+  Kyubi could get "can't read" every hour; the user's word to go on
+  without did not last; and numbers that fall end the exchange in
+  silence. The first four are repaired, the last is reading 11. That
+  repair was not audited again. On the high-stakes list; the owner has
+  not read its top-level statements.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: every body, and what the two sections list under
+  *Not proved*.
