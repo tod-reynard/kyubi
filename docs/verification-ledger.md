@@ -95526,3 +95526,48 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Left unverified**: every body, and what the two sections list under
   *Not proved*.
+
+### 2027-01-02, Post-quantum sessions, verified
+
+- **Component and properties**: 240, `kyubi-core::pq_session`, PQ-1 to
+  PQ-9, and 241, `kyubi-core::pq_claim`, PQ-10 to PQ-13
+  ([verification.md §240](verification.md#240-the-post-quantum-upgrade-of-a-session)).
+
+- **Kind**: proof of the frozen specification. No clause changed.
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-opus-5-6`, the one that wrote the
+  specification, and not a verus-prover of its own as D71 has it: the
+  bodies with which the specification was tried passed as they were.
+
+- **Size**: 1,540 lines in the two modules, comments included. The proof
+  of the bodies is the loop invariant of `claim` and one `assert`.
+
+- **Effort**: none beyond the entry above. Runs of the `verus` binary on
+  a copy of both modules, about 4 s each: one syntax error, since `via`
+  is a word of Verus and can't name a result, then 42 verified, 0
+  errors. `just verus kyubi-core` (`--no-cheating`), about 20 min with
+  the build: 15,545 verified, 0 errors. After it clippy asked for doc
+  comments on fields and for two conditions to be joined in `decide`;
+  the two modules verified again on the copy, and CI runs the whole
+  crate before it lands.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements, mutants, second check, spec review**: as in the
+  entry above. The last repair of the specification has not been
+  audited, and the property test is not written.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what the two sections list under *Not proved*.
+
+- **Notes**: nothing in the app calls these functions.
