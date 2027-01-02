@@ -31,7 +31,7 @@ use super::account_manager::manager_actions as manager;
 use super::connection_form::ConnectionForm;
 use super::deed_dialog::{DeedDialog, Out};
 use super::devices_sheet::DevicesSheet;
-use super::exits::{NEEDS_THE_VPN, WHAT_IT_HIDES};
+use super::exits::{what_it_hides, what_it_needs};
 use super::questions::Answer;
 use crate::theme::scaled;
 use crate::views::ViewKind;
@@ -632,8 +632,8 @@ impl Workspace {
         let exit = exit.map(|mark| {
             [
                 self.exit_line(&format!("{base}.connection"), &mark),
-                note("exit_hides", Role::Note, WHAT_IT_HIDES),
-                note("exit_needs_vpn", Role::Note, NEEDS_THE_VPN),
+                note("exit_hides", Role::Note, what_it_hides(mark.list)),
+                note("exit_needs_vpn", Role::Note, what_it_needs(mark.list)),
             ]
         });
         self.section(

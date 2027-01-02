@@ -5,6 +5,7 @@
 //! core draws from is what the registry and the file really hold. The core's
 //! rules themselves are proved (component 234).
 
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::path::PathBuf;
 
@@ -19,6 +20,8 @@ struct Books {
     dir: PathBuf,
     store: FileStore,
     book: AccountBook,
+    /// Whom the last exit was drawn for.
+    form: Cell<Option<Seeker>>,
 }
 
 impl Books {
@@ -26,7 +29,12 @@ impl Books {
         let dir = std::env::temp_dir().join(format!("kyubi-exits-{}", uuid::Uuid::new_v4()));
         let store = FileStore::new(&dir.join("secrets")).expect("fixture store");
         let book = AccountBook::open(&store, &dir.join("data")).expect("book");
-        Self { dir, store, book }
+        Self {
+            dir,
+            store,
+            book,
+            form: Cell::new(None),
+        }
     }
 
     /// Forgets what is in memory and reads the files again.
@@ -38,8 +46,11 @@ impl Books {
         self.dir.join("data").join(EXITS_FILE)
     }
 
+    /// Adds an account as a login does, for the form that an exit was drawn
+    /// for last.
     fn add(&self, network: NetworkPolicy, profile: &str) -> Result<AcctId, BookError> {
         let acct = AcctId::new_random();
+        self.book.claim_exit(acct, self.form.get(), &network)?;
         self.book
             .add(acct, "https://hs.test", network, profile)
             .map(|_added| acct)
@@ -50,6 +61,7 @@ impl Books {
     }
 
     fn draw_by(&self, seeker: Seeker, rules: &Rules) -> Option<NetworkPolicy> {
+        self.form.set(Some(seeker));
         self.book
             .draw_exit(ExitSource::Own, seeker, rules, 7)
             .expect("the lists are read")
@@ -157,14 +169,70 @@ fn an_exit_is_not_given_twice() {
     let again = books.book.set_network(other, &exit);
     assert!(matches!(again, Err(BookError::ExitTaken)));
     assert_eq!(books.network(other), NetworkPolicy::Direct);
-    assert!(!books.book.exit_is_free(other, &exit).expect("read"));
-    assert!(books.book.exit_is_free(has, &exit).expect("read"));
+    assert!(books.book.exit_is_taken(other, &exit));
+    assert!(!books.book.exit_is_taken(has, &exit));
     assert!(books.book.set_network(has, &exit).expect("written"));
     let NetworkPolicy::Proxy { url, .. } = &exit else {
         panic!("a proxy")
     };
     let typed = NetworkPolicy::proxy(url.clone());
     assert!(books.book.set_network(other, &typed).expect("written"));
+}
+
+/// An exit is its account's from before the first request of the login, so
+/// that nothing that becomes of the form gives it to another.
+#[test]
+fn an_exit_is_held_while_its_account_logs_in() {
+    let books = Books::new();
+    books.list(&["JP"]);
+    let (form, late) = (Seeker::form(), Seeker::form());
+    let exit = books.draw(form).expect("one is left");
+    let (first, second) = (AcctId::new_random(), AcctId::new_random());
+    // Another form that still shows it comes too late, and so does an
+    // account.
+    let refused = books.book.claim_exit(second, Some(late), &exit);
+    assert!(matches!(refused, Err(BookError::ExitTaken)));
+    let has = books.add(NetworkPolicy::Direct, "home").expect("added");
+    assert!(books.book.exit_is_taken(has, &exit));
+    let claimed = books.book.claim_exit(first, Some(form), &exit);
+    claimed.expect("it was drawn for it");
+    books.book.release_exit(form);
+    assert_eq!(books.draw(late), None);
+    let refused = books.book.set_network(has, &exit);
+    assert!(matches!(refused, Err(BookError::ExitTaken)));
+    // A login that failed gives it back, and one that did not keeps it.
+    books.book.release_exit(Seeker::Account(first));
+    assert_eq!(books.draw(late), Some(exit.clone()));
+    let claimed = books.book.claim_exit(second, Some(late), &exit);
+    claimed.expect("it was drawn for it");
+    let added = books
+        .book
+        .add(second, "https://hs.test", exit.clone(), "home");
+    added.expect("its own");
+    books.book.release_exit(late);
+    assert_eq!(books.draw(Seeker::form()), None);
+}
+
+/// The exit an account leaves counts as one it had, whatever was forgotten
+/// while it had it.
+#[test]
+fn an_exit_that_is_left_is_noted() {
+    let mut books = Books::new();
+    books.list(&["JP", "SE"]);
+    let form = Seeker::form();
+    let exit = books.draw(form).expect("one is left");
+    let acct = books.add(exit.clone(), "home").expect("added");
+    books.book.release_exit(form);
+    books.book.forget_exits(ExitSource::Own).expect("written");
+    books.list(&["JP", "SE"]);
+    let direct = books.book.set_network(acct, &NetworkPolicy::Direct);
+    assert!(direct.expect("written"));
+    books.reopen();
+    for seeker in [Seeker::form(), Seeker::form()] {
+        let drawn = books.draw(seeker).expect("one is left");
+        assert_ne!(drawn, exit, "the unused one");
+        books.book.release_exit(seeker);
+    }
 }
 
 /// An exit that another account had comes last, also after a start and after
@@ -210,6 +278,8 @@ fn another_exit_is_another() {
     books.book.release_exit(form);
     let next = books.draw(Seeker::Account(acct));
     assert_eq!(next, Some(first));
+    // Neither the one it has nor the one its form was given last.
+    assert_eq!(books.draw(Seeker::Account(acct)), None);
 }
 
 #[test]

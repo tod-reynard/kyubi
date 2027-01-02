@@ -70,6 +70,7 @@ fn the_os_checks_revocation_only_with_the_cores_permit() {
             gate: None,
             proxy: None,
             key_exchange: KeyExchange::default(),
+            no_redirects: false,
         },
     )
     .expect("a direct client builds");
@@ -132,6 +133,7 @@ fn under_ipv4_only_the_os_checks_no_revocation() {
             gate: None,
             proxy: None,
             key_exchange: KeyExchange::default(),
+            no_redirects: false,
         },
     );
     assert!(matches!(earlier, Err(ClientError::MismatchedPermit)));
@@ -154,6 +156,7 @@ fn a_mismatched_revocation_permit_is_refused() {
             gate: None,
             proxy: None,
             key_exchange: KeyExchange::default(),
+            no_redirects: false,
         },
     );
     assert!(matches!(result, Err(ClientError::MismatchedPermit)));
@@ -165,6 +168,7 @@ fn a_mismatched_revocation_permit_is_refused() {
             gate: None,
             proxy: None,
             key_exchange: KeyExchange::default(),
+            no_redirects: false,
         },
     );
     assert!(matches!(result, Err(ClientError::MismatchedPermit)));
@@ -212,6 +216,7 @@ fn unwired_and_incomplete_routes_are_refused() {
             gate: None,
             proxy: None,
             key_exchange: KeyExchange::default(),
+            no_redirects: false,
         },
     );
     assert!(matches!(
@@ -307,6 +312,7 @@ async fn tor_clients_send_names_to_the_proxy_with_their_slots_credentials() {
                 gate: None,
                 proxy: None,
                 key_exchange: KeyExchange::default(),
+                no_redirects: false,
             },
         )
         .expect("a Tor client builds");

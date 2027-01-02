@@ -43,14 +43,43 @@ use crate::accounts::AccountsGlobal;
 use crate::settings::SettingsGlobal;
 use crate::theme::scaled;
 
-/// What the page and the forms say of whom an exit hides what from.
-pub(super) const WHAT_IT_HIDES: &str = "The homeserver sees this exit's IP address, and no other \
-     account here uses it. Your VPN provider can still see that all accounts on its exits are one \
-     customer's.";
+/// What the page and the forms say of whom an exit of `list` hides what
+/// from.
+pub(super) const fn what_it_hides(list: ExitSource) -> &'static str {
+    match list {
+        ExitSource::Mullvad | ExitSource::Ivpn => {
+            "The homeserver sees this exit's IP address, and Kyubi gives it to no other account. \
+             Your VPN provider can still see that all accounts on its exits are one customer's."
+        }
+        ExitSource::Own => {
+            "The homeserver sees this exit's IP address, and Kyubi gives it to no other account. \
+             Whoever runs the proxies on your list can still see that the accounts on them belong \
+             together."
+        }
+    }
+}
 
-/// What they say of an exit that is not reached.
-pub(super) const NEEDS_THE_VPN: &str =
-    "It works only while the VPN is on. Without the VPN the account does not connect.";
+/// What they say of an exit of `list` that is not reached.
+pub(super) const fn what_it_needs(list: ExitSource) -> &'static str {
+    match list {
+        ExitSource::Mullvad | ExitSource::Ivpn => {
+            "It works only while the VPN is on. Without the VPN the account does not connect."
+        }
+        ExitSource::Own => {
+            "When this proxy doesn't answer, the account does not connect. One inside a VPN answers \
+             only while the VPN is on."
+        }
+    }
+}
+
+/// Whether the way to `exit` lies inside a VPN for certain, so that the
+/// forms need not warn of it. Nobody knows that of a list of the user's own.
+pub(super) fn lies_inside(exit: Option<&ExitMark>) -> bool {
+    exit.is_some_and(|mark| mark.list != ExitSource::Own)
+}
+
+/// What a form says that is sent before its exit is there.
+pub(super) const STILL_PICKING: &str = "Wait until the exit is picked";
 
 /// What the status line says where no exit is left.
 const NONE_LEFT: &str = "No exit: the list has none left that no other account uses and that \
@@ -194,10 +223,23 @@ impl FormExit {
         }
     }
 
-    /// Leaves the exit to the account the form connects, whose registry
-    /// entry takes it over.
-    pub(super) fn hand_over(&mut self) {
-        if let Some(held) = self.held.take() {
+    /// Whom it is drawn for.
+    pub(super) const fn seeker(&self) -> Seeker {
+        self.seeker
+    }
+
+    /// Whether one is being drawn.
+    pub(super) const fn drawing(&self) -> bool {
+        self.drawing
+    }
+
+    /// Leaves the exit to the account the form connects to `network`, whose
+    /// registry entry takes it over. An exit that is not what the form said
+    /// in the end is let go of.
+    pub(super) fn hand_over(&mut self, network: &NetworkPolicy) {
+        if network.exit().is_some()
+            && let Some(held) = self.held.take()
+        {
             held.leave();
         }
     }
@@ -213,7 +255,8 @@ fn exits_of<T>(
 ) -> Option<T> {
     let stack = settings.stack(scope).ok()?;
     for key in keys {
-        if stack.inspect(key).ok()?.stands_in() {
+        // A list of countries has no safest value to stand in for it.
+        if stack.is_lost(key) || stack.inspect(key).ok()?.stands_in() {
             return None;
         }
     }
@@ -313,8 +356,9 @@ impl Workspace {
             // Where an account leaves from is no business of what reads the
             // window's tree, so the role's label says only that it is one.
             shown.push(self.exit_line(base, mark));
-            shown.push(note("hides", Role::Note, WHAT_IT_HIDES.into()));
-            shown.push(note("needs_vpn", Role::Note, NEEDS_THE_VPN.into()));
+            let (hides, needs) = (what_it_hides(mark.list), what_it_needs(mark.list));
+            shown.push(note("hides", Role::Note, hides.into()));
+            shown.push(note("needs_vpn", Role::Note, needs.into()));
         }
         if exit.drawing {
             shown.push(note("drawing", Role::Status, "Picking an exit…".into()));

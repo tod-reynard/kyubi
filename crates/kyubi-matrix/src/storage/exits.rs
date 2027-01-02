@@ -138,11 +138,15 @@ pub struct ListFacts {
 
 /// The exits that were drawn and that no account has yet, by whom they are
 /// for. In memory alone.
+///
+/// Whoever holds one got it while nobody else had or held it, and nobody
+/// else gets it from then on. Only a form and the account that is being
+/// added with it may hold the same one.
 #[derive(Default)]
-pub(super) struct Drawn(HashMap<Seeker, KeptExit>);
+pub(super) struct Drawn(HashMap<Seeker, Other>);
 
 impl Drawn {
-    pub(super) fn hold(&mut self, seeker: Seeker, exit: KeptExit) {
+    pub(super) fn hold(&mut self, seeker: Seeker, exit: Other) {
         self.0.insert(seeker, exit);
     }
 
@@ -151,17 +155,13 @@ impl Drawn {
     }
 
     pub(super) fn of(&self, seeker: Seeker) -> Option<Endpoint> {
-        self.0.get(&seeker).map(KeptExit::at)
+        self.0.get(&seeker).map(|exit| exit.at)
     }
 
     /// What is held for anybody but `seeker`, which counts as theirs.
     pub(super) fn others(&self, seeker: Seeker) -> impl Iterator<Item = Other> {
         let others = self.0.iter().filter(move |(of, _)| **of != seeker);
-        others.map(|(_, exit)| Other {
-            at: exit.at(),
-            country: country(exit.country.as_deref()),
-            now: true,
-        })
+        others.map(|(_, exit)| *exit)
     }
 }
 
@@ -250,6 +250,15 @@ impl KeptExit {
         Endpoint {
             addr: u32::from(self.address),
             port: self.port,
+        }
+    }
+
+    /// It as one that somebody has.
+    pub(super) fn held(&self) -> Other {
+        Other {
+            at: self.at(),
+            country: country(self.country.as_deref()),
+            now: true,
         }
     }
 
@@ -530,11 +539,18 @@ impl Exits {
         rules: &Rules,
         seed: u64,
     ) -> Option<KeptExit> {
-        let own = self
-            .own(registry, seeker.acct())
-            .or_else(|| drawn.of(seeker));
+        let held = drawn.of(seeker);
+        let has = self.own(registry, seeker.acct());
+        let own = has.or(held);
         let mut others = self.others(registry, seeker.acct());
         others.extend(drawn.others(seeker));
+        // Another one is neither the one the account has nor the one that
+        // was drawn for it last.
+        others.extend(held.filter(|_| has.is_some()).map(|at| Other {
+            at,
+            country: None,
+            now: true,
+        }));
         let entries = self.entries(source);
         let at = kyubi_core::vpn_exits::draw(source.core(), &entries, own, &others, rules, seed)?;
         self.list(source)?.exits.get(at).cloned()
@@ -547,15 +563,29 @@ impl Exits {
         self.endpoint(&entry.network)
     }
 
-    /// Whether the exit of `network`, which is for `acct`, is one that no
-    /// other account has now (VX-4). True for what is no exit of a list: a
-    /// proxy the user typed may be shared.
-    pub(super) fn free(&self, registry: &Registry, acct: AcctId, network: &NetworkPolicy) -> bool {
-        let NetworkPolicy::Proxy { exit: Some(_), .. } = network else {
-            return true;
-        };
-        self.endpoint(network).is_some_and(|at| {
-            kyubi_core::vpn_exits::still_free(at, &self.others(registry, Some(acct)))
+    /// The exit of `network`, which is for `acct`, where no other account
+    /// has it now (VX-4) and it is held for nobody but `acct` and `from`.
+    pub(super) fn free(
+        &self,
+        registry: &Registry,
+        drawn: &Drawn,
+        (acct, from): (AcctId, Option<Seeker>),
+        network: &NetworkPolicy,
+    ) -> Option<Other> {
+        let at = self.endpoint(network)?;
+        let seeker = Seeker::Account(acct);
+        let mut others = self.others(registry, Some(acct));
+        // What the account has or holds was nobody else's when it got it.
+        let its = [self.own(registry, Some(acct)), drawn.of(seeker)];
+        if !its.contains(&Some(at)) {
+            let held = drawn.0.iter();
+            let held = held.filter(|(of, _)| **of != seeker && Some(**of) != from);
+            others.extend(held.map(|(_, exit)| *exit));
+        }
+        kyubi_core::vpn_exits::still_free(at, &others).then(|| Other {
+            at,
+            country: country(self.country_of(network, at).as_deref()),
+            now: true,
         })
     }
 

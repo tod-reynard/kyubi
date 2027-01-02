@@ -60,7 +60,7 @@ use kyubi_matrix::account::tor_service::{TorService, TorStatus};
 use kyubi_matrix::storage;
 use kyubi_matrix::storage::exits::{ExitMark, Seeker};
 
-use super::exits::FormExit;
+use super::exits::{FormExit, STILL_PICKING, lies_inside};
 use super::staged::InPlace as _;
 use super::status::StatusLine;
 use super::{AccountStart, Workspace, drain_events, link_opener, move_in, require_tor};
@@ -339,6 +339,10 @@ fn failure_text(failure: AddFailure) -> &'static str {
         AddFailure::NotKept => {
             "The homeserver accepted the login, but the account could not be set up here. The \
              log says which step failed."
+        }
+        AddFailure::ExitTaken => {
+            "Another account has this VPN exit by now, or Kyubi could not find out. Pick another \
+             exit."
         }
         AddFailure::Stopped => "The login was stopped.",
         AddFailure::Local => {
@@ -666,6 +670,9 @@ fn failed_status(failed: &AddFailed) -> StatusLine {
         AddFailure::NotKept => StatusLine::failed(
             "The homeserver accepted the login, but the account could not be set up here",
         ),
+        AddFailure::ExitTaken => {
+            StatusLine::failed("Login refused: another account has this VPN exit")
+        }
         _ => StatusLine::failed(format!("Login failed: {}", failed.error)),
     }
 }
@@ -850,8 +857,7 @@ impl Workspace {
         policy: NetworkPolicy,
         cx: &gpui::App,
     ) -> Option<HopWarnings> {
-        // The way to a VPN's own exit lies inside the VPN.
-        if form.exit(policy, cx).is_some() {
+        if lies_inside(form.exit(policy, cx)) {
             return None;
         }
         let address = form.endpoint_text(policy, cx);
@@ -1061,6 +1067,10 @@ impl Workspace {
         let Some(form) = self.adding.open.get_mut(&panel) else {
             return;
         };
+        if form.exit.drawing() {
+            self.status = Some(STILL_PICKING.into());
+            return;
+        }
         let password = form.password.read(cx).value().to_string();
         let asked = form.asked.take();
         let empty = typed(&form.user, cx).is_empty() || password.is_empty();
@@ -1090,6 +1100,7 @@ impl Workspace {
         form.left = Left::Nothing;
         let field = form.password.clone();
         let asked = FormRef { panel, id: form.id };
+        let exit_of = form.exit.seeker();
         field.update(cx, |state, cx| state.set_value("", window, cx));
         let login = NewLogin {
             homeserver: target.homeserver.clone(),
@@ -1099,6 +1110,7 @@ impl Workspace {
             }),
             profile: self.window_profile().to_owned(),
             network: target.network.clone(),
+            exit_of: Some(exit_of),
         };
         let control = self.log_in(login, Some(asked), window, cx);
         if let Some(form) = self.adding.get_mut(asked) {

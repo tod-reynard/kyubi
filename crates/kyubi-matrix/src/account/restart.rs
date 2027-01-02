@@ -44,6 +44,7 @@ use super::manager::{
 };
 use super::{DEFAULT_POLICY_DEFAULT, endpoint, url_parts};
 use crate::log_events;
+use crate::storage::exits::Seeker;
 use crate::storage::{AcctId, NetworkPolicy, RegistryEntry};
 
 /// Why an account is not restarted.
@@ -53,8 +54,8 @@ pub enum NoRestart {
     Refused(RestartRefusal),
     /// The address of the proxy or of the SOCKS server is none.
     BadAddress,
-    /// Another account has the VPN exit by now (D1390), or it is not known
-    /// whether one has.
+    /// Another account has the VPN exit by now, or it is held for another
+    /// (D1390).
     ExitTaken,
     /// The registry has no such account, or cannot be read.
     NoAccount,
@@ -231,7 +232,7 @@ impl Manager {
     ) -> Result<bool, NoRestart> {
         // Asked again when it is written; here nothing was stopped yet.
         if let Some(to) = to
-            && !matches!(self.shared.book.exit_is_free(entry.acct, to), Ok(true))
+            && self.shared.book.exit_is_taken(entry.acct, to)
         {
             return Err(NoRestart::ExitTaken);
         }
@@ -551,7 +552,13 @@ async fn change(
     let mut written = false;
     if let Some(network) = network {
         let book = Arc::clone(&shared.book);
-        written = tokio::task::spawn_blocking(move || book.set_network(acct, &network))
+        let write = move || {
+            let written = book.set_network(acct, &network);
+            // An exit that was drawn for it and not written is nobody's.
+            book.release_exit(Seeker::Account(acct));
+            written
+        };
+        written = tokio::task::spawn_blocking(write)
             .await
             .is_ok_and(|written| matches!(written, Ok(true)));
         // The address it shares with others may be another one now

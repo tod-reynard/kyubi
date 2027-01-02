@@ -341,6 +341,7 @@ async fn account(
         require_tor: false,
         detect_environment: true,
         key_exchange: KeyExchange::default(),
+        no_redirects: false,
         backup_download: kyubi_matrix::account::BackupDownload::Once,
         receive_from: kyubi_matrix::account::ReceiveFrom::CrossSignedOrLegacy,
         send_to: kyubi_matrix::account::SendTo::CrossSignedDevices,
@@ -425,6 +426,7 @@ async fn shapes(
             gate,
             proxy: None,
             key_exchange: KeyExchange::default(),
+            no_redirects: false,
         },
     ) {
         Ok(client) => client.into_reqwest(),

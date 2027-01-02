@@ -13,6 +13,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use gpui::{Entity, TestAppContext, VisualTestContext};
 use gpui_base::input::InputState;
 use kyubi_core::egress::NetworkPolicy as Policy;
+use kyubi_core::vpn_exits::{ExitChange, Rules};
 use kyubi_matrix::account::exits::{Fetcher, NoExits};
 use kyubi_matrix::account::manager::{ClientSettings, Manager};
 use kyubi_matrix::storage::exits::{ExitMark, ExitSource};
@@ -24,7 +25,8 @@ use super::account_page::actions as account;
 use super::account_page_tests::{Sent, keeping, panel, run, shows, snap, status, type_in};
 use super::add_account::actions as add;
 use super::add_account_tests::settings;
-use super::connection_form::actions as connection;
+use super::connection_form::{ConnectAct, actions as connection};
+use super::exits::{STILL_PICKING, exit_settings};
 use super::exits_sheet::{ExitListSnap, actions as exits};
 use super::session_file::DEFAULT_PROFILE;
 use super::session_tests::{Temp, wait_for};
@@ -64,7 +66,7 @@ struct Kept {
     /// What each account's actor was told, until the test takes it.
     sent: Vec<Sent>,
     _temp: Temp,
-    _runtime: tokio::runtime::Runtime,
+    runtime: tokio::runtime::Runtime,
 }
 
 /// A window whose accounts are connected by `networks`, with `text` as its
@@ -128,7 +130,7 @@ fn window<'a>(
         accts,
         sent,
         _temp: temp,
-        _runtime: runtime,
+        runtime,
     };
     (workspace, kept, cx)
 }
@@ -309,6 +311,90 @@ fn no_exit_is_offered_twice(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("alt-m");
     settle(&workspace, cx);
     assert_eq!(address(&workspace, cx), "socks5h://10.124.0.2:1080");
+}
+
+/// A list of the user's own may hold any proxy, so the form warns of the way
+/// to it as it does for an address that is typed, and promises no VPN.
+#[gpui::test]
+fn an_exit_of_an_own_list_is_warned_of(cx: &mut TestAppContext) {
+    let (workspace, kept, cx) = window(cx, &[NetworkPolicy::Direct], "{}");
+    let file = std::env::temp_dir().join(format!("kyubi-exits-own-{}", AcctId::new_random()));
+    std::fs::write(&file, "192.168.1.50:1080\n").expect("the list");
+    let loaded = kept.runtime.block_on(kept.manager.load_exits(file.clone()));
+    let _removed = std::fs::remove_file(&file);
+    assert_eq!(loaded.expect("answered").expect("taken").len(), 1);
+    run(cx, account::Connection::default());
+    run(
+        cx,
+        connection::UseConnection {
+            connection: add::Connection::Proxy,
+        },
+    );
+    settle(&workspace, cx);
+    cx.simulate_keystrokes("alt-e");
+    settle(&workspace, cx);
+    let form = snap(&workspace, cx).connection.expect("open");
+    assert!(form.exit);
+    assert_eq!(form.warnings, ["clear_hop"]);
+}
+
+/// A form is not sent while another exit is being picked for it: what it
+/// shows then is no longer its own.
+#[gpui::test]
+fn no_form_is_sent_before_its_exit_is_there(cx: &mut TestAppContext) {
+    let (workspace, kept, cx) = window(cx, &[NetworkPolicy::Direct], "{}");
+    with_list(&workspace, cx);
+    run(cx, account::Connection::default());
+    run(
+        cx,
+        connection::UseConnection {
+            connection: add::Connection::Proxy,
+        },
+    );
+    cx.simulate_keystrokes("alt-m");
+    settle(&workspace, cx);
+    let p = panel(&workspace, cx);
+    // Both in one turn, so that no answer comes between them.
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.pick_exit(ExitSource::Mullvad, window, cx);
+        ws.connection_step(ConnectAct::Submit, window, cx);
+    });
+    let problem = workspace.update(cx, |ws, _| {
+        let form = ws.account_page.connecting.get(&p);
+        form.expect("still open").problem.clone()
+    });
+    assert_eq!(problem.as_deref(), Some(STILL_PICKING));
+    assert!(kept.sent[0].lock().expect("no panic").is_empty());
+    settle(&workspace, cx);
+    assert!(snap(&workspace, cx).connection.expect("open").exit);
+}
+
+/// What an account's settings say when its profile is activated: what nobody
+/// set changes nothing, and what cannot be read neither draws nor changes.
+#[test]
+fn the_settings_say_when_an_exit_changes() {
+    let of = |text: &str| {
+        let config = std::env::temp_dir().join(format!("kyubi-exits-{}", AcctId::new_random()));
+        std::fs::create_dir_all(&config).expect("a directory");
+        std::fs::write(config.join("settings.jsonc"), text).expect("the settings file");
+        let mut settings = settings(&config);
+        let _removed = std::fs::remove_dir_all(&config);
+        let acct = AcctId::new_random().to_string();
+        let info = AccountInfo {
+            profile: DEFAULT_PROFILE.to_owned(),
+            network: Policy::Proxy,
+        };
+        settings.set_account(&acct, info);
+        exit_settings(&settings, &acct)
+    };
+    assert_eq!(of("{}").change, ExitChange::ByHand);
+    assert!(of("{}").rules != Rules::Unread);
+    let each = of(r#"{ "network.vpn_exits.change": "when-connecting" }"#);
+    assert_eq!(each.change, ExitChange::WhenConnecting);
+    let broken = of(r#"{ "network.vpn_exits.change": "sometimes" }"#);
+    assert_eq!(broken.change, ExitChange::Unread);
+    let broken = of(r#"{ "network.vpn_exits.countries": ["Japan"] }"#);
+    assert!(broken.rules == Rules::Unread);
 }
 
 /// The countries in the settings hold for a form, and one that leaves no

@@ -12088,3 +12088,29 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: the test releases the first exit.
 - **Model**: Claude Opus 5.6.
+
+### 2027-01-02, `the_settings_say_when_an_exit_changes`, bug
+
+- **Check**: a new test of `kyubi-ui`, in the thread's own run.
+- **Change under test**: what an account's settings say of its VPN exit
+  (D1390).
+- **What failed**: with a country list that is none, the rules still
+  allowed every country.
+- **Cause**: the code asked only whether a safest value stands in for
+  the one that was lost, which a list of countries does not have.
+- **Bug**: B1767.
+- **Follow-up**: it also asks `ContextStack::is_lost`.
+- **Model**: Claude Opus 5.6.
+
+### 2027-01-02, `an_account_gets_another_exit`, wrong test
+
+- **Check**: a new test of `kyubi-ui`, in the thread's own run.
+- **Change under test**: "New exit" on an account's page (D1390).
+- **What failed**: "timed out": the registry never had the new exit.
+- **Cause**: the test's stand-in for an account's actor kept the command
+  to stop and never answered it, and the exit is written once the actor
+  has ended.
+- **Bug**: none.
+- **Follow-up**: the test drops what was sent, as an actor that ends
+  does.
+- **Model**: Claude Opus 5.6.

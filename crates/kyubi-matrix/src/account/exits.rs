@@ -124,6 +124,8 @@ async fn fetch(ask: ListAsk, url: &str) -> Result<Vec<u8>, NoExits> {
         ClientInputs {
             proxy: Some(&proxy),
             key_exchange: ask.key_exchange,
+            // The button names the host that is asked, and no other is.
+            no_redirects: true,
             ..ClientInputs::default()
         },
     )

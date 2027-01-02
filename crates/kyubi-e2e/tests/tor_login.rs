@@ -184,6 +184,7 @@ impl Fixture {
             how: LoginBy::Password("synthetic".to_owned()),
             profile: DEFAULT_PROFILE.to_owned(),
             network: NetworkPolicy::Tor,
+            exit_of: None,
         })
     }
 }

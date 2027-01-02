@@ -741,6 +741,7 @@ async fn build_client_telling(
                 _ => None,
             },
             key_exchange: spec.key_exchange,
+            no_redirects: false,
         },
     )
     .map_err(BuildError::Http)?;

@@ -49,6 +49,7 @@ use super::{
 };
 use crate::fault::{self, Cause, Fault};
 use crate::log_events;
+use crate::storage::exits::Seeker;
 use crate::storage::{
     AcctId, Added, BookError, NetworkPolicy, SessionError, StoreError, StoreKey, StoredSession,
 };
@@ -69,6 +70,10 @@ pub struct NewLogin {
     pub profile: String,
     /// How the account reaches the network, from its first request on.
     pub network: NetworkPolicy,
+    /// Whom the VPN exit `network` may be was drawn for. It is refused
+    /// before the first request where somebody else has or holds it
+    /// (D1390), and held for the account from then on.
+    pub exit_of: Option<Seeker>,
 }
 
 /// How a login proves who the user is.
@@ -112,6 +117,7 @@ impl From<PasswordLogin> for NewLogin {
             how: LoginBy::Password(login.password),
             profile: login.profile,
             network: NetworkPolicy::Direct,
+            exit_of: None,
         }
     }
 }
@@ -188,6 +194,10 @@ pub enum AddError {
     /// The account could not be recorded in the registry.
     #[error("the account could not be recorded in the registry")]
     Registry(#[source] BookError),
+    /// The VPN exit it was to log in through is another account's, or who
+    /// has it is not known.
+    #[error("the VPN exit is not free")]
+    Exit(#[source] BookError),
     /// The runtime dropped the task.
     #[error("the login task ended without an answer")]
     Dropped,
@@ -251,6 +261,8 @@ pub enum AddFailure {
     /// The server accepted the login, and the account could not be kept
     /// here.
     NotKept,
+    /// Another account has the VPN exit by now, or that is not known.
+    ExitTaken,
     /// The user stopped the login.
     Stopped,
     /// This computer could not set the account up.
@@ -282,6 +294,7 @@ impl AddFailure {
             Self::NoAnswer => "no_answer",
             Self::OtherUser => "other_user",
             Self::NotKept => "not_kept",
+            Self::ExitTaken => "exit_taken",
             Self::Stopped => "stopped",
             Self::Local => "local",
         }
@@ -369,6 +382,7 @@ impl AddError {
             )
             | Self::Session(_)
             | Self::Registry(_) => AddFailure::NotKept,
+            Self::Exit(_) => AddFailure::ExitTaken,
             Self::NotThrough => AddFailure::NotThrough,
             Self::NoBrowserLogin => AddFailure::NoBrowserLogin,
             Self::NeedsOAuth => AddFailure::NeedsOAuth,
@@ -395,6 +409,7 @@ impl AddError {
             Self::Stopped => "stopped",
             Self::Login(_) | Self::Session(_) => "session",
             Self::Registry(_) => "registry",
+            Self::Exit(_) => "exit",
             Self::Dropped => "task",
             Self::Runtime(_) => "runtime",
             Self::Seed => "seed",
@@ -749,7 +764,15 @@ impl Adding {
             how,
             profile,
             network,
+            exit_of,
         } = login;
+        // Before the first request goes through it.
+        let book = Arc::clone(&self.shared.book);
+        let (acct, exit) = (self.acct, network.clone());
+        tokio::task::spawn_blocking(move || book.claim_exit(acct, exit_of, &exit))
+            .await
+            .map_err(|_join| AddError::Dropped)?
+            .map_err(AddError::Exit)?;
         // Drawn first, so a failed draw leaves nothing behind.
         let facts_timer = FactsTimer::draw().map_err(|_no_seed| AddError::Seed)?;
         // A `tor-external` account's slots, in memory only.
@@ -768,7 +791,6 @@ impl Adding {
         // write it to the secret store after the undoing.
         self.reached = Reached::Stores;
         let store = Arc::clone(&self.shared.store);
-        let acct = self.acct;
         let key = tokio::task::spawn_blocking(move || StoreKey::create(store.as_ref(), acct))
             .await
             .map_err(|_join| AddError::Dropped)?
@@ -1031,6 +1053,10 @@ impl Adding {
             book: Arc::clone(&self.shared.book),
         };
         let acct = self.acct;
+        // The exit it was to have is anybody's again.
+        let book = Arc::clone(&self.shared.book);
+        let let_go = move || book.release_exit(Seeker::Account(acct));
+        let _released = tokio::task::spawn_blocking(let_go).await;
         if steps.remove_entry {
             self.shared.key_pool.forget(acct);
             self.shared.own_users.forget(acct);

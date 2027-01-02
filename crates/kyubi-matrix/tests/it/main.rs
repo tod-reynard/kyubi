@@ -263,5 +263,7 @@ mod unread;
 mod uri_differential;
 #[path = "../verify_direct_room.rs"]
 mod verify_direct_room;
+#[path = "../vpn_exits.rs"]
+mod vpn_exits;
 #[path = "../window_layouts.rs"]
 mod window_layouts;

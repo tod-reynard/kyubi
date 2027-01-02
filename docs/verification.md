@@ -58328,7 +58328,12 @@ shell is to do:
   among them where that is an IPv4 address. Where the registry could not
   be read, it does not draw. The account itself is never among them.
 - **It asks `still_free` again** under the lock that it writes the
-  registry with, and writes the exit only then.
+  registry with, and writes the exit only then. For an account that logs
+  in it asks before the first request too, and holds the exit for it
+  until then.
+- **It counts an exit that is held** for a form or a login as one that
+  another has, and to an account that has one and holds another it gives
+  neither.
 - **It gives `Rules::Unread`** where a country is no two letters, and
   never leaves that one out: an empty list would allow every country.
 - **It takes each seed** fresh from the operating system's random

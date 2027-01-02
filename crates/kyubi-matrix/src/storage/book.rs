@@ -289,7 +289,7 @@ impl AccountBook {
             return Ok(());
         }
         // Before the entry, without which this step counts as done.
-        self.leave_exits(acct)?;
+        self.leave_exits(&registry, acct)?;
         let mut next = registry.clone();
         next.accounts.retain(|e| e.acct != acct);
         next.save(&self.data, &self.key)
@@ -541,49 +541,95 @@ impl AccountBook {
     }
 
     /// Notes that `acct` is about to get the exit `network` is, if it is one,
-    /// unless another account has it by now (VX-4). It is written before the
-    /// registry, so that no exit an account had is forgotten.
+    /// unless it is another's by now (VX-4), and that it had the one it
+    /// leaves. It is written before the registry, so that no exit an account
+    /// had is forgotten.
     fn take_exit(
         &self,
         registry: &Registry,
         acct: AcctId,
         network: &NetworkPolicy,
     ) -> Result<(), BookError> {
-        if network.exit().is_none() {
+        let mut accounts = registry.accounts.iter();
+        let entry = accounts.find(|entry| entry.acct == acct);
+        let leaves = entry.map(|entry| &entry.network);
+        let gets = network.exit().is_some();
+        if !gets && leaves.is_none_or(|network| network.exit().is_none()) {
+            self.release_exit(Seeker::Account(acct));
             return Ok(());
         }
-        self.exits_beside(|exits, drawn| {
-            if !exits.free(registry, acct, network) {
+        let noted = self.exits_beside(|exits, drawn| {
+            let free = exits.free(registry, drawn, (acct, None), network);
+            if gets && free.is_none() {
                 return Err(BookError::ExitTaken);
             }
             let mut next = exits.clone();
-            if next.note(acct, network) {
+            let left = leaves.is_some_and(|network| next.note(acct, network));
+            if next.note(acct, network) || left {
                 self.save_exits(exits, next)?;
             }
             drawn.release(Seeker::Account(acct));
             Ok(())
-        })
+        });
+        // What the lists say keeps nobody at an exit.
+        if gets { noted } else { Ok(()) }
     }
 
-    /// Whether `acct` may have the exit `network` is: no other account has
-    /// it. True for a connection that is none.
+    /// Holds the exit `network` is, if it is one, for `acct`, which is about
+    /// to log in through it, until the account is added or
+    /// [`Self::release_exit`]. `from` is the form it was drawn for, which
+    /// may hold it beside the account.
     ///
     /// # Errors
     ///
-    /// When that is not known.
-    pub fn exit_is_free(&self, acct: AcctId, network: &NetworkPolicy) -> Result<bool, BookError> {
+    /// When another account has it or it is held for another, or when that
+    /// is not known.
+    pub fn claim_exit(
+        &self,
+        acct: AcctId,
+        from: Option<Seeker>,
+        network: &NetworkPolicy,
+    ) -> Result<(), BookError> {
         if network.exit().is_none() {
-            return Ok(true);
+            return Ok(());
         }
-        self.with_exits(|registry, exits, _drawn| Ok(exits.free(registry, acct, network)))
+        self.with_exits(|registry, exits, drawn| {
+            let free = exits.free(registry, drawn, (acct, from), network);
+            drawn.hold(Seeker::Account(acct), free.ok_or(BookError::ExitTaken)?);
+            Ok(())
+        })
+    }
+
+    /// Whether `network` is an exit that `acct` may not have, as far as that
+    /// is known without a wait: this may be asked from a window. What is not
+    /// known now is refused when it is written.
+    #[must_use]
+    pub fn exit_is_taken(&self, acct: AcctId, network: &NetworkPolicy) -> bool {
+        if network.exit().is_none() {
+            return false;
+        }
+        let (Ok(registry), Ok(known)) = (self.registry.try_lock(), self.exits.try_lock()) else {
+            return false;
+        };
+        let KnownExits { kept, drawn } = &*known;
+        kept.as_ref().is_some_and(|exits| {
+            let free = exits.free(&registry, drawn, (acct, None), network);
+            free.is_none()
+        })
     }
 
     /// Takes the name of `acct`, which is being removed, off the exits it
-    /// had. A file that does not open names nobody to this installation.
-    fn leave_exits(&self, acct: AcctId) -> Result<(), BookError> {
+    /// had, the one it has now among them. A file that does not open names
+    /// nobody to this installation.
+    fn leave_exits(&self, registry: &Registry, acct: AcctId) -> Result<(), BookError> {
+        let mut accounts = registry.accounts.iter();
+        let entry = accounts.find(|entry| entry.acct == acct);
         let left = self.exits_beside(|exits, drawn| {
             drawn.release(Seeker::Account(acct));
             let mut next = exits.clone();
+            if let Some(entry) = entry {
+                next.note(acct, &entry.network);
+            }
             if next.removed(acct) {
                 self.save_exits(exits, next)?;
             }
@@ -667,7 +713,7 @@ impl AccountBook {
                 return Ok(None);
             };
             let network = exit.policy(source);
-            drawn.hold(seeker, exit);
+            drawn.hold(seeker, exit.held());
             Ok(Some(network))
         })
     }
@@ -725,8 +771,9 @@ impl AccountBook {
                     redrawn.kept += 1;
                     continue;
                 };
-                noted.note(acct, &network);
                 if let Some(entry) = next.accounts.iter_mut().find(|entry| entry.acct == acct) {
+                    noted.note(acct, &entry.network);
+                    noted.note(acct, &network);
                     entry.network = network;
                     redrawn.changed += 1;
                 }

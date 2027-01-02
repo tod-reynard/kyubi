@@ -213,6 +213,9 @@ pub struct ClientInputs<'a> {
     /// The resolved `network.key_exchange` (D720): which key exchange the
     /// client's TLS handshakes offer first, on every route.
     pub key_exchange: KeyExchange,
+    /// Whether the client follows no redirect at all. Otherwise the core is
+    /// asked at every hop.
+    pub no_redirects: bool,
 }
 
 impl fmt::Debug for ClientInputs<'_> {
@@ -222,6 +225,7 @@ impl fmt::Debug for ClientInputs<'_> {
             .field("gate", &self.gate)
             .field("proxy", &self.proxy.is_some())
             .field("key_exchange", &self.key_exchange)
+            .field("no_redirects", &self.no_redirects)
             .finish_non_exhaustive()
     }
 }
@@ -303,7 +307,11 @@ pub fn make_http_client(
     let route = facts.route;
     // Every hop asks the core (EG-16 to EG-20); the permit moves into the
     // policy, which judges each hop against the route read above.
-    let redirect = redirect::policy(permit);
+    let redirect = if inputs.no_redirects {
+        reqwest::redirect::Policy::none()
+    } else {
+        redirect::policy(permit)
+    };
     let verifier = match &inputs.os_revocation {
         Some(revocation) => {
             let r = revocation.facts();

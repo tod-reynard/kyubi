@@ -31,7 +31,7 @@ use super::add_account::{
     next_connection,
 };
 use super::add_account_view::{endpoint_label, hop_notes, route};
-use super::exits::FormExit;
+use super::exits::{FormExit, STILL_PICKING, lies_inside};
 use super::questions::Answer;
 use crate::accounts::{AccountModel, AccountsGlobal, Text};
 
@@ -93,7 +93,7 @@ pub(super) struct ConnectionForm {
     /// The VPN exit the address of a proxy was filled in with.
     pub(super) exit: FormExit,
     /// Why nothing was changed at the last try.
-    problem: Option<SharedString>,
+    pub(super) problem: Option<SharedString>,
     /// What is drawn follows what is typed.
     _typed: [Subscription; 2],
 }
@@ -128,8 +128,7 @@ impl ConnectionForm {
     }
 
     fn warnings(&self, cx: &gpui::App) -> Option<HopWarnings> {
-        // The way to a VPN's own exit lies inside the VPN.
-        if self.exit(cx).is_some() {
+        if lies_inside(self.exit(cx)) {
             return None;
         }
         let address = self.address(cx)?;
@@ -141,6 +140,9 @@ impl ConnectionForm {
 
     /// The connection the form says, or what is missing for it.
     fn target(&self, cx: &gpui::App) -> Result<storage::NetworkPolicy, SharedString> {
+        if self.exit.drawing() {
+            return Err(STILL_PICKING.into());
+        }
         let address = self.address(cx);
         if address.as_ref().is_some_and(String::is_empty) {
             return Err(add_account::Problem::Endpoint.text().into());
@@ -351,16 +353,15 @@ impl Workspace {
             }
             ConnectAct::Submit => {
                 let account = form.account;
-                let done = form
-                    .target(cx)
-                    .and_then(|to| self.reroute(account, Some(to), cx));
+                let done = form.target(cx).and_then(|to| {
+                    self.reroute(account, Some(to.clone()), cx)?;
+                    Ok(to)
+                });
                 match done {
-                    Ok(()) => {
+                    Ok(to) => {
                         let form = self.account_page.connecting.remove(&panel);
-                        if let Some(mut form) = form
-                            && form.chosen == NetworkPolicy::Proxy
-                        {
-                            form.exit.hand_over();
+                        if let Some(mut form) = form {
+                            form.exit.hand_over(&to);
                         }
                         self.sync_focus(window, cx);
                     }
