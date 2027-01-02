@@ -120,6 +120,7 @@ mod buttons;
 mod change_words;
 mod changes;
 mod chrome;
+mod cleaning;
 mod command_line;
 mod command_table;
 pub use command_line::CommandSnap;

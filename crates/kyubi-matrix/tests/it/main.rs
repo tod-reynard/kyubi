@@ -53,6 +53,8 @@ mod device_name;
 mod device_rename;
 #[path = "../device_trust_props.rs"]
 mod device_trust_props;
+#[path = "../direct_faces.rs"]
+mod direct_faces;
 #[path = "../downloads.rs"]
 mod downloads;
 #[path = "../drawing_rules.rs"]

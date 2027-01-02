@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 94,
+  "protocol_version": 95,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -2779,7 +2779,7 @@ expression: schema
                 "default": null
               },
               "exits": {
-                "description": "The lists of VPN exits, while they are open (protocol 94).",
+                "description": "The lists of VPN exits, while they are open (protocol 95).",
                 "anyOf": [
                   {
                     "$ref": "#/$defs/ExitsSnapshot"
@@ -2791,7 +2791,7 @@ expression: schema
                 "default": null
               },
               "exit": {
-                "description": "Whether the selected account has a VPN exit of its own\n(protocol 94).",
+                "description": "Whether the selected account has a VPN exit of its own\n(protocol 95).",
                 "type": "boolean",
                 "default": false
               },
@@ -6150,7 +6150,7 @@ expression: schema
             }
           },
           "exit": {
-            "description": "Whether that address is a VPN exit picked from a list (protocol 94).",
+            "description": "Whether that address is a VPN exit picked from a list (protocol 95).",
             "type": "boolean",
             "default": false
           },
@@ -6246,7 +6246,7 @@ expression: schema
             }
           },
           "exit": {
-            "description": "Whether that address is a VPN exit picked from a list (protocol 94).",
+            "description": "Whether that address is a VPN exit picked from a list (protocol 95).",
             "type": "boolean",
             "default": false
           },
@@ -6397,7 +6397,7 @@ expression: schema
         ]
       },
       "ExitsSnapshot": {
-        "description": "The account manager's lists of VPN exits. It tells how many each holds,\nand names none (protocol 94).",
+        "description": "The account manager's lists of VPN exits. It tells how many each holds,\nand names none (protocol 95).",
         "type": "object",
         "properties": {
           "lists": {
@@ -6434,7 +6434,7 @@ expression: schema
         ]
       },
       "ExitListSnapshot": {
-        "description": "One list of VPN exits (protocol 94).",
+        "description": "One list of VPN exits (protocol 95).",
         "type": "object",
         "properties": {
           "list": {
@@ -7582,6 +7582,18 @@ expression: schema
               "boolean",
               "null"
             ]
+          },
+          "delete_past": {
+            "description": "How far back their messages are deleted too, as a time such as `1h`\n(protocol 93).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "offers_delete": {
+            "description": "Whether the question can have their messages deleted too\n(protocol 93).",
+            "type": "boolean",
+            "default": false
           },
           "reason_chars": {
             "description": "The reason's length.",

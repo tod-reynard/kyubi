@@ -43,6 +43,7 @@ pub mod encrypted_state;
 pub mod everyone;
 pub mod exits;
 pub mod exposure;
+mod faces;
 pub mod facts;
 pub mod file_facts;
 pub mod filter;

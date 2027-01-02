@@ -1053,6 +1053,17 @@ What M6 built is under Done. What is left of the rules in
       when it fails on the frozen spec's stub bodies and passes on the
       proved ones.
 
+- [ ] The test of how a room is drawn (RL-25 and RL-26, component 14;
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell),
+      the row of the room list), in `kyubi-matrix`, by neither Verus
+      role and by somebody who has not read the specification functions
+      of `kyubi-core::room_list` (D77), written from
+      [D1380](docs/architecture.md#decision-records): `room_face` over
+      none, one, two and the greatest number of user IDs and of other
+      members, with no picture, one and another for the room and for the
+      person. Done when it fails on the frozen spec's stub body and
+      passes on the proved one.
+
 - [ ] The wish to choose a profile, component 225 (CP-1 to CP-5;
       [verification.md §225](docs/verification.md#225-the-wish-to-choose-a-profile),
       [D1340](docs/architecture.md#decision-records)). Specified,
@@ -3482,6 +3493,29 @@ What M6 built is under Done. What is left of the rules in
       when it goes through `html::tokens_within` and a message past the
       limits is drawn from its plain body, with a notice as for a
       shortened one.
+
+- [ ] The property test of cleaning up after a wave of spam (component
+      209, CU-1 to CU-13;
+      [verification.md](docs/verification.md#209-cleaning-up-after-a-wave-of-spam),
+      [D1261, D1262](docs/architecture.md#decision-records)), by neither
+      Verus role and by somebody who has not read `cleanup`'s
+      specification functions (D77). *Problem:* whose messages are
+      deleted after a ban and who is taken for a newcomer have no check
+      that does not come from the specification. What it covers is in
+      verification.md, *Property tests in the shell*, "Cleaning up after
+      a wave of spam". Done when it stands in `kyubi-matrix`, fails on
+      the frozen spec's stubs and passes on the proved bodies.
+
+- [ ] Mutate the spec of cleaning up after a wave of spam, component 209
+      ([verification.md](docs/verification.md#209-cleaning-up-after-a-wave-of-spam)).
+      CU-1 to CU-13 are proved against the second frozen spec
+      (2027-01-02, ledger entry "Newcomers by what the events say,
+      verified"), and the question about a removal or a ban asks
+      `offers_to_delete`. What remains: the mutation pass and the
+      owner's reading. Done when the mutation pass (D84) has run with
+      each survivor fixed or explained, and the owner has read its
+      top-level statements, since it is on the high-stakes list of
+      [the companion](docs/implementation/verus.md).
 
 - [ ] The property test of a message on one line
       ([verification.md](docs/verification.md#184-a-message-on-one-line),

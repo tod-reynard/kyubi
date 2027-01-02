@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 94;
+pub const PROTOCOL_VERSION: u32 = 95;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -509,6 +509,14 @@ pub struct ActingSnapshot {
     /// Whether the rooms of the space are taken in; none where the question
     /// is not about a space.
     pub space_rooms: Option<bool>,
+    /// How far back their messages are deleted too, as a time such as `1h`
+    /// (protocol 93).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delete_past: Option<String>,
+    /// Whether the question can have their messages deleted too
+    /// (protocol 93).
+    #[serde(default)]
+    pub offers_delete: bool,
     /// The reason's length.
     pub reason_chars: usize,
     /// The older messages that go along with an invitation to a space;
@@ -1569,11 +1577,11 @@ pub enum PanelModel {
         /// account, while it is open (protocol 63).
         #[serde(default)]
         deed: Option<DeedSnapshot>,
-        /// The lists of VPN exits, while they are open (protocol 94).
+        /// The lists of VPN exits, while they are open (protocol 95).
         #[serde(default)]
         exits: Option<ExitsSnapshot>,
         /// Whether the selected account has a VPN exit of its own
-        /// (protocol 94).
+        /// (protocol 95).
         #[serde(default)]
         exit: bool,
         /// Whether the selected account is being reconnected (protocol 63).
@@ -2166,7 +2174,7 @@ pub struct AddAccountSnapshot {
     /// system resolver learns it) and `clear_hop` (the way there is not
     /// encrypted).
     pub warnings: Vec<String>,
-    /// Whether that address is a VPN exit picked from a list (protocol 94).
+    /// Whether that address is a VPN exit picked from a list (protocol 95).
     #[serde(default)]
     pub exit: bool,
     /// `here` when an account here is the user typed, `unknown` when that
@@ -2326,7 +2334,7 @@ pub struct ConnectionSnapshot {
     /// What the form warns of about that address: `resolves_name` and
     /// `clear_hop`.
     pub warnings: Vec<String>,
-    /// Whether that address is a VPN exit picked from a list (protocol 94).
+    /// Whether that address is a VPN exit picked from a list (protocol 95).
     #[serde(default)]
     pub exit: bool,
     /// Whether the last try changed nothing.
@@ -2334,7 +2342,7 @@ pub struct ConnectionSnapshot {
 }
 
 /// The account manager's lists of VPN exits. It tells how many each holds,
-/// and names none (protocol 94).
+/// and names none (protocol 95).
 #[derive(Serialize, Deserialize, schemars::JsonSchema)]
 pub struct ExitsSnapshot {
     /// The lists that are kept; none until they were read.
@@ -2349,7 +2357,7 @@ pub struct ExitsSnapshot {
     pub may_fetch: bool,
 }
 
-/// One list of VPN exits (protocol 94).
+/// One list of VPN exits (protocol 95).
 #[derive(Serialize, Deserialize, schemars::JsonSchema)]
 pub struct ExitListSnapshot {
     /// `mullvad`, `ivpn` or `own`.
