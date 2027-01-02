@@ -11705,6 +11705,21 @@ Backfilled on 2026-12-19 (issue 2).
   took 10 minutes when started again, so nothing is known to be wrong.
 - **Model**: Claude Opus 5.6 in T3 Code.
 
+### 2027-01-02, a test of the wheel presses a section that lies below the window's edge, slip
+
+- **Check**: `a_notch_scrolls_the_settings_as_far_as_a_room`, in
+  `cargo nextest run -p kyubi-ui` on a merge of two features.
+- **Change under test**: D1192's headings in the list of sections,
+  merged with the test of D1310, which pressed "Mouse" there.
+- **What failed**: no entry of that name was drawn: the section's name
+  is `controls.mouse` now, and with the headings above it the entry lies
+  below the edge of a test's window.
+- **Cause**: each side was right by itself. The first repair changed the
+  name alone.
+- **Bug**: none.
+- **Follow-up**: the test presses a section near the top.
+- **Model**: Claude Opus 5.6.
+
 ### 2027-01-01, a desktop test holds the old label of a room, slip
 
 - **Check**: `gui-linux` of `ci-e2e.yml` and `gui-windows` of

@@ -533,7 +533,7 @@ shell. Planned machines:
 | `kyubi-ui` workspace reconciliation | layout edits, focus moves, region moves, link changes, panel opens and closes, as actions and keystrokes; pointer moves; background events and dependency failures between any two steps ([family W](bug-ledger.md#checks-the-entries-call-for)) | The GPUI entity set equals the core's panel set; the focused GPUI handle is the core's focused panel; every link target exists; the frame drawn equals a forced full redraw's; what is drawn agrees with each `Snapshot`; every state kept per panel names a live panel |
 | `kyubi-ui` timeline | `VectorDiff` batches from `FakeAccount`, selection moves | The rendered row order and selection equal the core's splice and selection results |
 | Receipts and typing (D11) | focus changes across two fake accounts, reads, typing | Every receipt and typing command `FakeAccount` recorded was issued under a `ReceiptPermit` for the focused panel's account, and no other was sent |
-| `kyubi-matrix` key-pool coordinator | accounts signing in, locking, pausing and moving profile; `key_pool.enabled` toggles; undecryptable rows; keys arriving | Every account asked holds a `KeyPoolPermit` for that row's account and room, in the core's candidate order; no account of another profile is ever asked; pooled rows disappear when the core's candidate set no longer holds their decrypting account |
+| `kyubi-matrix` key-pool coordinator | accounts signing in, locking, pausing and moving profile; `security.key_pool.enabled` toggles; undecryptable rows; keys arriving | Every account asked holds a `KeyPoolPermit` for that row's account and room, in the core's candidate order; no account of another profile is ever asked; pooled rows disappear when the core's candidate set no longer holds their decrypting account |
 | `kyubi-settings` store | edits from the UI, edits from outside, file reloads | The value subscribers see equals the core resolver's value over the parsed layers |
 | `kyubi-net` client recipe | network policies, destination classes, stages (onboarding or a running account), URL shapes | The client's route equals the core's egress decision ([D16](architecture.md#decision-records)); `tor`, `tor-external` and `proxy` clients carry exactly one `Proxy::all` and every other client calls `no_proxy()` ([D20](architecture.md#decision-records)); every client sends the User-Agent `matrix-rust-sdk` ([D23](architecture.md#decision-records), [layer 12](#12-what-kyubi-presents-on-the-wire)) |
 
@@ -1379,10 +1379,10 @@ behaviour, where D23 lets kyubi's privacy defaults stand out.
   source and matches a public capture of plain reqwest. Since 2026-12-23
   ([D720](architecture.md#decision-records)) the golden has the same
   JA4, the groups `X25519MLKEM768, secp384r1, X25519, secp256r1` and key
-  shares for the first two; with `network.key_exchange` at `classical`,
-  the hybrid and its share are missing. A diff here is a bug or an
-  upstream change to review, never a choice. The test runs for the
-  `direct` client and, through the fake SOCKS recorder forwarding to
+  shares for the first two; with `network.connections.key_exchange` at
+  `classical`, the hybrid and its share are missing. A diff here is a
+  bug or an upstream change to review, never a choice. The test runs for
+  the `direct` client and, through the fake SOCKS recorder forwarding to
   this listener, for `proxy` and `tor-external`. What a server then ends
   up with is tested in memory in `kyubi-net` (`src/tls.rs`): servers
   with the hybrid, without it, with X25519 or P-256 alone and with TLS
@@ -1938,11 +1938,11 @@ stack alone, for live automation sessions.
   Account 1"; selecting the row and `timeline::Reply` must open the
   confirmation naming both accounts, `pooled_row::Cancel` must set
   nothing, and `pooled_row::Continue` must make the next message the
-  reply; with `key_pool.enabled` set to `false` in the profile file
-  through the settings editor, the row must turn `undecryptable` with no
-  text. Then the space browser (M6, 2026-12-04): from the navigator's
-  `team` tab through account 1, `spaces::OpenBrowser` must list
-  `planning`, joined, and `lobby`, not joined and public. Since
+  reply; with `security.key_pool.enabled` set to `false` in the profile
+  file through the settings editor, the row must turn `undecryptable`
+  with no text. Then the space browser (M6, 2026-12-04): from the
+  navigator's `team` tab through account 1, `spaces::OpenBrowser` must
+  list `planning`, joined, and `lobby`, not joined and public. Since
   2026-12-13 (M6 R6-C) the browser also lists the subspace `projects`:
   `right` (`spaces::Expand`) must list its room `roadmap` right under
   it, one level deeper, with `projects` expanded, and `left` must hide
@@ -2114,7 +2114,7 @@ in T1b.
 | Verification | Own device: a peer device of kyubi's user starts SAS verification over to-device messages. Another user: kyubi asks a peer user to verify in the DM room they share, and starts SAS. Kyubi accepts and confirms through named actions and compares emoji through the semantic snapshot | Both sides end trusting each other's device. Between two users, each side's stored view of the other's identity is verified. Shields update ([accounts-and-crypto.md](accounts-and-crypto.md#verification)) |
 | Key backup and recovery | Enable recovery, send messages, log in a second kyubi device, restore | Old messages decrypt ([accounts-and-crypto.md](accounts-and-crypto.md#recovery-and-key-backup)) |
 | MSC4268 history sharing | One account invites another with history shared on invite; then the share is made to fail (the bundle upload refused) | The invitee decrypts history; withheld keys show as withheld. On failure no invite is sent, the inviting context shows the failure with the retry and invite-without-history actions, nothing happens until one is invoked, and invite-without-history sends one `/invite` with no to-device message ([Q70](open-questions.md#for-the-user), answered). No server feature is needed (inferred from upstream tests against plain Synapse) |
-| Local key pool (D46) | Two kyubi accounts A and B in one profile, both joined to a room; a peer sends a message whose key only A receives (B's device excluded, or B joined later without history) | B shows the message decrypted, with the shared-key badge naming A; replying, quoting and reacting as B each ask for confirmation, and a read receipt does not; with `key_pool.enabled` off B shows it undecryptable; with A in another profile B shows it undecryptable; the pooled attempt sends no request from A (no backup fetch, no key request) under `encryption.backup_download` `once`. Strict trust ([Q10](open-questions.md#settled-by-a-test-or-prototype): B on `cross-signed`, A on `any-device`, a legacy sender) and re-decryption when A receives the key after B's row is shown ([Q34](open-questions.md#settled-by-a-test-or-prototype)) are measured |
+| Local key pool (D46) | Two kyubi accounts A and B in one profile, both joined to a room; a peer sends a message whose key only A receives (B's device excluded, or B joined later without history) | B shows the message decrypted, with the shared-key badge naming A; replying, quoting and reacting as B each ask for confirmation, and a read receipt does not; with `security.key_pool.enabled` off B shows it undecryptable; with A in another profile B shows it undecryptable; the pooled attempt sends no request from A (no backup fetch, no key request) under `security.encryption.backup_download` `once`. Strict trust ([Q10](open-questions.md#settled-by-a-test-or-prototype): B on `cross-signed`, A on `any-device`, a legacy sender) and re-decryption when A receives the key after B's row is shown ([Q34](open-questions.md#settled-by-a-test-or-prototype)) are measured |
 | Key rotation | A member leaves or is banned | The next message uses a new session |
 | Device names ([D23](architecture.md#decision-records)) | Log in with password; log in with OAuth against tuwunel's built-in server and against MAS (T2); then rename the device to a typed name | No login request carries `initial_device_display_name` ([layer 12](#12-what-kyubi-presents-on-the-wire)); after the password login, `GET /devices` shows the device with no display name. After OAuth, kyubi clears a server-derived name where the server allows it; where it does not, the test records the name the server kept and fails only if kyubi set one ([Q12](open-questions.md#settled-by-a-test-or-prototype) for MAS). The typed name is sent only after the spec's warning was shown |
 
@@ -2233,9 +2233,9 @@ The test names are:
 - `a_row_fetches_its_key_from_the_backup_when_the_setting_says_so`. A
   second device recovers through the loopback relay, which refuses the
   download of the whole backup. Its rows decrypt one by one under
-  `encryption.backup_download = once-and-per-message` (KS-42) and stay
-  undecryptable under `once`, until `Command::LookForKey` asks for one
-  of them by hand (D773).
+  `security.encryption.backup_download = once-and-per-message` (KS-42)
+  and stay undecryptable under `once`, until `Command::LookForKey` asks
+  for one of them by hand (D773).
 - `msc4268_invite_shares_history_with_the_invitee` and
   `msc4268_failed_share_offers_retry_and_invite_without_history`. One
   kyubi account invites another into an encrypted room with `shared`
@@ -2283,7 +2283,7 @@ The key pool's scenario is built (2026-12-02). In T1a,
 `key_pool_decrypts_for_another_account_of_the_profile` has A send before
 B is invited and checks that B's row is shown decrypted by A, that an
 unconfirmed reply or reaction to it is refused, and that it reverts at
-once with `key_pool.enabled` off and is shown again with it on;
+once with `security.key_pool.enabled` off and is shown again with it on;
 `key_pool_hides_what_the_requesters_trust_setting_refuses` measures Q10
 and checks that an account of another profile is never asked; and
 `key_pool_asks_again_when_another_account_receives_the_key` measures

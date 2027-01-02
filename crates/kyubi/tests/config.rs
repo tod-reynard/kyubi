@@ -42,7 +42,7 @@ fn check_exits_non_zero_on_an_error_and_prints_its_position() {
 
     std::fs::write(
         dir.join("config").join("settings.jsonc"),
-        "{\n  // the send key\n  \"composer.send_key\": 7\n}\n",
+        "{\n  // the send key\n  \"writing.composer.send_key\": 7\n}\n",
     )
     .expect("the file is written");
     let out = kyubi(&dir, &["check"]);
@@ -78,10 +78,10 @@ fn get_defaults_and_schema() {
     let dir = root("get");
     std::fs::write(
         dir.join("config").join("settings.jsonc"),
-        "{ \"composer.send_key\": \"ctrl-enter\" }\n",
+        "{ \"writing.composer.send_key\": \"ctrl-enter\" }\n",
     )
     .expect("the file is written");
-    let out = kyubi(&dir, &["get", "composer.send_key", "--explain"]);
+    let out = kyubi(&dir, &["get", "writing.composer.send_key", "--explain"]);
     assert_eq!(out.status.code(), Some(0));
     let json: serde_json::Value = serde_json::from_slice(&out.stdout).expect("JSON");
     assert_eq!(json["value"], "ctrl-enter");
@@ -94,7 +94,7 @@ fn get_defaults_and_schema() {
 
     let out = kyubi(&dir, &["defaults", "--format", "json"]);
     let json: serde_json::Value = serde_json::from_slice(&out.stdout).expect("JSON");
-    assert_eq!(json["log.filter"], "warn,kyubi=info");
+    assert_eq!(json["advanced.logs.filter"], "warn,kyubi=info");
     // TOML unless another format is named, with the schema's line first.
     let toml = stdout(&kyubi(&dir, &["defaults"]));
     assert!(toml.starts_with("#:schema "), "{toml}");
@@ -121,7 +121,7 @@ fn get_defaults_and_schema() {
 fn convert_leaves_one_file_and_a_copy() {
     let dir = root("convert");
     let config = dir.join("config");
-    let old = "{\n  // the send key\n  \"composer.send_key\": \"ctrl-enter\"\n}\n";
+    let old = "{\n  // the send key\n  \"writing.composer.send_key\": \"ctrl-enter\"\n}\n";
     std::fs::write(config.join("settings.jsonc"), old).expect("the file is written");
     let out = kyubi(&dir, &["convert", "application", "--to", "toml"]);
     assert_eq!(out.status.code(), Some(0), "{}", stdout(&out));
@@ -130,7 +130,7 @@ fn convert_leaves_one_file_and_a_copy() {
     assert_eq!(kept.expect("the copy"), old);
     let new = std::fs::read_to_string(config.join("settings.toml")).expect("the new file");
     assert!(new.contains("# the send key"), "{new}");
-    let out = kyubi(&dir, &["get", "composer.send_key"]);
+    let out = kyubi(&dir, &["get", "writing.composer.send_key"]);
     assert!(stdout(&out).contains("ctrl-enter"), "{}", stdout(&out));
     assert_eq!(kyubi(&dir, &["check"]).status.code(), Some(0));
 

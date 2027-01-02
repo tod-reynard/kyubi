@@ -5,7 +5,7 @@
 //! `notifications::Levels` asks in the dialog of mutes, and
 //! `notifications::SetLevel` sets a level at once.
 //!
-//! The level is the setting `notifications.level`, which the account keeps
+//! The level is the setting `notifications.messages.level`, which the account keeps
 //! sealed for a room and a space (D146). So the dialog asks the account for
 //! a report of the room's settings, as the settings editor does, and a
 //! change goes the same way. Which level a room has in the end is the

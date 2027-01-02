@@ -103,7 +103,7 @@ fn model(
     })
 }
 
-/// `search.history` as each account reads it.
+/// `messages.search.history` as each account reads it.
 fn chosen(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Vec<Value> {
     cx.update(|_, cx| {
         let settings = &cx.global::<SettingsGlobal>().0;
@@ -230,12 +230,12 @@ fn a_choice_keeps_its_ring_without_outlines(cx: &mut TestAppContext) {
 /// said to stand.
 #[gpui::test]
 fn an_answer_that_changes_nothing_says_so(cx: &mut TestAppContext) {
-    let policy = json!({ "search.history": "ask" });
+    let policy = json!({ "messages.search.history": "ask" });
     let (workspace, cx) = undecided(cx, "held", vec![fake().0], Some(&policy));
     cx.dispatch_action(search::InRoom);
     cx.dispatch_action(search::StartFetching);
     let said = status(&workspace, cx).expect("a refusal");
-    assert_eq!(said, "Refused: a policy holds search.history");
+    assert_eq!(said, "Refused: a policy holds messages.search.history");
     assert_eq!(chosen(&workspace, cx), ["ask"]);
 }
 
@@ -248,7 +248,7 @@ fn an_accounts_own_ask_outlasts_the_answer(cx: &mut TestAppContext) {
     let edit = Edit {
         target: Target::Account(own.to_string()),
         condition: None,
-        key: "search.history".to_owned(),
+        key: "messages.search.history".to_owned(),
         op: EditOp::Set(json!("ask")),
     };
     cx.update(|_, cx| {

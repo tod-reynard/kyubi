@@ -208,7 +208,7 @@ impl Side {
         );
     }
 
-    /// Starts anew with `composer.read_only` as `quiet` says at any time.
+    /// Starts anew with `writing.composer.read_only` as `quiet` says at any time.
     async fn restart_reading_only(&mut self, quiet: Arc<AtomicBool>) {
         let (route, mut asked) = RoomSettingsLookups::channel();
         tokio::spawn(async move {

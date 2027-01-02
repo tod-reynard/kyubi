@@ -25,7 +25,7 @@ use kyubi_matrix::account::reactions::unicode_emoji;
 use kyubi_matrix::account::room_settings::LookupFor;
 use kyubi_matrix::account::rows::{RoomKey, TimelineRow};
 use kyubi_matrix::account::threads::ThreadKey;
-use kyubi_settings::groups::{MostUsed, Timeline};
+use kyubi_settings::groups::{MostUsed, Reactions};
 use kyubi_settings::store::{Context as SettingsContext, Place};
 
 use super::Workspace;
@@ -168,7 +168,7 @@ impl Workspace {
         let list = read(QUICK_REACTIONS).and_then(|value| serde_json::from_value(value).ok());
         let most = read(MOST_USED).and_then(|value| serde_json::from_value::<MostUsed>(value).ok());
         Settings {
-            list: list.unwrap_or_else(|| Timeline::default().quick_reactions),
+            list: list.unwrap_or_else(|| Reactions::default().quick),
             most: usize::from(most.unwrap_or_default().get()),
         }
     }

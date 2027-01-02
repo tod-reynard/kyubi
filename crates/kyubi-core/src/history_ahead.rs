@@ -336,7 +336,7 @@ fn holds(keys: &[u64], key: u64) -> (holds: bool)
 // ---------------------------------------------------------------------------
 /// What the user chose on the invitation for the messages that come between the
 /// sharing and the day the person joins a ticked room
-/// (`encryption.share_after_join`).
+/// (`security.encryption.share_after_join`).
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum AfterJoin {
     /// Their keys go as soon as the person joins.

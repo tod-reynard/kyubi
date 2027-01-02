@@ -316,11 +316,11 @@ implementation document.
 | **start panel** | The panel a centre tab group shows when nothing is open in it: recent contexts and the main keys. It is never the only thing keeping a dock alive. |
 | **new-tab panel** | A panel listing everything that opens in a tab (the profile's rooms and the other views), with a filter; what is chosen opens in its place. `secondary-t` and the split keys open one. It is not a start panel and not a navigation panel (D104, D105, D112). |
 | **focus** | The one panel that receives keystrokes. It is also the context that receipts and typing notices may be sent from (D11). |
-| **interface zoom** | The percentage everything in a window is drawn at, `appearance.zoom` (D170). Not a *zoomed* tab group, which fills the window while the others are hidden. |
+| **interface zoom** | The percentage everything in a window is drawn at, `appearance.size.zoom` (D170). Not a *zoomed* tab group, which fills the window while the others are hidden. |
 | **action** | A named GPUI action, `namespace::Name`, optionally with JSON arguments. It is what a key binding, a palette entry or a menu item invokes. |
 | **key context** | A GPUI key-context identifier on the element tree (`Workspace`, `RoomList`, `Timeline`, `Composer`, ...). Bindings are matched against it. |
-| **scope** | One configuration layer: `default`, `application`, `profile`, `account`, `space`, `room`, `session`, `policy`, in increasing precedence ([configuration.md](configuration.md#scopes)). The `policy` scope has three sources, in increasing precedence: the user's lock file, the machine policy file, and **derived policy values** computed in memory (for example `network.require_tor` on Tails or Whonix, `features.calls` off for Tor accounts), so no file can loosen a derived value ([Q374](open-questions.md#for-the-user)). |
-| **preset** | A named group of room settings that rooms, spaces and accounts can use (D146, not built). Not the keymap's `keymap.preset`. |
+| **scope** | One configuration layer: `default`, `application`, `profile`, `account`, `space`, `room`, `session`, `policy`, in increasing precedence ([configuration.md](configuration.md#scopes)). The `policy` scope has three sources, in increasing precedence: the user's lock file, the machine policy file, and **derived policy values** computed in memory (for example `network.tor.required` on Tails or Whonix, `features.calls` off for Tor accounts), so no file can loosen a derived value ([Q374](open-questions.md#for-the-user)). |
+| **preset** | A named group of room settings that rooms, spaces and accounts can use (D146, not built). Not the keymap's `controls.keyboard.preset`. |
 | **condition block** | A key such as `"[dm]"` or `"[encrypted]"` inside a scope's file, holding overrides that apply where the condition holds. It is the analogue of VS Code's `"[python]"`. |
 | **max scope** | The narrowest scope at which a setting may be set. A value written at a narrower scope is ignored with a diagnostic. |
 | **merge kind** | How a setting combines across scopes: `replace`, `deep-merge`, `union`, or `tighten-only` (a narrower scope may only move the value toward the safe end of its order). |
@@ -12981,9 +12981,9 @@ engine's properties are in
   it: there is no mode of the window. Each composer has its own.
 - **A composer starts in Insert** (**proposed**), and `enter` there
   sends, as without Vim's keys (**proposed**; the plan proposed a new
-  line). iamb, siggy and vimgram send with it. `composer.send_key`,
-  which is not built yet (Q318), is for those who want the new line, and
-  `enter` in Normal always sends.
+  line). iamb, siggy and vimgram send with it.
+  `writing.composer.send_key` (D1193) is for those who want the new
+  line, and `enter` in Normal always sends.
 - **`escape` goes to Normal even while a completion menu is open**
   (**proposed**): Vim leaves Insert so, and a menu that opens by itself
   must not swallow the key. In Normal it cancels an edit or a reply and
@@ -20559,6 +20559,65 @@ Rejected: a limit on how many of these jobs run at once, since each
 landing would still start all of them; and running them only at night,
 since one failure would then have a whole day's landings behind it.
 
+### D1190. A setting's key is its area, its section and its name, and the settings editor is laid out the same way (accepted; the areas, sections and names listed as proposed are proposed)
+
+2027-01-01, the owner's request: put the settings in order before the
+first release, from the top down, and group the sections of the editor
+under headings.
+
+Until then a section of the editor was a struct in the code. Each new
+struct put one more entry into the list, wherever its `order` number
+said, so "Logging" and "Log files" had five others between them. The key
+came from whoever wrote the struct: `log.filter` beside
+`privacy.logs.to_file`.
+
+- **Every key is `area.section.name`.** The area is a heading, the
+  section an entry under it, the name a row. Only the experiments have
+  no sections: `labs.<id>` (D651).
+- **One list has them all**, with their titles and their order:
+  `crates/kyubi-settings/src/areas.rs`. A struct says which section it
+  belongs to, and two structs may share one. A test fails on a setting
+  whose section is not in the list.
+- **What a setting changes decides where it stands**, not why somebody
+  wants it and not which crate reads it. `privacy` is for what others
+  can learn about the user. That a setting elsewhere matters to privacy
+  too is what its tag says.
+- **A feature module has no prefix of its own.** Its settings stand with
+  their topic, and `feature` in the struct names the module. This
+  replaces the `<id>.` rule of D651 for finished modules. The switch of
+  one that reaches a third party is `privacy.third_parties.<id>`
+  (**proposed**; none is built).
+- **The areas**, their sections and the names of the 120 keys that moved
+  (**proposed**), in
+  [configuration.md](configuration.md#where-a-setting-goes), with the
+  steps for a new setting.
+
+The safe ends, defaults, max scopes and merge kinds are as they were.
+
+Considered and not taken: headings in the editor over the old keys. The
+file would still have been in the old disorder, and a link or a search
+by key would have named a place that the editor doesn't show. Also not
+taken: two levels for areas with few settings. Each key would then need
+to be looked up to know how long it is.
+
+### D1191. Former keys are still read until the first release, and nothing in the repository uses them (accepted)
+
+2027-01-01. The owner asked for no backward compatibility. Former keys
+are read all the same for now, since a file that says
+`network.require_tor = true` must not stop requiring Tor because the
+name changed: an unknown key changes nothing and the default is off.
+
+- **`kyubi_settings::RENAMED` lists each former key** with its new one.
+  A file that has one works, and gets a warning that names the new key.
+  This also holds for `appearance.focus_border`, which D414 had read
+  without a warning.
+- **`just setting-keys` renames them** in code, tests and documents, and
+  `just lint` fails while one is left. Many branches are open at any
+  time, and each only has to run it after merging master. The ledgers,
+  audits, research and decision records keep the keys of their time.
+- **The rows go before the first release** ([TODO.md](../TODO.md)).
+  After it, a rename keeps its row.
+
 ### D1192. The editor's sections stand under their areas, which fold (accepted; the choices listed as proposed are proposed)
 
 2027-01-01. The owner asked that related sections of the settings editor
@@ -20583,6 +20642,26 @@ stand together under a bold heading that folds in the list at the left.
 - **What the list shows is the core's**
   ([verification.md](verification.md#195-the-settings-outline)), as is
   what a fold changes.
+
+### D1193. With Ctrl+Enter as the key that sends, Enter starts a new line (accepted as a feature; the choices listed as proposed are proposed)
+
+2027-01-02. `writing.composer.send_key` had a row in the settings editor
+and no reader (B1552, [Q318](open-questions.md#for-the-user)).
+
+- **With `ctrl-enter`, `enter` starts a new line** in the composer of a
+  room and of a thread, as in the chat programs that offer the choice
+  (**proposed**). `shift-enter` does too, as before.
+- **`secondary-enter` sends**, which it does with `enter` as well:
+  `cmd-enter` on macOS, `ctrl-enter` elsewhere (**proposed**). The
+  setting has one value for every platform.
+- **`enter` still takes an entry of an open completion menu**, and
+  `enter` in Vim's Normal mode still sends (D561).
+- **The keymap does it.** The composer's key context has `enter_breaks`,
+  and the binding of `enter` asks for its absence, so that the text
+  field's own `enter` is left. A user's keymap can use the word too.
+- **A room's value counts for the room**, and until it is read the
+  profile's does.
+- **The dialogs with a field of their own** keep the keys they say.
 
 ### D1230. The user's own accounts are shown by name, like anybody else (accepted; the choices listed as proposed are proposed)
 
