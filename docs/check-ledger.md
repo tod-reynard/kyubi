@@ -12424,6 +12424,22 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: this entry's commit adds the key with its default.
 - **Model**: Claude Opus 5.6.
 
+### 2027-01-02, the palette offered what was then refused, caught
+
+- **Check**: `every_entry_does_something_from_the_navigator::part_2`, in
+  a cloud thread's own run.
+- **Change under test**: `notifications::SetLevel` with `other_app`
+  (D1444).
+- **What failed**: the palette listed "Notify in this room: as another
+  app set it" for every room, and in one where no other app set anything
+  it only led to a refusal.
+- **Cause**: the window doesn't know of a room whether another app set a
+  level for it; it asks the account when the dialog opens.
+- **Bug**: none that reached a build.
+- **Follow-up**: this entry's commit leaves the entry to the dialog,
+  which offers it only where there is something to follow.
+- **Model**: Claude Opus 5.6.
+
 ### 2027-01-02, clippy refuses a list taken by value, slip
 
 - **Check**: `just clippy`, in a cloud thread's own run before the

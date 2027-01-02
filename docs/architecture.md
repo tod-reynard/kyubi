@@ -24416,7 +24416,8 @@ there was no way to have the default in such a room.
 - **In a muted account** nothing of this changes: it silences what
   another app set (D504), and the dialog offers no way to follow it.
 - `notifications::SetLevel` takes `other_app`, and `default` does what
-  the dialog's choice does.
+  the dialog's choice does. The palette lists the second and not the
+  first, which it could not say is of use: the dialog can.
 
 Which level the default is, and when another app's is offered, are the
 core's (`kyubi_core::levels::unset`, NL-16).

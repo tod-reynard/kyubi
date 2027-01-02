@@ -2981,12 +2981,10 @@ fn set_level(offer: &Offer) -> Vec<Filled> {
     if !offer.mutable {
         return Vec::new();
     }
+    // Whether another app set a level for the room is the account's to say, so
+    // only the dialog offers to follow it.
     [
         (LevelArg::Default, "Notify in this room: the default"),
-        (
-            LevelArg::OtherApp,
-            "Notify in this room: as another app set it",
-        ),
         (LevelArg::All, "Notify in this room: all messages"),
         (
             LevelArg::Mentions,
