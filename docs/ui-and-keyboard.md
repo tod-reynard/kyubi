@@ -4666,8 +4666,10 @@ nothing. Where everybody on the list is out already, the button says
 and `/ban` take `--joined` with a time, such as
 `/ban --joined 10m -d 1h`. The question then lists everybody who came
 into the room in that time, and says of how many others the homeserver
-does not say when they came. The account itself and whoever has power in
-the room are left out.
+does not say when they came, which it asks about in spite of `--yes`.
+The account itself and whoever has power in the room are left out. A
+reason goes behind `--reason` here. Changing or clearing the command
+ends the reading.
 
 #### Manage view
 

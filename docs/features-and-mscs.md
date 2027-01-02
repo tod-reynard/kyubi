@@ -704,7 +704,7 @@ The composer has commands of its own, and a feature module adds more
 | `/poll` (the polls module) | start a poll | `-u`, `--undisclosed`, `-s`, `--select` |
 | `/broadcast` (the broadcast module) | send one message to several rooms ([Sending to several rooms](#sending-to-several-rooms)) | `-g`, `--group`, `-s`, `--shown`, `-o`, `--open` |
 | `/invite` | invite people | `-r`, `--reason` (or the reason at the end), `-i`, `--in`, `-n`, `--dry-run`, `-y`, `--yes` |
-| `/kick`, `/remove` | remove people from the room | `-r`, `--reason` (or the reason at the end), `-j`, `--joined` (`30s`, `5m`, `2h`, `1d`: everybody who joined in that time, or those of them you name, D1262), `-d`, `--delete` (`30s`, `5m`, `2h`, `1d`: also delete what they wrote in that time, D1261), `-i`, `--in`, `-n`, `--dry-run`, `-y`, `--yes` |
+| `/kick`, `/remove` | remove people from the room | `-r`, `--reason` (or the reason at the end), `-j`, `--joined` (`30s`, `5m`, `2h`, `1d`: everybody who joined in that time, or those of them you name; the reason then only by its flag, D1262), `-d`, `--delete` (`30s`, `5m`, `2h`, `1d`: also delete what they wrote in that time, D1261), `-i`, `--in`, `-n`, `--dry-run`, `-y`, `--yes` |
 | `/ban` | ban people | as `/kick` |
 | `/unban` | lift people's ban | as `/kick`, without `--joined` and `--delete` |
 | `/delete`, `/purge` | delete people's messages in the room | `-p`, `--past` (`30s`, `5m`, `2h`, `1d`), `-l`, `--last` (a number), `-a`, `--all`, `-t`, `--type`, and those of `/kick` |
