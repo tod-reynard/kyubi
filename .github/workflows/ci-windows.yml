@@ -1,22 +1,18 @@
 # SPDX-FileCopyrightText: 2026 The Kyubi contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# Full Windows CI on the newest `master` every four hours, where it changed since
-# the last good run (D1177), on a version's tag and by hand, monitored by
-# `just attention`: clippy, non-UI + tor/ tests, sharded GPUI view tests,
-# Verus + erasure, Windows GUI + UIA a11y, and WFP leak audit — with Windows
-# Defender exclusions applied up front so compiles, links, and nextest spawns
-# are not scanned per file.
+# Full Windows CI on the newest `master` every few hours, where it changed since
+# the last good run (master-checks.yml starts it, D1179), on a version's tag and
+# by hand, monitored by `just attention`: clippy, non-UI + tor/ tests, sharded
+# GPUI view tests, Verus + erasure, Windows GUI + UIA a11y, and WFP leak audit —
+# with Windows Defender exclusions applied up front so compiles, links, and
+# nextest spawns are not scanned per file.
 #
 # Actions are pinned by commit SHA; each comment names the tag the SHA was
 # read from.
-# In a new GitHub repository it exists only once a push to master has changed
-# this file (`just github-setup` says which are missing).
 name: ci-windows
 
 on:
-  schedule:
-    - cron: "37 */4 * * *"
   push:
     tags: ["v*"]
   workflow_dispatch:
@@ -26,7 +22,7 @@ permissions:
 
 concurrency:
   group: ci-windows-${{ github.ref }}
-  # A scheduled run ends before the next one starts.
+  # A run on master is not cut off.
   cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
 
 env:
@@ -34,30 +30,11 @@ env:
   CARGO_TERM_COLOR: always
   VERUS_VERSION: 0.2026.11.22.1ce6a59
   CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  # Every failure of the landings a run covers, not the first alone.
+  NEXTEST_PROFILE: every-failure
 
 jobs:
-  # Whether master changed since the last good run, and by which landings.
-  plan:
-    runs-on: ubuntu-26.04
-    permissions:
-      contents: read
-      actions: read
-    outputs:
-      run: ${{ github.event_name != 'schedule' || steps.since.outputs.run }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          # The history back to that run, without old files.
-          fetch-depth: 0
-          filter: blob:none
-      - id: since
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 scripts/attention.py --since-good ci-windows.yml -- . ':(exclude)docs' ':(exclude,glob)*.md' ':(exclude).agents' ':(exclude).claude'
-
   clippy:
-    needs: plan
-    if: needs.plan.outputs.run == 'true'
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -78,8 +55,6 @@ jobs:
       - run: just clippy
 
   test:
-    needs: plan
-    if: needs.plan.outputs.run == 'true'
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -105,8 +80,6 @@ jobs:
         run: python scripts/windows_needs.py
 
   test-ui:
-    needs: plan
-    if: needs.plan.outputs.run == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -134,8 +107,6 @@ jobs:
 
   # What plays a received video, with FFmpeg in it and real files (D851).
   player:
-    needs: plan
-    if: needs.plan.outputs.run == 'true'
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -149,8 +120,6 @@ jobs:
       - run: cargo nextest run --locked -p kyubi-player
 
   verify:
-    needs: plan
-    if: needs.plan.outputs.run == 'true'
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -169,8 +138,6 @@ jobs:
       - run: just verify-heavy
 
   gui-windows:
-    needs: plan
-    if: needs.plan.outputs.run == 'true'
     runs-on: windows-2025
     env:
       KYUBI_HARNESS_DISTRO: Ubuntu-24.04
@@ -226,8 +193,6 @@ jobs:
           find "$LOCALAPPDATA/kyubi-ctl" -name launch-stderr.log -exec sh -c 'echo "== $1"; tail -n 60 "$1"' _ {} \; 2>/dev/null || true
 
   leak-os-windows:
-    needs: plan
-    if: needs.plan.outputs.run == 'true'
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

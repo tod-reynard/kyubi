@@ -5,7 +5,7 @@
 
 - each workflow whose newest verdict on master is a failure: the nightly
   macOS, fuzz and accessibility runs, the checks that run every few hours
-  (D1177), CodeQL, the app build, CI itself. A run that was cancelled, or
+  (D1179), CodeQL, the app build, CI itself. A run that was cancelled, or
   whose jobs never got a runner, is no verdict. With it stand the landings
   since the workflow's last good run, one of which broke it;
 - each workflow with a schedule on which GitHub starts no run (D1179);
@@ -15,18 +15,11 @@
 It reads and changes nothing. What to do with each is in
 docs/testing-and-automation.md, What the runs after a landing find.
 Standard library and gh only. Exit status: 0, whatever it found.
-
-    attention.py --since-good <workflow file> -- <pathspec>...
-
-is for that workflow's own scheduled run: has master changed these paths
-since its last good run? It names the landings since, and writes run=true or
-run=false to $GITHUB_OUTPUT; true also where it cannot tell.
 """
 
 from __future__ import annotations
 
 import json
-import os
 import re
 import subprocess
 import sys
@@ -42,8 +35,8 @@ import origin_repo  # noqa: E402
 BAD = ("failure", "timed_out", "startup_failure")
 # This many scheduled runs in a row without a verdict are worth a line.
 SILENT_RUNS = 3
-# Runs that count: whoever starts one by hand reads it, and it may be partial.
-AUTOMATIC = ("schedule", "push")
+# The checks that scripts/start_checks.py starts (D1179).
+STARTED = ("ci-windows.yml", "ci-e2e.yml", "codeql.yml", "release-check.yml")
 # So many landings are named one by one.
 NAMED = 15
 
@@ -61,11 +54,17 @@ def gh(env: dict[str, str], *args: str) -> list | dict:
     return json.loads(done.stdout)
 
 
-def last_good(env: dict[str, str], workflow: str) -> str:
+def counts(name: str, run: dict) -> bool:
+    """Whether a run on master counts. One that a person started is read by
+    them and may be partial; those in STARTED are started, and never partial."""
+    return run["event"] in ("schedule", "push") or name in STARTED
+
+
+def last_good(env: dict[str, str], workflow: str, name: str) -> str:
     """The commit of this workflow's newest good run on master, or ""."""
     runs = gh(env, "run", "list", "--workflow", workflow, "--branch", "master", "--status", "success",
               "--limit", "50", "--json", "event,headSha")
-    return next((run["headSha"] for run in runs if run["event"] in AUTOMATIC), "")
+    return next((run["headSha"] for run in runs if counts(name, run)), "")
 
 
 def range_since(good: str, landings: list[str]) -> list[str]:
@@ -77,11 +76,11 @@ def range_since(good: str, landings: list[str]) -> list[str]:
     return [f"{count} since the last good run, at {good[:9]}:", *landings[:NAMED], *left]
 
 
-def suspects(env: dict[str, str], number: int, bad: str) -> str:
+def suspects(env: dict[str, str], number: int, name: str, bad: str) -> str:
     """The landings since this workflow's last good run, up to `bad`, as the
     lines under its failure."""
     try:
-        good = last_good(env, str(number))
+        good = last_good(env, str(number), name)
         if not good:
             return "\n      no good run is known, so any landing before it may have broken it"
         landings: list[str] = []
@@ -107,7 +106,7 @@ def workflow(env: dict[str, str], number: int, name: str) -> list[str]:
               "--json", "databaseId,event,status,conclusion,createdAt,headSha")
     silent = 0
     for run in runs:
-        if run["event"] not in AUTOMATIC or run["status"] != "completed":
+        if not counts(name, run) or run["status"] != "completed":
             continue
         if run["conclusion"] == "success":
             break
@@ -120,7 +119,7 @@ def workflow(env: dict[str, str], number: int, name: str) -> list[str]:
                 return [f"{name} failed on {run['createdAt'][:10]} at {run['headSha'][:9]}"
                         f" ({', '.join(failed) or 'no job started'}){since}:"
                         f" just gh run view {run['databaseId']} --log-failed"
-                        + suspects(env, number, run["headSha"])]
+                        + suspects(env, number, name, run["headSha"])]
         silent += run["event"] == "schedule"
     if silent >= SILENT_RUNS:
         return [f"{name} has given no verdict in its last {silent} scheduled runs (cancelled, or no runner)"]
@@ -217,41 +216,5 @@ def show(env: dict[str, str]) -> None:
     sys.stdout.flush()
 
 
-def since_good(env: dict[str, str], name: str, paths: list[str]) -> tuple[bool, list[str]]:
-    """Whether the checked-out commit differs in `paths` from the one of this
-    workflow's last good run, and what to say about it. Yes if in doubt."""
-    def git(*args: str) -> subprocess.CompletedProcess[str]:
-        return subprocess.run(["git", *args], cwd=origin_repo.ROOT, capture_output=True, text=True, encoding="utf-8")
-
-    try:
-        good = last_good(env, name)
-    except Unreadable as err:
-        return True, [f"could not read the last good run: {err}"]
-    if not good:
-        return True, ["no good run is known"]
-    if git("merge-base", "--is-ancestor", good, "HEAD").returncode != 0:
-        return True, [f"the last good run, at {good[:9]}, is not behind this commit"]
-    # Not `git diff`: this one never opens a file, so it fetches none.
-    changed = git("diff-tree", "-r", "--quiet", good, "HEAD", "--", *paths).returncode != 0
-    landings = git("log", "--reverse", "--format=%h %s", "--abbrev=9", f"{good}..HEAD").stdout.splitlines()
-    return changed, [*range_since(good, landings),
-                     "so the checks run" if changed else "none changed what this workflow checks, so it ends here"]
-
-
-def main(args: list[str]) -> int:
-    if not args:
-        show(origin_repo.environment())
-        return 0
-    if len(args) < 4 or args[0] != "--since-good" or args[2] != "--":
-        print(__doc__)
-        return 2
-    run, lines = since_good(origin_repo.environment(), args[1], args[3:])
-    print("\n".join(lines))
-    if out := os.environ.get("GITHUB_OUTPUT"):
-        with open(out, "a", encoding="utf-8") as file:
-            file.write(f"run={'true' if run else 'false'}\n")
-    return 0
-
-
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    show(origin_repo.environment())
