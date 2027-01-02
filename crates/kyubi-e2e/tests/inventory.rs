@@ -115,6 +115,11 @@ const SANCTIONED: &[(&str, &str, Class)] = &[
         Class::ShippingConstructor,
     ),
     (
+        "crates/kyubi-net/src/lib.rs",
+        "cleartext_http2",
+        Class::DevNetwork,
+    ),
+    (
         "crates/kyubi-matrix/src/account.rs",
         "build_client_telling",
         Class::ShippingConstructor,
