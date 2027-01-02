@@ -48,6 +48,11 @@ use crate::theme::{MARK, OUTLINE, RADIUS_CONTROL, scaled, spaced};
 /// The question's actions (D25). `manage::Confirm` and `manage::Cancel`
 /// answer it.
 pub mod actions {
+    #![expect(
+        clippy::unsafe_derive_deserialize,
+        reason = "the unsafe is in the impls gpui's Action derive generates; the argument structs hold integers"
+    )]
+
     gpui::actions!(
         manage,
         [

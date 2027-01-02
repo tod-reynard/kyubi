@@ -137,7 +137,7 @@ fn who_can_be_a_creator_of_the_new_room() {
             on: false
         }
     );
-    assert!(creators_offer(&facts, false).people.is_empty());
+    assert_eq!(creators_offer(&facts, false).people, Vec::<u64>::new());
     // Of a room that has creators, only these, and one who left too.
     let creators = [
         people[0],
@@ -422,14 +422,14 @@ impl Room {
         match upgrade_step(7, &self.facts(), wish, None) {
             UpgradeStep::Ask(question) => Some(question),
             UpgradeStep::Refuse(_) => None,
-            UpgradeStep::Do(_) => panic!("an upgrade nobody was asked about"),
+            UpgradeStep::Do(_) => unreachable!("an upgrade nobody was asked about"),
         }
     }
 }
 
 fn a_power(creators: bool) -> impl Strategy<Value = Power> {
     let level = select(&[0_i64, 50, 99, 100, 150][..]).prop_map(Power::Level);
-    let creator = if creators { 1 } else { 0 };
+    let creator = u32::from(creators);
     prop_oneof![3 => level, creator => Just(Power::Creator)]
 }
 

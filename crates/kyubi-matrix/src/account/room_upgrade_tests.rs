@@ -101,7 +101,7 @@ impl Home {
                     json!({
                         "type": kind, "state_key": key, "content": content,
                         "sender": if kind == MEMBER { key } else { creator },
-                        "event_id": format!("${}{at}", &room[1..4]),
+                        "event_id": format!("${}{at}", room.trim_start_matches('!').replace(':', "-")),
                         "origin_server_ts": 1, "room_id": room,
                     })
                 })
@@ -364,8 +364,8 @@ impl Fixture {
             }
         };
         tokio::select! {
-            _invited = with.run(upgrade, stop, &answers) => {}
-            () = hearing => {}
+            _invited = Box::pin(with.run(upgrade, stop, &answers)) => {}
+            () = Box::pin(hearing) => {}
         }
         drop(answers);
         let mut all = Vec::new();

@@ -51,13 +51,8 @@ fn the_gate_resolves_across_tiers_flags_and_policies() {
         (&[(1, 14), (1, 18)], true),
     ];
     let room = RoomFactsData {
-        creators_unlimited: false,
-        is_creator: false,
-        power: 0,
-        levels: Vec::new(),
-        extensible_events: false,
         encrypted: true,
-        is_space: false,
+        ..RoomFactsData::default()
     };
     for (versions, supported) in servers {
         for policy in POLICIES {

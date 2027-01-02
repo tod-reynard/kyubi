@@ -440,8 +440,7 @@ async fn known(client: &Client, keys: &Keys, room: &Room, standing: &Standing) -
         version: version.map(|(_, version)| version.to_string()),
         default: versions
             .as_ref()
-            .map(|versions| versions.default.to_string())
-            .unwrap_or_default(),
+            .map_or_default(|versions| versions.default.to_string()),
         available: versions.map(|versions| {
             let all = versions.available.iter();
             all.map(|(version, stability)| version_of(version, stability))
@@ -678,32 +677,27 @@ impl With<'_> {
             people,
         } = upgrade;
         let mut next = 0;
-        let new = match &agreed {
-            Some(agreed) => {
-                next = 1;
-                match self.replace(room, agreed, &stop).await {
-                    Ok(new) => {
-                        say(0, UpgradeAnswer::Replaced(self.keys.room(&new)));
-                        new
-                    }
-                    Err(answer) => {
-                        say(0, answer);
-                        return Vec::new();
-                    }
+        let new = if let Some(agreed) = &agreed {
+            next = 1;
+            match self.replace(room, agreed, &stop).await {
+                Ok(new) => {
+                    say(0, UpgradeAnswer::Replaced(self.keys.room(&new)));
+                    new
+                }
+                Err(answer) => {
+                    say(0, answer);
+                    return Vec::new();
                 }
             }
-            None => {
-                let old = room_of(self.client, self.keys, room).ok();
-                match old.and_then(|old| new_room(self.client, &old)) {
-                    Some(new) => new.room_id().to_owned(),
-                    None => {
-                        for at in 0..spaces.len() + people.len() {
-                            say(at, UpgradeAnswer::Failed(Failure::UnknownRoom));
-                        }
-                        return Vec::new();
-                    }
+        } else {
+            let old = room_of(self.client, self.keys, room).ok();
+            let Some(new) = old.and_then(|old| new_room(self.client, &old)) else {
+                for at in 0..spaces.len() + people.len() {
+                    say(at, UpgradeAnswer::Failed(Failure::UnknownRoom));
                 }
-            }
+                return Vec::new();
+            };
+            new.room_id().to_owned()
         };
         if spaces.is_empty() && people.is_empty() {
             return Vec::new();
