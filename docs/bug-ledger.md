@@ -19733,6 +19733,27 @@ found is answered under I or V, which would have come before it.
   `a_homeserver_that_does_not_forget_holds_nothing_up`.
 - **Fixed by**: this entry's commit.
 
+### B1523. 2027-01-02, the test of the HTTP/2 pings fails on macOS, where its clock runs ahead
+
+- **Found by**: the nightly `ci-macos.yml`, run 53244744252 (check
+  ledger, 2027-01-02).
+- **Where**: `an_idle_connection_is_pinged_and_closed_once_it_is_dead`
+  in `kyubi-net` `pings.rs`. The app is not at fault.
+- **What goes wrong**: the test talks over a real socket under tokio's
+  paused clock. That clock jumps to the next timer once the runtime has
+  nothing to do, also while the kernel still carries an answer. On macOS
+  this took long enough that pings seemed to come after 47 and 84
+  seconds, in a test of 20 milliseconds.
+- **Since**: D1170 (b9bb0ace).
+- **Would have caught it first**: a check that refuses `start_paused` in
+  a crate whose tests open sockets.
+  [testing-and-automation.md](testing-and-automation.md#3-unit-and-integration-tests)
+  forbade it already.
+- **Regression test**: the test itself, on macOS. `kyubi-net` no longer
+  asks for tokio's `test-util`, which the paused clock needs.
+- **Fixed by**: this entry's commit: the test runs by the real clock,
+  ten times as fast.
+
 ### B1540. 2027-01-01, on macOS a second Kyubi never hears that its link was taken
 
 - **Found by**: the tests of the handing over, in the first run on macOS
