@@ -35,8 +35,8 @@ use super::row_actions::{Dispatched, row_kind};
 use super::row_notes::LOCK_APART;
 use super::row_readers::Group;
 use super::timeline_view::{
-    AVATAR_GAP, BODY_LINE, FRAME_APART, FRAME_PAD, RoundEdge, account_edge, divider_text,
-    frame_from,
+    AVATAR_GAP, BODY_LINE, FRAME_APART, RoundEdge, account_edge, divider_text, frame_from,
+    frame_pad,
 };
 use super::{Workspace, id_draw, labels, text_select};
 use crate::a11y::Pressable as _;
@@ -625,8 +625,8 @@ impl Workspace {
                     .when(shape::message_cards().is_some(), |d| {
                         d.border(OUTLINE).border_color(gpui::transparent_black())
                     })
-                    .pl(scaled(FRAME_PAD))
-                    .pr(scaled(FRAME_PAD + LOCK_APART))
+                    .pl(scaled(frame_pad()))
+                    .pr(scaled(frame_pad() + LOCK_APART))
                     .py(spaced(2.))
                     .flex()
                     .flex_row()

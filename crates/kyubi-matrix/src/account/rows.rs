@@ -25,6 +25,7 @@ use std::sync::{Arc, Mutex};
 use eyeball_im::VectorDiff;
 use futures_util::{StreamExt as _, stream};
 use kyubi_core::animation::ImageKind;
+use kyubi_core::attachment::claims_drawing;
 use kyubi_core::decoding::drawing::declares_drawing;
 pub use kyubi_core::history_share::SharedWords;
 use kyubi_core::history_share::{SdkShield, ShieldCode, ShieldLook, row_says};
@@ -723,6 +724,10 @@ pub struct RowFile {
     /// Whether it claims to be text, by the core's `text_claim`: nothing but
     /// a file (`m.file`) does. Its bytes decide whether it is (D570).
     pub text: TextClaim,
+    /// Where it claims to be a drawing, by the core's `claims_drawing`: what to
+    /// ask for it by. Nothing but a file (`m.file`) does, and such a one claims
+    /// to be text too (D1376).
+    pub drawing: Option<PreviewKey>,
 }
 
 impl std::fmt::Debug for RowFile {
@@ -2313,6 +2318,7 @@ fn file(keys: &Keys, said: Said<'_>, whose: Whose<'_>) -> Option<RowFile> {
             length: None,
             captioned: false,
             text: TextClaim::Nothing,
+            drawing: None,
         });
     }
     let message = said.message()?;
@@ -2336,6 +2342,20 @@ fn file(keys: &Keys, said: Said<'_>, whose: Whose<'_>) -> Option<RowFile> {
         };
     }
     let pending = whose.echo && unsent(named.source);
+    let claims =
+        named.kind == FileKind::File && claims_drawing(named.name, named.mime.unwrap_or_default());
+    // No event's thumbnail is asked for: the file is what is drawn.
+    let drawing = claims.then(|| {
+        keys.preview(PreviewFiles {
+            pending,
+            image: named.source.clone(),
+            bytes: named.bytes,
+            thumbnail: None,
+            thumbnail_bytes: None,
+            drawing: Some(DrawnFor::Message { declared: None }),
+            small: false,
+        })
+    });
     let sent = named.sent(whose.own, pending);
     let key = if text == TextClaim::Nothing {
         keys.file(sent)
@@ -2353,6 +2373,7 @@ fn file(keys: &Keys, said: Said<'_>, whose: Whose<'_>) -> Option<RowFile> {
         length,
         captioned: named.captioned,
         text,
+        drawing,
     })
 }
 

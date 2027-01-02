@@ -20,11 +20,14 @@
 //! out of that assertion: `lofty` keeps any bytes between an MP3's ID3 tag
 //! and its first frame, and kyubi's MP3 signature then no longer matches the
 //! stripped file (Q255).
+//!
+//! Of an SVG (D1375) it asserts that the cleaned file is an SVG in which
+//! nothing is left to find, and that cleaning it again changes no byte of it.
 
 #![no_main]
 
-use kyubi_core::attachment::Unstrippable;
-use kyubi_media::{ImageFormat, Outcome, Settings, process, sniff};
+use kyubi_core::attachment::{MimeKey, Unstrippable};
+use kyubi_media::{ImageFormat, Outcome, Settings, inventory, process, sniff, sniff_to_send};
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|data: &[u8]| {
@@ -42,9 +45,21 @@ fuzz_target!(|data: &[u8]| {
         let Ok((sniffed, outcome)) = process(data, &settings) else {
             continue;
         };
-        if let Outcome::Processed { bytes, .. } = outcome
-            && ImageFormat::of(sniffed.mime).is_some()
-        {
+        let Outcome::Processed { bytes, .. } = outcome else {
+            continue;
+        };
+        if sniffed.mime == Some(MimeKey::Svg) {
+            let cleaned = sniff_to_send(&bytes);
+            assert!(cleaned.mime == sniffed.mime, "a cleaned SVG is none");
+            let left = inventory(cleaned.mime, &bytes);
+            assert!(left.parse_ok && left.findings.is_empty(), "it isn't clean");
+            let Ok((_, Outcome::Processed { bytes: again, .. })) = process(&bytes, &settings)
+            else {
+                panic!("a cleaned SVG isn't cleaned again");
+            };
+            assert!(again == bytes, "cleaning it again changes it");
+        }
+        if ImageFormat::of(sniffed.mime).is_some() {
             assert!(
                 sniff(&bytes).mime == sniffed.mime,
                 "a strip changed the image's type"

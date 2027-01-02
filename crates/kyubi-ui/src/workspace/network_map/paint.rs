@@ -160,6 +160,7 @@ impl Workspace {
     ) {
         self.network_map.followed = None;
         // The keys go back to the map.
+        self.leave_find(window, cx);
         if self.network_map.numbers.has_keys() {
             self.select_map_number(None, window, cx);
         }

@@ -326,8 +326,8 @@ impl Workspace {
                 .child(words)
                 .into_any_element(),
         );
-        if task.folds() && !over {
-            body.push(self.task_bar(task).into_any_element());
+        if let Some(share) = task.share().filter(|_| !over) {
+            body.push(self.task_bar(phase, share).into_any_element());
         }
         body.extend(self.task_buttons(p, &base, row.task));
         (said.join(", "), body)
@@ -357,27 +357,26 @@ impl Workspace {
         )
     }
 
-    /// How much of a task has its answer.
-    fn task_bar(&self, task: &Task) -> Div {
+    /// How much of a task is done.
+    fn task_bar(&self, phase: Phase, share: f32) -> Div {
         let t = &self.tokens;
-        let tally = task.tally();
-        let told = tally.done + tally.refused + tally.failed + tally.unclear + tally.not_sent;
-        let all = told + tally.waiting + tally.out;
-        #[expect(clippy::cast_precision_loss, reason = "a bar of 72 pixels")]
-        let share = told as f32 / all.max(1) as f32;
         div()
             .flex_none()
             .w(scaled(BAR))
             .h(scaled(4.))
             .rounded(PILL)
             .bg(t.surface_raised)
-            .child(div().h_full().w(relative(share)).rounded(PILL).bg(
-                if task.phase() == Phase::Running {
-                    t.accent
-                } else {
-                    t.text_muted
-                },
-            ))
+            .child(
+                div()
+                    .h_full()
+                    .w(relative(share))
+                    .rounded(PILL)
+                    .bg(if phase == Phase::Running {
+                        t.accent
+                    } else {
+                        t.text_muted
+                    }),
+            )
     }
 
     /// The buttons of a task's row: what it offers now.

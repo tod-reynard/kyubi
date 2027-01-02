@@ -21,7 +21,6 @@ use kyubi_core::appearance::RowMark;
 use kyubi_core::layout::{Axis, NodeView, OpenKind, PanelId, Region, Side};
 use kyubi_core::membership::offers;
 use kyubi_core::navigator::nth_room;
-use kyubi_core::notify::badge_total;
 use kyubi_core::room_tree::{self, Presence};
 use kyubi_core::thread_rules::RoomBadge;
 use kyubi_core::window_chrome::Stands;
@@ -489,7 +488,7 @@ impl Workspace {
         let syncing = a.state == AccountState::Syncing;
         let marks = self.crypto_marks_label(i);
         let waiting = self.account_count(i);
-        let mentions = badge_total(&[self.quiet_mentions(i)]) > 0;
+        let called = self.account_looks_called(i);
         // Anything else unread has the dot of an unread space, where the
         // number would be: the dot of an open tab is on the other corner
         // (D1241).
@@ -592,10 +591,15 @@ impl Workspace {
             )
             // The browsed account is joined to what is under it.
             .when(selected, |d| d.child(underline))
-            .children(self.presence_dot(presence, open, (p, i + 1)))
+            .children(
+                self.nav_style()
+                    .open_account_dot
+                    .then(|| self.presence_dot(presence, open, (p, i + 1)))
+                    .flatten(),
+            )
             .when(waiting > 0, |d| {
                 let name = format!("rail-{p}-{}-count", i + 1);
-                d.child(self.corner_badge(waiting, mentions, None, name))
+                d.child(self.corner_badge(waiting, called, None, name))
             })
             .when(unread, |d| {
                 d.child(
@@ -619,8 +623,9 @@ impl Workspace {
     }
 
     /// The dot on the account at `place` (from 1) of navigator `p` with an
-    /// open panel: filled while one is on screen, hollow while they are all
-    /// behind other tabs.
+    /// open panel, where the user wants it (D1246): filled while one is on
+    /// screen, hollow while they are all behind other tabs. It is square and on
+    /// the left, so that it isn't taken for the unread dot on the right.
     fn presence_dot(&self, mark: Presence, colour: Hsla, (p, place): (u64, usize)) -> Option<Div> {
         let back = self.tokens.background;
         let (edge, fill) = match mark {
@@ -632,11 +637,12 @@ impl Workspace {
             Self::mark_edge(edge)
                 .top(scaled(-1.5))
                 .left(scaled(-1.5))
+                .rounded(scaled(2.5))
                 .debug_selector(|| format!("rail-{p}-{place}-presence-edge"))
                 .child(
                     div()
                         .size(scaled(5.))
-                        .rounded_full()
+                        .rounded(scaled(1.))
                         .bg(fill)
                         .debug_selector(|| format!("rail-{p}-{place}-presence")),
                 ),
@@ -957,7 +963,7 @@ impl Workspace {
                 d.child(
                     self.corner_badge(
                         mark.count,
-                        mark.mentions > 0,
+                        mark.called,
                         seed.and_then(|seed| self.identity(Element::SpaceRailUnread, seed)),
                         format!("navtab-{p}-{key}-count"),
                     )
@@ -1458,7 +1464,7 @@ impl Workspace {
         let unread = if badge.count > 0 {
             let own = room.and_then(|_| self.identity(Element::RoomListUnread, face.seed));
             Some(
-                self.unread_pill(badge.count, badge.mentions > 0, own)
+                self.unread_pill(badge.count, badge.called, own)
                     .debug_selector(|| format!("navigator-{p}-count-{place}")),
             )
         } else {

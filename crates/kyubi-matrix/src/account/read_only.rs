@@ -235,7 +235,6 @@ fn asks(command: &Command) -> Asks<'_> {
         | Command::Rejoin { .. }
         | Command::Knock(KnockCommand::Ask { .. })
         | Command::RoomPreview(PreviewCommand::Join { .. }) => Asks::Account(Act::Join),
-        Command::LeaveSpace { .. } => Asks::Account(Act::Leave),
         Command::ChangeMembership(change) => Asks::Account(match change.ask {
             MembershipAsk::Accept => Act::Join,
             MembershipAsk::Decline | MembershipAsk::Leave | MembershipAsk::Withdraw => Act::Leave,
@@ -272,6 +271,7 @@ fn asks(command: &Command) -> Asks<'_> {
         )
         | Command::Receipts(_)
         | Command::MarkRead(_)
+        | Command::ReadElsewhere(_)
         // Reads older events and sends nothing.
         | Command::LookFurther(_)
         | Command::Reach(_)
@@ -311,6 +311,9 @@ fn asks(command: &Command) -> Asks<'_> {
         | Command::LookAtFiles { .. }
         | Command::Quotes(_)
         | Command::OlderPhotos(_)
+        // What is not sent yet asks nobody. Should its message be on its
+        // way already, what is deleted is the account's own.
+        | Command::CancelUpload { .. }
         | Command::LocateFile { .. }
         | Command::LoadImagePacks { .. }
         | Command::LoadBotCommands { .. }
@@ -343,7 +346,6 @@ fn asks(command: &Command) -> Asks<'_> {
         | Command::PageHierarchy { .. }
         | Command::PreviewChild { .. }
         | Command::PrepareLeave { .. }
-        | Command::CancelLeave { .. }
         | Command::CloseHierarchy { .. }
         | Command::JoinedRooms { .. }
         | Command::SpaceEditor { .. }
@@ -430,9 +432,12 @@ fn asks(command: &Command) -> Asks<'_> {
         // What the user has seen of them is kept on this machine.
         | Command::PutOutSeen(_)
         | Command::DeletionsSeen(_)
-        // A mute is kept on this machine; the other two only read.
+        // A mute is kept on this machine; the others only read.
         | Command::Quiet(
-            QuietCommand::Mute { .. } | QuietCommand::Message { .. } | QuietCommand::Room { .. },
+            QuietCommand::Mute { .. }
+            | QuietCommand::Message { .. }
+            | QuietCommand::Room { .. }
+            | QuietCommand::Level { .. },
         )
         // The rooms a message could go to, which of them ask first, and
         // whom it mentions.

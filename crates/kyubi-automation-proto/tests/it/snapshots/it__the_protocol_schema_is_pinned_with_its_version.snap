@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 97,
+  "protocol_version": 98,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -1556,7 +1556,7 @@ expression: schema
                 ]
               },
               "reply_to": {
-                "description": "`msg:<k>`: the message of the thread that the next one replies to\n(protocol 97).",
+                "description": "`msg:<k>`: the message of the thread that the next one replies to\n(protocol 98).",
                 "type": [
                   "string",
                   "null"
@@ -1564,7 +1564,7 @@ expression: schema
                 "default": null
               },
               "reply_bell": {
-                "description": "What the bell on the reply says, while one is shown: `notifies`\nor `silent` (protocol 97).",
+                "description": "What the bell on the reply says, while one is shown: `notifies`\nor `silent` (protocol 98).",
                 "type": [
                   "string",
                   "null"
@@ -1572,7 +1572,7 @@ expression: schema
                 "default": null
               },
               "report": {
-                "description": "The report dialog, while it is open (protocol 97).",
+                "description": "The report dialog, while it is open (protocol 98).",
                 "anyOf": [
                   {
                     "$ref": "#/$defs/ReportSnapshot"
@@ -1584,7 +1584,7 @@ expression: schema
                 "default": null
               },
               "confirm": {
-                "description": "The confirmation before acting on a row decrypted with another\naccount's keys, while it waits (D46, protocol 97).",
+                "description": "The confirmation before acting on a row decrypted with another\naccount's keys, while it waits (D46, protocol 98).",
                 "anyOf": [
                   {
                     "$ref": "#/$defs/ConfirmSnapshot"
@@ -3057,7 +3057,7 @@ expression: schema
                 "const": "inbox"
               },
               "tab": {
-                "description": "The tab shown (D437): `notifications`, `invites` or `requests`\n(protocol 80).",
+                "description": "The tab shown (D437): `messages`, which was `notifications` before\nprotocol 92, `invites`, `requests` (protocol 80) or `removals`\n(protocol 92).",
                 "type": "string"
               },
               "filter": {
@@ -3069,7 +3069,7 @@ expression: schema
                 "type": "boolean"
               },
               "waiting": {
-                "description": "How many messages, invitations and requests to join wait,\nwhatever the tab and the filter.",
+                "description": "How many messages, invitations, requests to join and removals\nwait, whatever the tab and the filter.",
                 "type": "integer",
                 "format": "uint",
                 "minimum": 0
@@ -3082,6 +3082,13 @@ expression: schema
               },
               "requests": {
                 "description": "How many of them are requests to join a room (protocol 80).",
+                "type": "integer",
+                "format": "uint",
+                "minimum": 0,
+                "default": 0
+              },
+              "removals": {
+                "description": "How many of them are removals from a room, bans and messages that\nsomebody else deleted (protocol 92).",
                 "type": "integer",
                 "format": "uint",
                 "minimum": 0,
@@ -3289,6 +3296,54 @@ expression: schema
                 "format": "uint",
                 "minimum": 0
               },
+              "people_lines": {
+                "description": "Lines between two people.",
+                "type": "integer",
+                "format": "uint",
+                "minimum": 0
+              },
+              "chosen": {
+                "description": "How many nodes the map is narrowed to, with their connections; 0\nwhen it shows everything.",
+                "type": "integer",
+                "format": "uint",
+                "minimum": 0
+              },
+              "connections": {
+                "description": "How many connections from a chosen node are shown.",
+                "type": "integer",
+                "format": "uint32",
+                "minimum": 0
+              },
+              "hidden": {
+                "description": "How many nodes the user hid.",
+                "type": "integer",
+                "format": "uint",
+                "minimum": 0
+              },
+              "direct_chats": {
+                "description": "Direct chats as `lines`, as `rooms`, or `hidden`.",
+                "type": "string"
+              },
+              "talk_lines": {
+                "description": "Whether replies and mentions are lines between people.",
+                "type": "boolean"
+              },
+              "circles": {
+                "description": "Whether every node is a circle.",
+                "type": "boolean"
+              },
+              "type_colours": {
+                "description": "Whether a node's colour says what it is.",
+                "type": "boolean"
+              },
+              "pictures": {
+                "description": "Whether nodes show their pictures.",
+                "type": "boolean"
+              },
+              "space_rooms": {
+                "description": "Whether a space's size counts the members of its rooms.",
+                "type": "boolean"
+              },
               "account_filter": {
                 "description": "Filtered account (`acct:<n>`), or `None` for all accounts.",
                 "type": [
@@ -3381,6 +3436,16 @@ expression: schema
               "accounts",
               "canonical_edges",
               "listed_edges",
+              "people_lines",
+              "chosen",
+              "connections",
+              "hidden",
+              "direct_chats",
+              "talk_lines",
+              "circles",
+              "type_colours",
+              "pictures",
+              "space_rooms",
               "size_mode",
               "window",
               "labels",
@@ -6885,7 +6950,7 @@ expression: schema
             ]
           },
           "kind": {
-            "description": "`people`, `rooms`, `messages`, `settings`, `broadcast`, `save`,\n`images` or `fetch`.",
+            "description": "`people`, `rooms`, `messages`, `settings`, `broadcast`, `save`,\n`upload`, `images`, `removal`, `tor`, `recovery` or `fetch`.",
             "type": "string"
           },
           "state": {

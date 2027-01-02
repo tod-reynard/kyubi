@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 97;
+pub const PROTOCOL_VERSION: u32 = 98;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -1197,18 +1197,18 @@ pub enum PanelModel {
         /// `msg:<k>`: the selected row.
         selected: Option<String>,
         /// `msg:<k>`: the message of the thread that the next one replies to
-        /// (protocol 97).
+        /// (protocol 98).
         #[serde(default)]
         reply_to: Option<String>,
         /// What the bell on the reply says, while one is shown: `notifies`
-        /// or `silent` (protocol 97).
+        /// or `silent` (protocol 98).
         #[serde(default)]
         reply_bell: Option<String>,
-        /// The report dialog, while it is open (protocol 97).
+        /// The report dialog, while it is open (protocol 98).
         #[serde(default)]
         report: Option<ReportSnapshot>,
         /// The confirmation before acting on a row decrypted with another
-        /// account's keys, while it waits (D46, protocol 97).
+        /// account's keys, while it waits (D46, protocol 98).
         #[serde(default)]
         confirm: Option<ConfirmSnapshot>,
         /// `unavailable`, `unknown`, `unsubscribed` or `subscribed`.
@@ -1685,22 +1685,27 @@ pub enum PanelModel {
     /// window that would have notified, under their rooms, and the
     /// invitations.
     Inbox {
-        /// The tab shown (D437): `notifications`, `invites` or `requests`
-        /// (protocol 80).
+        /// The tab shown (D437): `messages`, which was `notifications` before
+        /// protocol 92, `invites`, `requests` (protocol 80) or `removals`
+        /// (protocol 92).
         tab: String,
         /// Which messages the first tab lists: `all`, `mentions`, `direct`
         /// or `threads`.
         filter: String,
         /// Whether the messages already read are listed.
         show_read: bool,
-        /// How many messages, invitations and requests to join wait,
-        /// whatever the tab and the filter.
+        /// How many messages, invitations, requests to join and removals
+        /// wait, whatever the tab and the filter.
         waiting: usize,
         /// How many of them are invitations.
         invites: usize,
         /// How many of them are requests to join a room (protocol 80).
         #[serde(default)]
         requests: usize,
+        /// How many of them are removals from a room, bans and messages that
+        /// somebody else deleted (protocol 92).
+        #[serde(default)]
+        removals: usize,
         /// How many rooms are still to be looked through for older unread
         /// messages (D434).
         to_look: usize,
@@ -1761,6 +1766,27 @@ pub enum PanelModel {
         canonical_edges: usize,
         /// Visible non-canonical listed space edges.
         listed_edges: usize,
+        /// Lines between two people.
+        people_lines: usize,
+        /// How many nodes the map is narrowed to, with their connections; 0
+        /// when it shows everything.
+        chosen: usize,
+        /// How many connections from a chosen node are shown.
+        connections: u32,
+        /// How many nodes the user hid.
+        hidden: usize,
+        /// Direct chats as `lines`, as `rooms`, or `hidden`.
+        direct_chats: String,
+        /// Whether replies and mentions are lines between people.
+        talk_lines: bool,
+        /// Whether every node is a circle.
+        circles: bool,
+        /// Whether a node's colour says what it is.
+        type_colours: bool,
+        /// Whether nodes show their pictures.
+        pictures: bool,
+        /// Whether a space's size counts the members of its rooms.
+        space_rooms: bool,
         /// Filtered account (`acct:<n>`), or `None` for all accounts.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         account_filter: Option<String>,
@@ -1962,7 +1988,7 @@ pub struct TaskSnapshot {
     /// `acct:<n>`; none for a message that goes out through several.
     pub account: Option<String>,
     /// `people`, `rooms`, `messages`, `settings`, `broadcast`, `save`,
-    /// `images` or `fetch`.
+    /// `upload`, `images`, `removal`, `tor`, `recovery` or `fetch`.
     pub kind: String,
     /// `running`, `pausing`, `paused`, `cancelling`, `done`, `missed`,
     /// `cancelled` or `cut_off`.

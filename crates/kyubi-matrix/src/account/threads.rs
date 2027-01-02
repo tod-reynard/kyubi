@@ -79,6 +79,7 @@ use super::rows::{
     self, Keys, Person, ReplyPreview, RoomKey, RootSummary, RowThread, TimelineRow, quoted,
 };
 use super::send_as::{SendAs, Target};
+use super::waits::WaitsFor;
 use crate::fault::{self, Cause, Fault};
 use crate::key_pool::{self, Seat};
 use crate::log_events;
@@ -1146,7 +1147,7 @@ impl Threads {
         let (filled, fills) = oneshot::channel();
         let busy = self.busy.raise();
         while self.pages.try_join_next().is_some() {}
-        let load = self.loads.begin();
+        let load = self.loads.begin(WaitsFor::Messages, room);
         self.pages.spawn(
             async move {
                 let _load = load;
@@ -1184,7 +1185,7 @@ impl Threads {
             return;
         };
         while self.pages.try_join_next().is_some() {}
-        let load = self.loads.begin();
+        let load = self.loads.begin(WaitsFor::Messages, room);
         self.pages.spawn(
             async move {
                 let _load = load;

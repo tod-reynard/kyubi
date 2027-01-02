@@ -731,6 +731,7 @@ impl Workspace {
         }
         self.remeasure_rows(account, room, &|row| {
             image_of(row).is_some_and(|image| image.preview == preview)
+                || super::media::file_of(row).is_some_and(|file| file.drawing == Some(preview))
                 || emoji_of(row).any(|emoji| emoji == preview)
                 || (preview.is_code() && self.draws(row, preview))
         });
@@ -743,15 +744,17 @@ impl Workspace {
         self.say(StatusLine::failed(UPDATED), cx);
     }
 
-    /// What `row` shows for its image, for the snapshot; `None` for a row
-    /// without one.
+    /// What `row` shows for its image, or for the drawing its file is (D1376),
+    /// for the snapshot; `None` for a row without either.
     pub(super) fn preview_state(
         &self,
         (account, room): (usize, RoomKey),
         row: &TimelineRow,
     ) -> Option<&'static str> {
-        let image = image_of(row)?;
-        Some(self.previews.peek((account, room, image.preview)))
+        let preview = image_of(row)
+            .map(|image| image.preview)
+            .or_else(|| super::media::file_of(row)?.drawing)?;
+        Some(self.previews.peek((account, room, preview)))
     }
 
     /// The picture the preview at `place` shows, if it is here.

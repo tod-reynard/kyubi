@@ -2407,26 +2407,25 @@ membership, and no avatar, alias or member. `spaces::Leave` asks the
 actor for the SDK's `SpaceService::leave_space` handle (matrix-sdk-ui
 0.20.0 `spaces/leave.rs`, read 2026-12-04), which lists the space and
 the rooms and subspaces under it that the account has joined, deepest
-first, each with whether the account is its last owner. The handle stays
-in the actor until the question is answered, cancelled or the browser
-closes. The leave question shows them with only the space chosen;
+first, each with whether the account is its last owner. The leave
+question shows them with only the space chosen;
 `spaces::ToggleLeaveRoom` chooses a room or not, the space always stays
-chosen, and `spaces::ConfirmLeave` leaves the space and the chosen
-rooms, the space last. Since 2026-12-22 each goes through the core's
+chosen, and `spaces::ConfirmLeave` leaves the chosen rooms and then the
+space, as a background task (since 2027-01-02,
+[D1360](architecture.md#decision-records)): each goes through the core's
 rule for leaving a room and not through `LeaveSpaceHandle::leave`, which
 could leave other rooms than those shown
-([D281](architecture.md#decision-records)). It stops at the first
-failure, and the status line then says that the rooms before it were
-left. The room menu's "Leave space" and `room::LeaveSpace` open this
-question for the space the navigator shows. The last owner mark is shown
-and never acted on. A space the account has not joined has no question.
-Both are requests to the account's own homeserver (egress inventory rows
-1 and 29). Tests: `kyubi-matrix`'s `spaces` tests (the summary is the
-only request and carries the child's `via`; leaving with no room chosen
-leaves the space alone; a chosen room is left before the space; no
-question, a cancelled one or an unjoined space leaves nothing), the
-browser's leave-question and key-context tests in `kyubi-ui`, and the
-GUI tier's space browser scenario against tuwunel
+([D281](architecture.md#decision-records)). A room that could not be
+left stays listed in Tasks with why, and can be tried again there; the
+others are left all the same. The room menu's "Leave space" and
+`room::LeaveSpace` open this question for the space the navigator shows.
+The last owner mark is shown and never acted on. A space the account has
+not joined has no question. Both are requests to the account's own
+homeserver (egress inventory rows 1 and 29). Tests: `kyubi-matrix`'s
+`spaces` tests (the summary is the only request and carries the child's
+`via`; the question lists the space last; no unjoined space has a
+question), the browser's leave-question and key-context tests in
+`kyubi-ui`, and the GUI tier's space browser scenario against tuwunel
 ([testing-and-automation.md](testing-and-automation.md)). When the space
 left was the navigator's browsed tab, the navigator browses its pinned
 tab once the account's list of spaces no longer holds it, however the

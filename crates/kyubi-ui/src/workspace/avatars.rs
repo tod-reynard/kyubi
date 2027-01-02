@@ -514,7 +514,7 @@ impl Workspace {
     }
 
     /// Account `account`'s own image, which is asked for.
-    fn account_image(&self, account: usize) -> Option<Rc<Picture>> {
+    pub(super) fn account_image(&self, account: usize) -> Option<Rc<Picture>> {
         let profile = self.accounts.get(account)?.own_profile.as_ref()?;
         self.face_image(account, None, profile.face)
     }
@@ -531,12 +531,20 @@ impl Workspace {
     /// [`Self::account_face`] with an image that is here already, or the
     /// letters: nothing is asked for ([`Self::held_room_face`]).
     pub(super) fn held_account_face(&self, account: usize, size: f32) -> Div {
-        let image = self
+        self.account_tile(self.held_account_image(account), account, size)
+    }
+
+    /// Account `account`'s own image if it is here already; it is not asked
+    /// for.
+    pub(super) fn held_account_image(&self, account: usize) -> Option<Rc<Picture>> {
+        let avatar = self
             .accounts
-            .get(account)
-            .and_then(|model| model.own_profile.as_ref()?.face.avatar)
-            .and_then(|avatar| self.avatars.held(account, avatar, self.frames));
-        self.account_tile(image, account, size)
+            .get(account)?
+            .own_profile
+            .as_ref()?
+            .face
+            .avatar?;
+        self.avatars.held(account, avatar, self.frames)
     }
 
     /// `shown`, the avatar of a room or a person, with the account's own as
@@ -601,6 +609,11 @@ impl Workspace {
             .map(initials)
             .filter(|letters| !letters.is_empty());
         named.unwrap_or_else(|| (account + 1).to_string())
+    }
+
+    /// The image `want` names of `account`, or none, having asked for it.
+    pub(super) fn avatar_image(&self, account: usize, want: AvatarWant) -> Option<Rc<Picture>> {
+        self.avatars.image(account, want, self.frames)
     }
 
     fn face_image(&self, account: usize, room: Option<RoomKey>, face: Face) -> Option<Rc<Picture>> {

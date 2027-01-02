@@ -193,6 +193,7 @@ mod inbox_requests;
 mod inbox_view;
 mod into_composer;
 mod invite_people;
+mod invited;
 mod invites;
 pub use inbox::{InboxRowSnap, InboxSnap};
 pub use invites::{FailedInviteSnap, InviteSnap};
@@ -247,6 +248,7 @@ mod members;
 #[cfg(test)]
 mod membership_tests;
 mod membership_view;
+mod menu_window;
 mod message_edit;
 mod message_tasks;
 mod message_ticks;
@@ -297,6 +299,7 @@ mod people_lines;
 mod person;
 pub use network_map::actions as network_map_actions;
 pub use network_map::{NetworkMapSnap, SelectedNodeSnap};
+mod own_words;
 mod pinned_tabs;
 #[cfg(test)]
 mod pinned_tabs_tests;
@@ -325,10 +328,12 @@ mod questions;
 mod quotes;
 mod rails;
 pub use poll_dialog::PollDraftSnap;
+mod look_rooms;
 mod own_deleted;
 mod put_out;
 mod read_only;
 mod read_rooms;
+mod read_together;
 mod reason_field;
 pub use reason_field::actions as reason_actions;
 mod receipts;
@@ -422,6 +427,7 @@ mod staged;
 #[cfg(test)]
 mod timeline_turns_tests;
 pub(crate) use staged::Seat;
+mod spelling;
 mod start;
 mod status;
 pub(crate) mod status_bar;
@@ -550,6 +556,7 @@ pub use message_ticks::actions as message_ticks_actions;
 pub(crate) use motions::Scene;
 pub use motions::actions as motion_actions;
 use navigator::OpenRoom;
+pub use own_words::actions as dictionary_actions;
 use page_turns::AskedBy;
 pub(crate) use people::plain_name;
 pub use person::actions as person_actions;
@@ -764,6 +771,8 @@ pub struct Workspace {
     /// Whether a count with a mention among it says so by more than its
     /// colour (D1220).
     without_colour: bool,
+    /// That of a direct chat's (`appearance.colours.direct_counts`, D1245).
+    direct_counts: kyubi_settings::groups::DirectCounts,
     /// The picture behind the window, where there is one (D1004).
     behind: crate::theme::behind::BehindWindow,
     /// The fonts of a theme that the settings name (D1006).
@@ -1018,6 +1027,8 @@ pub struct Workspace {
     /// Invitations, and rooms being joined or left (`membership.rs`).
     membership: membership::MembershipUi,
     put_out: put_out::PutOutUi,
+    /// What the accounts have read, for those that start later (D1249).
+    read_by_others: read_together::ReadByOthers,
     own_deleted: own_deleted::OwnDeletedUi,
     /// The question before people are removed, banned or given another
     /// role (`acting.rs`).
@@ -1040,6 +1051,10 @@ pub struct Workspace {
     broadcasts: broadcast::Broadcasts,
     /// The message texts open for selecting by key (`text_dialog.rs`).
     text_dialogs: text_dialog::TextDialogs,
+    /// The user's own words, open to be changed (`own_words.rs`).
+    own_words_dialogs: own_words::OwnWordsDialogs,
+    /// Spell checking in the composers (`spelling.rs`).
+    spelling: spelling::Spelling,
     /// The attachment review dialogs of timeline panels
     /// (`attachment_review.rs`).
     review_dialogs: attachment_review::ReviewDialogs,
@@ -1244,6 +1259,7 @@ impl Workspace {
             this.privacy_settings_changed(cx);
             this.look_at_uses(cx);
             this.tabs_changed(cx);
+            this.spelling_settings_changed();
             this.task_limits_changed(cx);
         });
         let keymap = cx.observe_global::<crate::keymap::user::UserKeymap>(Self::keymap_read);
@@ -1272,6 +1288,7 @@ impl Workspace {
             page_width: crate::theme::PageWidth::default(),
             picture_size: previews::MOST,
             without_colour: false,
+            direct_counts: kyubi_settings::groups::DirectCounts::default(),
             behind: crate::theme::behind::BehindWindow::default(),
             brought_fonts: Vec::new(),
             zoom: kyubi_settings::groups::Zoom::default(),
@@ -1390,6 +1407,7 @@ impl Workspace {
             invites: invites::InvitesUi::default(),
             membership: membership::MembershipUi::default(),
             put_out: put_out::PutOutUi::default(),
+            read_by_others: read_together::ReadByOthers::default(),
             own_deleted: own_deleted::OwnDeletedUi::default(),
             acting: acting::ActingUi::default(),
             deleting: deleting::DeletingUi::default(),
@@ -1400,6 +1418,8 @@ impl Workspace {
             poll_dialogs: poll_dialog::PollDialogs::default(),
             broadcasts: broadcast::Broadcasts::default(),
             text_dialogs: text_dialog::TextDialogs::default(),
+            own_words_dialogs: own_words::OwnWordsDialogs::default(),
+            spelling: spelling::Spelling::default(),
             review_dialogs: attachment_review::ReviewDialogs::default(),
             manager: account_manager::ManagerUi::default(),
             adding: add_account::AddForms::default(),
@@ -1498,6 +1518,23 @@ impl Workspace {
                 default: kyubi_settings::groups::ScreenCapture::default().exclude,
             },
         }
+    }
+
+    /// Whether the window is hidden from pictures of the screen (D42).
+    fn hides_from_capture(&self, cx: &gpui::App) -> bool {
+        kyubi_core::capture::capture_exclusion(self.capture_read(cx))
+    }
+
+    /// The experiments that are on for the window's profile.
+    fn labs(&self, cx: &gpui::App) -> kyubi_settings::groups::Labs {
+        cx.try_global::<SettingsGlobal>()
+            .and_then(|settings| {
+                let window = kyubi_settings::store::Context::Window {
+                    profile: self.window_profile(),
+                };
+                settings.0.stack(&window).ok()?.group().ok()
+            })
+            .unwrap_or_default()
     }
 
     /// Applies `privacy.screen_capture.exclude` for the window's profile
@@ -1657,6 +1694,10 @@ impl Workspace {
         crate::ask_frame(top.frame, window);
         window_buttons::settle_lights(self.controls, window);
         self.unread_counts = wanted.appearance.unread_counts;
+        if self.direct_counts != wanted.appearance.direct_counts {
+            self.direct_counts = wanted.appearance.direct_counts;
+            self.inbox.rooms_changed();
+        }
         self.page_width = crate::theme::PageWidth(wanted.panels.page_width.get());
         crate::emoji::set_style(wanted.icons.emoji);
         crate::assets::set_icon_stroke(wanted.icons.stroke);
@@ -1785,6 +1826,7 @@ impl Workspace {
     pub fn busy_and_data_revision(&self) -> (usize, u64) {
         let busy = self.pending_logins.saturating_sub(self.adding.waiting())
             + self.pending_recoveries
+            + self.spelling.busy()
             + self.verification.pending()
             + self.settling_identities
             + self.members.pending()
@@ -1833,6 +1875,7 @@ impl Workspace {
             return;
         }
         self.recoveries.insert(index, "recovering");
+        let task = self.watch_work(Some(index), tasks::watched::Own::Keys, "", cx);
         self.pending_recoveries += 1;
         self.data_revision += 1;
         cx.notify();
@@ -1840,18 +1883,20 @@ impl Workspace {
             let outcome = answer.await;
             let _updated = this.update(cx, |this, cx| {
                 this.pending_recoveries = this.pending_recoveries.saturating_sub(1);
-                let ok = matches!(outcome, Ok(Ok(())));
-                this.recoveries
-                    .insert(index, if ok { "recovered" } else { "failed" });
-                if ok {
-                    this.notice = Some("Recovered: this device is verified".into());
-                } else {
-                    let why = match outcome {
-                        Ok(Err(e)) => e.to_string(),
-                        _ => "the account is not connected".to_owned(),
-                    };
-                    this.status = Some(StatusLine::failed(format!("Recovery failed: {why}")));
+                let ended = match outcome {
+                    Ok(Ok(())) => Ok(()),
+                    Ok(Err(why)) => Err(why.to_string()),
+                    Err(_gone) => Err("the account is not connected".to_owned()),
+                };
+                let word = if ended.is_ok() { "recovered" } else { "failed" };
+                this.recoveries.insert(index, word);
+                match &ended {
+                    Ok(()) => this.notice = Some("Recovered: this device is verified".into()),
+                    Err(why) => {
+                        this.status = Some(StatusLine::failed(format!("Recovery failed: {why}")));
+                    }
                 }
+                this.watched_ended(task, ended, cx);
                 this.data_revision += 1;
                 cx.notify();
             });
@@ -2076,6 +2121,7 @@ impl Workspace {
         // An open search of all accounts looks through this one too.
         self.searches_again(index, cx);
         self.network_map_account_added(index, cx);
+        self.catch_up_with_others(index);
         index
     }
 
@@ -2805,6 +2851,7 @@ impl Workspace {
         self.keep_poll_dialogs(&live, cx);
         self.keep_button_forms(&live);
         self.text_dialogs.keep(&live);
+        self.own_words_dialogs.keep(&live);
         self.keep_review_dialogs(&live);
         self.keep_paste(&panels);
         self.keep_manager(&live);
@@ -3015,6 +3062,7 @@ impl Workspace {
         all.extend(self.poll_dialogs.panel_keys());
         all.extend(self.buttons.panel_keys());
         all.extend(self.text_dialogs.panel_keys());
+        all.extend(self.own_words_dialogs.panel_keys());
         all.extend(self.review_dialogs.panel_keys());
         all.extend(self.pastes.panel_keys());
         all.extend(self.manager.panel_keys());
@@ -3107,6 +3155,7 @@ impl Workspace {
             || self.poll_dialogs.is_open(panel)
             || self.buttons.forms.contains_key(&panel)
             || self.text_dialogs.is_open(panel)
+            || self.own_words_dialogs.is_open(panel)
             || self.reports.is_open(panel)
             || self.invites.is_open(panel)
             || self.membership.question(panel).is_some()
@@ -4373,6 +4422,46 @@ impl Workspace {
                 .on_action(cx.listener(move |this, _: &composer::TogglePoll, w, cx| {
                     this.toggle_poll(panel, w, cx);
                 }))
+                .on_action(
+                    cx.listener(move |this, _: &composer::SuggestSpelling, w, cx| {
+                        this.suggest_spelling(panel, w, cx);
+                    }),
+                )
+                .on_action(
+                    cx.listener(move |this, _: &composer::NextMisspelling, w, cx| {
+                        this.step_misspelling(panel, true, w, cx);
+                    }),
+                )
+                .on_action(
+                    cx.listener(move |this, _: &composer::PreviousMisspelling, w, cx| {
+                        this.step_misspelling(panel, false, w, cx);
+                    }),
+                )
+                .on_action(
+                    cx.listener(move |this, _: &composer::AddToDictionary, w, cx| {
+                        this.add_to_dictionary(panel, w, cx);
+                    }),
+                )
+                .on_action(
+                    cx.listener(move |this, a: &composer::UseSuggestion, w, cx| {
+                        this.use_suggestion(panel, a.place, w, cx);
+                    }),
+                )
+                .on_action(
+                    cx.listener(move |this, _: &composer::OpenDictionary, w, cx| {
+                        this.open_own_words(panel, w, cx);
+                    }),
+                )
+                .on_action(
+                    cx.listener(move |this, _: &dictionary_actions::Save, w, cx| {
+                        this.save_own_words(panel, w, cx);
+                    }),
+                )
+                .on_action(
+                    cx.listener(move |this, _: &dictionary_actions::Close, w, cx| {
+                        this.close_own_words(panel, w, cx);
+                    }),
+                )
                 .on_action(cx.listener(|this, _: &composer::Complete, w, cx| {
                     this.complete(w, cx);
                 }))
@@ -5054,7 +5143,7 @@ impl Render for Workspace {
         self.keep_emoji_picker(window, cx);
         self.leave_read_only(window, cx);
         self.see_focused_put_out(window, cx);
-        self.colour_composers(cx);
+        self.colour_composers(window, cx);
         self.reconcile_focused(cx);
         self.reconcile_members(window, cx);
         self.note_requests_seen(window);
@@ -7705,6 +7794,18 @@ impl Workspace {
                 this.older_photos_counted(index, older, cx);
                 None
             }
+            kyubi_matrix::account::actor::AccountEvent::KeysSaved { saved, all } => {
+                this.keys_saved(index, (saved, all), cx);
+                None
+            }
+            kyubi_matrix::account::actor::AccountEvent::Waits(now) => {
+                this.wait_heard(index, now, cx);
+                None
+            }
+            kyubi_matrix::account::actor::AccountEvent::Upload(now) => {
+                this.upload_heard(index, now, cx);
+                None
+            }
             kyubi_matrix::account::actor::AccountEvent::ImagePacks { room, packs } => {
                 this.packs_loaded(index, room, packs, cx);
                 None
@@ -7785,10 +7886,16 @@ impl Workspace {
             }
             kyubi_matrix::account::actor::AccountEvent::ReadUpTo { room, part, at } => {
                 this.read_up_to(index, room, part, at);
+                this.dismiss_read(cx);
+                None
+            }
+            kyubi_matrix::account::actor::AccountEvent::ReadThere(there) => {
+                this.read_there(index, there);
                 None
             }
             kyubi_matrix::account::actor::AccountEvent::Deleted(event) => {
                 this.note_deleted(event);
+                this.dismiss_deleted(event, cx);
                 None
             }
             kyubi_matrix::account::actor::AccountEvent::Arrived(times) => {
@@ -7801,6 +7908,10 @@ impl Workspace {
             }
             kyubi_matrix::account::actor::AccountEvent::PutOut(list) => {
                 this.put_out_told(index, list, cx);
+                None
+            }
+            kyubi_matrix::account::actor::AccountEvent::Invited(invitation) => {
+                this.invited(index, &invitation, cx);
                 None
             }
             kyubi_matrix::account::actor::AccountEvent::PutOutNotifies(facts) => {
@@ -8046,7 +8157,7 @@ impl Workspace {
         this.heard_failed(index, failed, cx);
         if let Some(state) = state {
             this.hear_tor(index, state, cx);
-            this.photos_follow(index, state);
+            this.photos_follow(index, state, cx);
             this.hear_outage(index, state, cx);
             this.look_whether_unused(index, cx);
         }

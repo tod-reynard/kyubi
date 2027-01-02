@@ -22,7 +22,7 @@ use kyubi_matrix::account::actor::{
     AccountHandle, ActorGone, Command, PrepareOutcome, SendError, SendOutcome,
 };
 use kyubi_matrix::account::attachments::{
-    AttachmentSend, Done, Drawn, Review, Reviewed, RoomAttachments,
+    AttachmentSend, Done, Drawn, Review, Reviewed, RoomAttachments, SvgGoes, SvgReview,
 };
 use kyubi_matrix::account::previews::PreviewPixels;
 use kyubi_matrix::account::rows::{RoomKey, RowKey, TimelineRow};
@@ -158,6 +158,7 @@ pub(super) fn picture(item: u64, name: &str, found: bool) -> Review {
             rgba: vec![200; 2400],
             moves: None,
         })),
+        svg: None,
         mime_type: "image/jpeg",
         original_quality: false,
         room: RoomAttachments::DEFAULTS,
@@ -1243,4 +1244,31 @@ fn a_file_dropped_on_a_thread_is_for_the_thread(cx: &mut TestAppContext) {
     std::fs::remove_dir_all(&dir).expect("removed");
     assert!(dialog(&workspace, cx).is_some());
     assert_eq!(held(&asked).prepared, [Some(ThreadKey(7))]);
+}
+
+/// The dialog says what is sent of an SVG, and whether its picture may leave
+/// out some of its text (D1375); of any other file it says neither.
+#[gpui::test]
+fn the_dialog_says_what_an_svg_is_sent_as(cx: &mut TestAppContext) {
+    let (workspace, cx, asked) = open(cx);
+    let panel = focused(&workspace, cx);
+    let ways = [SvgGoes::Picture, SvgGoes::Itself, SvgGoes::File];
+    let ways = ways.map(|goes| {
+        let missing_text = goes == SvgGoes::Picture;
+        Some(SvgReview { goes, missing_text })
+    });
+    for svg in ways.into_iter().chain([None]) {
+        attach(&workspace, cx, panel, "fox.svg");
+        let review = Review {
+            svg,
+            ..picture(1, "fox.svg", false)
+        };
+        answer(&asked, cx, review);
+        let said = cx.debug_bounds("attachment-line-svg").is_some();
+        let missing = cx.debug_bounds("attachment-line-svg_text").is_some();
+        assert_eq!(said, svg.is_some(), "{svg:?}");
+        assert_eq!(missing, svg.is_some_and(|svg| svg.missing_text), "{svg:?}");
+        cx.dispatch_action(review::Cancel);
+        settle(cx);
+    }
 }

@@ -12,8 +12,9 @@ on **2026-12-28** from the research in
 recommended answers of section 6 as defaults that can be changed. Phase
 1 is D1220, phase 2 is D1221 and D1222, phase 3 is D1223 and phase 4 is
 D1224 in [architecture.md](../architecture.md#decision-records); where
-they differ from this document, they win. Phase 5 is **proposed**, and
-no code depends on it yet. It builds on
+they differ from this document, they win. Phase 5 is built for Windows
+alone, as an experiment that is off by default (D1225), and the rest of
+it is **proposed**. It builds on
 [runtime-theming.md](runtime-theming.md), D880–D889, D1000–D1008, D25,
 D137, D170, D200, D400–D401, and D885.
 

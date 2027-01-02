@@ -136,7 +136,7 @@ impl Account {
         let answers = SharedObservable::new(ListState::Init);
         let (chosen, choice) = watch::channel("everything");
         let turns = Turns::default();
-        let loads = Loads::at(&turns);
+        let loads = Loads::at(&turns, &SlowWaits::default());
         let history = History::start(Parts {
             client: client.clone(),
             acct: AcctId::new_random(),
@@ -200,7 +200,7 @@ async fn it_gives_way_to_the_user_and_waits_for_a_connection() {
     account.until(HistoryStands::Offline).await;
     tokio::time::sleep(LONG).await;
     assert_eq!(account.asked().await, 0);
-    let load = account.loads.begin();
+    let load = account.loads.begin(WaitsFor::Messages, RoomKey(1));
     account.state.set(State::Running);
     account.until(HistoryStands::Fetches).await;
     tokio::time::sleep(LONG).await;
@@ -220,7 +220,7 @@ async fn it_looks_again_after_it_stood_in_line() {
     let mut other = stop.at(&account.turns);
     let (turn, _paused) = other.turn().await.expect("the turn is free");
     tokio::time::sleep(LONG).await;
-    let load = account.loads.begin();
+    let load = account.loads.begin(WaitsFor::Messages, RoomKey(1));
     drop(turn);
     tokio::time::sleep(LONG).await;
     assert_eq!(account.asked().await, 0);

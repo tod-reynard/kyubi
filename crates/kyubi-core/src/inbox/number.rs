@@ -285,6 +285,7 @@ pub fn room_number(level: Option<Level>, badge: RoomBadge, heard: Heard) -> (sho
         shown.count == spec_capped(spec_number_of(level, badge, heard)),
         shown.mentions == spec_capped(spec_mentions_of(level, badge, heard)),
         shown.count >= shown.mentions,
+        shown.called <==> shown.mentions > 0,
         // HN-2. Nothing heard: the room's marks as its account counts (NL-4).
         heard == NOTHING_HEARD && level is Some ==> shown == spec_level_marks(level->0, badge),
         heard == NOTHING_HEARD && level is None ==> shown == spec_level_marks(
@@ -338,7 +339,7 @@ pub fn room_number(level: Option<Level>, badge: RoomBadge, heard: Heard) -> (sho
             here.saturating_add(threads.mentions),
         ),
     };
-    RoomBadge { unread: own.unread || count > 0, count, mentions }
+    RoomBadge { unread: own.unread || count > 0, count, mentions, called: mentions > 0 }
 }
 
 /// HN-3. The inbox and the number agree: where the inbox has an unread message
@@ -436,8 +437,8 @@ pub proof fn lemma_hn4_the_number_follows_what_waits(
 pub proof fn lemma_hn2_numbers_in_values()
     ensures
         ({
-            let busy = RoomBadge { unread: true, count: 5, mentions: 1 };
-            let calm = RoomBadge { unread: false, count: 0, mentions: 0 };
+            let busy = RoomBadge { unread: true, count: 5, mentions: 1, called: true };
+            let calm = RoomBadge { unread: false, count: 0, mentions: 0, called: false };
             let three = Waits { mentions: 1, named: 1, ordinary: 1 };
             let two = Waits { mentions: 1, named: 0, ordinary: 1 };
             let none = Waits { mentions: 0, named: 0, ordinary: 0 };

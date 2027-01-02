@@ -59,7 +59,7 @@ use super::membership::note_state;
 use super::moderation::{Rights, Standing};
 use super::notify::{ProfileIds, not_after_now, settings_of};
 use super::read_only::ReadOnly;
-use super::room_settings::RoomSettingsLookups;
+use super::room_settings::{self, RoomSettingsLookups};
 use super::rows::{Keys, Person, RoomKey};
 use crate::fault::{self, Cause};
 use crate::log_events;
@@ -109,6 +109,8 @@ pub struct Notices {
     pub settings: NotifySettings,
     /// Its quiet hours (D341).
     pub hours: QuietHours,
+    /// `notifications.messages.requests` for the room (D1248).
+    pub wanted: bool,
 }
 
 /// The requests to join one room that this account may answer.
@@ -766,9 +768,11 @@ async fn read(parts: &Parts, id: &OwnedRoomId, start: bool, followed: bool) -> R
     let notices = settings_of(&parts.client, parts.acct, parts.lookups.as_ref(), &room)
         .await
         .ok()
-        .map(|read| Notices {
+        .zip(wanted(parts, &room).await)
+        .map(|(read, wanted)| Notices {
             settings: read.as_read.settings,
             hours: read.hours,
+            wanted,
         });
     Read::List(Box::new(RoomRequests {
         room: parts.keys.room(id),
@@ -779,6 +783,17 @@ async fn read(parts: &Parts, id: &OwnedRoomId, start: bool, followed: bool) -> R
         start,
         notices,
     }))
+}
+
+/// `notifications.messages.requests` for `room`; `None` where it could not be read.
+async fn wanted(parts: &Parts, room: &Room) -> Option<bool> {
+    let Some(lookups) = &parts.lookups else {
+        return Some(true);
+    };
+    let inputs = room_settings::read_inputs(&parts.client, room).await;
+    let keys = ["notifications.messages.requests".to_owned()];
+    let answer = lookups.ask(&parts.acct.to_string(), &inputs, &keys).await?;
+    answer.first()?.as_ref()?.as_bool()
 }
 
 /// Says what became of this account's requests in the rooms `update`

@@ -123,7 +123,7 @@ All crates live under `crates/` in one Cargo workspace, except
 | Crate | Kind | Holds | Depends on |
 |---|---|---|---|
 | `kyubi` | bin | Startup, argument parsing, wiring, the tokio runtime, the window; the `kyubi config check\|schema\|defaults\|path\|get\|edit\|convert` subcommands | everything below, `gpui_platform` |
-| `kyubi-ui` | lib | GPUI views: the workspace (tiling), panels, room list, timeline, composer, command palette, which-key overlay, settings editor, themes, the keymap loader; also the views that feature modules enable but that need its components (thread panel, thread list, space browser) | `kyubi-core`, `kyubi-settings`, `kyubi-matrix`, `kyubi-media` (pictures resized for drawing, D143), `kyubi-platform` (the browsers links open in, D901), `kyubi-decoder` (a module's thumbnails, a theme's pictures and fonts), `kyubi-fonts` (the name of a cleaned font), `kyubi-feature-api`, `url`, `gpui`, `gpui-component`, `gpui-base` |
+| `kyubi-ui` | lib | GPUI views: the workspace (tiling), panels, room list, timeline, composer, command palette, which-key overlay, settings editor, themes, the keymap loader; also the views that feature modules enable but that need its components (thread panel, thread list, space browser) | `kyubi-core`, `kyubi-settings`, `kyubi-matrix`, `kyubi-media` (pictures resized for drawing, D143), `kyubi-platform` (the browsers links open in, D901), `kyubi-decoder` (a module's thumbnails, a theme's pictures and fonts), `kyubi-fonts` (the name of a cleaned font), `kyubi-spelling`, `kyubi-feature-api`, `url`, `gpui`, `gpui-component`, `gpui-base` |
 | `kyubi-feature-api` | lib | The `FeatureModule` trait, `Gate`, the renderer, action, keybinding and settings registries, and the widget-kit trait that `kyubi-ui` implements for module renderers | `kyubi-core`, `kyubi-settings`, `kyubi-matrix`, `ruma` types, `gpui`, `schemars`, `serde`, `serde_json`, `thiserror`, `inventory` |
 | `kyubi-feature-*` | lib | One feature or MSC each: `threads`, `spaces`, `polls`, `bots`, ... | `kyubi-feature-api`, `kyubi-matrix`, and `gpui` directly (its macros expand to literal `gpui::` paths); `kyubi-settings` for a module with settings of its own under its `<id>.` prefix (`#[derive(Setting)]` expands to `::kyubi_settings` paths) |
 | `kyubi-matrix` | lib, Verus `verify = true` for a verified island | Account actors, one `matrix_sdk::Client` each; sync, room list, timelines and send queue streamed to the UI as kyubi-owned rows; attachment uploads, each under the core's `AttachmentPermit` after `kyubi-media`'s processing step; the key pool's local decryption requests (D46); device naming; settings-sync account data and its encryption; keyring access | `kyubi-core`, `kyubi-net`, `kyubi-media`, `kyubi-decoder` (every received picture), `kyubi-player` (what a file that plays while it loads is read by), `kyubi-platform` (the host and OS user names, and `WakeCause` for the wakes of D111), `kyubi-sqlite` (D630), `matrix-sdk`, `matrix-sdk-ui`, `matrix-sdk-base` (for crypto settings types it does not re-export), tokio, `keyring-core` and the platform store crates |
@@ -134,6 +134,7 @@ All crates live under `crates/` in one Cargo workspace, except
 | `kyubi-sound` | lib | The system's sound output for what plays (D853): asks a `kyubi_player::Feed` for samples and says how far ahead of the ear they are | `kyubi-player`, `pulseaudio` (Linux), `cpal` (Windows, macOS) |
 | `kyubi-player` | lib and bin | The program that plays one received video or sound in a confined process and hands its pictures and sound over (D851), or decodes one HEIC or AVIF picture there (D856), with FFmpeg's libraries behind a small C file, and kyubi's side of it: starting it, giving it the bytes it asks for and checking what it answers, by `kyubi_core::playing`'s decisions | `kyubi-core`, `kyubi-decoder` (the process and its pipes), `image` (pixels), `kyubi-platform`, FFmpeg, dav1d and zlib (built by `scripts/ffmpeg.py`), `cc` (build) |
 | `kyubi-fonts` | lib | Cleaning a font file of somebody else's before the system reads it (D1005): which tables are kept, no program in any glyph, a name that Kyubi gave; and the check of the result, which runs in Kyubi's own process | `fontsan`, `write-fonts` |
+| `kyubi-spelling` | lib | Spelling dictionaries (D1382, D1383): which there are, among those in the program, the user's own and the system's; reading one; what it says of a word and which others it suggests; and what kind each character of a draft is | `kyubi-core`, `spellbook`, `brotli-decompressor`, `encoding_rs`, `sys-locale` |
 | `kyubi-settings-macros` | proc-macro | `#[derive(Setting)]`: the all-`Option` content twin, schema keywords, `inventory` registration | `syn`, `quote` |
 | `kyubi-core` | lib, Verus `verify = true` | The layout tree; the settings resolver with space-chain selection and condition-block ordering; gate evaluation; the key-pool policy; Matrix identifier and URI parsers; the device-name generator and typed-name checker; the log redactor's span finder (the logging layer computes the keyed tags it inserts); and every other decision D15 places here | `vstd` only |
 | `kyubi-platform` | lib | Every `unsafe` operating-system call outside `kyubi-ui`'s window-handle and clipboard calls (D35): owner-only directory ACLs and their check on Windows, `WerAddExcludedApplication`, opening a text file in the user's editor (D532), `prctl(PR_SET_DUMPABLE, 0)` for `kyubi-tor` on Linux, starting a child process with an explicit inherited-handle list, starting the decoding process, confining it and trying what it can still reach (D850), reading the host name and the OS user name, the resume and network-change notifications that wake the accounts (D111), the hardening of a process (D632), the folders' owners and rights (D633), the locked memory of keys (D639), the system's notices of a locked screen and of sleep (D636), and the badge and the flash of the taskbar button and the Dock icon (D832); finding and starting the computer's browsers (D901). `kyubi-tor` uses it too, by path | `windows` (Windows), `libc` (Unix), `objc2-*` (macOS), `zeroize` |
@@ -10401,7 +10402,7 @@ gets a button that does the same.
   (`kyubi_core::status_bar::view_press`,
   [verification.md §109](verification.md#109-the-status-bar)).
 
-### D437. The inbox has tabs: notifications and invitations, and later requests to join (accepted; the choices listed as proposed are proposed; its third tab is there since D1080)
+### D437. The inbox has tabs: notifications and invitations, and later requests to join (accepted; the choices listed as proposed are proposed; its third tab is there since D1080, and D1247 names the first Messages and adds a fourth)
 
 The owner asked on 2026-12-23 for the inbox to be split into the tabs
 "Notifications", "Invites" and "Requests", as another client has them,
@@ -11802,9 +11803,9 @@ the next scope outside it, and "Mentions and keywords" outermost.
   should follow a room's level all the same).
 - **A rule another client set for one room counts** where kyubi has no
   level for that room (**proposed**): a room muted in another client
-  stays muted here, until it is given a level here. The homeserver's
-  defaults for all rooms do not count, since every account has them and
-  they say "all messages".
+  stays muted here, until it is given a level here, or the default is
+  chosen for it (D1444). The homeserver's defaults for all rooms do not
+  count, since every account has them and they say "all messages".
 - **Direct messages** have a default of their own (**proposed**,
   [Q790](open-questions.md#for-the-user)): `notifications.direct_level`,
   with the max scope `account`, is `all` by default and may be `same`,
@@ -15579,6 +15580,114 @@ simpler second check. It stands in the rest.
 
 Reason: an answer that doesn't fit would be given wrongly, and a check
 with sixty exceptions is read by nobody.
+
+### D1365. An upload is listed by what the send queue says of it (accepted)
+
+2027-01-02. A file waits in its room's send queue, which uploads it,
+keeps it over a restart and tries it again (D320). Tasks lists each one,
+with how much of it is sent, and lets the user cancel it.
+
+- **The queue still decides what goes out when.** An upload takes no
+  turn in the account's line (D1360): it would hold up the bulk work
+  while it waits for a network. It can't be paused alone, since the
+  messages behind it in its room would wait too.
+- **It counts as a file for the settings of the list**: it comes on the
+  list once it is slow, unless it is smaller than
+  `interface.tasks.list_files_from_mb`.
+- **It is over once the homeserver has the file.** Its message follows
+  at once, and the room shows that.
+- **One the homeserver refuses ends as not done.** What becomes of it is
+  decided in its room, as for any message (D251). Sent again from there,
+  it is a new task.
+- **A file to several rooms stays one task**, that of the message, whose
+  rooms are its steps.
+- **A cancel takes the whole message back**, as deleting it in its room
+  does. One that comes as the upload ends removes the message that
+  follows, or deletes it where it is on its way already. A stop waits a
+  quarter of a second for it, since a file whose cancel is lost goes out
+  at the next start.
+
+Reason: an upload is the slow work a user meets most, and the room that
+shows it may be closed.
+
+### D1366. What nobody can stop is listed too, and only watched (accepted)
+
+2027-01-02. The removal of an account, the start of Kyubi's own Tor and
+the setting up of recovery, which saves every room key of the account,
+may take a minute or more. Each has its own steps and its own owner, and
+none can be stopped half way: an account whose keys are deleted is no
+account. Tasks lists them by what their owners say.
+
+- **They take no turn in an account's line** (D1360) and have no
+  buttons. For the core each is like a room's images (BT-16): listed
+  once it is slow, and its end is said where it was not done.
+- **A failure is dealt with where the work was asked for**: in the
+  removal's dialog, on the account's page, in the verification panel.
+  Tasks says why, and offers no second way.
+- **Tor is listed in a window one of whose accounts uses it.** Another
+  profile's use of it is not shown (D134).
+- **A removal belongs to no account in the list**, since it outlives its
+  own.
+- **The check of an account's older photos** (D584) is watched in the
+  same way, with how many are left to download, and it can be cancelled:
+  the account stops between two downloads, and the task has ended once
+  it says so.
+
+Reason: an account's removal and the saving of its keys are what a user
+must not cut off by quitting, so they have to be able to see it.
+
+### D1367. What the user waits for is listed once it is slow (accepted)
+
+2027-01-02. Opening a room, a page of older messages, a search further
+back and a join go out at once and take no turn (D1361). On a slow
+network or a busy homeserver each may take a minute, and nothing said so
+beyond the place where it was asked for, which the user may have left.
+
+- **The account tells of it after a second** and once more as it ends.
+  The list then shows it as it does a room's images: after
+  `interface.tasks.list_after_seconds`, and not at all once it is over.
+- **All of one kind in one account is one line**, "Load messages of 3
+  rooms": an account whose network is slow has a whole window of them.
+- **It has no buttons**, and whether it went well is said where it was
+  asked for. What the user waits for never goes through the line of
+  D1361 for being listed.
+- **Not told of**: what matrix-sdk asks for by itself, requests about
+  one person or setting, and what is drawn on screen as it arrives.
+
+Reason: it is the part that no check of the code can find (D1363), and
+the owner wants whatever takes time to be seen in Tasks.
+
+### D1368. An account goes on while its recovery is worked on (accepted)
+
+2027-01-02. The setting up of recovery saves every room key, and a
+recovery key that is typed in fetches the whole key backup. Both ran
+inside the account's own loop, so for the minutes they take the account
+opened no room and sent nothing. They run beside its commands now
+(`account/recovering.rs`), as does the making of a new recovery key.
+
+- **One at a time.** What must not cross them waits for their end, in
+  its order, as it did before: another of the three, the start of a
+  verification with one of the account's own devices, a sign-out, and
+  the question what a removal would lose. Everything else goes on.
+- **A reset of the identity is refused meanwhile** (IR-1). One that
+  waited would begin minutes later, when a recovery key may have made it
+  needless.
+- **A key that nobody has seen yet doesn't count.** matrix-sdk says that
+  recovery is set up before every room key is saved and before the
+  recovery key is given out. Until then the list of devices warns as it
+  does during a reset.
+- **A stop ends them before anything else**, so that no request of
+  theirs goes out later, and what waited is not answered. One that had
+  ended is: a recovery key that was made and not shown would lock the
+  user out.
+- **Tasks lists the fetching of the keys** like the setting up (D1366),
+  without a count, since matrix-sdk gives none.
+- **The upload of the backup after a sign-in isn't listed.** matrix-sdk
+  does it by itself in small parts for as long as the account runs, and
+  nobody waits for it.
+
+Reason: an account with many keys could not be used for minutes, and
+nothing said why.
 
 ### D690. A replied-to message that is not loaded is looked for (accepted as a feature; the choices listed as proposed are proposed)
 
@@ -20175,7 +20284,7 @@ safe is where it runs and for how long, not trust in it. Three of its
 faults are reported (upstream wait `resvg-hostile-files`). Their fixes
 will not loosen the limits, since resvg does not bound its own work.
 
-### D931. How a received SVG picture is found, fetched and drawn (accepted; the choices listed as proposed are proposed)
+### D931. How a received SVG picture is found, fetched and drawn (accepted; that an SVG sent as a file is not drawn superseded by D1376 on 2027-01-01; the choices listed as proposed are proposed)
 
 [D930](#decision-records) says that kyubi draws the SVG pictures people
 send. This is how.
@@ -20352,6 +20461,120 @@ Reason: a name that browsers and drawing programs already use costs an
 author nothing to learn and works in other places. The colours never
 leave the computer: they go to a process that can reach nothing, and
 come back as pixels.
+
+### D1375. An SVG the user attaches is shown in the review and sent as a picture of it, or as a cleaned SVG at original quality (accepted; the choices listed as proposed are proposed)
+
+The owner attached an SVG on 2027-01-01 and saw no preview. Kyubi took
+it for a text, sent it as a file, and looked for nothing in it that
+gives its author away. Kyubi draws the SVG pictures that others send
+([D931](#decision-records)), so it could not send what it can show.
+
+- **What counts as one.** A file the user attaches, or forwards, that
+  begins as an SVG does: its first element is called `svg`, whether the
+  file is whole or not. Its name decides nothing. A compressed one is
+  not looked into. A file that somebody sent is never read for this:
+  whether that is drawn stays with D931 and D1376.
+- **By default a picture of it is sent**, drawn by the decoding process
+  under the rules for every SVG ([D930](#decision-records)) and then
+  written as every picture is that is written anew
+  ([D290](#decision-records)). It holds what the user saw and nothing
+  else: no editor's name, no path with a user's name in it, no hidden
+  layer. Every client shows it, while most show no SVG at all.
+- **At original quality the SVG itself is sent**, cleaned, with a small
+  picture of it as its thumbnail, which is what other clients show of
+  it. So the switch that the review has for a photo
+  (`privacy.attachments.original_quality`) chooses between the two, for
+  a room or for one send, and there is no setting beside it
+  (**proposed**).
+- **Cleaned by a list of what is kept.** The elements, attributes and
+  style properties that kyubi draws stay, and everything else goes:
+  `metadata`, titles and descriptions, comments, scripts, what Inkscape
+  and Illustrator keep for themselves, HTML in a `foreignObject`, and
+  animation. So the picture in the review, which is drawn from the
+  cleaned file, shows what the file shows. A name inside the file (`id`)
+  stays only where something that is kept refers to it, since drawing
+  programs make them of the names of layers.
+- **No style sheet is sent.** What its rules say is written into the
+  `style` of each element they fit, in the order resvg would apply them,
+  and the sheet and every `class` go. In a broken sheet, only a
+  declaration that stands whole in it counts, so that no selector, which
+  can be the name of a layer, gets into a value. At-rules go unread,
+  `@media` among them, so a drawing that had colours for a dark theme
+  keeps those for a light one.
+- **It names nothing outside itself.** A reference stays when it points
+  into the file. An embedded JPEG, PNG, GIF or WebP stays and is cleaned
+  as a file of its own. Every other address goes, and with it paths on
+  the user's computer.
+- **What is left is named.** The cleaned file is parsed again, and what
+  the list would not keep is a finding, as for every file (AT-6). With
+  `privacy.attachments.strip` off the SVG goes as it is, once the user
+  has confirmed what was found.
+- **Words that stay** are the text that is drawn, the names of fonts,
+  the names a filter gives its steps and the languages a part is for. A
+  font's name can say which program or system wrote the file.
+- **Parts that are not drawn can stay** at original quality: a hidden
+  layer, something outside the edge, and the coordinates under a shape
+  that covers them. The review says so. That is how a stripped PNG keeps
+  its hidden colours (D290).
+- **On white** (**proposed**), where the SVG draws no ground of its own.
+  Most are made for white paper, and a receiver's dark theme would hide
+  their black lines ([D933](#decision-records)).
+- **How large** (**proposed**). Twice the size the SVG gives itself, at
+  least 512 pixels and at most `writing.images.max_dimension`, and
+  always as a lossless WebP, since JPEG blurs lines and letters.
+- **One that cannot be drawn goes as a file**, cleaned: too large, too
+  slow, or refused by the decoding process. The size and the time are
+  those that the room's settings give a received one (D1202). The review
+  says so, and that hidden parts go with it. Where no process can draw
+  just now, as after an update of Kyubi, nothing is sent in the
+  picture's place, and the user is told to try again.
+- **One that cannot be read is never taken for clean.** Its bytes say
+  that it is an SVG, but it is larger than 8 MiB, its entities would
+  make it longer than 64 MiB, its style sheets, attributes or namespaces
+  ask for more than 20 million steps, it is no UTF-8, or it is not
+  well-formed. Then the parse has failed, and nothing is sent (Q141).
+- **Read in the main process**, by `roxmltree` and `simplecss`, which
+  resvg brings along: it is the user's own file, as for every metadata
+  step ([D850](#decision-records)). A forwarded one is somebody else's.
+  Both are safe Rust without a picture decoder, and the bounds above
+  hold for both (**proposed**): what either would do before it can be
+  counted, with entities, with many attributes or with long lists of
+  selectors, is counted from the text before it gets that.
+
+The core decides what is kept and how large the picture is
+([verification.md](verification.md), component 232).
+
+Reason: the owner's wish and their rule for choices: a setting, with the
+private way as the default. A picture gives away least and is seen by
+most, and whoever wants to hand on the SVG has one switch for it.
+
+### D1376. An SVG that came as a file is drawn on its card, with its text a press away (accepted; the choices listed as proposed are proposed)
+
+Supersedes the sentence of [D931](#decision-records) by which an SVG
+sent as a file keeps its text card. Many clients send one so, since they
+take no SVG for a picture.
+
+- **Which file.** An `m.file` whose declared type is `image/svg+xml`, or
+  whose name ends in `.svg`, in any letter case. As everywhere that says
+  only whether kyubi looks: the first byte chooses the decoder (D931).
+- **By the rules of every drawing.** Fetched as the media settings allow
+  a picture to, and drawn by the decoding process, once, within the size
+  and the time the room's settings give an SVG (D1202), in the reader's
+  colours ([D930](#decision-records) to [D933](#decision-records)).
+- **The card stays a file's**, with its name, its size and its buttons,
+  and the drawing stands where the first lines of a text do. Under it is
+  "Show text", and under the text "Show drawing": the same control, key
+  and action as for a code block (`timeline::ToggleDrawing`, D932). What
+  could not be drawn, or waits for a click, shows its text where that
+  may load, with the button that draws it. Its text is fetched only once
+  it is to be shown. One that is another picture, whatever it is called,
+  is shown as that.
+- **In the viewer** it opens as the drawing, or as its text where that
+  is what the card was asked for or the drawing failed. `m` goes between
+  the two, as in a Markdown file ([D571](#decision-records)).
+
+Reason: whoever gets a diagram wants to see it, and whoever wants the
+source still has it.
 
 ### D940. The space rail is arranged by the user, and shares its order only when asked to (accepted; the choices listed as proposed are proposed)
 
@@ -20832,7 +21055,7 @@ Rejected: leaving out branches by name, since threads name them after
 their task and the developer's own may begin with `claude/` too; and
 `[skip ci]` in each message, which every thread would have to remember.
 
-### D1177. The slow checks of master run every few hours, and name the landings they cover (accepted; the times proposed)
+### D1177. The slow checks of master run every few hours, and name the landings they cover (accepted; the times proposed; what starts them superseded by D1179)
 
 2027-01-02. This changes when the checks of D93 that follow a landing
 run, and nothing of what a landing waits for. Each landing of code
@@ -20991,6 +21214,35 @@ and no reader (B1552, [Q318](open-questions.md#for-the-user)).
   profile's does.
 - **The dialogs with a field of their own** keep the keys they say.
 
+### D1179. Landings start the slow checks of master, one at a time (accepted; the times proposed)
+
+2027-01-02. GitHub started none of the four schedules that D1177 added:
+by 07:50 UTC not one run had come of them, due from 02:37 on, while the
+five older schedules ran that night. Switching three of them off and on
+did not help. GitHub promises no run of a schedule, so what must happen
+no longer hangs on one. This supersedes the schedules of D1177. The rest
+of it stays.
+
+- **`master-checks.yml` starts them.** It runs after each landing of
+  code, after each of the four checks, and after `kani.yml`, which runs
+  at night. `scripts/start_checks.py` decides.
+- **One at a time.** It starts the check that waits longest, so the four
+  never ask for their runners at once beside a landing's.
+- **Each at most every four hours**, and only if master changed what it
+  checks since its last good run, or after a week.
+- **A full run on master counts**, also one started by hand, since these
+  four take no options.
+- **A run on Windows goes on after a failed test**, since it covers
+  several landings and the first failure would hide the others.
+- **`just attention` names a schedule that is silent**, once two of its
+  runs and four hours have passed without one.
+- **The cost:** where no landing follows, the last one of a day waits
+  for the night.
+
+Rejected: a service outside GitHub that starts them, one more thing to
+trust and to keep alive; and each check looking by itself at each
+landing, since a run that only looked would count as a good one.
+
 ### D1230. The user's own accounts are shown by name, like anybody else (accepted; the choices listed as proposed are proposed)
 
 The owner asked on 2027-01-01 that an own account is displayed like any
@@ -21061,7 +21313,7 @@ This amends D1145.
 2027-01-01, the same step. An account with unread messages of which none
 notifies looked like one without any. It now has the dot that an unread
 space has, at the top right of its picture, where the number would be.
-The dot of an open tab stays at the other corner. The account's label,
+What became of the dot of an open tab is in D1246. The account's label,
 its tooltip and the snapshot say "unread" too. Rooms that are muted,
 also for a while, give no dot.
 
@@ -21249,6 +21501,178 @@ Which file is written, and what, is the core's
 Reason: a zoom answers how well the screen can be read, which is the
 same in every profile. Changing only the application's would do nothing
 in a profile that has its own.
+
+### D1244. The inbox says how many unread messages are not loaded, and looks for them on request (accepted)
+
+2027-01-01, the second step of the
+[plan](plans/notifications-and-inbox.md). After a start an account
+counts messages that it has not loaded, and looks through the first 50
+rooms only (D434). The inbox said of the rest that there "may be older
+unread messages", and showed a heading with the room's latest message,
+which may be one that does not notify.
+
+- **The row under a room has a number**: "3 unread messages not loaded.
+  Look for them". It is what the account counts less what it has heard
+  (IB-42), and there is no row where that is nothing (IB-43). A heading
+  with no message under it shows none.
+- **One line ends the Messages tab**: "12 rooms were not checked further
+  back", with "Check them" (IB-44). Nothing waits there as far as the
+  account counts, but its count holds no replies in threads.
+- **"Check them" is a background task** (D420). It looks through one
+  room after another, those of one account in that account's order and
+  each once the last has answered. A pause holds it before the next
+  room, which is at most ten requests, and a cancel before the next
+  request. A room that fails is left out, and the task says so. Rooms of
+  an account that is started again meanwhile are not asked for (D682).
+- **What homeservers learn.** The request is the one that scrolling up
+  makes, to the account's own homeserver and for its own rooms. Kyubi
+  makes it here only once the user has asked. Where rooms of several
+  accounts are left, their requests keep the core's gaps (D11).
+
+### D1245. A direct chat's number looks like a mention's (accepted)
+
+2027-01-01, the owner's request: most messages in a direct chat are to
+the user as a mention is.
+
+- **The number of a direct chat has the mentions' colour** on its row,
+  its tab, its threads, in the switcher and in the inbox, and so does
+  every number that it is part of: the tab of direct chats, a space, a
+  folded group of tabs, the account and the inbox's own.
+- **`appearance.colours.direct_counts`** says `mention`, the default, or
+  `same`: as other rooms' (D1146).
+- **Only the look changes.** What notifies, the numbers, the count of
+  mentions, the inbox's filter for them and what a screen reader says
+  are as before. A direct chat with no number, since its level counts
+  mentions alone or it is muted, has a dot or nothing.
+- The core decides which number looks so (`levels::direct_marks`, NL-15)
+  and passes it on to the sums.
+
+### D1246. The mark of an open tab on the account rail is a choice, and off (accepted; its shape is proposed)
+
+2027-01-01, after the rail got its dot for unread messages (D1241). The
+owner doubted that the dot of an open tab is of use, and two dots on one
+picture are read as one thing. So it is drawn only with
+`interface.navigator.open_account_dot`. It is a small square then, on
+the left, where the unread dot is round and on the right (**proposed**).
+The account's name still tells a screen reader of its open tabs.
+
+### D1247. What others did to the user has a tab of its own in the inbox (accepted)
+
+2027-01-01, the third step of the
+[plan](plans/notifications-and-inbox.md). The first tab of the inbox
+listed messages, and between them that the account was removed from a
+room or banned (D438), the folded line of bans from rooms it was never
+in (D439), and the user's own messages that somebody else deleted
+(D1081).
+
+- **Four tabs: Messages, Invites, Requests, Removals.** The first was
+  called Notifications. Key bindings and scripts that name it
+  `notifications` go on working.
+- **Removals** has the three kinds of entries above, and no other tab
+  has them. Each is drawn, counted and read as it was. The tab has "Show
+  read" and no filters. Its number is a part of the button's, as the
+  other tabs' are, and the bans from unknown rooms are in neither.
+- **"Mark all read" is about the tab it is on.** On Removals it asks
+  nothing first: nothing is sent, and nobody but the user is told. On
+  Messages it no longer marks bans and deletions read, so its question
+  speaks of rooms alone.
+- **A room that one was put out of has no line under Messages** for it,
+  and "Mark read" on a room there leaves what is on Removals. Looking at
+  the room's bar still counts as seeing that one was put out.
+
+Reason: an entry of this kind asks for another thing than a message
+does. Somebody who clears their messages should not lose sight of a ban,
+and a burst of deletions should not push messages down.
+
+### D1248. Invitations notify, from people one knows, and requests to join can be turned off (accepted)
+
+2027-01-01, the fourth step of the
+[plan](plans/notifications-and-inbox.md). Requests to join brought a
+desktop notification that names nobody (D742), and no setting for it
+alone. Invitations brought none at all.
+
+- **`notifications.messages.invites`**: `all`, `known` or `none`, at
+  most for one account. `known` is the default: whoever the account is
+  in a direct chat with. Anybody can send an invitation, and a stranger
+  should not be able to light up the screen.
+- **`notifications.messages.requests`**: on by default, at most for one
+  room.
+- **Neither changes the inbox.** Each tab lists and counts what it did.
+- **The sender chooses the names.** So "You were invited to a room"
+  names nobody at the `generic` level. At `sender` and `full` it names
+  who invites, and the room where `notifications.show_room` is on. What
+  an invitation says beside that, such as its reason, is never shown.
+- **Mutes, the quiet hours and "Do not disturb" hold as for messages**,
+  and so does `notifications.from_own_accounts` for another account of
+  the profile.
+- **Several in a row make one.** An invitation within a minute of the
+  last one replaces its notification by "You were invited to several
+  rooms", and those after it post nothing (IN-3). An account has one
+  such notification at most.
+- **Using it opens the Invites tab**, where the user can answer.
+- **A new login brings none** until its whole room list has come: its
+  first syncs bring every invitation the account ever left unanswered, a
+  hundred rooms at a time. An account that knew rooms before tells of
+  those that came while Kyubi was closed.
+- Kyubi asks the homeserver nothing for any of this.
+
+### D1249. Reading in one account counts in the profile's other accounts, on this computer (accepted)
+
+2027-01-01, the last step of the
+[plan](plans/notifications-and-inbox.md). Two accounts in one room
+receive each message twice. The inbox lists it once (IB-2), and yet it
+stayed unread in the second account after it was read in the first.
+
+- **`notifications.messages.read_together`**, at most for one profile:
+  `off`, `local` or `private`. The user chose `local` as the default on
+  2027-01-01: the other accounts count it as read on this computer, as
+  an account does that sends no receipts (D522), and no homeserver hears
+  of it. Another client of such an account still shows the message as
+  unread.
+- **`private` tells their homeservers**, by a receipt that the room does
+  not see. It shows each homeserver when the user reads, and on one
+  homeserver it can tie two accounts together. So it is a choice, its
+  description says so, and each account waits by the core's schedule,
+  drawn anew each time (D11). Of several reads in that time the last one
+  is told, once. An account that sends no receipts of its own sends none
+  here (SA-9), nor does a read-only room (WA-2).
+- **Each account goes by its own events**, in its own order, and never
+  by a time, which is a sender's word. It counts as read up to the first
+  message that the others have not read: one that they never got, could
+  not decrypt, or had from somebody they ignore (RR-17, RR-18). A call,
+  or an edit that mentions the user, stops it as a message does.
+- **A thread is read by its own receipts**, and the room without them. A
+  room that the user marked as unread stays so.
+- **The other account's own setting counts**, not that of the account
+  that read.
+- **What is handed over is a list of event IDs in memory**, of at most
+  1,000 events and the latest 64 rooms and threads, among the accounts
+  of one profile (D134). What an account stores names no other. One that
+  rests, or is started later, is told once it is connected, while Kyubi
+  runs. What was read before a start is not told again.
+- **The entry, the numbers and the desktop's notification go together.**
+  A message that is read or deleted takes its notification off the
+  desktop, also for one account alone. Where a desktop cannot do that,
+  it stays.
+- **An entry shows who else has the message**, and its menu opens it in
+  each of them (`notifications::OpenAs`).
+- **What another account has not read stays listed.** Where the account
+  an entry is under has read it, or is muted, and another that isn't
+  counts it as unread, the entry goes under that one (IB-46). So it is
+  with `off`, after "Mark read for this account only", and where an
+  account stops before a message that the others have not read.
+- **`notifications::MarkReadAlone`** marks a room read for its account
+  only. Nothing up to there is handed over from then on, be it loaded
+  then or later, and only what the account reads after it is. The others
+  stop before the first message they have not read, also when the
+  account reads on or connects anew, until Kyubi is closed.
+- **A receipt that failed, or waited when the account stopped, is still
+  owed.** What is due goes by what the account's homeserver knows, and
+  is looked at again when the room changes or the account connects. Each
+  is one request, which is not sent again by itself.
+- **A limit.** A receipt of another device names a message that Kyubi
+  may not have loaded. The other accounts then hear of it with the
+  account's next receipt.
 
 ### D1372. An encrypted file can be forwarded as it is, where the user turns that on (accepted; the choices listed as proposed are proposed)
 
@@ -22162,6 +22586,46 @@ Reason: the owner asked for native looks. Parts that fit together save
 the user from choosing thirty settings, and any one of them still beats
 the theme (D886).
 
+### D1225. On Windows 11 a right-click menu can have a window of its own (accepted as an experiment; the choices listed as proposed are proposed)
+
+The fifth phase of
+[the plan for native looks](plans/native-platform-looks.md), as far as
+Windows. `labs.native_menus`, off by default (D651), draws the context
+menu in a small window, to which Windows gives its own menus' round
+corners, line, shadow and blur. GPUI can't blur Kyubi's own content
+behind a menu, and the system can, for a window.
+
+- **The menu stays where it was**: in the main window, at the same
+  place, with the keys, its actions, its roles and its IDs. Only, it is
+  drawn there as nothing, and the small window lies exactly over it. So
+  a screen reader, `kyubi-ctl` and the tests meet one menu, whichever
+  way it is drawn. A menu does not reach past the window.
+- **The small window takes the pointer and never the keys**
+  (`WS_EX_NOACTIVATE`). What is pressed in it is done in the main
+  window.
+- **It is hidden from pictures of the screen as the main window is**
+  (D42). If Windows refuses that, or the look, the menu is drawn in the
+  main window.
+- **It ends with the menu**, and both end when the main window loses the
+  user's attention, moves or changes its size: a window above all others
+  would lie over another program.
+- **What is behind it** is seen through 40 % of its colour, or as much
+  as `appearance.window.overlays_opacity` says, but never so that text
+  lacks its contrast while `keep_readable` is on. In high contrast, and
+  where the system's transparency is off, it is solid.
+- **Proposed:** the same on macOS and on Wayland
+  ([TODO.md](../TODO.md)), and other menus, once somebody has used this
+  one on a real screen. The palette and the dialogs stay in the window.
+
+Seen on 2027-01-02 on the desktop of Windows Server 2025 in a virtual
+machine: the small window lies over the menu's place, and the menu ends
+with Escape. Its corners were square there, as
+[Windows does not round windows in a virtual machine](https://learn.microsoft.com/en-us/windows/apps/desktop/modernize/ui/apply-rounded-corners)
+(read on the same day), so corners, shadow and blur remain unseen.
+
+Reason: nobody has seen it on the screen of a real computer, and a menu
+is used all day, so it starts as an experiment.
+
 ### D1009. Matrix IDs follow the code font (accepted)
 
 Supersedes the third point of D888, and what D123 asks of a face that is
@@ -22955,6 +23419,110 @@ map while changes kept coming, and worked on several readings at once.
 - The rule is `kyubi-core::reruns` (component 211), for other views to
   use as well.
 
+### D1290. The network map is narrowed to chosen nodes with their connections, and nodes can be hidden (accepted; the choices listed as proposed are proposed)
+
+2027-01-01. The owner asked to show certain rooms, spaces and people
+with what they are connected to.
+
+- **Chosen nodes add up.** With none chosen the map shows everything.
+  Else it shows each chosen node and what is at most a number of
+  connections away, one unless the user says otherwise (0 to 5,
+  **proposed**). Every line of the map is a connection: of a person or
+  an own account and a room, of a space and what is in it, and of two
+  people. While people are not drawn nothing is connected through one.
+  What is in a space is connected to it also while those lines are off,
+  since its outline shows it too.
+- **An own account is an end.** It is connected to every room, so going
+  on through it would show the whole map at two connections. It leads
+  further only where it is chosen itself.
+- **Hiding is the other way round**: a hidden node is never shown, and
+  nothing is reached through it.
+- **The choice comes before the limits.** The people limits count only
+  who may be shown, so a map narrowed to one room shows its people up to
+  the limit and not those that the whole map had room for.
+- **The bar over the map names what is chosen**, and each name takes its
+  node out. Keys: `o` chooses the selected node or takes it out, `x`
+  hides it, `shift-x` shows the hidden ones, `shift-o` everything
+  (**proposed**).
+- "Show in network map" (D1293) adds its node to a narrowed map rather
+  than ending the user's choice, and shows one that was hidden.
+- The choice stays while the window lives, also when the map is closed,
+  and is written nowhere.
+
+`kyubi-core::map_view` decides which nodes are shown
+([component 216](verification.md#216-what-of-the-network-map-is-shown)).
+
+Considered and not taken: dimming the rest instead of leaving it out. A
+selection does that already, and the rest would still push the chosen
+nodes apart.
+
+### D1291. A direct chat is a line between the people in it (accepted; the number of people is proposed)
+
+2027-01-01. The owner asked for direct chats to be left out, or shown as
+lines between people. It answers the fourth question of
+[the plan](plans/network-map.md#7-candidate-open-questions).
+
+- **`interface.network_map.direct_chats`** is `lines` (default), `rooms`
+  or `hidden`. `d` and the controls change it for the window.
+- **A line joins every two people of the chat**, an own account among
+  them, and is wider for more messages. All chats of the same two people
+  are one line. A chat of more than four people is drawn as a room
+  (**proposed**), and so is one in which the map knows nobody else.
+- **Only the user leaves a chat out.** Where a line has nobody to lead
+  to, because people are not drawn or a limit left the person out, the
+  chat is a room. Hiding the person hides the chat with them.
+- **Opening the person opens the chat**, as the account that has it.
+  Where that account has several it is the one with the fewest others in
+  it, and of those the busiest. Where several accounts have one Kyubi
+  asks, as for a room (D11). Messages that arrive run along the line.
+- A direct chat is what the account's `m.direct` says, as everywhere in
+  Kyubi. Where two accounts disagree about a room, the map of one goes
+  by what that one says, and the map of all draws the line, which only
+  an account that has the chat can open. Who is known to have left the
+  chat is not in it. Nothing is asked of a server.
+
+Reason: a room with two people in it says nothing that a line doesn't,
+and takes the place of a node and two lines.
+
+### D1292. The outlines of spaces are a Venn diagram, no node lies over another, and people are near the rooms they write in (accepted; the numbers are proposed)
+
+The owner on 2027-01-01: outlines also where no lines to subspaces are
+shown, overlapping only around rooms that are in both spaces; rooms lie
+over each other; people are to be pulled more strongly to the rooms they
+are more active in.
+
+- **A space's outline holds what is nearest to its rooms.** Every point
+  of the map within 46 px of a room belongs to the room it is nearest
+  to, and a space's outline goes around the points of the rooms in it.
+  So two outlines overlap exactly at the rooms that both hold, and none
+  reaches over a room that isn't in its space. Where rooms of other
+  spaces lie between those of a space, its outline is of several parts.
+  The outlines are made with the steps of the layout (D1280), away from
+  the interface's thread, and kept until a node moves or the zoom asks
+  for finer ones.
+- **A space holds all that is below it**: the rooms and spaces it lists
+  or that name it as their parent, and what those hold in turn. That
+  takes the place of D1070's direct canonical children, and
+  `canonical_hull_members` (NM-11) has no caller any more.
+- **Outlines don't depend on the lines.** `h` turns the lines between
+  spaces and rooms off and on, `u` the outlines. Neither makes the map
+  anew.
+- **A room follows its space** more than the people in it, so that the
+  rooms of a space stay together.
+- **No node over another.** After each round of the layout the nodes
+  that still overlap are parted, until none do once the map is at rest.
+  A node the user holds or has pinned stays, and the others give way.
+- **People by activity.** The line of a person to the room they write in
+  most is the shortest and strongest, and the others are longer and
+  weaker by the share of what they write there. Who wrote nothing is as
+  near to each of their rooms.
+
+Considered: a smooth field around each room (metaballs), which looks
+softer, but lets outlines of two spaces overlap where no room is shared.
+
+Reason: a convex outline around a space's rooms covers rooms that aren't
+in it, and an overlap then says nothing.
+
 ### D1293. The map's numbers are typed, dragged or stepped, and the map is moved without touching a node (accepted; the choices listed as proposed are proposed)
 
 The owner on 2027-01-01, after using the map's controls: numbers can't
@@ -23002,6 +23570,107 @@ held.
 
 Reason: the map is set by eye. That takes a control that goes through
 all values quickly, and one that takes an exact number.
+
+### D1294. How the map's nodes look can be chosen (accepted; the defaults are proposed)
+
+The owner on 2027-01-01: pictures on the nodes, people sized by
+activity, spaces by members, optionally with those of their rooms, and
+other ways to draw the nodes, such as circles for everything with a
+colour for the kind and not for who it is.
+
+- **`interface.network_map.node_shape`** is `type` (a hexagon for a
+  space, a square for a room, a circle for a person) or `circle`.
+- **`interface.network_map.node_colour`** is `own` (each node its own
+  colour, as everywhere in Kyubi) or `type` (one for spaces, one for
+  rooms, one for people, one for own accounts). An outline keeps its
+  space's own colour in both.
+- **`interface.network_map.pictures`** draws the picture of a room, a
+  space or a person on its node where that is large enough. Only
+  pictures the account already has are drawn: no node asks a server for
+  one.
+- **Sizes.** A person is larger the more they wrote in the chosen time.
+  A space is as large as it has members; with
+  `interface.network_map.count_space_rooms` those of the rooms in it
+  count too, each room in full (MV-4).
+- Each has a switch in the controls and a key: `b` circles, `y` colours,
+  `a` pictures, `e` the members of a space's rooms.
+
+Reason: whether one reads a map by kind or by who is who is the reader's
+choice, and depends on how many nodes there are.
+
+### D1295. Replies and mentions are lines between people (accepted; the choices listed as proposed are proposed)
+
+The owner on 2027-01-01 asked to consider it.
+
+- **Who answers or mentions somebody is tied to them**, by a line that
+  is wider for more messages. An answer that also mentions whom it
+  answers, as most do, is one message. A message in a thread answers
+  only what it says it answers. Two people who also have a direct chat
+  keep one line, and one without is fainter.
+- **A message that mentions more than eight people is to nobody**
+  (**proposed**; `is_to_people`, MV-8), and one that mentions the whole
+  room neither, whoever it names besides.
+- **It is read from the local message index** (D890), which keeps for
+  each message whom it mentions and what it answers. Both are deleted
+  with the message; the bare ID of who was mentioned stays in the
+  encrypted index, as that of a sender does, and names no room. An index
+  made before this is given them when it is opened, and its rooms are
+  read once more from what is stored here. No server is asked. Without
+  the index there are no such lines.
+- **`interface.network_map.talk_lines`**, on by default, and `t` turn
+  them off. Two people are tied only while both are shown, and with one
+  account chosen only by what was said in its own rooms.
+
+Reason: who is in a room together says little; who speaks with whom is
+what a map of people is for.
+
+### D1296. Arrow keys go to the nearest node of the map (accepted)
+
+2027-01-02. The arrows stepped through the nodes in the order of their
+internal numbers, which has nothing to do with where they are drawn.
+
+- **An arrow, `j` or `k` selects the nearest node that lies that way**
+  from the selected one: ahead, and no further to the side than ahead.
+  What is to the side counts twice, so that a key goes straight on where
+  it can. Every other node lies some way, so none is out of reach of all
+  four keys (`kyubi-core::map_view`, MV-9).
+- With nothing selected the way begins in the middle of the view.
+- `n` and `p` still step through all nodes, and `[` and `]` through the
+  spaces.
+- The details of a node list its people and rooms by messages, the
+  busiest first, and say how many.
+
+Reason: who uses the keyboard looks at the same picture as who uses the
+mouse (D200).
+
+### D1297. `/` finds a node of the map by its name (accepted)
+
+2027-01-02. `/`, or "Find" in the map's header, opens a field over the
+map. Up to eight of the nodes that are shown are listed by how well
+their name fits, with the order of every searched list (D551). The
+arrows move in the list, `enter` or a click selects the node and brings
+it into the middle, and `escape` or a click on the map shuts the field.
+Only what the map shows is searched, so that what is found can be seen:
+a room that the limits or a filter leave out is reached by "Show in
+network map" (D1293), which widens them. What is typed is kept nowhere.
+
+### D1298. Everybody chosen in the network map has a place on it (accepted)
+
+2027-01-02. Supersedes what [D1273](#decision-records) says of one
+person who is kept. A quiet person chosen in the map's filter (D1290)
+could be left out by the limits, while the bar named them as chosen.
+
+- **All who are chosen, and who is selected, are kept.** They rank
+  before all others in both steps, and among each other as people do. In
+  which order they were chosen, and how often, changes nothing.
+- **A limit makes room for them.** Where more people are kept than a
+  limit allows, the limit is their number, each counted once and also
+  those who are in no room on the map. That can show others in a room
+  where none of them is. A limit of none still shows nobody: it is how
+  people are turned off.
+
+Reason: whom the user names is what they want to see, and the limits are
+there to keep out what nobody asked for.
 
 ### D1090. Kyubi reads encrypted room state itself, in every room that says it has it (accepted; the choices listed as proposed are proposed)
 
@@ -24134,6 +24803,54 @@ picture, for which one had to open another client.
 Reason: every other client has it, and it is the one setting here whose
 preparation leaves something behind on a server.
 
+### D1265. A room's addresses are managed in "Manage room" (accepted; the choices listed as proposed are proposed)
+
+2027-01-02. A room's addresses (`#tea:example.org`) could be seen in
+"About this room" and changed only in another client.
+
+Matrix keeps them in two places, and a client has to make them agree. A
+homeserver's directory says which room an address of that server leads
+to (`PUT` and `DELETE /directory/room/{roomAlias}`,
+`GET /rooms/{roomId}/aliases`;
+[v1.19](https://spec.matrix.org/v1.19/client-server-api/#room-aliases),
+read 2027-01-02). The room's event `m.room.canonical_alias` says which
+of them the room shows: a main one and others (`alias`, `alt_aliases`).
+A homeserver refuses an event that names an address which does not lead
+to the room, so the order of the requests matters.
+
+- **One line for each address**, whichever of the two places it is in:
+  the main address, those the room's event lists, and those only the
+  account's homeserver knows. The last are said to be on no list, since
+  nobody looks after them.
+- **Each address is in one of four states** that the user chooses: the
+  main one, listed, not listed, or gone. There is at most one main one:
+  a new one leaves the old one listed. "Not listed" is offered only for
+  an address of the account's own homeserver, which still leads to the
+  room then. For one of another server it is the same as gone, since
+  Kyubi can't change that server's directory.
+- **A new address** is typed without `#` and server, and gets the
+  account's homeserver; a whole one of another server can be listed if
+  it leads to the room already. It is listed, and the main one where the
+  room has none (**proposed**).
+- **The order is: make the new ones, write the event, free the old
+  ones.** So the event never names an address that does not lead to the
+  room, and an address is freed only once nothing names it. Each step is
+  judged again from what the homeserver holds, so a change that stopped
+  halfway goes on where it stopped.
+- **Freeing an address asks first, and names it.** Links to it stop
+  working at once, and anybody of that server can take it for another
+  room, where those who follow the old link then end up. Nothing else
+  here asks: it can be taken back.
+- **What others did meanwhile stays**: only the addresses the user
+  changed are changed, on top of the event as it is then.
+- **Who may**: whoever may send `m.room.canonical_alias`. Homeservers
+  also have rules of their own for their directory, which Kyubi can't
+  know before it asks; what they say is shown.
+
+Which requests follow from what was chosen and what is held is a choice
+over plain data, so the core makes it
+([component 210](verification.md#210-changing-a-rooms-addresses)).
+
 ### D1280. The network map's layout is computed in the background, and a closed map holds nothing (accepted)
 
 Amends [D1070](#decision-records) on 2027-01-01. The owner found that
@@ -24736,6 +25453,155 @@ Not taken: arti's RPC interface, which is a second listening socket with
 rights over every stream; and a push from the helper whenever a circuit
 changes, which would send relays over the pipe while nobody looks.
 
+### D1382. Spelling is checked by Kyubi itself, with Hunspell dictionaries, and never by the system (accepted as a feature; the choices listed as proposed are proposed)
+
+The owner found on 2027-01-01 that `writing.spelling.languages` did
+nothing, and asked for no more than that it works; the rule for a choice
+was "configurable, with the private choice as the default".
+
+- **Who checks.** The crate `kyubi-spelling`, with
+  [`spellbook`](https://crates.io/crates/spellbook) 0.4.2 (2026-06-03,
+  MPL-2.0, one dependency; its `unsafe` is a compact string type and
+  slices of text at places it has found), which reads Hunspell's `.aff`
+  and `.dic` files. It has no network, writes no file and is asked off
+  the window's thread. Nothing of a draft leaves the process.
+- **Why not the system's checker.** On Windows
+  ([documentation](https://learn.microsoft.com/en-us/windows/win32/intl/about-the-spell-checker-api),
+  read 2027-01-01) `ISpellChecker` hands each text to whichever provider
+  is registered for the language, in another process, and a program of
+  anybody's can register one; an added word is written as plain text
+  below `%AppData%\Microsoft\Spelling`, for every program. Windows also
+  keeps a word list of what is typed that is tied to the Microsoft
+  account
+  ([Microsoft](https://support.microsoft.com/windows/speech-voice-activation-inking-typing-and-privacy-149e0e60-7c93-dedd-a0d8-5731b71a4fef),
+  read 2027-01-01); whether the checker feeds it is not documented. On
+  macOS `NSSpellChecker` learns a word for every program too, in a plain
+  file of the user's library
+  ([TidBITS](https://tidbits.com/2016/02/03/how-to-unlearn-misspellings-and-sync-your-user-dictionary-in-os-x/),
+  2016). Linux has no checker of the system's. So none can be shown to
+  keep a text to itself, and there would be three to look after.
+- **What it costs.** Measured on 2027-01-01 in a release build: a
+  dictionary loads in 8 ms (`en-US`) to 120 ms (`pl`) and takes 3 to 20
+  MB while it is in use; a word is checked in 1 to 50 µs; suggestions
+  take 1 to 250 ms a word, and longer for a word of 30 letters, for
+  which none are looked for. Dictionaries are loaded when a composer
+  first needs them. A word of more than 80 characters is not looked up
+  and not marked: in a language that joins words the time doubles with
+  each part (B1757).
+- **When the library fails.** `spellbook` reads files of others and can
+  panic over one. That dictionary then counts as one that can't be read,
+  and the menu says so; two rules it is known to fail over are left out
+  before it reads a file (B1756, upstream wait `spellbook-compounds`).
+- **Rejected:** Hunspell or Nuspell in C++ (a native library that reads
+  files of others), `zspell` (no suggestions), `symspell` (a list of
+  words without grammar, which fails for German or Polish), Harper
+  (English alone).
+
+Reason: a message in an encrypted room is worth little if its draft was
+handed to a program that Kyubi knows nothing of.
+
+### D1383. Sixteen dictionaries ship with Kyubi, others are the user's or the system's, and none is downloaded (accepted as a feature; the choices listed as proposed are proposed)
+
+- **With Kyubi**: `en-US`, `en-GB`, `en-AU`, `en-CA`, `de-DE`, `de-AT`,
+  `de-CH`, `fr-FR`, `es-ES`, `pt-BR`, `pt-PT`, `it-IT`, `nl-NL`,
+  `pl-PL`, `ru-RU` and `sv-SE`, compressed in the program, from
+  [LibreOffice's collection](https://github.com/LibreOffice/dictionaries)
+  (commit `79195b017`, 2026-11-24), unchanged but for their encoding.
+  Each is under a licence that GPL-3.0 can take in (D27), named in
+  [dependencies.md](dependencies.md). Left out: Ukrainian (MPL-1.1
+  alone), Norwegian and Czech (GPL-2.0), Danish and Turkish (`spellbook`
+  0.4.2 cannot read them).
+- **The user's own**: `<config>/dictionaries/<tag>.aff` and `.dic`. One
+  there goes before one that ships.
+- **The system's**, on Linux: `/usr/share/hunspell` and
+  `/usr/share/myspell`, after both. Of the 99 dictionaries in
+  LibreOffice's collection 91 can be read (tested 2027-01-02), Hungarian
+  among them. Bengali, Breton, Danish, Mongolian, Nepali, Tamil, Turkish
+  and Uruguay's Spanish cannot, and the menu says so where one is set.
+- **When they are looked for**: once a composer has a word to check, and
+  again after a setting changed. A file that was replaced under its old
+  name is read at the next start.
+- **Nothing is downloaded**, with or without a question. Who wants
+  another language puts two files in a folder. A download would be a new
+  host for the egress inventory (D16) and would tell it which languages
+  somebody writes.
+- **Which one a tag means** (SP-8): the one of that very tag, else the
+  first of its language, in the order above. So `en` is `en-US`, and
+  `de-LI` is `de-DE`.
+
+### D1384. What is marked, and when (accepted as a feature; the choices listed as proposed are proposed)
+
+- **`writing.spelling.enabled`** (room scope, on) turns it on or off;
+  **`writing.spelling.languages`** (room scope, a union as before) says
+  in which languages. While it is empty, the language of the system is
+  used if there is a dictionary for it. It is on by default, since
+  nothing leaves the computer (**proposed**).
+- **A word is right if any dictionary in use has it**, so a room in two
+  languages works with both. It is marked only if one of them has words
+  in its alphabet: with English alone, Russian is left in peace.
+- **Not marked**: mentions, links, room aliases and user IDs, code,
+  Markdown's signs, custom emoji, slash commands; anything that is
+  joined without a space, hyphens included, to a digit or a sign of
+  names and paths; a word with a capital behind its first letter and
+  behind no apostrophe (`NASA`, `GitHub`, but not `O'Neil`); single
+  letters; and the word that the caret is at the end of, which is still
+  being typed.
+- **Where.** The composers of rooms and threads, edits included, which
+  are where messages are written. Not in fields for names, searches or
+  passphrases.
+- The wavy line is under the word, in the theme's colour for errors, and
+  the word keeps its own.
+- The rules are the core's (component 233). The shell says what kind
+  each character is, which stretches are closed and what the
+  dictionaries answer.
+
+### D1385. Words the user adds are kept for the profile, sealed (accepted as a feature; the choices listed as proposed are proposed)
+
+A list of somebody's own words has the names of people and places in it.
+
+- It stands in the profile's entry of `session/windows.enc`, sealed
+  under the state key (D32) and renamed and deleted with the profile
+  (D243, D244). It is in no settings file, no log and no snapshot. Where
+  that file could not be read and nothing is saved in this run, adding a
+  word says that it is kept only until Kyubi closes.
+- It is the profile's and not the account's or the room's: a word added
+  while writing as one account is accepted for another of the same
+  profile, which no homeserver can notice. Another profile does not know
+  it (D134).
+- A word that was added in small letters is accepted with a capital at
+  its start too; one with a capital is accepted as it is.
+- "Your dictionary" lists the words, one a line, to add and to take
+  away. A word added from a draft while the list is open stays.
+- What the dictionaries said of a word is kept in memory for as long as
+  a composer holds the word, never on disk.
+
+### D1386. Suggestions are in the menu of the word (accepted as a feature; the choices listed as proposed are proposed)
+
+- **Mouse**: a right click on a marked word opens the composer's menu
+  with up to five suggestions first, then "Add to your dictionary".
+- **Keys**: `secondary-.` opens the same menu for the marked word at the
+  caret, or else the last one before it, or else the first one after it
+  (`composer::SuggestSpelling`); `f7` and `shift-f7` go to the next and
+  the previous one (`composer::NextMisspelling`,
+  `composer::PreviousMisspelling`), as in office programs. In Vim's
+  Normal mode they are Vim's own: `z =`, `] s`, `[ s` and `z g`, which
+  adds the word.
+- No action carries a word: it says which suggestion, by its number. So
+  neither a log nor `kyubi-ctl` gets to hold one.
+- With two languages the suggestions of each take turns, best first
+  (SP-9).
+- A suggestion replaces the word only if it still stands where it stood,
+  as one step to undo.
+- For a language that is set and has no dictionary, the menu says so.
+- The menu opens once its suggestions are known, so that no entry moves
+  under the pointer. They are looked up away from the window's thread.
+  Once the keys, the caret or the draft have moved on meanwhile, it does
+  not open.
+- gpui-base's text fields have a spell checker of their own (release
+  1.0.0). It asks its dictionary on the window's thread while it draws,
+  decides itself which word is meant, and its action carries the word,
+  so Kyubi draws its marks as decorations instead.
+
 ### D1400. A message's readers stand at its end, on its last line (accepted; the choices listed as proposed are proposed)
 
 The owner asked on 2027-01-01 for the readers' avatars at the end of a
@@ -25101,3 +25967,44 @@ the menu of several messages now, by the same rules
 - **Event panels and the pinned list** still have no boxes.
 
 Reason: as D1436.
+
+### D1444. Another app's level for a room is shown as such, and the default can leave it behind (accepted; the choices listed as proposed are proposed)
+
+2027-01-02, the user: it is good that kyubi reads this setting from
+other clients, but awkward that it is presented as a default that
+changes. A room with no level here follows the push rule that another
+client made for it (D500). The dialog of the levels then had its tick at
+"Default" and said "Now: All messages" in one room and "Now: Mentions
+and keywords" in the next. Choosing "Default" there changed nothing, and
+there was no way to have the default in such a room.
+
+- **The level that applies has the tick**, and under it "Set for this
+  room in another app.", as the tooltip in the room list has it (D507).
+- **"Default" names the level it stands for**, in every room: what is
+  set outside it, or for direct messages in a direct chat. So it is the
+  same in all rooms that follow the same scopes, and where a room has a
+  level of its own it says what would come after it.
+- **Choosing "Default" leaves the other app's level behind**
+  (**proposed**). The room then keeps
+  `notifications.messages.follow_other_apps` at `false`, sealed like its
+  level (D146). Nothing is sent: the push rule stays, and the other app
+  goes on by it. Where no other app set anything, nothing is kept, so a
+  rule made later counts.
+- **"As another app set it"** stands under the levels once that was left
+  behind, or while a level of the room's own stands over it, and follows
+  it again (**proposed**).
+- **The setting is one like the others**, so that somebody can leave
+  behind what other apps set in a space, an account or everywhere. It is
+  on by default, as it was: a room muted in another client stays muted
+  here.
+- **In a muted account** nothing of this changes: it silences what
+  another app set (D504), and the dialog offers no way to follow it.
+- `notifications::SetLevel` takes `other_app`, and `default` does what
+  the dialog's choice does. The palette lists the second and not the
+  first, which it could not say is of use: the dialog can.
+
+Which level the default is, and when another app's is offered, are the
+core's (`kyubi_core::levels::unset`, NL-16).
+
+Reason: a default that differs from room to room is none, and a choice
+that changes nothing says something false.

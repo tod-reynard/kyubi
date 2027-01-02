@@ -364,6 +364,14 @@ impl Workspace {
             &["notifications::MarkRead"],
         );
         needs(
+            line.is_some_and(|line| self.inbox_marks(line) && self.reads_alone(line)),
+            &["notifications::MarkReadAlone"],
+        );
+        needs(
+            line.is_some_and(|line| !self.others_of(line).is_empty()),
+            &["notifications::OpenAs"],
+        );
+        needs(
             line.is_some_and(|line| self.inbox_has_more(line)),
             &["notifications::ShowMore"],
         );
@@ -371,6 +379,7 @@ impl Workspace {
             line.is_some_and(|line| self.inbox_has_older(line)),
             &["notifications::LookFurther"],
         );
+        needs(self.can_check_rooms(), &["notifications::CheckRooms"]);
         needs(self.lists_bans(), &["notifications::ToggleBans"]);
         let asks = self
             .asker_in_inbox()

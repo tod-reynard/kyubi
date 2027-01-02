@@ -87,12 +87,13 @@ use super::actor::AccountEvent;
 use super::encrypted_state::set_name;
 use super::late_keys::{LateKeys, id_of, in_clear, is_encrypted};
 use super::levels::{self, Levels};
-use super::look::{LookAsk, Looks, is_read, read_by_sending};
+use super::look::{LookAsk, LookFurther, Looks, is_read, read_by_sending};
 use super::missed::{self, Flagged, Found, Gaps, Known, Part};
 use super::own_deleted;
 use super::own_reads::KeptReceipt;
 use super::own_users::ProfileUsers;
 use super::quiet::{self, Quiet};
+use super::read_together::{self, Part as ReadOf};
 use super::room_settings::{self, RoomSettingsLookups};
 use super::rows::{Keys, RoomKey};
 use super::{Threading, threads};
@@ -125,6 +126,9 @@ struct IdsInner {
     rooms: HashMap<OwnedRoomId, u64>,
     users: HashMap<OwnedUserId, u64>,
     own: BTreeSet<u64>,
+    /// Up to which event each account was marked as having read a room or a
+    /// thread for itself only, by its user (D1249).
+    alone: HashMap<(OwnedUserId, ReadOf), OwnedEventId>,
     next: u64,
 }
 
@@ -159,6 +163,22 @@ impl std::fmt::Debug for ProfileIds {
 }
 
 impl ProfileIds {
+    /// The account reads `thread` of `room` up to `event` for itself only: what
+    /// it has read so is not told to the others (D1249). It is known for as
+    /// long as the window is, also to the account's next actor.
+    pub fn read_alone(&self, room: &Room, thread: &ReceiptThread, event: &EventId) {
+        if let Some(part) = ReadOf::of(room, thread) {
+            let of = (room.own_user_id().to_owned(), part);
+            self.inner().alone.insert(of, event.to_owned());
+        }
+    }
+
+    /// Up to which event the account `own` has read `part` for itself only.
+    pub(super) fn alone_to(&self, own: &UserId, part: &ReadOf) -> Option<OwnedEventId> {
+        let of = (own.to_owned(), part.clone());
+        self.inner().alone.get(&of).cloned()
+    }
+
     fn inner(&self) -> std::sync::MutexGuard<'_, IdsInner> {
         self.0
             .lock()
@@ -424,7 +444,7 @@ pub struct Watch {
     pub quiet: Option<Quiet>,
     /// The rooms the user wants older unread messages of
     /// (`Command::LookFurther`).
-    pub further: mpsc::UnboundedReceiver<RoomKey>,
+    pub further: mpsc::UnboundedReceiver<LookFurther>,
     /// Where the facts go.
     pub events: mpsc::UnboundedSender<AccountEvent>,
     /// The receipts that are kept on this computer, which no sync brings
@@ -432,6 +452,16 @@ pub struct Watch {
     pub kept: mpsc::UnboundedReceiver<KeptReceipt>,
     /// Where the deletions go that no sync brought by itself (D1081).
     pub deletions: Option<own_deleted::Hears>,
+}
+
+impl Watch {
+    /// Whether the profile has other accounts, which could count as read what
+    /// this one has read (D1249).
+    fn has_others(&self) -> bool {
+        self.own_users
+            .as_ref()
+            .is_none_or(|users| users.read().len() > 1)
+    }
 }
 
 /// What reaches the notification task, in the order it arrived.
@@ -655,8 +685,8 @@ pub fn watch_from(
         while !watch.events.is_closed() {
             let heard = tokio::select! {
                 heard = rx.recv() => heard,
-                Some(room) = further.recv() => {
-                    let _asked = looks_tx.send(LookAsk::Further(room));
+                Some(ask) = further.recv() => {
+                    let _asked = looks_tx.send(LookAsk::Further(ask));
                     continue;
                 }
                 Some(found) = found_rx.recv() => {
@@ -725,6 +755,16 @@ pub fn watch_from(
                         let read = read_up_to(&watch.keys, &watch.ids, &room, event, thread).await;
                         if let Some(read) = read {
                             let _sent = watch.events.send(read);
+                        }
+                        if !watch.has_others() {
+                            continue;
+                        }
+                        let apart = !matches!(watch.threading, Threading::Off);
+                        let there =
+                            read_together::read_there(&room, apart, thread, event, &watch.ids)
+                                .await;
+                        if let Some(there) = there {
+                            let _sent = watch.events.send(AccountEvent::ReadThere(there));
                         }
                     }
                 }

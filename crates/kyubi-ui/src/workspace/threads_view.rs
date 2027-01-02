@@ -304,7 +304,8 @@ impl Workspace {
                         .children(
                             self.messages_at(panel)
                                 .and_then(|at| self.render_message_text(at)),
-                        ),
+                        )
+                        .children(self.render_own_words(p, cx)),
                 ),
             )
             .children(
@@ -445,11 +446,10 @@ impl Workspace {
             })
             .accessibility_id(format!("kyubi.panel.{THREAD_VIEW}.{p}.badge"))
             .flex_none()
-            .children(
-                badge
-                    .filter(|b| wants_reading(*b))
-                    .map(|b| self.unread_pill(b.count, b.mentions > 0, None)),
-            );
+            .children(badge.filter(|b| wants_reading(*b)).map(|b| {
+                let called = self.is_called((account, room), b.count, b.mentions);
+                self.unread_pill(b.count, called, None)
+            }));
         let id = |name: &str| format!("kyubi.panel.{THREAD_VIEW}.{p}.{name}");
         let press = |name: &str, which, label, action: &str| {
             module_action(action, cx).map(|action| {
@@ -804,7 +804,11 @@ impl Workspace {
                 whole_time::timed(drawn, format!("{id}-time"), "Last message", at)
             }))
             .when(unread, |d| {
-                d.child(self.unread_pill(badge.count, badge.mentions > 0, None))
+                d.child(self.unread_pill(
+                    badge.count,
+                    self.is_called((account, room), badge.count, badge.mentions),
+                    None,
+                ))
             });
         let foot = div()
             .flex()
