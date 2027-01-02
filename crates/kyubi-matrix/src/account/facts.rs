@@ -29,6 +29,7 @@ use matrix_sdk::ruma::events::{MessageLikeEventType, StateEventType};
 use kyubi_core::egress::NetworkPolicy;
 
 use super::encrypted_state;
+use super::room_upgrade::Linked;
 
 /// A type a module may send, whose required power level the room facts
 /// carry (GT-6).
@@ -141,6 +142,9 @@ pub struct RoomFactsData {
     pub encrypted: bool,
     /// Whether the room is a space.
     pub is_space: bool,
+    /// The room before it and the one after it (D1266). No gate asks for
+    /// them, and only the facts of a watched room have them.
+    pub linked: Linked,
 }
 
 impl RoomFactsData {
@@ -267,5 +271,6 @@ pub fn room_facts_under(
         extensible_events: false,
         encrypted: room.encryption_state().is_encrypted(),
         is_space: room.is_space(),
+        linked: Linked::default(),
     }
 }

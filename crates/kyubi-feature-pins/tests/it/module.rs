@@ -56,6 +56,7 @@ fn room(power: i64, needed: i64, listed: bool, creator: bool) -> RoomFactsData {
         extensible_events: false,
         encrypted: false,
         is_space: false,
+        ..RoomFactsData::default()
     }
 }
 

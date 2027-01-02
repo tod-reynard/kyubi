@@ -88,6 +88,9 @@ pub enum SpaceEdit {
     /// Add the child to the space, and make the space the child's canonical
     /// parent where the permit names that too (RL-22).
     Add(SpaceAddPermit),
+    /// As [`Self::Add`], with the place and the suggestion that this other
+    /// room has in the space: the one the child replaces (D1266).
+    AddLike(SpaceAddPermit, SpaceRef),
     /// Remove the child from the space (RL-15).
     Remove(SpaceEditPermit),
 }
@@ -190,7 +193,14 @@ pub async fn edit(
         return Err(SpaceEditError::Unknown);
     };
     let (add, result) = match edit {
-        SpaceEdit::Add(permit) => (true, add_child(client, keys, &space, child, permit).await),
+        SpaceEdit::Add(permit) => {
+            let adding = add_child(client, keys, &space, (child, child), permit);
+            (true, adding.await)
+        }
+        SpaceEdit::AddLike(permit, like) => {
+            let adding = add_child(client, keys, &space, (child, &like), permit);
+            (true, adding.await)
+        }
         SpaceEdit::Remove(permit) => (false, remove_child(&space, child, permit).await),
     };
     log_events::ended!(
@@ -232,16 +242,17 @@ async fn add_permit_now(
     })
 }
 
-/// The `m.space.child` that lists `room` in `space`, over `via`. A room the
-/// space lists already keeps the place and the suggestion it has there.
+/// The `m.space.child` that lists a room in `space`, over `via`, with the
+/// place and the suggestion that `like` has there. For a room the space lists
+/// already that is the room itself.
 async fn child_event(
     space: &Room,
-    room: &Room,
+    like: &SpaceRef,
     via: Vec<OwnedServerName>,
 ) -> SpaceChildEventContent {
     let mut content = SpaceChildEventContent::new(via);
     let held = space
-        .get_state_event_static_for_key::<SpaceChildEventContent, _>(room.room_id())
+        .get_state_event_static_for_key::<SpaceChildEventContent, _>(like.room_id())
         .await;
     let held = held.ok().flatten().and_then(|raw| raw.deserialize().ok());
     if let Some(SyncOrStrippedState::Sync(SyncStateEvent::Original(held))) = held
@@ -257,7 +268,7 @@ async fn add_child(
     client: &Client,
     keys: &Keys,
     space: &Room,
-    child: &SpaceRef,
+    (child, like): (&SpaceRef, &SpaceRef),
     permit: SpaceAddPermit,
 ) -> Result<(), SpaceEditError> {
     let room = client
@@ -270,7 +281,7 @@ async fn add_child(
     let servers = keys.link_servers();
     let via = servers.of_room(&room, Purpose::Listed).await;
     let via = via.map_err(failed)?.servers;
-    let content = child_event(space, &room, via).await;
+    let content = child_event(space, like, via).await;
     write(space, SpaceChildEventContent::TYPE, &room, &content)
         .await
         .map_err(failed)?;

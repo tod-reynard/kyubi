@@ -748,6 +748,10 @@ pub const ACCOUNT_MESSAGE_ACTED: &str = "account.message_acted";
 /// The user changed what a room is set to (D471); `edit` says what,
 /// `outcome` is `done` or why nothing was changed.
 pub const ACCOUNT_ROOM_EDITED: &str = "account.room_edited";
+/// A step of a room's upgrade ended (D1266); `step` is `upgrade` or `space`,
+/// `outcome` is `replaced`, `placed` or why it was not done. The invitations
+/// are [`ACCOUNT_PERSON_MODERATED`].
+pub const ACCOUNT_ROOM_UPGRADED: &str = "account.room_upgraded";
 /// What a room is set to was read for the Manage view; `outcome` is `read`
 /// or why it could not be.
 pub const ACCOUNT_ROOM_ADMIN_READ: &str = "account.room_admin_read";
@@ -2109,6 +2113,11 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNT_ROOM_EDITED,
         level: "info|warn",
         fields: &[("edit", "string"), ("outcome", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_ROOM_UPGRADED,
+        level: "info|warn",
+        fields: &[("step", "string"), ("outcome", "string")],
     },
     EventDecl {
         name: ACCOUNT_ROOM_ADMIN_READ,

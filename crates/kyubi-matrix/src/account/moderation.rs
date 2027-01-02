@@ -66,6 +66,7 @@ use super::read_only::{HeldBack, ReadOnly};
 use super::resend_state::{self, Invited, ResendOutcome};
 use super::room_admin::{self, EditAnswer, RoomChange, RoomEvent};
 use super::room_picture::{self, NewPicture};
+use super::room_upgrade;
 use super::rows::{Keys, RoomKey, UserKey};
 use super::several_rooms::{self, Again, LineAnswer, Names, RoomRun, SeveralRead};
 use super::state_writes::{Seals, StateError, not_sent, send_plain_state, send_state};
@@ -428,6 +429,27 @@ pub enum ModerationCommand {
         /// Each change's answer.
         answers: mpsc::UnboundedSender<(usize, EditAnswer)>,
     },
+    /// Reads what an upgrade of a room would mean, for the question before it
+    /// (D1266). Sends no act.
+    LookUpgrade {
+        /// The room.
+        room: RoomKey,
+        /// Ends the reading.
+        stop: Stop,
+        /// Answered with what was read.
+        done: oneshot::Sender<Result<Box<room_upgrade::Look>, Failure>>,
+    },
+    /// Replaces a room by a new one of a newer version, or brings the others
+    /// along into one that has replaced it (D1266).
+    Upgrade {
+        /// What the user agreed to.
+        upgrade: room_upgrade::Upgrade,
+        /// Pauses or ends it, between its requests.
+        stop: Stop,
+        /// Each step's answer, by its place: the upgrade, the spaces, the
+        /// people.
+        answers: mpsc::UnboundedSender<(usize, room_upgrade::UpgradeAnswer)>,
+    },
     /// Reads what several rooms are set to, for the page that sets them
     /// together (D1020), and again whenever one of them changes, until the
     /// other end of `answers` is dropped. Only reads.
@@ -678,7 +700,7 @@ impl Standing {
 }
 
 /// The core's power of ruma's.
-fn power(level: UserPowerLevel) -> Power {
+pub(super) fn power(level: UserPowerLevel) -> Power {
     match level {
         UserPowerLevel::Int(level) => Power::Level(level.into()),
         // `Infinite`, and any variant a later ruma adds, which is above
@@ -852,7 +874,10 @@ impl Tries {
     }
 
     /// What came of a request that was sent once.
-    fn answered<T>(&mut self, answer: matrix_sdk::Result<T>) -> Result<Sent<T>, Failure> {
+    pub(super) fn answered<T>(
+        &mut self,
+        answer: matrix_sdk::Result<T>,
+    ) -> Result<Sent<T>, Failure> {
         let error = match answer {
             Ok(answer) => return Ok(Sent::Got(answer)),
             Err(error) => error,
@@ -1819,6 +1844,37 @@ impl Moderation {
                     if !dry {
                         again.read();
                     }
+                });
+            }
+            ModerationCommand::LookUpgrade { room, stop, done } => {
+                let (client, keys) = (self.client.clone(), self.keys.clone());
+                let mut stop = stop.at(&self.turns);
+                self.spawn(async move {
+                    let read = room_upgrade::look(&client, &keys, room, &mut stop).await;
+                    let _gone = done.send(read);
+                });
+            }
+            ModerationCommand::Upgrade {
+                upgrade,
+                stop,
+                answers,
+            } => {
+                let again = self.again(vec![upgrade.room]);
+                let parts = self.resend_parts();
+                let reaches = self.reaches.clone();
+                let stop = stop.at(&self.turns);
+                self.spawn(async move {
+                    let with = room_upgrade::With {
+                        client: &parts.client,
+                        keys: &parts.keys,
+                        read_only: &parts.read_only,
+                        reaches: &reaches,
+                    };
+                    let invited = with.run(upgrade, stop, &answers).await;
+                    // The upgrade has ended for the user.
+                    drop(answers);
+                    again.read();
+                    parts.invited(&invited).await;
                 });
             }
             ModerationCommand::FollowSeveral {

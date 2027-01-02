@@ -121,6 +121,7 @@ pub mod room_info;
 pub mod room_picture;
 pub mod room_preview;
 pub mod room_settings;
+pub mod room_upgrade;
 pub mod rows;
 mod runtime;
 pub mod same_file;
