@@ -4,7 +4,7 @@
 //!
 //! The specification that goes with [trust-check.md](trust-check.md): what
 //! Kyubi's own check on encryption trust would have to say (D1414 to D1416;
-//! components 238 and 239, properties OM-1 to OM-7 and GV-1 to GV-10,
+//! components 238 and 239, properties OI-1 to OI-7 and GV-1 to GV-10,
 //! neither of them in docs/verification.md yet).
 //!
 //! It holds the rules as spec functions, the contracts of the five functions a
@@ -78,7 +78,7 @@ pub open spec fn said(checked: Seq<Checked>, by: Key, says: Says) -> bool {
 // ---------------------------------------------------------------------------
 // Component 238. Which master key is the account's own.
 // ---------------------------------------------------------------------------
-/// OM-1. The one key of a cross-signing key, if it has exactly one and that is
+/// OI-1. The one key of a cross-signing key, if it has exactly one and that is
 /// under its own name. All else Kyubi reads of the key goes by this one.
 pub open spec fn only_key(keys: Seq<NamedKey>) -> Option<Key> {
     if keys.len() == 1 && keys[0].name == keys[0].key {
@@ -139,7 +139,7 @@ pub enum OwnRefusal {
     CodeProvesNothing,
 }
 
-/// OM-2 to OM-6. The own master key, or why it is not.
+/// OI-2 to OI-6. The own master key, or why it is not.
 pub open spec fn spec_own_master(
     me: User,
     of: User,
@@ -199,7 +199,7 @@ impl OwnMaster {
     }
 }
 
-/// OM-7. What comes of two answers about one thing.
+/// OI-7. What comes of two answers about one thing.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Verdict {
     /// Both say yes.
@@ -581,7 +581,7 @@ pub trait TrustCheck {
 // ---------------------------------------------------------------------------
 // The rules a second time, in the facts.
 // ---------------------------------------------------------------------------
-/// OM-2. No master key is the account's own without evidence for that very
+/// OI-2. No master key is the account's own without evidence for that very
 /// key.
 proof fn lemma_no_own_master_without_evidence(
     me: User,
