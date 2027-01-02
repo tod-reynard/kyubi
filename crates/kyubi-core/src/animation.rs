@@ -194,7 +194,7 @@ pub closed spec fn spec_shows_pause(facts: PlayFacts, now: Motion, ended: bool) 
     &&& spec_wanted(PlayFacts { pointed: false, ..facts })
 }
 
-/// The setting `timeline.animated_images`.
+/// The setting `messages.media.animated_images`.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum AnimatedImages {
     /// Pictures that can move always do.

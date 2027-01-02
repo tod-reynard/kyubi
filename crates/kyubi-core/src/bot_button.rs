@@ -490,7 +490,7 @@ pub struct PressFacts {
     /// Whether the room lets the account send an event of the type that goes
     /// out: in an encrypted room that is `m.room.encrypted`.
     pub may_send: bool,
-    /// What reading `composer.read_only` gave for the place that the event goes
+    /// What reading `writing.composer.read_only` gave for the place that the event goes
     /// to, the thread included (D350).
     pub read_only: PrivacyRead,
     /// Whether what the last press of this button sent is still on its way, by

@@ -81,7 +81,7 @@ fn themed<'a>(
     says: SystemWindow,
     cx: &'a mut TestAppContext,
 ) -> (Config, Entity<Workspace>, &'a mut VisualTestContext) {
-    let settings = format!(r#"{{ "appearance.theme": "sample", {more} }}"#);
+    let settings = format!(r#"{{ "appearance.colours.theme": "sample", {more} }}"#);
     let config = Config::new(&[("default", &settings)]);
     config.write("themes/sample/theme.toml", theme);
     let (stage, cx) = staged(cx, &config, None);
@@ -132,7 +132,7 @@ fn the_system_and_the_settings_decide_what_shows_through(cx: &mut TestAppContext
 #[gpui::test]
 fn a_themes_effect_gives_way_to_the_system(cx: &mut TestAppContext) {
     let theme = "name = \"Sample\"\n[window]\neffect = \"blur\"\n";
-    let light = r#""appearance.mode": "light""#;
+    let light = r#""appearance.colours.mode": "light""#;
     let (_config, ws, cx) = themed(theme, light, system(), cx);
     assert_eq!(tokens(&ws, cx).made.window(), Drawn::Blurred);
     let off = SystemWindow {
@@ -143,7 +143,7 @@ fn a_themes_effect_gives_way_to_the_system(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(tokens(&ws, cx).made.window(), Drawn::Opaque);
 
-    let high = r#""appearance.contrast": "high""#;
+    let high = r#""appearance.colours.contrast": "high""#;
     let (_config, ws, cx) = themed(theme, high, system(), cx);
     assert_eq!(tokens(&ws, cx).made.window(), Drawn::Opaque);
     let theme = format!("{theme}in_high_contrast = true\nopacity = 0\nsystem_accent = true\n");
@@ -186,7 +186,7 @@ fn a_clear_window_is_asked_for_by_name(cx: &mut TestAppContext) {
 fn messages_and_cards_let_through_what_is_asked(cx: &mut TestAppContext) {
     let asked = r#""appearance.window.effect": "blur", "appearance.window.opacity": 60,
         "appearance.window.navigator_opacity": 50, "appearance.window.messages_opacity": 40,
-        "appearance.window.cards_opacity": 20, "appearance.mode": "dark""#;
+        "appearance.window.cards_opacity": 20, "appearance.colours.mode": "dark""#;
     let (ws, cx) = window(&format!("{{ {asked} }}"), system(), cx);
     let t = tokens(&ws, cx);
     let panel = t.through(Place::Panel, t.surface).a;
@@ -248,11 +248,11 @@ fn menus_let_through_what_is_asked(cx: &mut TestAppContext) {
     assert!(near(opacity(&ws, cx), 1.));
 
     let theme = "name = \"Sample\"\n[window]\noverlays_opacity = 40\nkeep_readable = false\n";
-    let light = r#""appearance.mode": "light""#;
+    let light = r#""appearance.colours.mode": "light""#;
     // What the user says, how opaque a menu then is, and how opaque with the
     // system's own transparency off.
     let own = format!(r#"{light}, "appearance.window.overlays_opacity": 30"#);
-    let high = r#""appearance.contrast": "high""#;
+    let high = r#""appearance.colours.contrast": "high""#;
     let there = format!(r#"{high}, "appearance.window.in_high_contrast": true"#);
     for (more, on, without) in [
         (light, 0.4, 1.),
@@ -294,7 +294,7 @@ fn marks_stay_readable_on_menus(cx: &mut TestAppContext) {
     // on the menu.
     let theme = "name = \"Sample\"\n[light]\nsurface = \"#e0e0e0\"\n\
         overlay = \"#ffffff\"\ntext_muted = \"#636363\"\n";
-    let more = r#""appearance.mode": "light", "appearance.window.overlays_opacity": 0"#;
+    let more = r#""appearance.colours.mode": "light", "appearance.window.overlays_opacity": 0"#;
     let (_config, ws, cx) = themed(theme, more, system(), cx);
     let t = tokens(&ws, cx);
     assert!(t.made.is_solid(Place::Over));
@@ -324,7 +324,7 @@ fn marks_stay_readable_on_menus(cx: &mut TestAppContext) {
 fn a_dock_over_the_centre_lets_through_what_menus_do(cx: &mut TestAppContext) {
     let grounds = |more: &str, cx: &mut TestAppContext| {
         let profile = format!(
-            r#"{{ "appearance.mode": "light", "appearance.window.keep_readable": false {more} }}"#
+            r#"{{ "appearance.colours.mode": "light", "appearance.window.keep_readable": false {more} }}"#
         );
         let (_, cx) = window(&profile, system(), cx);
         let side = actions::Side::Left;
@@ -359,7 +359,7 @@ fn a_dock_over_the_centre_lets_through_what_menus_do(cx: &mut TestAppContext) {
 fn outlines_can_go(cx: &mut TestAppContext) {
     let outlines = |more: &str, cx: &mut TestAppContext| {
         let (ws, cx) = window(
-            &format!(r#"{{ "appearance.mode": "light" {more} }}"#),
+            &format!(r#"{{ "appearance.colours.mode": "light" {more} }}"#),
             system(),
             cx,
         );
@@ -566,7 +566,7 @@ fn the_navigators_parts_meet_without_a_gap(cx: &mut TestAppContext) {
 #[gpui::test]
 fn text_stays_readable_over_whatever_is_behind(cx: &mut TestAppContext) {
     let profile = r#"{ "appearance.window.effect": "blur", "appearance.window.opacity": 30,
-        "appearance.mode": "dark" }"#;
+        "appearance.colours.mode": "dark" }"#;
     let (ws, cx) = window(profile, system(), cx);
     let t = tokens(&ws, cx);
     let ground = t.through(Place::Bars, t.background);
@@ -597,7 +597,8 @@ fn the_user_can_have_less_than_is_readable(cx: &mut TestAppContext) {
 /// own wins over it.
 #[gpui::test]
 fn the_systems_accent_is_taken_where_the_user_chose_none(cx: &mut TestAppContext) {
-    let taken = r#"{ "appearance.window.system_accent": true, "appearance.mode": "light" }"#;
+    let taken =
+        r#"{ "appearance.window.system_accent": true, "appearance.colours.mode": "light" }"#;
     let (ws, cx) = window(taken, SystemWindow::default(), cx);
     let own = tokens(&ws, cx);
     cx.update(|_, cx| report(system(), cx));
@@ -614,7 +615,7 @@ fn the_systems_accent_is_taken_where_the_user_chose_none(cx: &mut TestAppContext
 /// The user's own accent stays.
 #[gpui::test]
 fn the_users_own_accent_stays(cx: &mut TestAppContext) {
-    let own = r##"{ "appearance.window.system_accent": true, "appearance.mode": "light",
+    let own = r##"{ "appearance.window.system_accent": true, "appearance.colours.mode": "light",
         "appearance.custom.light": { "accent": "#0d6a6d" } }"##;
     let (ws, cx) = window(own, system(), cx);
     let accent = to_rgb(tokens(&ws, cx).accent);
@@ -731,7 +732,7 @@ fn over_a_picture<'a>(
     let picture = config.put("wall.png", &halves(darkest, lightest));
     let picture = serde_json::to_string(&picture).expect("a path as text");
     let settings = format!(
-        r#"{{ "appearance.window.picture": {picture}, "appearance.mode": "dark", {more} }}"#
+        r#"{{ "appearance.window.picture": {picture}, "appearance.colours.mode": "dark", {more} }}"#
     );
     config.write("profiles/default/settings.jsonc", &settings);
     let (stage, cx) = staged(cx, &config, None);
@@ -811,7 +812,7 @@ fn a_picture_is_bare_between_panels(cx: &mut TestAppContext) {
 /// covered whole, and one that cannot be shown is told of.
 #[gpui::test]
 fn a_picture_never_costs_readability(cx: &mut TestAppContext) {
-    let high = r#""appearance.contrast": "high""#;
+    let high = r#""appearance.colours.contrast": "high""#;
     let (_config, ws, cx) = over_a_picture([10, 60], high, cx);
     assert!(!tokens(&ws, cx).made.has_picture());
     let high = format!(

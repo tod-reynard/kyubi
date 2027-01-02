@@ -29,7 +29,7 @@ const USES_KEY: &[u8] = b"reactions.uses.v1";
 
 /// The setting that says how many of the most used reactions are offered: 0
 /// where none is counted.
-pub(super) const MOST_USED: &str = "timeline.most_used_reactions";
+pub(super) const MOST_USED: &str = "messages.reactions.most_used";
 
 /// Its registered default.
 pub(super) const DEFAULT: usize = 3;

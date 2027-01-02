@@ -1581,7 +1581,7 @@ fn messages_lie_on_cards_of_their_own(cx: &mut TestAppContext) {
     use super::super::stage_tests::Config;
     use crate::settings::SettingsGlobal;
 
-    let theme = r#""appearance.theme": "floating-cards""#;
+    let theme = r#""appearance.colours.theme": "floating-cards""#;
     for (more, cards) in [
         ("", true),
         (r#", "appearance.shape.message_cards": false"#, false),

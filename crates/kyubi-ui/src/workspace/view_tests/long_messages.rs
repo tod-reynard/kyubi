@@ -60,7 +60,7 @@ struct Asked {
     sent: Vec<(DraftText, Option<RowKey>)>,
     /// The commands on the room's settings, which [`Home::serve`] answers.
     settings: Vec<Command>,
-    /// Whether every send is confirmed first (`composer.confirm_send`).
+    /// Whether every send is confirmed first (`writing.composer.confirm_send`).
     confirms: bool,
     /// Whether the message that is answered is one that another account's
     /// keys decrypted, so that answering it is confirmed first.
@@ -761,7 +761,7 @@ fn a_paste_command_takes_the_clipboard(cx: &mut TestAppContext) {
 }
 
 /// The answer to the question is not the confirmation that
-/// `composer.confirm_send` asks for: that question follows, and what goes out
+/// `writing.composer.confirm_send` asks for: that question follows, and what goes out
 /// after it still goes as the first answer said.
 #[gpui::test]
 fn the_account_is_confirmed_after_the_length(cx: &mut TestAppContext) {

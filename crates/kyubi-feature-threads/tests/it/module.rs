@@ -166,12 +166,12 @@ fn every_action_and_binding_is_in_the_threads_namespace() {
 }
 
 /// The setting `kyubi_matrix::account::Threading` reads when an account's
-/// client is built is `threads.subscriptions`, which the module registers:
+/// client is built is `messages.threads.subscriptions`, which the module registers:
 /// the settings editor says a change to it takes effect at the account's
 /// next start.
 #[test]
 fn subscriptions_take_effect_at_the_next_start() {
-    assert_eq!(Threads.start_settings(), ["threads.subscriptions"]);
+    assert_eq!(Threads.start_settings(), ["messages.threads.subscriptions"]);
     for key in Threads.start_settings() {
         assert!(
             Threads
@@ -194,21 +194,33 @@ fn the_settings_have_their_defaults() {
     assert_eq!(
         keys,
         [
-            "threads.open_in",
-            "threads.tab_replaces",
-            "threads.subscriptions",
-            "threads.notify"
+            "messages.threads.open_in",
+            "messages.threads.tab_replaces",
+            "messages.threads.subscriptions",
+            "messages.threads.notify"
         ]
     );
     let default = |key: &str| {
         let meta = group.metas.iter().find(|m| m.key == key).expect(key);
         (meta.default_value)().expect("default")
     };
-    assert_eq!(default("threads.open_in"), serde_json::json!("split"));
+    assert_eq!(
+        default("messages.threads.open_in"),
+        serde_json::json!("split")
+    );
     // D60: a thread opened as a tab replaces the earlier thread tab.
-    assert_eq!(default("threads.tab_replaces"), serde_json::json!(true));
-    assert_eq!(default("threads.subscriptions"), serde_json::json!(true));
-    assert_eq!(default("threads.notify"), serde_json::json!("subscribed"));
+    assert_eq!(
+        default("messages.threads.tab_replaces"),
+        serde_json::json!(true)
+    );
+    assert_eq!(
+        default("messages.threads.subscriptions"),
+        serde_json::json!(true)
+    );
+    assert_eq!(
+        default("messages.threads.notify"),
+        serde_json::json!("subscribed")
+    );
     let scope = |key: &str| {
         group
             .metas
@@ -217,20 +229,26 @@ fn the_settings_have_their_defaults() {
             .expect(key)
             .max_scope
     };
-    assert_eq!(scope("threads.open_in"), kyubi_settings::Scope::Profile);
     assert_eq!(
-        scope("threads.tab_replaces"),
+        scope("messages.threads.open_in"),
         kyubi_settings::Scope::Profile
     );
     assert_eq!(
-        scope("threads.subscriptions"),
+        scope("messages.threads.tab_replaces"),
+        kyubi_settings::Scope::Profile
+    );
+    assert_eq!(
+        scope("messages.threads.subscriptions"),
         kyubi_settings::Scope::Account
     );
-    assert_eq!(scope("threads.notify"), kyubi_settings::Scope::Room);
+    assert_eq!(
+        scope("messages.threads.notify"),
+        kyubi_settings::Scope::Room
+    );
     assert_eq!(Threads.settings().len(), 1);
 }
 
-/// `threads.notify` converts one to one into the core's `ThreadNotify`.
+/// `messages.threads.notify` converts one to one into the core's `ThreadNotify`.
 #[test]
 fn notify_converts_to_the_core() {
     use kyubi_core::thread_rules::ThreadNotify;

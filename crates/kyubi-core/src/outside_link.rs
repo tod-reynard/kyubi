@@ -537,7 +537,7 @@ pub proof fn lemma_kl13_no_links_in_values()
         spec_outside(encode_utf8("file:///etc/passwd"@)) is None,
         spec_outside(encode_utf8("javascript:alert(1)"@)) is None,
         spec_outside(encode_utf8("--data-root"@)) is None,
-        spec_outside(encode_utf8("kyubi:settings/appearance.theme"@)) is None,
+        spec_outside(encode_utf8("kyubi:settings/appearance.colours.theme"@)) is None,
         spec_outside(encode_utf8(" matrix:u/alice:example.org"@)) is None,
         spec_outside(Seq::empty()) is None,
 {
@@ -546,14 +546,14 @@ pub proof fn lemma_kl13_no_links_in_values()
     reveal_strlit("file:///etc/passwd");
     reveal_strlit("javascript:alert(1)");
     reveal_strlit("--data-root");
-    reveal_strlit("kyubi:settings/appearance.theme");
+    reveal_strlit("kyubi:settings/appearance.colours.theme");
     reveal_strlit(" matrix:u/alice:example.org");
     lemma_no_link("https://matrix.to/#/@alice:example.org"@);
     lemma_no_link("http://example.org/"@);
     lemma_no_link("file:///etc/passwd"@);
     lemma_no_link("javascript:alert(1)"@);
     lemma_no_link("--data-root"@);
-    lemma_no_link("kyubi:settings/appearance.theme"@);
+    lemma_no_link("kyubi:settings/appearance.colours.theme"@);
     lemma_no_link(" matrix:u/alice:example.org"@);
     let nothing = Seq::<char>::empty();
     lemma_no_link(nothing);

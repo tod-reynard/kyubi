@@ -26,7 +26,7 @@ use matrix_sdk::test_utils::mocks::{MatrixMockServer, RoomMessagesResponseTempla
 use matrix_sdk::test_utils::wiremock::matchers::{method, path_regex};
 use matrix_sdk::test_utils::wiremock::{Mock, ResponseTemplate};
 use matrix_sdk_test::event_factory::EventFactory;
-use matrix_sdk_test::{InvitedRoomBuilder, JoinedRoomBuilder};
+use matrix_sdk_test::{InvitedRoomBuilder, JoinedRoomBuilder, LeftRoomBuilder};
 use matrix_sdk_ui::timeline::{TimelineBuilder, TimelineItem};
 use serde_json::{Value, json};
 
@@ -208,7 +208,7 @@ impl Side {
         );
     }
 
-    /// Starts anew with `composer.read_only` as `quiet` says at any time.
+    /// Starts anew with `writing.composer.read_only` as `quiet` says at any time.
     async fn restart_reading_only(&mut self, quiet: Arc<AtomicBool>) {
         let (route, mut asked) = RoomSettingsLookups::channel();
         tokio::spawn(async move {
@@ -913,6 +913,7 @@ async fn a_file_that_does_not_come_can_be_tried_again() {
     tea.deliver().await;
     let offer = tea.yuki.offered().await;
     assert_eq!(tea.yuki.take(&offer).await, Err(TakeError::ForNow));
+    assert_eq!(tea.fetched().await, 1, "the user can press again");
     drop(busy);
     tea.serve(file).await;
     let taken = tea.yuki.take(&offer).await;
@@ -1523,6 +1524,37 @@ impl Tea {
         }
     }
 
+    /// Keys that are taken without a question have come, and the homeserver
+    /// answers so many requests for their file with `status`, or all.
+    async fn fetching(status: u16, times: Option<u64>) -> Self {
+        let tea = Self::new(HistoryVisibility::Shared).await;
+        tea.came_by_the_space(hana(), Duration::from_secs(60), false)
+            .await;
+        tea.yuki.history.opened(tea.yuki.room());
+        tea.send().await;
+        tea.serve(tea.uploaded()).await;
+        let fails = Mock::given(method("GET"))
+            .and(path_regex("^/_matrix/client/v1/media/download/"))
+            .respond_with(ResponseTemplate::new(status))
+            .with_priority(1);
+        let fails = match times {
+            Some(times) => fails.up_to_n_times(times),
+            None => fails,
+        };
+        fails.mount(tea.server.server()).await;
+        tea.deliver().await;
+        tea
+    }
+
+    /// The first offer that the notice shows.
+    async fn failed(&mut self) -> OfferedHistory {
+        loop {
+            if let [offer] = self.yuki.told().await.as_slice() {
+                return offer.clone();
+            }
+        }
+    }
+
     /// How often a file was fetched.
     async fn fetched(&self) -> usize {
         let requests = self.server.server().received_requests().await;
@@ -1557,6 +1589,58 @@ async fn what_came_with_a_space_invitation_is_taken_when_the_room_opens() {
     tea.visit();
     tea.read_unasked().await;
     assert_eq!(tea.fetched().await, 1);
+}
+
+/// A file that doesn't come at first is fetched again by itself, and nothing
+/// is asked meanwhile (B1498). The room was joined just now, and the user did
+/// nothing in it yet.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_taken_without_a_question_is_tried_again() {
+    let mut tea = Tea::fetching(503, Some(1)).await;
+    tea.read_unasked().await;
+    assert_eq!(tea.fetched().await, 2);
+}
+
+/// After five more tries the notice offers it, and so it does at once where
+/// the homeserver asks for a pause.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_that_never_comes_is_asked_about() {
+    for (status, tries) in [(503, 6), (429, 1)] {
+        let mut tea = Tea::fetching(status, None).await;
+        assert_eq!(tea.failed().await.phase, OfferPhase::Failed);
+        assert_eq!(tea.fetched().await, tries, "{status}");
+    }
+}
+
+/// Each try is judged by what holds then: nothing is fetched again once the
+/// room is closed, or the account left the space that the keys came with.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_is_not_tried_again_where_it_would_not_be_taken() {
+    for closed in [true, false] {
+        let mut tea = Tea::fetching(503, Some(1)).await;
+        let asked = async {
+            while tea.fetched().await == 0 {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        };
+        let asked = tokio::time::timeout(WAIT, asked).await;
+        asked.expect("the file is fetched");
+        let room = tea.yuki.room();
+        if closed {
+            tea.yuki.history.closed(room);
+            tokio::time::sleep(Duration::from_secs(6)).await;
+            tea.yuki.history.opened(room);
+        } else {
+            let client = &tea.yuki.client;
+            let left = LeftRoomBuilder::new(house());
+            tea.server.sync_room(client, left).await;
+        }
+        let offer = tea.failed().await;
+        assert_eq!(offer.phase, OfferPhase::Failed);
+        assert_eq!(tea.fetched().await, 1);
+        let taken = tea.yuki.take(&offer).await;
+        assert!(matches!(taken, Ok(Taken::Here { .. })));
+    }
 }
 
 /// What comes for a room that is still open while the user is elsewhere isn't

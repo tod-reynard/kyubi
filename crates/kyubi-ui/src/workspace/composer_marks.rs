@@ -7,7 +7,7 @@
 //! `kyubi_matrix::markdown::marks` says which stretches of a draft are what,
 //! from the same parse the message is sent from, so a draft never looks
 //! formatted where it would go out as typed. A slash command is no message
-//! and takes no colours. A draft in a room whose `composer.markdown` is not
+//! and takes no colours. A draft in a room whose `writing.composer.markdown` is not
 //! known to be on has only the links typed in it coloured (D269), which the
 //! message shows as links whether or not it is formatted.
 

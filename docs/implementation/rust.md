@@ -164,7 +164,7 @@ Versions as read on 2026-11-28 for
 | Async | tokio 1.54.1, one multi-thread runtime owned by the `kyubi` binary, bridged to GPUI through `gpui_tokio`, and one for each running account | the bridge decided ([runtimes and threads](../architecture.md#runtimes-and-threads)), a runtime for each account proposed ([D233](../architecture.md#decision-records)); vendoring `gpui_tokio` proposed ([dependencies.md](../dependencies.md#gpui_tokio-vendored)) |
 | Matrix | matrix-sdk and matrix-sdk-ui 0.21.0 from crates.io, one `Client` per account | decided, [D4](../architecture.md#decision-records) |
 | HTTP | reqwest 0.13.5 in `kyubi-net` only, `default-features = false` plus `rustls`, `socks`, `http2`, `gzip`, `stream` | decided boundary, [D16](../architecture.md#decision-records), [D20](../architecture.md#decision-records) ([features](../dependencies.md#kyubi-net-http)) |
-| TLS | rustls with aws-lc-rs, as matrix-sdk's defaults leave it but for the key exchange (`network.key_exchange`, in `kyubi-net`'s `tls.rs`) | decided for the root workspace by [D23](../architecture.md#decision-records) and [D720](../architecture.md#decision-records), proposed for `tor/` ([TLS](../dependencies.md#tls-one-crypto-provider)) |
+| TLS | rustls with aws-lc-rs, as matrix-sdk's defaults leave it but for the key exchange (`network.connections.key_exchange`, in `kyubi-net`'s `tls.rs`) | decided for the root workspace by [D23](../architecture.md#decision-records) and [D720](../architecture.md#decision-records), proposed for `tor/` ([TLS](../dependencies.md#tls-one-crypto-provider)) |
 | Errors | thiserror 2 in library crates; anyhow 1.0.105 in the two binaries' startup code, tests, and at GPUI's `anyhow` boundary; miette only in the `kyubi config check` CLI | proposed ([Errors and panics](#errors-and-panics)) |
 | Logging | tracing 0.1.44; kyubi's own JSON Lines layer that redacts through `kyubi-core` before serializing; never tracing-subscriber's `json` feature | proposed, [D22](../architecture.md#decision-records) |
 | Tests | cargo-nextest 0.9.152 plus `cargo test --doc`; proptest 1.12.0; insta 1.49.0; `FakeAccount` behind `AccountHandle`; matrix-sdk's `MatrixMockServer` | the `AccountHandle` boundary is decided; the rest proposed ([Testing](#testing)) |
@@ -1120,7 +1120,7 @@ and only the usage notes are added here:
 | OS keyring | `keyring-core` and the store crates in [dependencies.md](../dependencies.md#shared-crates-without-an-owner-in-the-crate-map); `keyring_core::mock` in tests | `kyubi-matrix` calls `keyring_core::set_default_store` once at startup. Stores may not handle one credential from several threads reliably (keyring-core's docs), so each account's entries go through its actor and `spawn_blocking`. keyring-core logs through `log`, which reaches the redactor through `LogTracer` |
 | Binary caches | `rmp-serde` 1.3.1, already in the graph | `kyubi-core` has no serde |
 | UUID | `uuid` `v4` for `acct-id`s; `v7` for sortable cache keys if needed | |
-| File logs | `tracing-appender`, if file logs ship (`privacy.logs.to_file`) | [Logging](#logging) |
+| File logs | `tracing-appender`, if file logs ship (`advanced.logs.to_file`) | [Logging](#logging) |
 | Async | tokio's runtime and GPUI's executor, nothing else | |
 
 ### Lockfiles and the cooldown
@@ -1235,8 +1235,8 @@ implementer needs:
   nothing is a defect.
 - **Default filter** (**proposed**): `info` for kyubi's crates; `warn`
   for `matrix_sdk*`, `ruma*`, `reqwest`, `hyper*` and `gpui*`. It comes
-  from the `log.filter` setting, the `--log-filter` flag over it, and
-  `RUST_LOG` in development builds only
+  from the `advanced.logs.filter` setting, the `--log-filter` flag over
+  it, and `RUST_LOG` in development builds only
   ([D34](../architecture.md#decision-records)); no filter disables the
   redactor. `env-filter` is the tracing-subscriber feature it needs.
 - **The helper.** arti in `kyubi-tor` already uses `safelog`; kyubi

@@ -178,7 +178,7 @@ pub closed spec fn spec_idle(facts: IdleFacts) -> IdleStep {
     }
 }
 
-/// The value of `accounts.start_mode` for an account (D595).
+/// The value of `accounts.connection.start_mode` for an account (D595).
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum StartMode {
     /// It connects with its profile.
@@ -280,7 +280,7 @@ pub struct IdleFacts {
     pub state: AccountState,
     /// Its start mode as it is now.
     pub mode: StartMode,
-    /// `accounts.idle_pause_minutes`: none, or 0, is off.
+    /// `accounts.connection.idle_pause_minutes`: none, or 0, is off.
     pub limit_minutes: Option<u32>,
     /// When the user last used it: the last moment one of its panels had the
     /// focus, or when it was connected or chosen, whichever is later.

@@ -1904,6 +1904,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             total,
             message,
             text_edit,
+            folded,
             rows,
         } => PanelModel::Settings {
             account: account.map(|a| format!("acct:{a}")),
@@ -1930,6 +1931,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 text: t.text.clone(),
                 notes: t.notes,
             }),
+            folded: folded.iter().map(|&area| area.to_owned()).collect(),
             rows: rows
                 .iter()
                 .map(|r| SettingRowSnapshot {

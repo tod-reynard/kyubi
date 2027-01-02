@@ -13,7 +13,7 @@
 //! (`share_ahead::ShowRooms`, then `share_ahead::ToggleRoom`), and asks what
 //! happens with messages that are written before the person joins
 //! (`share_ahead::Choose`), which starts with the setting
-//! `encryption.share_after_join`. The choice goes with the invitation
+//! `security.encryption.share_after_join`. The choice goes with the invitation
 //! itself: the actor sends nothing of a room before the homeserver took the
 //! invitation.
 //!
@@ -330,7 +330,7 @@ fn default_choice(acct: &str, cx: &App) -> ShareAfterJoin {
     cx.try_global::<SettingsGlobal>()
         .and_then(|settings| {
             let stack = settings.0.stack(&place).ok()?;
-            stack.get("encryption.share_after_join").ok()
+            stack.get("security.encryption.share_after_join").ok()
         })
         .and_then(|read| serde_json::from_value(read.value).ok())
         .unwrap_or_default()
