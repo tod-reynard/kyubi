@@ -1895,6 +1895,7 @@ pub(super) mod navigator;
 /// The navigator that shows the open room by itself, and the selection that
 /// stays on its room (`navigator.rs`).
 mod follow;
+mod latest_tips;
 mod space_rows;
 
 /// Identity colours: each element's switch, the focused panel's border,

@@ -291,6 +291,7 @@ const UNLISTED: &[(&str, &[&str])] = &[
             "timeline::ShowEmoji",
             "timeline::ShowLinks",
             "timeline::ShowReaders",
+            "navigator::ShowLatest",
         ],
     ),
     ("reactions::ScrollDown", &[]),

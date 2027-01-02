@@ -3037,6 +3037,17 @@ rooms are a tree.
 - **Who wrote a room's latest message** stands before it, in a direct
   room too. The name takes at most two fifths of the line, and a list
   too narrow for both shows the message alone (D452, built 2026-12-23).
+- **More of the latest message** (D1404, built 2027-01-02) is in the
+  tooltip of a row: who sent it, with their picture if that is on this
+  computer, and up to twelve lines of it, with its own line breaks. A
+  spoiler stays hidden. By default (`navigator.tooltips` = `as-rows`)
+  only a row that shows the message has the tooltip, so a list of names
+  alone puts no message on the screen; `always` gives it to every row
+  and `never` to none. By key, `g m` (`navigator::ShowLatest`) opens a
+  card under the list with the whole message of the selected room,
+  whatever the setting says. The card follows the selection, `pagedown`
+  and `pageup` scroll it, and `escape` or `g m` closes it. No server is
+  asked for anything.
 - **The filter** field above the tree lists the tab's matching rooms
   flat, each once and from folded subspaces too, the best match first
   (D551, KT-23 to KT-27).
@@ -3079,6 +3090,7 @@ rooms are a tree.
 | `i` | the same, and go to the room's composer, as a click does (`navigator::Write`, D205) | yes |
 | `shift-enter` | open the selected room as a tab that stays, and focus it (`navigator::OpenTab`) | yes |
 | `p` | open it as a preview, which the next preview replaces; focus stays (`navigator::Preview`) | yes |
+| `g m` | show the selected room's whole latest message in a card under the list, which follows the selection, or close that (`navigator::ShowLatest`, D1404) | yes |
 | `l` / `right` | unfold the selected space, or open the selected room (`navigator::Expand`) | yes |
 | `h` / `left` | fold the selected space, or go up to the space the entry is under (`navigator::Collapse`) | yes |
 | `z` | fold or unfold the selected space (`navigator::ToggleFold`) | yes |

@@ -477,6 +477,10 @@ pub mod navigator {
             /// replaces, or only bring it forward if it is open. Focus stays
             /// on the navigator.
             Preview,
+            /// Show the whole latest message of the selected room in a card
+            /// under the list, which then follows the selection, or close
+            /// that (D1404).
+            ShowLatest,
             /// Unfold the selected space, or open the selected room.
             Expand,
             /// Fold the selected space, or select the space the selected

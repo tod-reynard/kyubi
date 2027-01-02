@@ -22818,3 +22818,40 @@ the second start would have to hand over (`TODO.md`).
 
 Reason: these are the places where people look for such an entry, and
 each system keeps them without Kyubi running.
+
+### D1404. A room's tooltip in the navigator has more of its latest message (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2027-01-02 that the tooltip of a room in the
+navigator show the latest message whole, or at least more of it than the
+list does. Rows had no tooltip before.
+
+- **The tooltip** of a row has the sender, with their picture, and under
+  it up to twelve lines of the message with its own line breaks
+  (**proposed**), where the row has one line of it
+  ([D175, D452](#decision-records)). It is plain text, as a link's
+  tooltip is ([D713](#decision-records)), and a message with a spoiler
+  says only that it has one, as the row does.
+- **`navigator.tooltips`** says which rows have it: `always`, `as-rows`
+  (the default) or `never`, for the application, a profile or an
+  account. `navigator.rows` is `compact` by default, and who leaves it
+  so has no message on the screen until a room is opened. A tooltip that
+  appears wherever the pointer stops would change that, so by default it
+  is only where the row shows the message anyway.
+- **Nothing is asked of a server.** The message is the one the row has,
+  from the account's store. The sender's picture is drawn only where it
+  is on this computer, and as letters otherwise: a request would tell
+  the homeserver which room the pointer rests on.
+- **By key**, `navigator::ShowLatest` (`g m` in the navigator, the
+  palette) shows the whole message of the selected room in a card under
+  the list, of the kind of D267. It follows the selection while it is
+  open. It is there under every value of the setting (**proposed**),
+  since somebody asked for it, and is not kept over a restart.
+- **A space** has the tooltip where its row shows an unread message of
+  its own ([D454](#decision-records)), and with `always` also for one
+  that was read.
+- **The core decides** which rows have it
+  (`kyubi_core::room_order::tip_shows`, RO-10,
+  [verification.md §70](verification.md#70-room-order)).
+
+Reason: the owner's request. Often the rest of one message is all that
+somebody wants of a room, and opening it may mark it as read.

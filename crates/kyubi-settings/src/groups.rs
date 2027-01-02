@@ -1680,6 +1680,20 @@ pub enum RoomRows {
     Preview,
 }
 
+/// Which rooms of the navigator show their latest message in a tooltip.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum RoomTips {
+    /// Every room, also while the list shows names alone.
+    Always,
+    /// The rooms that show the message in the list too, where it is cut to
+    /// fit. While the list shows names alone, no tooltip shows a message.
+    #[default]
+    AsRows,
+    /// None.
+    Never,
+}
+
 /// Where the navigator's account rail stands.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
@@ -1722,6 +1736,12 @@ pub struct Navigator {
     /// server for anything.
     #[setting(max_scope = "account", keywords = ["list", "preview", "message", "compact", "rooms"])]
     pub rows: RoomRows,
+    /// # Latest message in tooltips
+    /// Where the pointer rests on a room in the list, show more of its
+    /// latest message than the list has room for. The message is read from
+    /// this computer; no server is asked for anything.
+    #[setting(max_scope = "account", keywords = ["hover", "tooltip", "preview", "message", "rooms", "privacy"])]
+    pub tooltips: RoomTips,
     /// # Account rail
     /// Whether your accounts stand above the rooms and spaces or below
     /// them.

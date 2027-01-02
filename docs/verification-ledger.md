@@ -90330,3 +90330,40 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Upgrade breakage**: none yet.
 - **Left unverified**: what section 225 lists under "Not proved".
 - **Notes**: none.
+
+### 2027-01-02, Room order (a room's latest message in its tooltip), verified
+
+- **Component and properties**:
+  [70. Room order](verification.md#70-room-order), RO-10, new, for
+  [D1404](architecture.md#decision-records): `tip_shows` in
+  `kyubi-core::room_order`. Specified and proved.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: `claude-opus-5-6` (Claude Code harness, a cloud
+  container), at a reasoning-effort setting of 8, in the session that
+  wrote D1404 and the shell. The roles of D71 were not split: there was
+  no proof to write.
+- **Size**: about 45 lines, most of them clauses and worked examples.
+- **Effort**: `room_order` alone, 32 verified, 0 errors, at the first
+  run.
+- **Exec bugs a failed proof exposed**: none.
+- **Second statements**: two literal clauses of `tip_shows` and
+  `lemma_ro10_tips_in_values`, all six cases.
+- **Mutants**: two slips in the body (`as-rows` taken as always so;
+  `never` following the row) and four misreadings in the body and the
+  specification function together (`as-rows` always so, or the other way
+  round; `always` and `never` following the row). Verus rejected all
+  six.
+- **Second check**: `kyubi-ui`'s
+  `a_tooltip_shows_a_message_where_d1404_says` and
+  `a_rooms_tooltip_has_more_of_its_latest_message`.
+- **Human help**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: `verus-auditor` (Claude Opus 5.6), 2027-01-02, on the
+  proved spec. It found nothing wrong and one weakness in the text: a
+  room without a message, and a space in which only a change happened,
+  have no tooltip whatever the answer, which the shell sees to.
+  *Not proved* says so now.
+- **Left unverified**: that the shell passes what the row shows, and
+  draws the tooltip where the answer is yes and there is a message.

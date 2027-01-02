@@ -13,7 +13,8 @@
 //! it. The card of the message's emoji (`emoji_large.rs`, D514), that of its
 //! links (`link_tips.rs`, D713) and that of who has read up to the message
 //! (`timeline::ShowReaders`, D704) are of the same kind, and only one of them
-//! is open in a panel.
+//! is open in a panel. The navigator has one of a room's latest message
+//! (`latest_tip.rs`, D1404).
 //!
 //! A person is drawn by their display name and their user ID (D123); a
 //! label holds display names alone (D92).
@@ -52,7 +53,7 @@ pub mod actions {
         reactions,
         [
             /// Close the card of who reacted, of the message's emoji or
-            /// links, or of who has read it.
+            /// links, of who has read it, or of a room's latest message.
             Close,
             /// Scroll that card down.
             ScrollDown,
@@ -370,7 +371,9 @@ impl Workspace {
 
     /// `reactions::Close`.
     pub(super) fn close_reactions(&mut self, cx: &mut Context<'_, Self>) {
-        if let Some(at) = self.messages_at(self.layout.focused_panel())
+        if self.latest_card_in_focus().is_some() {
+            self.show_latest(cx);
+        } else if let Some(at) = self.messages_at(self.layout.focused_panel())
             && self.card_slot(at).take().is_some()
         {
             self.data_revision += 1;
@@ -382,7 +385,8 @@ impl Workspace {
     /// seen of the card's list.
     pub(super) fn scroll_reactions(&mut self, down: bool, cx: &mut Context<'_, Self>) {
         let panel = self.layout.focused_panel().raw();
-        let Some(scroll) = self.open_card(panel).map(|card| &card.scroll) else {
+        let card = self.open_card(panel).map(|card| &card.scroll);
+        let Some(scroll) = card.or_else(|| self.latest_card_in_focus()) else {
             return;
         };
         let step: Pixels = scroll.bounds().size.height * 0.8;
