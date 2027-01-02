@@ -2123,6 +2123,12 @@ pub(crate) const ROWS: &[Row] = &[
     one(
         NAVIGATOR,
         IN_NAVIGATOR,
+        "navigator::ShowLatest",
+        "Show the selected room's latest message, or hide it",
+    ),
+    one(
+        NAVIGATOR,
+        IN_NAVIGATOR,
         "navigator::Write",
         "Write in the selected room",
     ),

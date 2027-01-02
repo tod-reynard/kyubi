@@ -288,7 +288,7 @@ attempt, successful or not, is recorded in
 | 58 | The log table's order | `kyubi-core::log_order` | LO-1 to LO-8 | The log viewer's table shows every row once, by the column sorted by (the order recorded, the severity from `error`, or the drawn text byte by byte, no account before any), rows the column does not tell apart as they were recorded, and descending the exact reverse; the rule allows one order; a press on a column sorts by it ascending and a second press reverses it ([D155](architecture.md#decision-records)); specified and proved 2026-12-21 |
 | 59 | The log table's selection | `kyubi-core::log_select` | LS-1 to LS-11 | A click chooses a row of the log viewer's table alone, `ctrl` adds or removes one row and changes no other, `shift` draws a range from one start, both together draw it beside the chosen rows; the keys do the same; a new listing changes nothing of what is chosen, and leaves the keys on a row while any is ([D157](architecture.md#decision-records)); specified and proved 2026-12-23 |
 | 61 | Docks and the centre's edits | `kyubi-core::layout` | DK-1 to DK-5 | An edit meant for the centre's tab groups runs on no tab group of a dock, and the answer names the dock; on a group of the centre, and on an ID that names no live tab group, the layout's own rules decide ([D160](architecture.md#decision-records)); specified and verified 2026-12-21 |
-| 70 | Room order | `kyubi-core::room_order` | RO-1 to RO-9 | Whatever order the user sorts the navigator's rooms in, the tree has the same rooms under the same spaces, plain rooms before subspaces, and only a subspace two open spaces hold may stand under the other; the recent order is the tree as before; by name, entries side by side ascend by their folded names, code point by code point; in space order the rooms and the subspaces under each space stand as that space orders them, each space on its own, and a space outside the tree orders nothing in it; the button goes round the three orders; and a button writes the account's settings file exactly when it sets the setting there, else the profile's ([D175](architecture.md#decision-records), [Q461](open-questions.md#for-the-user)); specified 2026-12-21, verified 2026-12-22. The line of a room's latest message has its sender's name before the message, in every room alike; an emote and a happening begin with the name, and an invitation names nobody ([D452](architecture.md#decision-records)); specified 2026-12-23, changed, audited and verified the same day |
+| 70 | Room order | `kyubi-core::room_order` | RO-1 to RO-10 | Whatever order the user sorts the navigator's rooms in, the tree has the same rooms under the same spaces, plain rooms before subspaces, and only a subspace two open spaces hold may stand under the other; the recent order is the tree as before; by name, entries side by side ascend by their folded names, code point by code point; in space order the rooms and the subspaces under each space stand as that space orders them, each space on its own, and a space outside the tree orders nothing in it; the button goes round the three orders; and a button writes the account's settings file exactly when it sets the setting there, else the profile's ([D175](architecture.md#decision-records), [Q461](open-questions.md#for-the-user)); specified 2026-12-21, verified 2026-12-22. The line of a room's latest message has its sender's name before the message, in every room alike; an emote and a happening begin with the name, and an invitation names nobody ([D452](architecture.md#decision-records)); specified 2026-12-23, changed, audited and verified the same day. By default a row's tooltip shows that message exactly where the row does, so it puts none on the screen that the list keeps off it ([D1404](architecture.md#decision-records)); specified and verified 2027-01-02 |
 | 74 | Interface zoom | `kyubi-core::appearance` | ZM-1 to ZM-6 | Zooming in goes to the least of thirteen levels above the zoom in force and zooming out to the greatest below it, staying at 300 and 50 at the ends; a reset goes to 100; the answer always lies in the setting's bounds ([D170](architecture.md#decision-records)); specified and verified 2026-12-21 |
 | 82 | Image previews | `kyubi-core::egress` | PI-1 to PI-11 | The preview of an image that is not encrypted is always the homeserver's thumbnail; an encrypted image's is the sender's thumbnail only when that is encrypted too, and otherwise the image itself; either waits for a click when it is declared larger than the auto limit, the thumbnail coming first on that click unless the image is known to be within it; no file declared larger than the click limit is fetched, and a file of undeclared or falsely declared size is downloaded whole and refused before it is kept or decoded when it is over its limit; a click never takes a fetch away, is never asked for twice, and is not asked for where it could only be refused; an upload still being sent is read from the account's own store, with no request. The limits are settings of the room, 8 MiB, 64 MiB and 1 MiB for an SVG where nobody set them, and higher ones refuse nothing more ([D1202](architecture.md#decision-records), [component 197](#197-the-limits-of-received-media)). Whether anything loads without a click stays with component 13's `media_loads`; specified, audited twice and frozen 2026-12-21, proved 2026-12-22; the rule for a sender's thumbnail over the auto limit changed, frozen again and proved 2026-12-22. An SVG picture is fetched itself, whole, up to its own limit, encrypted or not, and neither a thumbnail nor a click changes anything about it ([D931](architecture.md#decision-records)); specified, audited, changed and proved 2026-12-26; the limits as settings specified and proved 2027-01-01 |
 | 78 | Row readers | `kyubi-core::readers` | RD-2 to RD-7 | The readers of a row stand at exactly one drawn row, the nearest at or before it; at a row every reader but the sender is listed once, the newest first and those without a time last; up to three are avatars, and of more the first two are ([D185](architecture.md#decision-records)); specified and proved 2026-12-21 |
@@ -770,6 +770,7 @@ existing one:
 | Which message may be edited, which one `up` in an empty composer edits, which text an edit starts from, what becomes of the draft it puts aside and what sending it does; whether a message may be deleted, and whether by a redaction or from the send queue; which request holds back a room's sends; what of a message is forwarded, and what becomes of it in the chosen room's panel | [93. Message edits and deletions](#93-message-edits-and-deletions) | [ui-and-keyboard.md](ui-and-keyboard.md#the-composer), [D250](architecture.md#decision-records), [D251](architecture.md#decision-records), [D252](architecture.md#decision-records) |
 | What the composer's completion menu completes at the caret and which bytes an entry replaces; which entry is selected after a step, and whether a space follows the one taken; which cell of the emoji grid an arrow goes to; whether a stored draft is shown, when a draft is stored or removed, and what a changed draft does to another composer of its context | [108. Completion, the emoji grid and stored drafts](#108-completion-the-emoji-grid-and-stored-drafts) | [ui-and-keyboard.md](ui-and-keyboard.md#the-composer), [D410, D411, D412](architecture.md#decision-records) |
 | Which places the quick switcher and a new-tab panel list for a query, and in which order | [104. The quick switcher's order](#104-the-quick-switchers-order) | [D370](architecture.md#decision-records) |
+| Whether the tooltip of a row of the navigator shows the room's latest message | [70. Room order](#70-room-order), RO-10 | [D1404](architecture.md#decision-records) |
 | Whom the line of a room's latest message names in the navigator, and whether the name stands before the message or begins it | [70. Room order](#70-room-order), RO-9 | [D452](architecture.md#decision-records) |
 | Whether a room is drawn with a person's outline or a room's, and with which picture | [14. Room list](#14-room-list), RL-25 and RL-26 | [D1380](architecture.md#decision-records) |
 | Where a change of the navigator's order goes, when `navigator::UseUsualOrder` is offered, and which order a space shows before and after the account's answers and reports | [113. A space's own room order](#113-a-spaces-own-room-order) | [D450](architecture.md#decision-records) |
@@ -29262,7 +29263,13 @@ room)"). The changed one was audited the same day, before its body was
 written, and then proved (ledger entry "Room order (a latest message's
 sender named in every room), the proof").
 
-*Sketch (as proved; the last function as frozen again and proved on
+Whether the tooltip of a row shows that message too
+([D1404](architecture.md#decision-records)) depends on a setting and on
+whether the row shows it: `tip_shows`, RO-10, specified and proved on
+2027-01-02 (ledger entry "Room order (a room's latest message in its
+tooltip)").
+
+*Sketch (as proved; `latest_names` as frozen again and proved on
 2026-12-23):*
 
 ```rust
@@ -29271,6 +29278,7 @@ pub struct NamedRoom { pub room: u64, pub space: bool, pub name: Vec<u32> }
 pub enum WriteScope { Account, Profile }
 pub enum LatestSays { Message, Emote, Happening, Invitation }
 pub enum LatestNames { Nobody, Before, Begins }
+pub enum LatestTips { Always, AsRows, Never }
 
 pub fn ordered_rows(order: RoomOrder, root: Option<u64>, top: &[NamedRoom], rooms: &[NamedRoom],
                     spaces: &[SpaceChildren], closed: &[u64]) -> (rows: Vec<TreeRow>)
@@ -29281,6 +29289,8 @@ pub fn write_scope(set_in_account: bool, set_in_profile: bool) -> (scope: WriteS
     ensures scope == spec_write_scope(set_in_account, set_in_profile), /* RO-8 again */;
 pub fn latest_names(says: LatestSays) -> (names: LatestNames)
     ensures names == spec_latest_names(says), /* RO-9 again */;
+pub fn tip_shows(tips: LatestTips, row_shows: bool) -> (shows: bool)
+    ensures shows == spec_tip_shows(tips, row_shows), /* RO-10 again */;
 ```
 
 `root`, `top`, `rooms`, `spaces` and `closed` are `tree_rows`'
@@ -29308,6 +29318,9 @@ precondition can say these:
   writes, from the files of the browsed account and of its profile, and
   not from the resolved value.
 - `says` for the message the line shows.
+- `row_shows` for the row the tooltip is of, as it is drawn: a space's
+  row shows its message only while that is unread (D454), and no row
+  does while `interface.navigator.rows` is `compact`.
 
 **Properties.**
 
@@ -29384,6 +29397,14 @@ precondition can say these:
   statements: three literal clauses of `latest_names`, which say exactly
   when each answer is given, and `lemma_ro9_names_in_values`, all four
   cases.
+- RO-10. What a tooltip shows
+  ([D1404](architecture.md#decision-records)). With `as-rows` the
+  tooltip of a row shows the room's latest message exactly where the row
+  does, so it puts no message on the screen that the list keeps off it.
+  With `always` it shows it on every row, with `never` on none. Second
+  statements: two literal clauses of `tip_shows`, which say for a row
+  with the message and for one without when the answer is another than
+  the row's, and `lemma_ro10_tips_in_values`, all six cases.
 
 **Readings chosen**, where D175 is silent:
 
@@ -29440,9 +29461,13 @@ decides the setting after the write (D175), which the shell reads from
 the settings' own answer. That the rows are drawn as given; that the
 selected room stays selected when the order changes (D175), which is the
 shell's; that the filter ranks as before under every order; and the cost
-of RO-6. And of RO-9, which kind an event is, that the name shown is the
-sender's or, for a happening, that of the person it is told of, and that
-the line is drawn as answered.
+of RO-6. Of RO-10, that the shell passes what the row shows, and that it
+draws a tooltip where the answer is yes and the room has a message: a
+room without one has no tooltip, nor has a space whose latest event is a
+join or another change and no message (D454), whatever the answer. And
+of RO-9, which kind an event is, that the name shown is the sender's or,
+for a happening, that of the person it is told of, and that the line is
+drawn as answered.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
@@ -60345,7 +60370,7 @@ island lands.
 | Member order and filter | `kyubi-ui` | In `member_order_tests`, against a rule written apart with the standard library, a stable sort by a key and a search over the name's windows: every list of up to two members of forty-eight kinds (both creator flags, four power levels, six names, one empty) and a sample of the lists of three, under six filters; that a filter keeps each member it matches once and no other, and that the list without a filter is a permutation; the rule's cases, the smallest and largest power level included; and that the list under a filter is the list without one with the dropped places taken out. For MB-8 (`mb8_`, 2026-12-13, by neither Verus role, [D77](architecture.md#decision-records)): every list of up to four keys out of three against no selection, each key and a key never listed, by the standard library's search, and the design's cases with the answer to Q250 |
 | Custom-event edits and reaction rows | `kyubi-feature-api` | In `tests/it/custom_event.rs`, against rules written apart with the standard library (for the edit, a filter and the greatest by a key of arrival, timestamp and ID bytes; for the row, a sort, a map of each user's first reaction under a key, and a grouping): every list of up to two edits of forty-eight kinds (six stamps, valid and with each condition failing alone) and a sample of the lists of three, under six kinds of event and both as its sender and as another user; each condition alone; a clear edit of an encrypted event; the timestamp and then the ID, an ID that another starts with included; a redacted edit giving way; an edit still on its way; every arrangement of a list and the list given twice, for CE-6; every list of up to two reactions of a hundred and twenty kinds and 4,000 longer ones from a fixed generator, under four kinds of event; one count for a user and key; the earliest group first; a later reaction added to every such list, for CE-9; the account's own place; and arrangements, a reversal and a doubling of the lists CE-12 speaks of (2026-12-07; nothing calls the module yet) |
 | Pinned events | `kyubi-matrix` | In `tests/pins.rs`, `pins::a_pin_sends_what_the_rule_and_the_sdk_send` (2026-12-14, by neither Verus role, [D77](architecture.md#decision-records)): every list of up to four entries over three events, repeats included, served by `MatrixMockServer`, and a pin of each event through the actor, against a rule written with the standard library and against the body matrix-sdk's own `Room::pin_event` sends for the same list. For an unpin, `pins::an_unpin_sends_what_the_rule_and_the_sdk_send_in_the_end` (2026-12-22, by the shell's author): the same lists, against [D380](architecture.md#decision-records) written with the standard library (every entry of the event removed) and against what the SDK's `Room::unpin_event` has sent once it is asked until the event is gone |
-| Room order | `kyubi-ui` | Built 2026-12-22 by the shell's author, not by a Verus role ([D77](architecture.md#decision-records)), in `tests/core/room_tree.rs`: the random space graphs of the room tree's test, with random names, drawn in each of the three orders by a reference written from D175's sentences (RO-1 to RO-6), the round of the orders (RO-7) and the four cases of the file an order is written to (RO-8). Passes on the proved bodies (2026-12-22). For RO-9, built 2026-12-23 by neither Verus role, in the same file: `latest_names` over every kind of message against a table written from D452's sentences; passes on the proved body |
+| Room order | `kyubi-ui` | Built 2026-12-22 by the shell's author, not by a Verus role ([D77](architecture.md#decision-records)), in `tests/core/room_tree.rs`: the random space graphs of the room tree's test, with random names, drawn in each of the three orders by a reference written from D175's sentences (RO-1 to RO-6), the round of the orders (RO-7) and the four cases of the file an order is written to (RO-8). Passes on the proved bodies (2026-12-22). For RO-9, built 2026-12-23 by neither Verus role, in the same file: `latest_names` over every kind of message against a table written from D452's sentences; passes on the proved body. For RO-10, built 2027-01-02 in the same file by the author of the function: `tip_shows` over all six cases |
 | Room tree | `kyubi-ui` | Built 2026-12-17 by neither Verus role ([D77](architecture.md#decision-records)), in `tests/core/room_tree.rs`: random space graphs, loops and spaces that hold themselves included, drawn by a recursive reference written from ui-and-keyboard.md and D38, row for row; the tab and the folds of a shown room against a closure over pairs, and that the room then has a row; the mark against the most visible panel. RT-8 and RT-13 with a direct room and the tab of direct messages since 2026-12-22 |
 | User colours | `kyubi-ui` | Built 2026-12-17 by neither Verus role ([D77](architecture.md#decision-records)), in `tests/core/user_colours.rs`: every seed of two turns over every list of three colours made from six known hues, the nearest round the wheel and the first of two as near; no colour for an empty list; a grey as red. For UC-10 to UC-13, built 2026-12-20 in `tests/core/identity_colours.rs`: `focus_frame` and `element_paint` over every input, and an unexpanded palette as `user_colour`; the rest is an open item of [TODO.md](../TODO.md) ("Property tests of identity colours"), for neither Verus role (D77). For UC-12 as amended and UC-14 (D493): partial. `the_frame_of_every_case` covers all five settings over every input, also as amended for D414, but its author had seen the specification; one by neither Verus role is an open item ("The tests of D493, D494 and D495") |
 | The navigator's sidebar | `kyubi-ui` | Built 2026-12-17 by neither Verus role ([D77](architecture.md#decision-records)), in `workspace/sidebar_tests.rs`: from each built-in layout, random runs of the shell's layout edits, each `SidebarEdit` asked about and carried out as answered, after each of which the left dock holds the one navigator alone; the two moves, opens, threads, target links, undo, redo, reopening, jumps and a removed account among them. And every answer against a table written from D94, for a left dock that is the sidebar (shown, hidden, zoomed), empty, a split, of two tabs or of another view, with stale IDs |

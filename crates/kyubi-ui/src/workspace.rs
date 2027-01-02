@@ -213,6 +213,7 @@ mod kept_tasks_tests;
 mod keys_mark;
 pub(crate) mod labels;
 mod landing;
+mod latest_tip;
 mod layout_list;
 #[cfg(test)]
 mod layout_swap_tests;
@@ -3967,8 +3968,13 @@ impl Workspace {
                 PanelKind::View(ViewKind::Navigator) if self.creating() => {
                     "Navigation NavigatorDialog"
                 }
-                PanelKind::View(ViewKind::Navigator) if self.entries_ticked() => {
-                    "Navigation Navigator ticked"
+                PanelKind::View(ViewKind::Navigator) => {
+                    match (self.entries_ticked(), self.latest_card_open()) {
+                        (false, false) => ViewKind::Navigator.key_context(),
+                        (true, false) => "Navigation Navigator ticked",
+                        (false, true) => "Navigation Navigator reactions_open",
+                        (true, true) => "Navigation Navigator ticked reactions_open",
+                    }
                 }
                 PanelKind::View(ViewKind::Log) => self.log_key_context(panel.raw()),
                 PanelKind::View(ViewKind::ThemeEditor) => self.theme_key_context(),
@@ -5454,6 +5460,9 @@ impl Render for Workspace {
             )
             .on_action(cx.listener(|this, _: &nav_actions::Preview, w, cx| {
                 this.open_selected_room(OpenRoom::Peek, w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &nav_actions::ShowLatest, _, cx| {
+                this.show_latest(cx);
             }))
             .on_action(cx.listener(|this, _: &nav_actions::Expand, w, cx| {
                 this.expand_entry(w, cx);

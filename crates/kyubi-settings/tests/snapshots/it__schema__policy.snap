@@ -3005,6 +3005,31 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
+    "interface.navigator.tooltips": {
+      "description": "Where the pointer rests on a room in the list, show more of its\nlatest message than the list has room for. The message is read from\nthis computer; no server is asked for anything.",
+      "type": "string",
+      "enum": [
+        "always",
+        "as-rows",
+        "never"
+      ],
+      "enumDescriptions": [
+        "Every room, also while the list shows names alone.",
+        "The rooms that show the message in the list too, where it is cut to\nfit. While the list shows names alone, no tooltip shows a message.",
+        "None."
+      ],
+      "markdownEnumDescriptions": [
+        "Every room, also while the list shows names alone.",
+        "The rooms that show the message in the list too, where it is cut to\nfit. While the list shows names alone, no tooltip shows a message.",
+        "None."
+      ],
+      "title": "Latest message in tooltips",
+      "markdownDescription": "Where the pointer rests on a room in the list, show more of its\nlatest message than the list has room for. The message is read from\nthis computer; no server is asked for anything.",
+      "default": "as-rows",
+      "x-kyubi-max-scope": "account",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "interface.network_map.labels": {
       "description": "Which node labels are shown on the canvas (auto, all, or none).",
       "type": "string",
@@ -11476,6 +11501,31 @@ expression: s
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
+        "navigator.tooltips": {
+          "description": "Where the pointer rests on a room in the list, show more of its\nlatest message than the list has room for. The message is read from\nthis computer; no server is asked for anything.",
+          "type": "string",
+          "enum": [
+            "always",
+            "as-rows",
+            "never"
+          ],
+          "enumDescriptions": [
+            "Every room, also while the list shows names alone.",
+            "The rooms that show the message in the list too, where it is cut to\nfit. While the list shows names alone, no tooltip shows a message.",
+            "None."
+          ],
+          "markdownEnumDescriptions": [
+            "Every room, also while the list shows names alone.",
+            "The rooms that show the message in the list too, where it is cut to\nfit. While the list shows names alone, no tooltip shows a message.",
+            "None."
+          ],
+          "title": "Latest message in tooltips",
+          "markdownDescription": "Where the pointer rests on a room in the list, show more of its\nlatest message than the list has room for. The message is read from\nthis computer; no server is asked for anything.",
+          "default": "as-rows",
+          "x-kyubi-max-scope": "account",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "network_map.labels": {
           "description": "Which node labels are shown on the canvas (auto, all, or none).",
           "type": "string",
@@ -11985,6 +12035,31 @@ expression: s
               "markdownDescription": "Whether the space has a tab in the space rail. Pinning a space and\ntaking it off the rail write it for that space; set anywhere else it\ndoes nothing.",
               "default": "automatic",
               "x-kyubi-max-scope": "space",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "tooltips": {
+              "description": "Where the pointer rests on a room in the list, show more of its\nlatest message than the list has room for. The message is read from\nthis computer; no server is asked for anything.",
+              "type": "string",
+              "enum": [
+                "always",
+                "as-rows",
+                "never"
+              ],
+              "enumDescriptions": [
+                "Every room, also while the list shows names alone.",
+                "The rooms that show the message in the list too, where it is cut to\nfit. While the list shows names alone, no tooltip shows a message.",
+                "None."
+              ],
+              "markdownEnumDescriptions": [
+                "Every room, also while the list shows names alone.",
+                "The rooms that show the message in the list too, where it is cut to\nfit. While the list shows names alone, no tooltip shows a message.",
+                "None."
+              ],
+              "title": "Latest message in tooltips",
+              "markdownDescription": "Where the pointer rests on a room in the list, show more of its\nlatest message than the list has room for. The message is read from\nthis computer; no server is asked for anything.",
+              "default": "as-rows",
+              "x-kyubi-max-scope": "account",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             }

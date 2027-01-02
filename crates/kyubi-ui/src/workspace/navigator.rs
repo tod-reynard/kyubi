@@ -167,6 +167,8 @@ pub(super) struct NavUi {
     pub(super) drawn: std::ops::Range<usize>,
     /// The ticked rooms and spaces (`nav_ticks.rs`).
     pub(super) ticks: super::nav_ticks::NavTicks,
+    /// The card of the selected room's latest message, while it is open.
+    pub(super) latest_card: Option<super::latest_tip::LatestCard>,
     /// Whether the dialog closed under the keys, which go back to the
     /// navigator with the next frame.
     pub(super) refocus: bool,
@@ -420,6 +422,7 @@ impl Workspace {
             self.sync_focus(window, cx);
         }
         self.settle_nav_ticks();
+        self.settle_latest_card();
         if self.navigator.filter.is_some() {
             return;
         }
