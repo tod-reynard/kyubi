@@ -95,11 +95,8 @@ struct Fixture {
 /// account have power, on a homeserver of `version`.
 async fn fixture(version: MatrixVersion, events: Vec<Value>) -> Fixture {
     let server = MatrixMockServer::new().await;
-    let builder = server.client_builder();
-    let client = builder
-        .on_builder(|builder| builder.server_versions([version]))
-        .build()
-        .await;
+    let builder = server.client_builder().server_versions(vec![version]);
+    let client = builder.build().await;
     let me = client.user_id().expect("logged in").to_string();
     let room = Room::default();
     *room.events.lock().expect("lock") = events;
@@ -286,7 +283,7 @@ async fn a_room_that_cannot_be_read_is_said() {
     assert_eq!(found.people, [], "nobody came in");
     assert_eq!(
         found.missed,
-        [(fixture.keys.room(id()), Failure::NotAllowed)]
+        [(fixture.keys.room(id()), Failure::Unreadable)]
     );
     *fixture.room.unreadable.lock().expect("lock") = false;
     let search = Search {

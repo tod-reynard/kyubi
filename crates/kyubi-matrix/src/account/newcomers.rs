@@ -132,10 +132,12 @@ fn before<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Option<Before>, D
 /// Whether the homeserver promises to name what an event replaced, as v1.19
 /// of the specification does (CU-11).
 async fn names_replaced(client: &Client) -> bool {
-    client
-        .supported_versions()
-        .await
-        .is_ok_and(|supported| supported.versions.iter().any(|v| *v >= MatrixVersion::V1_19))
+    client.supported_versions().await.is_ok_and(|supported| {
+        supported
+            .versions
+            .iter()
+            .any(|v| *v >= MatrixVersion::V1_19)
+    })
 }
 
 /// A search on its way.
