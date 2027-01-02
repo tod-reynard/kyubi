@@ -12518,6 +12518,20 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: all mended.
 - **Model**: Claude Opus 5.6.
 
+### 2027-01-02, `inventory_rows_name_code_that_exists`, slip
+
+- **Check**: a test of `kyubi-e2e`, run by another thread on its own
+  branch with the VPN exits merged in.
+- **Change under test**: row 92 of the egress inventory (D1391).
+- **What failed**: two of the row's code paths named a method by its
+  type, and the test follows modules only, so it found no file.
+- **Cause**: the row was written by hand, and the run before landing
+  left out `kyubi-e2e`, whose inventory test reads the documents.
+- **Bug**: none.
+- **Follow-up**: both paths go by the module. The request to land was
+  taken back until this was in.
+- **Model**: Claude Opus 5.6.
+
 ### 2027-01-02, the pinned settings schemas after a merge, slip
 
 - **Check**: the schema tests of `kyubi-settings`, run together with
