@@ -92685,7 +92685,93 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Upgrade breakage**: none yet.
 
-- **Left unverified**: the bodies, the prover's; what the sections list
-  under *Not proved*.
+- **Left unverified**: the bodies, which the next entry proves; what the
+  sections list under *Not proved*.
 
 - **Notes**: none.
+
+### 2027-01-02, The own master key and what hangs from it, verified
+
+- **Component and properties**:
+  [238. The own master key](verification.md#238-the-own-master-key),
+  OI-1 to OI-8, in `kyubi-core::own_master`;
+  [239. What hangs from the own master key](verification.md#239-what-hangs-from-the-own-master-key),
+  GV-1 to GV-11, in `kyubi-core::trust_chain`; and KV-26 of
+  [component 25](verification.md#25-verification-actions), in
+  `key_verification::same`: the eleven bodies, against the specification
+  frozen in `a162b6bc` (the entry before this one). All proved. No
+  specification function, clause or lemma changed.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  entry before this one says. The bodies and the proof,
+  `claude-opus-5-6`, as the verus-prover, a subagent of the session that
+  builds D1414 (Claude Code harness, cloud container), at a
+  reasoning-effort setting of 8. Nothing went back to the specifier and
+  no other model took over.
+
+- **Size**: 390 non-blank lines added without comments, counted by a
+  script, contracts and invariants of the helpers included: the eleven
+  bodies and nine private helpers with contracts of their own
+  (`same_key`, `is_key`, `vouches`, `own_key`, `same_says`, `said`,
+  `owns`, `verified`, `owns_some`). Five loops. Three `assert`s in the
+  bodies, and no new lemma or specification function.
+
+- **Effort**: one session.
+  - The `verus` binary on a scratch crate with the three files and
+    copies of `SendTo` and `same_text`, about 2 s a run: with the stubs
+    33 verified, 11 errors; with the bodies, on the first run, 58
+    verified, 0 errors, and the same with `--no-cheating`.
+  - Seven runs of it, each without one hint. Four hints were not needed
+    and went. Three failed without, as they should, and stay: that two
+    lists equal at each place are equal (`same_emoji`), and the first
+    link of the chain as `spec_said` has it (`owns`, `verified`).
+  - `cargo verus focus` on the crate, one module at a time, about 5
+    minutes each, on the final source: `own_master` 24 verified,
+    `trust_chain` 28 verified, `key_verification::same` 3 verified, 0
+    errors.
+  - The whole gate, `just verus kyubi-core`, was not run by the prover.
+
+- **Exec bugs a failed proof exposed**: none. No run of the written
+  bodies failed but those without a hint.
+
+- **Second statements**: as in the entry before this one.
+
+- **Mutants**: planned, not run by the prover (D84). The plan is in the
+  entry before this one, and the independent pass is still owed.
+
+- **Second check**: missing, as in the entry before this one.
+
+- **Human help**: none.
+
+- **Unsupported features met**: `if let` chains, so three nested `if`s
+  carry an `expect` for clippy.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: as in the entry before this one. The prover noticed
+  one gap, by reading and with no run: `OtherPerson` of `own_master`,
+  and `NoOwnMaster`, `OwnerChanged`, `NotSigned` and `NotVerified` of
+  `give`, have neither a clause nor an example of their own that says
+  when they are the reason. A reason mixed up in the body and the
+  specification function together could pass. Which answers are a yes is
+  not touched by it. On the high-stakes list; the owner has not read the
+  top-level statements.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what the two sections, and section 25 for KV-26,
+  list under *Not proved*.
+
+- **Notes**: clippy's first run on the bodies had 13 errors. Beside the
+  bodies, it asked for `# Errors` in two comments, an `expect` on the
+  four public functions and one helper that take `&Option<OwnMaster>`,
+  and `impl View for Says<'_>` without its named lifetime. A second
+  focused run on another module is answered from Cargo's cache, says
+  nothing and ends well, as
+  [implementation/verus.md](implementation/verus.md#kyubi-gotchas) has
+  it; a source was touched before each.

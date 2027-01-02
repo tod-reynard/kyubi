@@ -16,7 +16,7 @@
 //! [`verdict`](crate::own_master::verdict) puts the two answers together.
 #[cfg(verus_only)]
 use crate::own_master::spec_key_for;
-use crate::own_master::{Key, OwnMaster};
+use crate::own_master::{Key, OwnMaster, is_key, same_key};
 use crate::person::SendTo;
 use crate::registry::same_text;
 use vstd::prelude::*;
@@ -116,7 +116,7 @@ pub enum SaysModel {
     },
 }
 
-impl<'a> View for Says<'a> {
+impl View for Says<'_> {
     type V = SaysModel;
 
     open spec fn view(&self) -> SaysModel {
@@ -396,6 +396,199 @@ pub open spec fn spec_sender(
     }
 }
 
+/// The own master key, for the account of this user alone.
+#[expect(clippy::ref_option, reason = "the contract reads the `Option` that the caller keeps")]
+fn own_key(own: &Option<OwnMaster>, me: &str) -> (key: Option<Key>)
+    ensures
+        key == spec_key_for(*own, me@),
+{
+    match own {
+        Some(own) => own.key_for(me),
+        None => None,
+    }
+}
+
+/// Whether two signatures vouch for the same.
+fn same_says(left: &Says<'_>, right: &Says<'_>) -> (same: bool)
+    ensures
+        same == (left@ == right@),
+{
+    match (*left, *right) {
+        (Says::SelfSigning { user, key }, Says::SelfSigning { user: whose, key: what })
+        | (Says::UserSigning { user, key }, Says::UserSigning { user: whose, key: what })
+        | (Says::Master { user, key }, Says::Master { user: whose, key: what }) => {
+            same_key(key, what) && same_text(user, whose)
+        },
+        (
+            Says::Device { user, device, signing, agreement },
+            Says::Device { user: whose, device: which, signing: signs, agreement: agrees },
+        ) => {
+            same_key(signing, signs) && same_key(agreement, agrees) && same_text(user, whose)
+                && same_text(device, which)
+        },
+        (Says::Backup { key }, Says::Backup { key: what }) => same_key(key, what),
+        _ => false,
+    }
+}
+
+/// Whether one of the signatures is by this key and vouches for this.
+fn said(checked: &[Checked<'_>], by: Key, says: &Says<'_>) -> (yes: bool)
+    ensures
+        yes == spec_said(checked@, by, says@),
+{
+    let mut at: usize = 0;
+    while at < checked.len()
+        invariant
+            at <= checked@.len(),
+            forall|i: int|
+                0 <= i < at ==> !((#[trigger] checked@[i]).by == by && checked@[i].says@ == says@),
+        decreases checked@.len() - at,
+    {
+        if same_key(checked[at].by, by) && same_says(&checked[at].says, says) {
+            return true;
+        }
+        at += 1;
+    }
+    false
+}
+
+/// GV-1. Whether the chain leads from this master key to this device.
+#[expect(clippy::collapsible_if, reason = "Verus does not support `if let` chains")]
+fn owns(
+    checked: &[Checked<'_>],
+    master: Key,
+    user: &str,
+    device: &str,
+    signing: Key,
+    agreement: Key,
+) -> (yes: bool)
+    ensures
+        yes == spec_owns(checked@, master, user@, device@, signing, agreement),
+{
+    let ours = Says::Device { user, device, signing, agreement };
+    let mut at: usize = 0;
+    while at < checked.len()
+        invariant
+            at <= checked@.len(),
+            ours@ == (SaysModel::Device { user: user@, device: device@, signing, agreement }),
+            forall|i: int, between: Key|
+                0 <= i < at && (#[trigger] checked@[i]).by == master && checked@[i].says@ == (
+                SaysModel::SelfSigning { user: user@, key: between }) ==> !#[trigger] spec_said(
+                    checked@,
+                    between,
+                    ours@,
+                ),
+        decreases checked@.len() - at,
+    {
+        if let Says::SelfSigning { user: whose, key: between } = checked[at].says {
+            if same_key(checked[at].by, master) && same_text(whose, user) && said(
+                checked,
+                between,
+                &ours,
+            ) {
+                proof {
+                    assert(spec_said(
+                        checked@,
+                        master,
+                        SaysModel::SelfSigning { user: user@, key: between },
+                    ));
+                }
+                return true;
+            }
+        }
+        at += 1;
+    }
+    false
+}
+
+/// GV-2. Whether the chain leads from the own master key to this master key
+/// of this person.
+#[expect(clippy::collapsible_if, reason = "Verus does not support `if let` chains")]
+fn verified(checked: &[Checked<'_>], own: Key, me: &str, person: &str, master: Key) -> (yes: bool)
+    ensures
+        yes == spec_verified(checked@, own, me@, person@, master),
+{
+    let theirs = Says::Master { user: person, key: master };
+    let mut at: usize = 0;
+    while at < checked.len()
+        invariant
+            at <= checked@.len(),
+            theirs@ == (SaysModel::Master { user: person@, key: master }),
+            forall|i: int, between: Key|
+                0 <= i < at && (#[trigger] checked@[i]).by == own && checked@[i].says@ == (
+                SaysModel::UserSigning { user: me@, key: between }) ==> !#[trigger] spec_said(
+                    checked@,
+                    between,
+                    theirs@,
+                ),
+        decreases checked@.len() - at,
+    {
+        if let Says::UserSigning { user: whose, key: between } = checked[at].says {
+            if same_key(checked[at].by, own) && same_text(whose, me) && said(
+                checked,
+                between,
+                &theirs,
+            ) {
+                proof {
+                    assert(spec_said(
+                        checked@,
+                        own,
+                        SaysModel::UserSigning { user: me@, key: between },
+                    ));
+                }
+                return true;
+            }
+        }
+        at += 1;
+    }
+    false
+}
+
+/// GV-10. Whether the chain leads from this master key to a device with the
+/// keys that the room key came from.
+#[expect(clippy::collapsible_if, reason = "Verus does not support `if let` chains")]
+fn owns_some(checked: &[Checked<'_>], master: Key, heard: Heard<'_>) -> (yes: bool)
+    ensures
+        yes == spec_owns_some(checked@, master, heard),
+{
+    let mut at: usize = 0;
+    while at < checked.len()
+        invariant
+            at <= checked@.len(),
+            forall|i: int, device: Seq<char>|
+                0 <= i < at && (#[trigger] checked@[i]).says@ == (SaysModel::Device {
+                    user: heard.from@,
+                    device,
+                    signing: heard.signing,
+                    agreement: heard.agreement,
+                }) ==> !#[trigger] spec_owns(
+                    checked@,
+                    master,
+                    heard.from@,
+                    device,
+                    heard.signing,
+                    heard.agreement,
+                ),
+        decreases checked@.len() - at,
+    {
+        if let Says::Device { user, device, signing, agreement } = checked[at].says {
+            if same_key(signing, heard.signing) && same_key(agreement, heard.agreement)
+                && same_text(user, heard.from) && owns(
+                checked,
+                master,
+                heard.from,
+                device,
+                signing,
+                agreement,
+            ) {
+                return true;
+            }
+        }
+        at += 1;
+    }
+    false
+}
+
 /// Decides whether the account has verified a person under the master key they
 /// have now. A yes is what Kyubi's own record of verified people is written
 /// from.
@@ -404,6 +597,7 @@ pub open spec fn spec_sender(
 ///   key, and that one this master key for this person.
 ///
 /// The function has no precondition and never panics.
+#[expect(clippy::ref_option, reason = "the contract reads the `Option` that the caller keeps")]
 #[must_use]
 pub fn person_verified(
     me: &str,
@@ -428,9 +622,10 @@ pub fn person_verified(
                 key: (#[trigger] checked@[j]).by,
             }) && checked@[j].says@ == (SaysModel::Master { user: person@, key: master->0 }),
 {
-    // The frozen spec's stub.
-    let _ = (me, own, person, master, checked);
-    false
+    let (Some(own_key), Some(master)) = (own_key(own, me), master) else {
+        return false;
+    };
+    verified(checked, own_key, me, person, master)
 }
 
 /// Decides whether a message may be encrypted to a device, and why not.
@@ -452,6 +647,11 @@ pub fn person_verified(
 ///
 /// Each refusal is the first that holds. The function has no precondition and
 /// never panics.
+///
+/// # Errors
+///
+/// GV-3 to GV-8: the first [`GiveRefusal`] that holds, as above.
+#[expect(clippy::ref_option, reason = "the contract reads the `Option` that the caller keeps")]
 pub fn give(
     me: &str,
     own: &Option<OwnMaster>,
@@ -478,9 +678,57 @@ pub fn give(
             == me@,
         answer == Err::<(), GiveRefusal>(GiveRefusal::NotOwn) ==> to.user@ != me@,
 {
-    // The frozen spec's stub.
-    let _ = (me, own, payload, send_to, to, owner, checked);
-    Err(GiveRefusal::NoRule)
+    match payload {
+        Payload::Nothing => return Ok(()),
+        Payload::Unknown => return Err(GiveRefusal::NoRule),
+        _ => {},
+    }
+    if to.blocked {
+        return Err(GiveRefusal::Blocked);
+    }
+    let own = own_key(own, me);
+    let mine = same_text(to.user, me);
+    let person_verified = match (own, owner.master) {
+        (Some(own), Some(master)) if !mine => verified(checked, own, me, to.user, master),
+        _ => false,
+    };
+    let changed = !mine && owner.verified_as.is_some() && !person_verified;
+    let same_master = match (owner.verified_as, owner.master) {
+        (Some(before), Some(now)) => same_key(before, now),
+        (None, None) => true,
+        _ => false,
+    };
+    if changed && !same_master {
+        return Err(GiveRefusal::OwnerChanged);
+    }
+    if matches!(payload, Payload::RoomKey) && matches!(send_to, SendTo::All) {
+        return Ok(());
+    }
+    let Some(own) = own else {
+        return Err(GiveRefusal::NoOwnMaster);
+    };
+    if mine {
+        return if owns(checked, own, me, to.device, to.signing, to.agreement) {
+            Ok(())
+        } else {
+            Err(GiveRefusal::NotSigned)
+        };
+    }
+    if matches!(payload, Payload::WholeKey | Payload::Secret) {
+        return Err(GiveRefusal::NotOwn);
+    }
+    let Some(master) = owner.master else {
+        return Err(GiveRefusal::NotSigned);
+    };
+    if changed {
+        Err(GiveRefusal::OwnerChanged)
+    } else if !owns(checked, master, to.user, to.device, to.signing, to.agreement) {
+        Err(GiveRefusal::NotSigned)
+    } else if matches!(send_to, SendTo::Verified) && !person_verified {
+        Err(GiveRefusal::NotVerified)
+    } else {
+        Ok(())
+    }
 }
 
 /// Decides whether room keys may be uploaded to the key backup.
@@ -491,6 +739,7 @@ pub fn give(
 ///   account's own master key signed that public key.
 ///
 /// The function has no precondition and never panics.
+#[expect(clippy::ref_option, reason = "the contract reads the `Option` that the caller keeps")]
 #[must_use]
 pub fn back_up(
     me: &str,
@@ -509,9 +758,16 @@ pub fn back_up(
             0 <= i < checked@.len() && (#[trigger] checked@[i]).by == own->0.spec_key()
                 && checked@[i].says@ == (SaysModel::Backup { key }),
 {
-    // The frozen spec's stub.
-    let _ = (me, own, key, gives, opened, checked);
-    false
+    if !same_key(gives, key) {
+        return false;
+    }
+    if is_key(opened, key) {
+        return true;
+    }
+    match own_key(own, me) {
+        Some(own) => said(checked, own, &Says::Backup { key }),
+        None => false,
+    }
 }
 
 /// Decides what may be said of who sent a message.
@@ -525,6 +781,7 @@ pub fn back_up(
 ///   when it is neither and was verified once, and else *signed*.
 ///
 /// The function has no precondition and never panics.
+#[expect(clippy::ref_option, reason = "the contract reads the `Option` that the caller keeps")]
 #[must_use]
 pub fn sender(
     me: &str,
@@ -548,9 +805,30 @@ pub fn sender(
         said == Sender::Signed ==> owner.verified_as is None,
         said == Sender::Changed ==> owner.verified_as is Some,
 {
-    // The frozen spec's stub.
-    let _ = (me, own, owner, heard, checked);
-    Sender::Unknown
+    let own = own_key(own, me);
+    let mine = same_text(heard.from, me);
+    let theirs = if mine {
+        own
+    } else {
+        owner.master
+    };
+    let Some(master) = theirs else {
+        return Sender::Unknown;
+    };
+    if !heard.first_hand || !owns_some(checked, master, heard) {
+        return Sender::Unknown;
+    }
+    let person_verified = match own {
+        Some(own) => mine || verified(checked, own, me, heard.from, master),
+        None => false,
+    };
+    if person_verified {
+        Sender::Verified
+    } else if owner.verified_as.is_some() {
+        Sender::Changed
+    } else {
+        Sender::Signed
+    }
 }
 
 /// GV-5 and GV-6. Secrets and whole room keys leave only for a device that
