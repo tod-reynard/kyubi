@@ -389,6 +389,7 @@ From
   module `network_map`), and **`MC-`** of the numbers of its controls
   (component 215).
 - **`RC-`** is the prefix of the redacted source (component 188).
+- **`SP-`** is the prefix of spell checking (component 233).
 - **`TQ-`** is the prefix of an account's line (component 229, module
   `task_line`).
 - **`RU-`** is the prefix of one run at a time (component 211, module
