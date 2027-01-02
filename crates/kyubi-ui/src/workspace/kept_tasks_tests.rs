@@ -272,7 +272,7 @@ fn ban(workspace: &Entity<Workspace>, people: std::ops::Range<u64>, cx: &mut Vis
             choose: false,
             dry: false,
             delete: None,
-            note: None,
+            joined: None,
             typed: None,
         };
         ws.act_on_people(wanted, window, cx);

@@ -413,7 +413,7 @@ fn invite_all(
         choose: false,
         dry,
         delete: None,
-        note: None,
+        joined: None,
         typed: None,
         answers: false,
     };

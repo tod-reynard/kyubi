@@ -146,7 +146,7 @@ impl<'a> Shown<'a> {
             choose: false,
             dry: false,
             delete: None,
-            note: None,
+            joined: None,
             typed: None,
         };
         self.workspace

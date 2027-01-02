@@ -130,14 +130,25 @@ fn before<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Option<Before>, D
 }
 
 /// Whether the homeserver promises to name what an event replaced, as v1.19
-/// of the specification does (CU-11).
-async fn names_replaced(client: &Client) -> bool {
-    client.supported_versions().await.is_ok_and(|supported| {
-        supported
-            .versions
-            .iter()
-            .any(|v| *v >= MatrixVersion::V1_19)
-    })
+/// of the specification does (CU-11). One whose versions can't be read
+/// promises nothing.
+async fn names_replaced(client: &Client, stop: &mut Stop) -> bool {
+    let held = client.supported_versions_cached().await.ok().flatten();
+    let supported = match held {
+        Some(held) => held,
+        None => {
+            let asked = patiently(stop, || async {
+                let asked = client.fetch_server_versions(Some(once())).await;
+                asked.map_err(Into::into)
+            });
+            let Ok(answer) = asked.await else {
+                return false;
+            };
+            answer.as_supported_versions()
+        }
+    };
+    let promises = |version: &MatrixVersion| *version >= MatrixVersion::V1_19;
+    supported.versions.iter().any(promises)
 }
 
 /// A search on its way.
@@ -235,13 +246,14 @@ impl Reading<'_> {
 
 /// Finds who came into the rooms of `search` in its span. Every request only
 /// reads (inventory row 68). `None` once it is stopped.
-pub async fn run(client: &Client, keys: &Keys, search: &Search, stop: Stop) -> Option<Arrived> {
+pub async fn run(client: &Client, keys: &Keys, search: &Search, mut stop: Stop) -> Option<Arrived> {
+    let names_replaced = names_replaced(client, &mut stop).await;
     let mut reading = Reading {
         client,
         keys,
         search,
         stop,
-        names_replaced: names_replaced(client).await,
+        names_replaced,
         events: 0,
         arrived: Arrived::default(),
     };

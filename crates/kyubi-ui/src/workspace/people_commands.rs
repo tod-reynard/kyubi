@@ -17,6 +17,7 @@
 //! (D92).
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use gpui::{Context, Window};
 use kyubi_core::command::matches_pattern;
@@ -42,6 +43,7 @@ use super::link_opener::LINK_WAITS;
 use super::members::member_name;
 use super::staged::InPlace as _;
 use super::status::StatusLine;
+use super::typed_in::TypedIn;
 
 /// A command about people.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -64,8 +66,21 @@ pub(super) struct PeopleCommandsUi {
     last: u64,
     /// Commands whose people are still read, for the idle signal.
     pending: usize,
-    /// Ends the last command's reading of who came into a room.
-    reading: Option<Stopper>,
+    /// The last command's reading of who came into a room.
+    reading: Option<Reading>,
+}
+
+/// How often a reading looks whether its command still stands.
+const WATCHES: Duration = Duration::from_millis(250);
+
+/// A reading of who came into a room. It ends once this is dropped: with the
+/// next command, with the one that asked for it, and with the window.
+struct Reading(Stopper);
+
+impl Drop for Reading {
+    fn drop(&mut self) {
+        self.0.stop();
+    }
 }
 
 impl PeopleCommandsUi {
@@ -75,9 +90,7 @@ impl PeopleCommandsUi {
 
     /// A command begins to read whom it names, and only the last one acts.
     pub(super) fn begin(&mut self) -> u64 {
-        if let Some(before) = self.reading.take() {
-            before.stop();
-        }
+        self.reading = None;
         self.last += 1;
         self.pending += 1;
         self.last
@@ -292,6 +305,18 @@ async fn people(
     Ok(targets)
 }
 
+/// What the question says of `unclear` people of whom it is not known whether
+/// they joined in the time the command gave.
+pub(super) fn left_out(unclear: usize) -> Option<String> {
+    (unclear > 0).then(|| {
+        let many = counted(unclear, "other member", "other members");
+        format!(
+            "Of {many} the homeserver does not say whether they joined in that time. They are \
+             left out."
+        )
+    })
+}
+
 /// Who came into `rooms` in the span `range`, of those `whom` names or of
 /// everybody, and what the question says of those it can't tell. Kyubi reads
 /// it from the rooms' member events (D1262).
@@ -301,7 +326,7 @@ async fn newcomers(
     rooms: Vec<RoomKey>,
     (whom, range): (Vec<Whom>, Range),
     stop: Stop,
-) -> Result<(Vec<Target>, Option<String>), String> {
+) -> Result<(Vec<Target>, usize), String> {
     const GONE: &str = "the account is not connected";
     let mut who = Vec::new();
     for whom in whom {
@@ -326,15 +351,8 @@ async fn newcomers(
     if !arrived.missed.is_empty() {
         return Err("who joined a room could not be read".to_owned());
     }
-    let unclear = (arrived.unclear > 0).then(|| {
-        let many = counted(arrived.unclear, "other member", "other members");
-        format!(
-            "Of {many} the homeserver does not say whether they joined in that time. They are \
-             left out."
-        )
-    });
     if arrived.people.is_empty() {
-        return Err(unclear.map_or_else(
+        return Err(left_out(arrived.unclear).map_or_else(
             || "nobody it could be done to joined in that time".to_owned(),
             |unclear| format!("nobody is known to have joined in that time. {unclear}"),
         ));
@@ -345,7 +363,7 @@ async fn newcomers(
         name: person.name,
         id: Some(person.id),
     });
-    Ok((people.collect(), unclear))
+    Ok((people.collect(), arrived.unclear))
 }
 
 /// The level of everyone in `rooms`, which `/deop` gives.
@@ -492,13 +510,13 @@ impl Workspace {
                 cx,
             );
         }
-        // What starts as a name does and is not whole would be the reason,
-        // and the command would take everybody who joined.
-        if joined.is_some() && given.rest.text.trim_start().starts_with(['@', '#', '!']) {
+        // A name or a pattern that is not whole would be the reason, and the
+        // command would take everybody who joined.
+        if joined.is_some() && !given.rest.text.trim().is_empty() {
             return self.refuse(
                 format!(
-                    "Refused: /{name}: the text behind the people is the reason, and this one \
-                     starts as a person or a room does. Put such a reason behind --reason"
+                    "Refused: /{name}: with --joined a reason goes behind --reason, and people \
+                     are picked from the menu or written as whole user IDs"
                 ),
                 cx,
             );
@@ -521,16 +539,22 @@ impl Workspace {
             choose: false,
             dry: given.has(DRY_RUN),
             delete: delete.map(str::to_owned),
-            note: None,
+            joined: None,
             typed: None,
         };
         let turn = self.people_commands.begin();
+        let reads = joined.is_some();
         let joined = joined.map(|range| {
+            self.watch_reading(turn, typed.clone(), window, cx);
             let (stopper, stop) = stopper();
-            self.people_commands.reading = Some(stopper);
+            self.people_commands.reading = Some(Reading(stopper));
             (range, stop)
         });
-        self.status = Some("Reading who that is…".into());
+        self.status = Some(if joined.is_some() {
+            "Reading who joined. Change or clear the command to stop".into()
+        } else {
+            "Reading who that is…".into()
+        });
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
             let found = async {
@@ -539,8 +563,12 @@ impl Workspace {
                 }
                 if let Some((range, stop)) = joined {
                     let whom = (whom, range);
-                    (wanted.targets, wanted.note) =
+                    let (targets, unclear) =
                         newcomers(&handle, wanted.act, rooms, whom, stop).await?;
+                    wanted.targets = targets;
+                    wanted.joined = Some(unclear);
+                    // Whom it leaves out is said before anything is done.
+                    wanted.yes &= unclear == 0;
                 } else {
                     wanted.targets = people(&handle, wanted.act, room, &rooms, whom).await?;
                 }
@@ -554,7 +582,9 @@ impl Workspace {
                 this.status = None;
                 this.data_revision += 1;
                 cx.notify();
+                let stopped = reads && this.people_commands.reading.take().is_none();
                 match found {
+                    _ if stopped => this.went_on(&name, cx),
                     // The question opens where the command was typed, and
                     // takes the keys only from its composer (D11).
                     Ok(_) if !this.goes_on(&typed, window, cx) => this.went_on(&name, cx),
@@ -567,6 +597,36 @@ impl Workspace {
                     }
                 }
             });
+        })
+        .detach();
+    }
+
+    /// Ends the reading of who joined once the composer no longer holds the
+    /// command `turn`, typed there as `typed`: what it found would be thrown
+    /// away.
+    fn watch_reading(
+        &self,
+        turn: u64,
+        typed: TypedIn,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        cx.spawn_in(window, async move |this, cx| {
+            loop {
+                cx.background_executor().timer(WATCHES).await;
+                let goes = this.update_in(cx, |this, window, cx| {
+                    let reads =
+                        this.people_commands.last == turn && this.people_commands.reading.is_some();
+                    if reads && !this.holds(&typed, window, cx) {
+                        this.people_commands.reading = None;
+                        return false;
+                    }
+                    reads
+                });
+                if !goes.unwrap_or(false) {
+                    return;
+                }
+            }
         })
         .detach();
     }

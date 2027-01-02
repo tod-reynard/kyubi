@@ -11,9 +11,9 @@ use std::sync::{Arc, Mutex};
 use kyubi_core::moderation::Act;
 use kyubi_core::sweep::range;
 use kyubi_matrix::account::deleting::Who;
-use kyubi_matrix::account::moderation::{Failure, stopper};
+use kyubi_matrix::account::moderation::{Failure, Stopper, stopper};
 use kyubi_matrix::account::newcomers::{Arrived, Search, run};
-use kyubi_matrix::account::rows::Keys;
+use kyubi_matrix::account::rows::{Keys, RoomKey};
 use matrix_sdk::Client;
 use matrix_sdk::ruma::api::MatrixVersion;
 use matrix_sdk::ruma::serde::Raw;
@@ -38,6 +38,8 @@ const PAGE: usize = 3;
 /// A room's events, the newest first, and what was asked of it.
 #[derive(Clone, Default)]
 struct Room {
+    /// What stops the search once the first page was asked for.
+    stops: Arc<Mutex<Option<Stopper>>>,
     events: Arc<Mutex<Vec<Value>>>,
     pages: Arc<Mutex<Vec<Value>>>,
     unreadable: Arc<Mutex<bool>>,
@@ -57,6 +59,9 @@ impl Respond for Room {
         let filter = query("filter").and_then(|filter| serde_json::from_str(&filter).ok());
         let filter: Value = filter.unwrap_or_default();
         self.pages.lock().expect("lock").push(filter);
+        if let Some(stopper) = self.stops.lock().expect("lock").take() {
+            stopper.stop();
+        }
         let from: usize = query("from").map_or(0, |from| from.parse().expect("a token"));
         let events = self.events.lock().expect("lock").clone();
         let chunk: Vec<&Value> = events.iter().skip(from).take(PAGE).collect();
@@ -85,7 +90,7 @@ fn after(membership: &str) -> Value {
 }
 
 struct Fixture {
-    _server: MatrixMockServer,
+    server: MatrixMockServer,
     client: Client,
     keys: Keys,
     room: Room,
@@ -97,13 +102,21 @@ async fn fixture(version: MatrixVersion, events: Vec<Value>) -> Fixture {
     let server = MatrixMockServer::new().await;
     let builder = server.client_builder().server_versions(vec![version]);
     let client = builder.build().await;
-    let me = client.user_id().expect("logged in").to_string();
     let room = Room::default();
     *room.events.lock().expect("lock") = events;
-    Mock::given(path_regex(r"^/_matrix/client/v3/rooms/[^/]+/messages$"))
-        .respond_with(room.clone())
-        .mount(server.server())
-        .await;
+    serve(&server, ROOM, &room).await;
+    join(&server, &client, id()).await;
+    Fixture {
+        server,
+        client,
+        keys: Keys::default(),
+        room,
+    }
+}
+
+/// The account is in `room`, where Ada and it have power.
+async fn join(server: &MatrixMockServer, client: &Client, room: &RoomId) {
+    let me = client.user_id().expect("logged in").to_string();
     let state = |kind: &str, content: Value| {
         Raw::new(&json!({
             "type": kind, "state_key": "", "content": content, "sender": ADA,
@@ -112,7 +125,7 @@ async fn fixture(version: MatrixVersion, events: Vec<Value>) -> Fixture {
         .expect("an event")
         .cast_unchecked()
     };
-    let builder = JoinedRoomBuilder::new(id())
+    let builder = JoinedRoomBuilder::new(room)
         .add_state_event(state(
             "m.room.create",
             json!({ "creator": ADA, "room_version": "10" }),
@@ -121,27 +134,48 @@ async fn fixture(version: MatrixVersion, events: Vec<Value>) -> Fixture {
             "m.room.power_levels",
             json!({ "users": { ADA: 50, me.as_str(): 50 } }),
         ));
-    server.sync_room(&client, builder).await;
-    Fixture {
-        _server: server,
-        client,
-        keys: Keys::default(),
-        room,
-    }
+    server.sync_room(client, builder).await;
+}
+
+/// Has `room` answer for the events of the room `id`.
+async fn serve(server: &MatrixMockServer, id: &str, room: &Room) {
+    // However the ID is escaped in the path.
+    let name = id
+        .trim_start_matches('!')
+        .split(':')
+        .next()
+        .expect("a name");
+    let path = format!("/rooms/[^/]*{name}[^/]*/messages$");
+    Mock::given(path_regex(path))
+        .respond_with(room.clone())
+        .mount(server.server())
+        .await;
 }
 
 fn id() -> &'static RoomId {
     <&RoomId>::try_from(ROOM).expect("room ID")
 }
 
+/// Who came into `rooms` in the last ten minutes.
+fn search(rooms: Vec<RoomKey>, act: Act, who: Vec<Who>) -> Search {
+    Search {
+        rooms,
+        range: range(Some("10m"), None, false, NOW).expect("a span"),
+        act,
+        who,
+    }
+}
+
 impl Fixture {
+    /// The account is in `room` too, whose events are those of `served`.
+    async fn join(&self, room: &str, served: &Room) {
+        let id = <&RoomId>::try_from(room).expect("room ID");
+        join(&self.server, &self.client, id).await;
+        serve(&self.server, room, served).await;
+    }
+
     async fn found(&self, act: Act, who: Vec<Who>) -> Arrived {
-        let search = Search {
-            rooms: vec![self.keys.room(id())],
-            range: range(Some("10m"), None, false, NOW).expect("a span"),
-            act,
-            who,
-        };
+        let search = search(vec![self.keys.room(id())], act, who);
         let (_stopper, stop) = stopper();
         let found = run(&self.client, &self.keys, &search, stop).await;
         found.expect("it was not stopped")
@@ -286,14 +320,58 @@ async fn a_room_that_cannot_be_read_is_said() {
         [(fixture.keys.room(id()), Failure::Unreadable)]
     );
     *fixture.room.unreadable.lock().expect("lock") = false;
-    let search = Search {
-        rooms: vec![fixture.keys.room(id())],
-        range: range(Some("10m"), None, false, NOW).expect("a span"),
-        act: Act::Ban,
-        who: Vec::new(),
-    };
+    let search = search(vec![fixture.keys.room(id())], Act::Ban, Vec::new());
     let (stopper, stop) = stopper();
     stopper.stop();
     let found = run(&fixture.client, &fixture.keys, &search, stop).await;
     assert!(found.is_none());
+}
+
+/// Each room is judged by itself: who is new in one and was in the other
+/// before is found in the first alone, and a room that cannot be read takes
+/// nothing from what the others say.
+#[tokio::test]
+async fn each_room_is_read_by_itself() {
+    let (other, lost) = ("!other:a.example", "!lost:a.example");
+    let events = vec![member(BEN, "join", 1, json!({}))];
+    let fixture = fixture(MatrixVersion::V1_19, events).await;
+    for (room, events, unreadable) in [
+        (other, vec![member(BEN, "join", 2, after("join"))], false),
+        (lost, vec![member(CLEO, "join", 2, json!({}))], true),
+    ] {
+        let served = Room::default();
+        *served.events.lock().expect("lock") = events;
+        *served.unreadable.lock().expect("lock") = unreadable;
+        fixture.join(room, &served).await;
+    }
+    let key = |room| {
+        fixture
+            .keys
+            .room(<&RoomId>::try_from(room).expect("room ID"))
+    };
+    let rooms = vec![key(ROOM), key(other), key(lost)];
+    let (_stopper, stop) = stopper();
+    let search = search(rooms, Act::Ban, Vec::new());
+    let found = run(&fixture.client, &fixture.keys, &search, stop).await;
+    let found = found.expect("it was not stopped");
+    let people: Vec<_> = found
+        .people
+        .iter()
+        .map(|p| (p.room, p.id.as_str()))
+        .collect();
+    assert_eq!(people, [(key(ROOM), BEN)]);
+    assert_eq!(found.missed, [(key(lost), Failure::Unreadable)]);
+}
+
+/// A search that is stopped while a page is on its way asks for no other.
+#[tokio::test]
+async fn a_stop_ends_the_reading_between_two_pages() {
+    let events = (0..9).map(|ago| member(DORA, "join", ago, after("join")));
+    let fixture = fixture(MatrixVersion::V1_19, events.collect()).await;
+    let (stopper, stop) = stopper();
+    *fixture.room.stops.lock().expect("lock") = Some(stopper);
+    let search = search(vec![fixture.keys.room(id())], Act::Ban, Vec::new());
+    let found = run(&fixture.client, &fixture.keys, &search, stop).await;
+    assert!(found.is_none());
+    assert_eq!(fixture.room.pages.lock().expect("lock").len(), 1);
 }
