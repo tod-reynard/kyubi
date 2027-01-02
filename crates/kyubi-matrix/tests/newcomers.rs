@@ -153,7 +153,7 @@ impl Fixture {
     /// The user IDs found, and of how many it is not known.
     async fn taken(&self, act: Act, who: Vec<Who>) -> (Vec<String>, usize) {
         let found = self.found(act, who).await;
-        assert!(found.missed.is_empty());
+        assert_eq!(found.missed, [], "every room was read");
         let mut people: Vec<_> = found.people.into_iter().map(|p| p.id).collect();
         people.sort();
         (people, found.unclear)
@@ -283,7 +283,7 @@ async fn a_room_that_cannot_be_read_is_said() {
     .await;
     *fixture.room.unreadable.lock().expect("lock") = true;
     let found = fixture.found(Act::Ban, Vec::new()).await;
-    assert!(found.people.is_empty());
+    assert_eq!(found.people, [], "nobody came in");
     assert_eq!(
         found.missed,
         [(fixture.keys.room(id()), Failure::NotAllowed)]
