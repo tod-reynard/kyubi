@@ -19,7 +19,7 @@ use gpui_component::TitleBar;
 use kyubi_core::identity::{FocusMark, Frame, can_frame, focus_frame, mark_drawn};
 use kyubi_core::layout::{Axis, DockPress, Layout, NodeId, NodeView, PanelId, Region};
 use kyubi_core::thread_rules::RoomBadge;
-use kyubi_core::window_chrome::{Centre, Edge, merges};
+use kyubi_core::window_chrome::{Centre, Edge, Stands, merges};
 use kyubi_matrix::account::rows::RoomKey;
 use kyubi_settings::groups::{TabOverflow, TabStyle};
 
@@ -1585,10 +1585,15 @@ impl Workspace {
             Edge::Strong => t.border,
             // Nothing else is painted under a frame, and here what lies behind
             // the window would show there bare (B914).
-            Edge::Nothing if self.shows_through(id) => match active {
-                Some(panel) => self.panel_ground(panel, t.surface),
-                None => self.ground_in(id, None, t.surface),
-            },
+            // And one on the window itself has the window's ground to its end.
+            Edge::Nothing
+                if self.shows_through(id) || self.group_stands(id) == Stands::Embedded =>
+            {
+                match active {
+                    Some(panel) => self.panel_ground(panel, t.surface),
+                    None => self.ground_in(id, None, t.surface),
+                }
+            }
             Edge::Nothing => transparent_black(),
         }
     }

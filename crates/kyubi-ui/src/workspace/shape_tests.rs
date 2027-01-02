@@ -7,7 +7,7 @@
 //! `kyubi_core::window_chrome`, whose cases `tests/core` has.
 
 use gpui::{Bounds, Entity, Pixels, TestAppContext, VisualTestContext, px, size};
-use kyubi_core::layout::Region;
+use kyubi_core::layout::{NodeView, Region};
 use kyubi_core::window_chrome::Stands;
 
 use super::Workspace;
@@ -37,8 +37,7 @@ fn control(cx: &mut VisualTestContext, id: &str) -> Option<Bounds<Pixels>> {
 fn first(workspace: &Entity<Workspace>, cx: &VisualTestContext) -> (u64, String) {
     workspace.read_with(cx, |ws, _| {
         let group = ws.layout.reading_order(Region::Centre)[0];
-        let Some(kyubi_core::layout::NodeView::TabGroup { panels, .. }) = ws.layout.node(group)
-        else {
+        let Some(NodeView::TabGroup { panels, .. }) = ws.layout.node(group) else {
             panic!("a tab group");
         };
         (panels[0].raw(), super::node_name(group))
@@ -169,6 +168,15 @@ fn the_navigator_stands_as_asked(cx: &mut TestAppContext) {
                     Stands::Floating => true,
                 };
                 assert_eq!(ws.stands_apart(navigator), apart, "{style}, {gaps}");
+                // On the window itself no line of the panels' colour is left
+                // where its frame would be.
+                if want == Stands::Embedded {
+                    let Some(NodeView::TabGroup { panels, .. }) = ws.layout.node(navigator) else {
+                        panic!("a group");
+                    };
+                    let frame = ws.group_frame(navigator, panels.first().copied());
+                    assert_eq!(frame, ws.tokens.background, "{gaps}");
+                }
             });
         }
     }
