@@ -15,7 +15,7 @@
 //! - [`offered_in_room`]: whether what a module shows in a room, such as the
 //!   commands of its bots, is offered there. The power to act in the room
 //!   does not matter to it, and every other check of the gate does;
-//! - [`fallback_setting`]: the `timeline.unsupported_events` that
+//! - [`fallback_setting`]: the `messages.timeline.unsupported_events` that
 //!   [`fallback_row`](crate::renderer::fallback_row) takes, so that `hide`
 //!   leaves a trace of an event whose module is not active.
 #[cfg(verus_only)]
@@ -120,7 +120,7 @@ pub fn offered_in_room(account_level: Option<Resolution>, room: Option<Resolutio
     }
 }
 
-/// Decides which `timeline.unsupported_events` a fallback row is drawn by,
+/// Decides which `messages.timeline.unsupported_events` a fallback row is drawn by,
 /// from why the row went to the fallback and the resolved setting. The
 /// answer is the `setting` that
 /// [`fallback_row`](crate::renderer::fallback_row) takes.

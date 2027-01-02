@@ -23,7 +23,7 @@
 //! [`outline_json`] is the outline of a record, D22's, which `kyubi logs`
 //! prints for a log file.
 //!
-//! [`FilterReload`] is how the view sets `log.filter` for the running
+//! [`FilterReload`] is how the view sets `advanced.logs.filter` for the running
 //! session (Q361, D108): `kyubi` installs one over its `tracing` filter.
 
 use std::collections::VecDeque;

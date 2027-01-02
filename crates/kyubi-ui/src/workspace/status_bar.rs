@@ -104,19 +104,19 @@ pub(crate) mod actions {
     #[derive(Clone, Copy, PartialEq, Eq, Debug, Deserialize, JsonSchema)]
     #[serde(rename_all = "snake_case")]
     pub(crate) enum Part {
-        /// The whole bar: `appearance.status_bar.shown`.
+        /// The whole bar: `interface.status_bar.shown`.
         Shown,
-        /// The keys that lead on: `appearance.status_bar.keys`.
+        /// The keys that lead on: `interface.status_bar.keys`.
         Keys,
-        /// The accounts: `appearance.status_bar.accounts`.
+        /// The accounts: `interface.status_bar.accounts`.
         Accounts,
-        /// The button that shows the log: `appearance.status_bar.log`.
+        /// The button that shows the log: `interface.status_bar.log`.
         Log,
         /// The button that shows the background tasks:
-        /// `appearance.status_bar.tasks`.
+        /// `interface.status_bar.tasks`.
         Tasks,
         /// Whether a message stays until it is dismissed:
-        /// `appearance.status_bar.keep_messages`.
+        /// `interface.status_bar.keep_messages`.
         KeepMessages,
     }
 
@@ -156,12 +156,12 @@ impl Part {
     /// The part's setting.
     const fn key(self) -> &'static str {
         match self {
-            Self::Shown => "appearance.status_bar.shown",
-            Self::Keys => "appearance.status_bar.keys",
-            Self::Log => "appearance.status_bar.log",
-            Self::Tasks => "appearance.status_bar.tasks",
-            Self::Accounts => "appearance.status_bar.accounts",
-            Self::KeepMessages => "appearance.status_bar.keep_messages",
+            Self::Shown => "interface.status_bar.shown",
+            Self::Keys => "interface.status_bar.keys",
+            Self::Log => "interface.status_bar.log",
+            Self::Tasks => "interface.status_bar.tasks",
+            Self::Accounts => "interface.status_bar.accounts",
+            Self::KeepMessages => "interface.status_bar.keep_messages",
         }
     }
 
@@ -507,7 +507,13 @@ impl Workspace {
             })
             .filter_map(|lead| {
                 let action = shown.action_of(lead, cx)?;
-                Some((a11y::shortcut(&*action, &handle, window, cx)?, lead))
+                let keys = a11y::shortcut(&*action, &handle, window, cx).or_else(|| {
+                    // Where `enter` starts a new line (D1193).
+                    let sends = accounts::composer::Send { secondary: true };
+                    let other = lead == Lead::Send;
+                    other.then(|| a11y::shortcut(&sends, &handle, window, cx))?
+                });
+                Some((keys?, lead))
             })
             .collect()
     }

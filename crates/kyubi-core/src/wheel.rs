@@ -22,13 +22,13 @@ use vstd::prelude::*;
 
 verus! {
 
-/// The least `mouse.wheel_speed`, in percent.
+/// The least `controls.mouse.wheel_speed`, in percent.
 pub const SPEED_MIN: u32 = 10;
 
-/// The greatest `mouse.wheel_speed`, in percent.
+/// The greatest `controls.mouse.wheel_speed`, in percent.
 pub const SPEED_MAX: u32 = 1000;
 
-/// The `mouse.wheel_speed` where nothing sets one, in percent.
+/// The `controls.mouse.wheel_speed` where nothing sets one, in percent.
 pub const SPEED_DEFAULT: u32 = 100;
 
 /// From how many units on a turn counts pages and not lines: a million lines.

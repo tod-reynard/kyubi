@@ -61,7 +61,7 @@ const LAST: Duration = Duration::from_secs(3);
 struct Shared {
     folder: PathBuf,
     key: Mutex<Option<LogKey>>,
-    /// `privacy.logs.reports`, as it is in force.
+    /// `advanced.logs.reports`, as it is in force.
     wanted: AtomicBool,
     /// Kyubi is ending: the clock stops.
     ending: Mutex<bool>,
@@ -176,7 +176,7 @@ impl Recorder {
         *held(&self.0.key) = Some(LogKey::of(state));
     }
 
-    /// Applies `privacy.logs.reports`.
+    /// Applies `advanced.logs.reports`.
     pub(crate) fn set_wanted(&self, wanted: bool) {
         self.0.wanted.store(wanted, Ordering::Release);
     }
@@ -704,7 +704,7 @@ fn earlier(left: &[ReportKind]) -> Option<&'static str> {
 }
 
 /// Starts to watch the window's thread, and has the recorder follow
-/// `privacy.logs.reports`. To be called once the settings are there.
+/// `advanced.logs.reports`. To be called once the settings are there.
 pub(crate) fn watch(recording: &mut Recording, cx: &mut gpui::App) {
     let recorder = recording.recorder();
     let following = recorder.clone();
@@ -712,7 +712,7 @@ pub(crate) fn watch(recording: &mut Recording, cx: &mut gpui::App) {
         let settings = &cx.global::<kyubi_ui::settings::SettingsGlobal>().0;
         // A value that does not resolve writes none.
         following.set_wanted(
-            crate::application_group::<kyubi_settings::groups::Logs>(settings)
+            crate::application_group::<kyubi_settings::groups::Log>(settings)
                 .is_ok_and(|logs| logs.reports),
         );
     };

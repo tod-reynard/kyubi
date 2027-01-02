@@ -89363,6 +89363,227 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Unsupported features met**: none.
 - **Trusted assumptions added**: none.
 
+### 2027-01-01, App links with the settings' new names, verified
+
+- **Component and properties**: the links that open Kyubi (`app_link`),
+  its worked examples only. No contract changed: the setting in two
+  examples is called `appearance.colours.theme` now (D1191). The rest of
+  `kyubi-core` changed in comments and in the names of settings it hands
+  to the shell.
+
+- **Kind**: core.
+
+- **Versions**: Verus 0.2026.11.22.1ce6a59, its `vstd`, Rust 1.100.0.
+
+- **Model and effort**: `claude-opus-5-6`, in Claude Code, for both the
+  examples and their proofs.
+
+- **Size**: 8 more code points in `spec_key_codes`; no exec line.
+
+- **Effort**: one run of all of `kyubi-core`, without errors at the
+  first try, 16 min 24 s on 4 cores.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: unchanged.
+
+- **Mutants**: none planned, as no contract changed.
+
+- **Second check**: unchanged
+  (`crates/kyubi-matrix/tests/app_links.rs`).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none. A `seq!` of 24 elements was split
+  in two before the run, as the module does elsewhere.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: none, as no contract changed.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: nothing new.
+
+- **Notes**: none.
+
+### 2027-01-01, What the picture of a Tor circuit says, verified
+
+- **Component and properties**:
+  [227. What the picture of a Tor circuit says](verification.md#227-what-the-picture-of-a-tor-circuit-says),
+  a new component, TR-1 to TR-10, in a new module,
+  `kyubi-core::tor_circuit` (`stops`, `said`, `asks_now`), for
+  [D1350 and D1351](architecture.md#decision-records). Specified and
+  frozen with stub bodies, audited, amended and frozen again at
+  `7182d13d9`. TR-1 to TR-10 are proved since the same day against that
+  commit, with no clause, no specification function and no statement of
+  a lemma changed.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds the page
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8. No switch of model. The audit (D89), the verus-auditor, another
+  subagent of that session. The amendment after it, `claude-opus-5-6`,
+  as the verus-specifier, at the same setting. The proof,
+  `claude-opus-5-6`, as the verus-prover, another subagent of that
+  session at the same setting. No switch of model, and no spec went back
+  to the specifier.
+
+- **Size**: eleven specification functions, one of them only for a
+  lemma, ten lemmas and three exec functions, all stubs. Before the
+  audit eight, six and three. The proof brought 82 lines of exec bodies,
+  by `git diff` and without the 9 lines of one loop's invariant and
+  measure, which are all the proof there is: no private specification
+  function, no lemma and no assertion.
+
+- **Effort**: one session, with Verus in its own container. The module
+  in the crate (`cargo verus focus`, `--verify-only-module`), before the
+  audit: 12 verified, 3 errors; as amended: 18 verified, 3 errors. The
+  errors are failed postconditions of the three stubs. Each stub fails
+  the clause on its specification function, and `said` and `asks_now` a
+  literal one too, so a function that never draws, never says anything
+  or never asks does not pass. All lemmas verify with empty bodies. Both
+  times the statements were tried against a throwaway implementation
+  outside the repository, with the standalone `verus`: 18 and then 24
+  verified, 0 errors. The throwaway text is not in the repository.
+
+  The proof: one session, in the same container. `said` and `asks_now`
+  verified as first written. The first two runs ended in a panic of
+  Verus, not in a failed obligation (see *Unsupported features met*).
+  Once `stops` was written without the cause, the module verified on its
+  first run. Taking out the eight lines of the loop's invariant one at a
+  time showed that one wasn't needed, and it is gone. Final:
+  `cargo verus focus`, `--verify-only-module tor_circuit`, 22 verified,
+  0 errors, which is the 21 of the frozen text and the loop; 4 min 45 s
+  nearly all spent on reading the crate. A crate root with this module
+  and the two enums it imports, with `--no-cheating`: 24 verified, 0
+  errors, 0.8 s in the solver and 4.4 million rlimit units. The whole
+  crate's gate (`--no-cheating`) was not run: a focused run excludes it.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: TR-1: the four literal refusals of `stops` and
+  `lemma_tr1_what_is_built_is_drawn`. TR-2: the four clauses of `stops`
+  marked so. TR-3: the clauses of `stops` on the first stop and the exit
+  and `lemma_tr3_pictures_in_values`. TR-4: the clauses on the meeting
+  relay and the homeserver and
+  `lemma_tr4_an_onion_service_takes_the_exit_away`. TR-5: the first two
+  literal clauses of `said`. TR-6: its third one,
+  `lemma_tr6_states_in_values` and
+  `lemma_tr8_whom_the_helper_is_asked_about`. TR-7: its last three,
+  `lemma_tr7_no_circuit_of_another_run` and
+  `lemma_tr7_a_new_circuit_in_values`. TR-8: the first two literal
+  clauses of `asks_now` and `lemma_tr8_whom_the_helper_is_asked_about`.
+  TR-9: the last three of `said` and `lemma_tr9_an_answer_grows_old`.
+  TR-10: the last three of `asks_now`, `lemma_tr10_questions_in_values`
+  and `lemma_tr10_an_old_answer_has_its_question_due`.
+
+- **Mutants** (planned, not run by the prover (D84); a misreading goes
+  into the body and the specification function together):
+  - TR-1. Misreadings: one relay is enough; three are needed; a bridge
+    may stand anywhere; `HOPS_MAX` is 7. Slip: nine hops pass.
+  - TR-2. Misreadings: a stop names its own place, not its hop's; the
+    stops go from the homeserver to this computer. Slip: no homeserver.
+  - TR-3. Misreading: a bridge is called the entry relay. Slip: the
+    relay before the last is the exit as well.
+  - TR-4. Misreading: the last relay before an onion service is the
+    exit. Slip: the homeserver is never an onion one.
+  - TR-5. Misreadings: `tor-external` is treated as `tor`; `proxy` as
+    `tor-external`.
+  - TR-6. Misreadings: `SignedOut`, `Unsupported` or `Offline` is not
+    connected; `WaitingForTor` is asked about; an unsettled account
+    shows its last answer. Slip: "and" for "or".
+  - TR-7. Misreadings: any answer counts, whatever its run; one about a
+    later run counts; an answer without a circuit is as none. Slip: one
+    circuit is none in use.
+  - TR-8. Misreadings: nothing is asked once circuits are shown; an
+    account that is not connected is asked about; a page that nobody
+    watches asks. Slip: nothing is asked where none is in use.
+  - TR-9. Misreadings: an answer has no age; one of exactly ten seconds
+    is too old; one is too old as soon as the next question is due;
+    `STALE_MS` is 30 seconds. Slip: `>=` for `>`.
+  - TR-10. Misreadings: nothing is asked while a question is out; one
+    that is out is waited for no longer than one that was answered; the
+    first question waits; `ASK_EVERY_MS` is 5 seconds. Slips: `>` for
+    `>=`; the two times exchanged.
+
+  All 39 were tried on the throwaway text, to see whether the statements
+  suffice. Verus rejected each slip in its function, and each misreading
+  by a literal clause or a lemma. The independent pass (D84) is still to
+  come.
+
+- **Second check**: partial. `kyubi-ui`'s `tests/core/tor_circuit.rs`
+  compares every input its row in verification.md names with tables
+  written from D1350, D1351 and the prose of section 227. It passes on
+  the proved bodies, and its three tests fail on the frozen stubs. The
+  prover wrote it and had read the specification functions, so the
+  independent check of D77 is still an open item of `TODO.md` ("The
+  property test of the picture of a Tor circuit").
+
+- **Human help**: the owner's request behind D1350; none with the
+  specification.
+
+- **Unsupported features met**: a guard on a `match` over an indexed
+  place, `match hops[i] { Hop::Onion if .. => .. }`, panics Verus
+  ("assertion failed: stms0.len() == 0"), as
+  [the findings on quick reactions](implementation/verus.md#findings-of-2026-12-25-quick-reactions)
+  say. The `match` is on a local that holds the hop, with no guard.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: by its author against D1350, D1351, the `circuits`
+  messages of privacy-and-security.md and the states of
+  accounts-and-crypto.md, with `account_state`, the restart of an
+  account and arti 0.49.0's lengths of circuits read for what comes in.
+  The caller was being written at the same time and was not there to
+  read. The readings are in section 227. The component is not on the
+  high-stakes list: it lets nothing leave the machine and is given no
+  address. The caller of the amendment was half written: the command and
+  the supervisor's question in `kyubi-matrix` and `kyubi-net` were read
+  as they stood in the working tree.
+
+  *Audited* on 2027-01-01 before its proof (D89), by the verus-auditor,
+  on `acdb9cee3`. Its definition asks for Fable (`claude-fable-5-2`) at
+  `high`; the run did not report its model. The session that started it
+  passed the findings on with its decisions; this entry's author has not
+  seen the report itself. The findings, and the answers:
+
+  1. TR-6 called `SignedOut`, `SoftLoggedOut` and `Unsupported` not
+     connected, though the actor and its client live on there and a
+     connection may be open. *Changed*: they are asked about, like
+     `Offline`; reading 2 is the opposite of what it was.
+  2. An old answer could be shown within one run: after a restart of the
+     helper, or on a page in a window that was not in front. That the
+     caller forgets it was only assumed. *Changed*: `Answer::age_ms`,
+     `STALE_MS` and TR-9.
+  3. `asks_again` had none of what D1350 names: the page on screen, the
+     window in front, the seconds and the question that is out.
+     *Changed*: `asks_now` and TR-10 take its place. A question without
+     an answer is asked again after ten seconds.
+  4. A list that is no circuit gives no picture, and nothing said what
+     the page does. *Kept*: the shell says that it can't be drawn.
+  5. Nothing in the core says when addresses are shown. *Kept*: a state
+     of the view, as in the dashboard (D983), and a bridge's address
+     never comes.
+  6. The last stop may be another server than the homeserver. *Kept*:
+     the helper tells no destination (D1351), and the page's words cover
+     both.
+
+  Section 227 says why for the last three. The amendment was not audited
+  again.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: everything; and what section 227's *Not proved*
+  lists.
+
+- **Notes**: none.
+
 ### 2027-01-01, An account's line, not verified
 
 - **Component and properties**:
@@ -89595,6 +89816,76 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   loop over the places (`find`), and `may_begin` looks at each place
   once more (`stands`); `begin` asks `may_begin`, so the two cannot come
   apart. `Place` has no `Debug`: no function gives one out.
+
+### 2027-01-01, The numbers of the map's controls, verified
+
+- **Component and properties**:
+  [component 215](verification.md#215-the-numbers-of-the-maps-controls),
+  MC-1 to MC-4, all proved.
+
+- **Kind**: core (`kyubi-core::map_controls`).
+
+- **Versions**: Verus 0.2026.11.22.1ce6a59, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+
+- **Model and effort**: `claude-opus-5-6` in Claude Code, for the
+  specification and the proof. The roles were not split: four functions
+  over whole numbers without state.
+
+- **Size**: 351 lines from `verus!` to its end, comments included; exec
+  and proof lines were not counted apart.
+
+- **Effort**: one session. Two runs: the first ended with one resource
+  limit, at `mark % step == 0` after nonlinear arithmetic, which
+  `lemma_mod_multiples_basic` settles; the second proved all 24
+  functions. After the review one more run failed, at the lemma of (3),
+  for a fact about the end, and one at the rule that further is no less,
+  a resource limit that `lemma_mul_inequality` settles; then it went
+  through under three seeds. The file needs nothing of the crate but
+  `vstd`, so `verus` checks it by itself in seconds, against five and a
+  half minutes in the crate.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as section 215 lists them.
+
+- **Mutants**: thirteen run, all rejected. Slips: the knob one place too
+  far on either side; a number at the greatest value becomes the least;
+  the step at 20; + goes to the mark it is at; − takes the step at the
+  number and not at the one below; a slider forgets the least number;
+  curved and straight are swapped. Misreadings in body and
+  specification: − takes the step at the number; + adds a step without
+  going to a mark; curved and straight are swapped; 2,000 has the lower
+  step; the slider's end is a mark and not the greatest number.
+
+- **Second check**: partial; the view tests of the controls. An
+  independent property test is in [TODO.md](../TODO.md).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the verus-auditor, the same day, after the first
+  proof. It found no wrong rule for the ranges in use, and:
+  1. The shell worked out where a slider's knob is, by a rule that did
+     not fit MC-4: a press on the knob lowered the number at about half
+     of all marks. `place_of` and its lemma do it now, and a press on
+     the knob places nothing.
+  2. With the least number above the greatest, `kept_within` answered
+     the greatest at times, against the text. It answers the least.
+  3. That − takes back what + did was proved only for whole steps. It
+     holds up to the end, and is proved so.
+  4. The shell read "1,5" as 15 and took any unit. It refuses both now.
+  5. Nothing said what a number outside its range becomes. MC-3 does.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: pixels to thousandths of a slider and back
+  (EX-1).
+
+- **Notes**: none.
 
 ### 2027-01-01, One run at a time, verified
 
@@ -89956,6 +90247,163 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   asks again when the answer changes.
 
 - **Notes**: none.
+
+### 2027-01-01, The settings outline, not verified
+
+- **Component and properties**:
+  [195. The settings outline](verification.md#195-the-settings-outline),
+  a new component, OU-1 to OU-7, for
+  [D1192](architecture.md#decision-records), in a new module,
+  `kyubi-core::settings_outline`. Specified, audited and frozen again;
+  not proved.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that writes the shell
+  (Claude Code harness, a cloud machine, at a reasoning-effort setting
+  of 8). No switch of model.
+- **Size**: 393 lines in `settings_outline.rs` by `wc`, documentation
+  included: eight specification functions and one for the examples,
+  three lemmas with empty bodies, three exec functions with stubs.
+- **Effort**: one session. The module, alone in a file, was well formed
+  on its first run. In the crate, focused on the module
+  (`cargo verus focus -p kyubi-core -- --verify-only-module settings_outline`):
+  5 verified and 5 errors, all of them expected: the three stubs, and
+  two of the lemmas. `lemma_ou5_twice_is_never` passes as it stands. The
+  process was killed for lack of memory right after it had printed that,
+  at 5.9 GB and five minutes, beside two other builds; alone in a file
+  the module takes two seconds. Revised after the audit, it was checked
+  alone in a file only: again 5 verified and the same 5 errors.
+- **Exec bugs a failed proof exposed**: none. No body is written.
+- **Second statements**: named under each property in verification.md.
+- **Mutants**: planned for the independent pass (D84). Misreadings, in
+  the specification function and the body together:
+  - OU-1: (1) a heading for each run of sections of an area: the clause
+    that no area has two; (2) a heading for an alone section too, and
+    (3) an alone section counted as the first of its area: the clause on
+    which headings there are; (4) no heading for a folded area: the
+    same; (5) the heading behind its first section: the clause on what
+    stands before a heading; (6) all headings first: the clause on what
+    stands after one.
+  - OU-2: (7) a search leaves folded areas folded, and (8) a heading
+    says folded while a search shows its sections: the clause on the
+    headings; (9) an alone section folds: the clause on the sections.
+  - OU-4: (10) the mark always on the heading, and (11) none where the
+    section is not in the list: the last two clauses.
+  - OU-5: (12) a press folds and never unfolds, and (13) a press unfolds
+    every other area: the literal clauses.
+  - OU-6: (14) each area turned over by itself: the clauses for the
+    first two cases; (15) all unfolded where one is folded: the clause
+    for an open one; (16) areas that are not listed fold or unfold too,
+    and (17) an area with only an alone section counts: the clause on
+    any other area.
+  - OU-5 and OU-6, added by the audit: (24) a toggle during a search
+    changes the folds: the last literal clause on a search in each.
+  - Slips, in the body alone: (18) OU-1, the heading pushed after its
+    section; (19) OU-2, `!searching`; (20) OU-3, `at` counted in the
+    entries and not in the sections; (21) OU-4, `marked` a place in
+    `sections`; (22) OU-5, only the first of two equal folds removed;
+    (23) OU-6, an area with two sections pushed twice.
+- **Second check**: none yet: TODO.md, "The property test of the
+  settings outline".
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none, and none is needed.
+- **Spec review**: by the specifier, against D1192, D661 and the brief.
+  A model in Python of OU-1 to OU-4, not kept, over every list of up to
+  four sections of three areas, with every set of folds, searching or
+  not (24,880 cases): the literal clauses hold of the specification's
+  list and mark, refuse each of mutants 1 to 11, and, up to three
+  sections, hold of no other order of the entries. OU-5 and OU-6 were
+  only read. Then `claude-fable-5-2`, as the verus-auditor (D89), the
+  same day, on commit `0894c573`, with three findings:
+  1. Sections of an area that are not adjacent can stand under another
+     area's heading. The contract stays, since the editor sorts them by
+     area and section; section 195 says so now, and that a test of the
+     shell is to hold the order.
+  2. The toggles were not told of a search, so keeping the folds during
+     one was left to the shell. Both take `searching` now and change no
+     fold while it is true, with a clause each and mutant 24.
+  3. `ListedSection::alone` read as if it meant an area with a single
+     section. Reworded: an area without any.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: what section 195 lists under *Not proved*.
+- **Notes**: none.
+
+### 2027-01-02, The settings outline, verified
+
+- **Component and properties**:
+  [195. The settings outline](verification.md#195-the-settings-outline),
+  OU-1 to OU-7, all proved, in `kyubi-core::settings_outline`, against
+  the specification frozen in commit `f020c84c` (the entry "The settings
+  outline, not verified"). No contract or specification function of it
+  changed.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as that
+  entry says. The bodies and proofs, `claude-opus-5-6`, as the
+  verus-prover, a subagent of the session that writes the shell (Claude
+  Code harness, a cloud machine, at a reasoning-effort setting of 8). No
+  escalation to the specifier and no switch of model.
+
+- **Size**: 726 lines in `settings_outline.rs` by `wc`, documentation
+  included, 333 more than frozen. By a script that leaves out blank
+  lines and comments: 145 exec lines and 419 of contracts,
+  specification, invariants and proof, 2.9 to one. Added: six private
+  exec helpers, two lemmas and one specification function.
+
+- **Effort**: one session. Each run was of the module alone in a file,
+  about two seconds. Failed runs:
+  1. Not compiled: a helper named `has` after a `!` reads as Verus's
+     operator `!has`. It is named `lists`.
+  2. 22 verified, 4 errors: `lemma_entries` did not carry what the
+     shorter list has over to the longer; `all_toggled` lacked the
+     witness that an area is open; two of the specifier's lemmas had no
+     proof yet (unfolding, and an induction).
+  3. 24 verified, 2 errors: a trigger in `lemma_entries`, and an
+     assertion on a literal sequence that was not needed.
+  4. After it had passed (26 verified), and passed trimmed (25), Clippy
+     asked for slices in the private helpers and for no proof block at
+     the end of `push`. `push` written anew lacked one equality: 24
+     verified, 1 error.
+
+  The final version: 25 verified, 0 errors with `--no-cheating`, and the
+  same with three other seeds of the solver. Clippy on `kyubi-core`,
+  `verusfmt` and the API scan pass. The run inside the crate
+  (`just verus kyubi-core`), with what had landed by then: 15,051
+  verified, 0 errors.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: named under each property in verification.md.
+
+- **Mutants**: planned in the entry above, not run by the prover (D84).
+
+- **Second check**: none yet: TODO.md, "The property test of the
+  settings outline".
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: see the entry above. Nothing in the proof spoke
+  against the specification.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 195 lists under *Not proved*.
+
+- **Notes**: the three public functions take `&Vec`, as frozen, where
+  Clippy asks for slices, so each has an `#[expect(clippy::ptr_arg)]`.
+  Hints were removed one by one and kept where the proof failed without
+  them.
 
 ### 2027-01-01, Which servers a link names, verified
 

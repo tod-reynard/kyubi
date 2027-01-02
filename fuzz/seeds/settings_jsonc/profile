@@ -2,6 +2,6 @@
   "$schema": "../../schemas/profile.schema.json",
   "extends": "default",
   "privacy": { "screen_capture": { "exclude": true }, "receipts": { "public": false } },
-  "privacy.typing.send": false,
+  "privacy.activity.typing_notices": false,
   "[public]": { "privacy.receipts.public": false }
 }

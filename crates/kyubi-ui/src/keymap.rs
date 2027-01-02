@@ -423,6 +423,9 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     const SET_SEARCH: &str = "SettingsSearch > Input";
     const TL: &str = "Timeline && !Input";
     const COMPLETING: &str = "(Composer && completing) > Input";
+    // Where `enter` starts a new line, the field's own binding does it
+    // (D1193).
+    const SENDS: &str = "(Composer && (completing || !enter_breaks)) > Input";
     // While the card of who reacted, or of the emoji, is open and no dialog
     // is.
     const REACTED: &str = "(Timeline || ThreadPanel) && reactions_open && !Input";
@@ -791,11 +794,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         bare("s", navigator::OpenBelow, NAV),
         bare("i", accounts::FocusComposer, TL),
         bare("a", accounts::FocusComposer, TL),
-        all(
-            "enter",
-            accounts::composer::Send::default(),
-            "Composer > Input",
-        ),
+        all("enter", accounts::composer::Send::default(), SENDS),
         all(
             "secondary-enter",
             accounts::composer::Send { secondary: true },
@@ -2129,6 +2128,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare("shift-f", manager::ForgetAccount, AM),
             bare("c", account::Connection::default(), AM),
             bare("t", account::NewTorCircuit::default(), AM),
+            bare("i", account::ToggleCircuitAddresses, AM),
             bare("p", account::Pause::default(), AM),
             bare("shift-p", account::Resume::default(), AM),
             bare("d", account::Devices::default(), AM),
@@ -2209,6 +2209,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         all("pagedown", settings_editor::NextSection, SET_ROWS),
         bare("{", settings_editor::PrevSection, SET_ROWS),
         all("pageup", settings_editor::PrevSection, SET_ROWS),
+        bare("z", settings_editor::FoldArea, SET_ROWS),
+        bare("shift-z", settings_editor::FoldAreas, SET_ROWS),
         bare("]", settings_editor::NextTarget, SET_ROWS),
         all("right", settings_editor::NextTarget, SET_ROWS),
         bare("[", settings_editor::PrevTarget, SET_ROWS),
@@ -2426,6 +2428,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare("e", theme::Edit, ROWS),
             bare("x", theme::Reset, ROWS),
             all("delete", theme::Reset, ROWS),
+            bare("t", theme::ChooseTheme, ROWS),
             bare("f", theme::Fix, ROWS),
             bare("u", theme::UndoAll, ROWS),
             bare("p", theme::PointAt, ROWS),
@@ -2444,12 +2447,17 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     // The 2D profile network map (D1070).
     {
         use crate::workspace::network_map_actions as network_map;
-        const IN: &str = "NetworkMap && !Input";
+        const IN: &str = "NetworkMap && !numbers && !Input";
         const IN_PLAIN: &str = "NetworkMap && !choosing && !Input";
+        const NODES: &str = "NetworkMap && !choosing && !numbers && !Input";
+        const NUMBERS: &str = "NetworkMap && numbers && !Input";
+        const TYPED: &str = "MapNumber > Input";
         const CHOOSING: &str = "NetworkMap && choosing && !Input";
         rows.extend([
             all("secondary-shift-g", network_map::Open, "Workspace"),
             vim("space o g", network_map::Open, WS),
+            vim("space g r", network_map::ShowRoom::default(), WS),
+            vim("space g p", network_map::ShowPerson, WS),
             all("down", network_map::StepNext, IN),
             bare("j", network_map::StepNext, IN),
             bare("n", network_map::StepNext, IN),
@@ -2460,7 +2468,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare("]", network_map::StepSpaceNext, IN),
             all("pageup", network_map::StepSpacePrev, IN),
             bare("[", network_map::StepSpacePrev, IN),
-            all("enter", network_map::OpenSelected, IN_PLAIN),
+            all("enter", network_map::OpenSelected, NODES),
             bare("f", network_map::TogglePin, IN_PLAIN),
             bare("h", network_map::ToggleHierarchy, IN_PLAIN),
             bare("u", network_map::ToggleHulls, IN_PLAIN),
@@ -2479,9 +2487,43 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             bare(",", network_map::ToggleControls, IN_PLAIN),
             bare("i", network_map::ToggleInspector, IN_PLAIN),
             bare("?", network_map::ToggleLegend, IN_PLAIN),
-            all("escape", network_map::ClearSelection, IN_PLAIN),
+            all("escape", network_map::ClearSelection, NODES),
             all("escape", network_map::CancelChooseAccount, CHOOSING),
+            bare("c", network_map::NextNumber, IN_PLAIN),
+            bare("shift-c", network_map::PrevNumber, IN_PLAIN),
+            all("down", network_map::NextNumber, NUMBERS),
+            bare("j", network_map::NextNumber, NUMBERS),
+            all("up", network_map::PrevNumber, NUMBERS),
+            bare("k", network_map::PrevNumber, NUMBERS),
+            all("enter", network_map::EditNumber::default(), NUMBERS),
+            bare("e", network_map::EditNumber::default(), NUMBERS),
+            all("delete", network_map::ResetNumber, NUMBERS),
+            bare("x", network_map::ResetNumber, NUMBERS),
+            all("escape", network_map::LeaveNumbers, NUMBERS),
+            all("enter", network_map::ApplyNumber, TYPED),
+            all("escape", network_map::CancelNumber, TYPED),
         ]);
+        for (key, by) in [
+            ("left", -1),
+            ("right", 1),
+            ("shift-left", -5),
+            ("shift-right", 5),
+        ] {
+            let step = network_map::StepNumber { number: None, by };
+            rows.push(all(key, step, NUMBERS));
+        }
+        {
+            use network_map::DirectionArg::{Down, Left, Right, Up};
+            let ways = [
+                ("shift-left", Left),
+                ("shift-right", Right),
+                ("shift-up", Up),
+                ("shift-down", Down),
+            ];
+            for (key, direction) in ways {
+                rows.push(all(key, network_map::Pan { direction }, IN));
+            }
+        }
         for (key, account) in DIGITS.into_iter().zip(1..) {
             rows.push(bare(key, network_map::OpenSelectedAs { account }, CHOOSING));
         }

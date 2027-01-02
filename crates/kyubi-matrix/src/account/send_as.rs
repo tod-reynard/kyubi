@@ -9,7 +9,7 @@
 //! Every send command carries the `acct-id` of the composer it came from,
 //! and a reply or reaction the (`acct-id`, room) of the panel its target row
 //! was selected in. The actor converts those, its own `acct-id`, whether
-//! its account has joined the room, and what reading `composer.confirm_send`
+//! its account has joined the room, and what reading `writing.composer.confirm_send`
 //! gave into the core's plain facts and asks the core's `SendSession`
 //! (`kyubi_core::send`), which asks `send_check` and keeps whether the
 //! session has confirmed a send (SA-12). The `SendPermit` it answers with
@@ -17,7 +17,7 @@
 //! This file decides nothing: it converts, asks and carries out the answer
 //! (D15, D18).
 //!
-//! `composer.confirm_send` is read through the room-scope lookups of D54,
+//! `writing.composer.confirm_send` is read through the room-scope lookups of D54,
 //! and the outcome goes to the core as it is (SA-11): the value read, a
 //! read that failed, or no settings at all for an actor started without a
 //! lookup route. The core takes the setting's registered default, `never`,
@@ -39,10 +39,10 @@ use crate::markdown::{self, Named, Outgoing, SpoilerTooLong};
 use crate::storage::AcctId;
 
 /// The setting that asks for a confirmation before a send.
-pub const CONFIRM_SEND: &str = "composer.confirm_send";
+pub const CONFIRM_SEND: &str = "writing.composer.confirm_send";
 
 /// The setting that has a room's messages read as Markdown (D180).
-pub const MARKDOWN: &str = "composer.markdown";
+pub const MARKDOWN: &str = "writing.composer.markdown";
 
 /// The event content of `text`, sent as `kind`.
 pub(super) fn content(text: Outgoing, kind: SentAs) -> RoomMessageEventContentWithoutRelation {
@@ -64,7 +64,7 @@ pub struct SendAs {
     /// The `acct-id` of the composer, or of the panel the action ran in.
     pub acct: AcctId,
     /// The account the user's confirmation named, when the command carries
-    /// one (`composer.confirm_send`).
+    /// one (`writing.composer.confirm_send`).
     pub confirmed_for: Option<AcctId>,
 }
 
@@ -111,7 +111,7 @@ fn core_acct(acct: AcctId) -> kyubi_core::key_pool::AcctId {
 /// What the user's confirmation of a command confirms.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Confirms {
-    /// The session's sends, where `composer.confirm_send` asks once.
+    /// The session's sends, where `writing.composer.confirm_send` asks once.
     Session,
     /// The command alone: the question before a deletion does not ask
     /// whether to send as the account (D250).
@@ -210,7 +210,7 @@ impl SendChecks {
     /// # Errors
     ///
     /// [`SendError::Refused`] or [`SendError::ConfirmSend`] as the core
-    /// answers, [`SendError::SettingUnread`] when `composer.confirm_send`
+    /// answers, [`SendError::SettingUnread`] when `writing.composer.confirm_send`
     /// cannot be read for the room, and [`SendError::Busy`] while its send
     /// queue does not answer (D794).
     pub async fn check(
@@ -310,7 +310,7 @@ impl SendChecks {
 
     /// What the message `draft` is sent to `room`, or to a thread of it, as,
     /// with its mentions: read as Markdown when
-    /// the room's `composer.markdown` is on, and as typed when it is off
+    /// the room's `writing.composer.markdown` is on, and as typed when it is off
     /// (D180), unless the draft itself says how (D461), which reads no
     /// setting.
     ///
@@ -349,7 +349,7 @@ impl SendChecks {
         }
     }
 
-    /// The `composer.markdown` of the room, or of a thread of it. An actor started without a settings
+    /// The `writing.composer.markdown` of the room, or of a thread of it. An actor started without a settings
     /// route takes the registered default, on.
     ///
     /// # Errors
@@ -379,7 +379,7 @@ impl SendChecks {
             .ok_or(SendError::MarkdownUnread)
     }
 
-    /// What reading `composer.confirm_send` for `room` gave: its value,
+    /// What reading `writing.composer.confirm_send` for `room` gave: its value,
     /// a read that failed, or no settings to read.
     async fn confirm_send(
         &self,

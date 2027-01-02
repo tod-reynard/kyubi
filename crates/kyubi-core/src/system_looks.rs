@@ -140,7 +140,7 @@ pub proof fn lemma_ow2_less_is_nothing(
 }
 
 /// OW-3. The least size anything is drawn at, in percent: that of the setting
-/// `appearance.zoom`.
+/// `appearance.size.zoom`.
 pub const SIZE_MIN: u32 = 50;
 
 /// OW-3. The greatest size anything is drawn at, in percent.

@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 93;
+pub const PROTOCOL_VERSION: u32 = 95;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -554,7 +554,7 @@ pub struct ManageLineSnapshot {
 /// One line of a page for several rooms.
 #[derive(Serialize, Deserialize, schemars::JsonSchema)]
 pub struct SeveralLineSnapshot {
-    /// What it sets, such as `notifications.level`: the end of its
+    /// What it sets, such as `notifications.messages.level`: the end of its
     /// `kyubi.panel.several_rooms.<p>.line.` accessibility ID.
     pub line: String,
     /// What the rooms have: `same`, `different`, `unread` where some could
@@ -778,7 +778,7 @@ pub struct NotificationsSnapshot {
     #[serde(default)]
     pub do_not_disturb: bool,
     /// How many unread messages notify, over the profiles that
-    /// `notifications.badge_profiles` counts: what the window title shows
+    /// `notifications.taskbar.badge_profiles` counts: what the window title shows
     /// (since protocol 66; the shown profile's mentions before, D830).
     #[serde(default)]
     pub badge: u64,
@@ -924,14 +924,14 @@ pub enum PanelModel {
         #[serde(default)]
         filter: Option<String>,
         /// The order of the rooms: `recent`, `name` or `space-order`, the
-        /// `navigator.sort` of the browsed account (protocol 36) or of the
+        /// `interface.navigator.sort` of the browsed account (protocol 36) or of the
         /// space shown (protocol 50).
         #[serde(default)]
         sort: Option<String>,
         /// Whether that order is the shown space's own (D450, protocol 50).
         #[serde(default)]
         sort_own: bool,
-        /// `compact` or `preview`, the browsed account's `navigator.rows`
+        /// `compact` or `preview`, the browsed account's `interface.navigator.rows`
         /// (protocol 36).
         #[serde(default)]
         rows: Option<String>,
@@ -1025,7 +1025,7 @@ pub enum PanelModel {
         /// The confirmation before acting on a row decrypted with another
         /// account's keys, while it waits (D46).
         confirm: Option<ConfirmSnapshot>,
-        /// The confirmation `composer.confirm_send` asks for, while a send
+        /// The confirmation `writing.composer.confirm_send` asks for, while a send
         /// waits for it.
         #[serde(default)]
         send_as: Option<SendAsSnapshot>,
@@ -1131,6 +1131,9 @@ pub enum PanelModel {
         /// editor (protocol 63).
         #[serde(default)]
         text_edit: Option<TextEditSnapshot>,
+        /// The areas folded in the list of sections, by name (protocol 91).
+        #[serde(default)]
+        folded: Vec<String>,
         /// The settings the search lists, in the editor's order.
         rows: Vec<SettingRowSnapshot>,
     },
@@ -1226,7 +1229,7 @@ pub enum PanelModel {
         /// The emoji picker, while it is open over this panel (protocol 51).
         #[serde(default)]
         emoji_picker: Option<Box<EmojiPickerSnapshot>>,
-        /// The confirmation `composer.confirm_send` asks for, while a reply
+        /// The confirmation `writing.composer.confirm_send` asks for, while a reply
         /// waits for it.
         #[serde(default)]
         send_as: Option<SendAsSnapshot>,
@@ -1373,7 +1376,7 @@ pub enum PanelModel {
         /// (D893). It names no room and nobody.
         here: Option<String>,
         /// Where the view asks how far back to fetch old messages, what is
-        /// picked, as the setting `search.history` has it.
+        /// picked, as the setting `messages.search.history` has it.
         asks_depth: Option<String>,
         /// Whether older messages can be loaded: `never`, `can`,
         /// `loading`, `failed` or `start`, when the whole room is loaded.
@@ -1582,6 +1585,10 @@ pub enum PanelModel {
         /// stopped (protocol 63).
         #[serde(default)]
         left_stopped: bool,
+        /// The selected account's Tor circuits, where it goes through Tor
+        /// (protocol 93).
+        #[serde(default)]
+        circuit: Option<CircuitSnapshot>,
     },
     /// An account's verification panel: its verifications, each with the
     /// emoji to compare and the actions the app offers at its step, and the
@@ -1694,7 +1701,7 @@ pub enum PanelModel {
         tab: String,
         /// The slider the keys move: `lightness`, `colourfulness` or `hue`.
         slider: String,
-        /// `field`, `choices` or `name`, while one is open.
+        /// `field`, `choices`, `themes` or `name`, while one is open.
         open: Option<String>,
         /// Whether a click in the window selects the colour drawn there.
         pointing: bool,
@@ -1852,7 +1859,7 @@ pub enum PanelModel {
         sort_column: String,
         /// Whether that column's first order is reversed.
         descending: bool,
-        /// Whether `log.filter` is set for this session.
+        /// Whether `advanced.logs.filter` is set for this session.
         session_filter: bool,
         /// Whether the session filter's field is open.
         editing_session_filter: bool,
@@ -2341,6 +2348,21 @@ pub struct DevicesSnapshot {
     pub page: Option<String>,
 }
 
+/// What an account's page shows of its Tor circuits (protocol 93): no
+/// address, no country and no network.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct CircuitSnapshot {
+    /// `unseen`, `not_connected`, `asking`, `none_in_use` or `circuits`.
+    pub says: String,
+    /// The circuits in use, the newest connection's first, each with what
+    /// its stops are: `computer`, `entry`, `bridge`, `middle`, `meeting`,
+    /// `exit`, `onion_relays`, `homeserver` or `onion_homeserver`. One that
+    /// cannot be drawn has none.
+    pub circuits: Vec<Vec<String>>,
+    /// Whether the relays' addresses are drawn.
+    pub addresses: bool,
+}
+
 /// One of an account's devices (protocol 63).
 #[derive(Serialize, Deserialize, schemars::JsonSchema)]
 pub struct DeviceSnapshot {
@@ -2595,7 +2617,7 @@ pub struct TextEditSnapshot {
 /// One setting of a settings editor.
 #[derive(Serialize, Deserialize, schemars::JsonSchema)]
 pub struct SettingRowSnapshot {
-    /// The setting's key, such as `composer.send_key`.
+    /// The setting's key, such as `writing.composer.send_key`.
     pub key: String,
     /// Its title (protocol 34).
     #[serde(default)]
@@ -2736,7 +2758,7 @@ pub struct EntrySnapshot {
     /// Whether the room is muted for a while (protocol 42, D340).
     #[serde(default)]
     pub muted: bool,
-    /// How much the room notifies, as `notifications.level` names it; none
+    /// How much the room notifies, as `notifications.messages.level` names it; none
     /// for a space, and before the account has said (protocol 63, D500).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub level: Option<String>,
@@ -3202,7 +3224,7 @@ pub struct IdentitySnapshot {
     pub holds: bool,
 }
 
-/// The confirmation `composer.confirm_send` asks for before a send.
+/// The confirmation `writing.composer.confirm_send` asks for before a send.
 #[derive(Serialize, Deserialize, schemars::JsonSchema)]
 pub struct SendAsSnapshot {
     /// `message`, `reply` or `react`.

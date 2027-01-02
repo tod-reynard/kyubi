@@ -119,13 +119,10 @@ fn managed(
 #[gpui::test]
 fn a_new_name_moves_the_folder(cx: &mut TestAppContext) {
     let config = Config::new(&[
-        ("work", r#"{ "appearance.zoom": 1.25 }"#),
+        ("work", r#"{ "appearance.size.zoom": 1.25 }"#),
         ("side", r#"{ "extends": "work" }"#),
     ]);
-    config.write(
-        "settings.jsonc",
-        r#"{ "application.start_profile": "work" }"#,
-    );
+    config.write("settings.jsonc", r#"{ "general.start.profile": "work" }"#);
     let (stage, cx) = staged(cx, &config, None);
     let (default, _) = connected(&stage, cx, "default", &[]);
     let acct = AcctId::new_random();
@@ -328,10 +325,7 @@ fn ended_but(stage: &Entity<Stage>, cx: &mut VisualTestContext, left: usize) {
 #[gpui::test]
 fn a_profile_is_deleted_with_keys(cx: &mut TestAppContext) {
     let config = Config::new(&[("work", "{}"), ("side", "{}")]);
-    config.write(
-        "settings.jsonc",
-        r#"{ "application.start_profile": "work" }"#,
-    );
+    config.write("settings.jsonc", r#"{ "general.start.profile": "work" }"#);
     let (stage, cx) = staged(cx, &config, None);
     let (default, _) = connected(&stage, cx, "default", &[]);
     // Without an account manager they are listed by their IDs.

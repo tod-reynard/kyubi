@@ -487,6 +487,15 @@ impl Workspace {
                     "Settings",
                     Box::new(super::room_settings::actions::OpenSettings { space: false }),
                 )
+            }))
+            .children((!self.not_joined_yet(account, room)).then(|| {
+                self.info_button(
+                    (ROOM_INFO_VIEW, p),
+                    "map",
+                    Icon::Globe,
+                    "Show in network map",
+                    Box::new(super::network_map::actions::ShowRoom::default()),
+                )
             }));
         let encrypted = match details.encrypted {
             Some(true) => "End-to-end encrypted",

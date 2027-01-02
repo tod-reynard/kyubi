@@ -39,7 +39,7 @@ pub(crate) fn choose(preset: &str, cx: &mut App) {
     let edit = Edit {
         target: Target::Application,
         condition: None,
-        key: "keymap.preset".to_owned(),
+        key: "controls.keyboard.preset".to_owned(),
         op: EditOp::Set(preset.into()),
     };
     let written = cx.update_global::<SettingsGlobal, _>(|g, _| g.0.write(&edit));

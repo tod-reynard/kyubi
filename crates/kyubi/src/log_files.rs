@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The encrypted log files of `privacy.logs.to_file` (D74, D635): the thread
+//! The encrypted log files of `advanced.logs.to_file` (D74, D635): the thread
 //! that writes them, and `kyubi logs`, which lists them and prints one's
 //! outline.
 //!
@@ -41,7 +41,7 @@ const ROUND: Duration = Duration::from_secs(1);
 /// What the writing thread is told.
 #[derive(Default)]
 struct Told {
-    /// `privacy.logs.to_file`, as it is in force.
+    /// `advanced.logs.to_file`, as it is in force.
     to_file: bool,
     key: Option<LogKey>,
     ending: bool,
@@ -107,7 +107,7 @@ impl LogFiles {
         self.0.changed.notify_all();
     }
 
-    /// Applies `privacy.logs.to_file`.
+    /// Applies `advanced.logs.to_file`.
     pub(crate) fn set_to_file(&self, to_file: bool) {
         let mut told = self.0.told();
         if told.to_file != to_file {

@@ -19,7 +19,7 @@ use crate::write::{Edit, Target, WriteError, read_text, write_atomic};
 const OLD: [&str; 2] = ["keymap.modal", "keymap.modal_scope"];
 
 /// What took their place.
-const PRESET: &str = "keymap.preset";
+const PRESET: &str = "controls.keyboard.preset";
 
 /// The two as settings of the application that hold any value, which is all
 /// that reading and editing them takes.

@@ -176,6 +176,8 @@ impl Workspace {
         self.motions.close();
         self.shown = false;
         self.covered = false;
+        self.hide_addresses(cx);
+        self.reconcile_circuits(cx);
         self.network_map_step_back(cx);
         self.follow_focus(cx);
         cx.notify();

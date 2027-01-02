@@ -144,7 +144,7 @@ pub ghost struct ShareIssue {
     pub one: ArrangedModel,
     /// The order it has after the move.
     pub order: Option<Seq<u8>>,
-    /// Whether `navigator.share_space_order` was on.
+    /// Whether `interface.navigator.share_space_order` was on.
     pub sharing: bool,
 }
 
@@ -1018,7 +1018,7 @@ pub fn effective_order(kept: Option<&[u8]>, shared: Option<&[u8]>) -> (order: Op
 /// has afterwards. The answer is what is written for it, space by space: what
 /// is kept here, and which orders are sent to the homeserver. `spaces` is
 /// every space the account has joined, in the order [`rail`] is given them,
-/// and `sharing` is `navigator.share_space_order`. The shell notes what is
+/// and `sharing` is `interface.navigator.share_space_order`. The shell notes what is
 /// kept before it sends anything, and then asks [`rail`] again.
 ///
 /// - RA-6: `None` exactly when the space is not on the rail or `to` is no

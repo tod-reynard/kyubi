@@ -198,7 +198,7 @@ pub struct React {
 }
 
 /// React to the selected row with the `nth` of your quick reactions, the
-/// setting `timeline.quick_reactions`, or take that reaction back. A row
+/// setting `messages.reactions.quick`, or take that reaction back. A row
 /// decrypted with another account's keys asks first.
 #[derive(Clone, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
 #[action(namespace = timeline)]
@@ -258,7 +258,7 @@ pub mod pooled_row {
     );
 }
 
-/// The confirmation `composer.confirm_send` asks for before a send
+/// The confirmation `writing.composer.confirm_send` asks for before a send
 /// (accounts-and-crypto.md, Never sending from the wrong account).
 pub mod send_as {
     gpui::actions!(
@@ -447,7 +447,7 @@ pub mod navigator {
             /// one place.
             MoveAccountRight,
             /// Put the account rail at the bottom of the navigator, or back
-            /// at its top. The choice is a setting, `navigator.account_rail`
+            /// at its top. The choice is a setting, `interface.navigator.account_rail`
             /// (D941).
             ToggleAccountRail,
             /// Browse the next account on the account rail.
@@ -505,7 +505,7 @@ pub mod navigator {
             ShowOutside,
             /// List the navigator's rooms in the next order: by latest
             /// activity, by name, then as each space orders them. The
-            /// choice is a setting, `navigator.sort` (D175); on a space's
+            /// choice is a setting, `interface.navigator.sort` (D175); on a space's
             /// tab it is that space's own (D450).
             NextSort,
             /// List the shown space's rooms in the account's usual order
@@ -513,11 +513,11 @@ pub mod navigator {
             UseUsualOrder,
             /// Show each room's latest message under its name in the
             /// navigator, with a larger picture, or go back to one line for
-            /// each room. The choice is a setting, `navigator.rows` (D175).
+            /// each room. The choice is a setting, `interface.navigator.rows` (D175).
             ToggleRows,
             /// Have the navigator show the open room by itself, whenever
             /// another one is opened or focused, or stop that. The choice
-            /// is a setting, `navigator.follow_open_room` (D453).
+            /// is a setting, `interface.navigator.follow_open_room` (D453).
             ToggleFollow,
             /// Show the tab of direct messages, the second of the strip,
             /// whatever space holds them (D176).
@@ -1323,14 +1323,14 @@ pub fn list_diff<T: Clone>(diff: &VectorDiff<T>) -> ListDiff {
 /// neutral, never its place in the list (D140), so the marker holds none.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Marker {
-    /// Its tag (`accounts.marker_tag`), when not empty.
+    /// Its tag (`accounts.names.tag`), when not empty.
     pub tag: Option<String>,
 }
 
 impl Marker {
-    /// The marker an account's `accounts.marker_tag` gives.
-    pub fn new(markers: &kyubi_settings::groups::Accounts) -> Self {
-        let tag = (!markers.marker_tag.0.is_empty()).then(|| markers.marker_tag.0.clone());
+    /// The marker an account's `accounts.names.tag` gives.
+    pub fn new(names: &kyubi_settings::groups::AccountNames) -> Self {
+        let tag = (!names.tag.0.is_empty()).then(|| names.tag.0.clone());
         Self { tag }
     }
 }
@@ -1342,17 +1342,17 @@ pub fn state_name(state: AccountState) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use kyubi_settings::groups::{Accounts, MarkerTag};
+    use kyubi_settings::groups::{AccountNames, MarkerTag};
 
     use super::Marker;
 
     /// A marker is its tag; an empty tag is none.
     #[test]
     fn marker_tag() {
-        assert_eq!(Marker::new(&Accounts::default()).tag, None);
-        let tagged = Accounts {
-            marker_tag: MarkerTag("W".to_owned()),
-            ..Accounts::default()
+        assert_eq!(Marker::new(&AccountNames::default()).tag, None);
+        let tagged = AccountNames {
+            tag: MarkerTag("W".to_owned()),
+            ..AccountNames::default()
         };
         assert_eq!(
             Marker::new(&tagged),

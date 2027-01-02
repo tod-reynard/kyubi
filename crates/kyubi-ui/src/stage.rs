@@ -76,7 +76,7 @@ pub use outside::{CHOOSE_PROFILE, take_brought};
 pub(crate) use switcher::tag;
 
 /// The setting that says what a profile is called.
-const LABEL: &str = "profile.label";
+const LABEL: &str = "general.profile.label";
 /// How far the switcher stands from the window's left edge, under the chip.
 const SWITCHER_LEFT: f32 = 72.;
 /// How far below the window's top edge it starts: under the window bar.
@@ -194,7 +194,7 @@ impl Names {
     }
 }
 
-/// `application.start_profile` as the core's launch reads it: one that
+/// `general.start.profile` as the core's launch reads it: one that
 /// cannot be read asks.
 fn start(settings: Option<&Settings>, names: &Names) -> Start {
     let Some(settings) = settings else {
@@ -205,7 +205,7 @@ fn start(settings: Option<&Settings>, names: &Names) -> Start {
             profile: DEFAULT_PROFILE,
         })
         .and_then(|stack| stack.group::<kyubi_settings::groups::Application>());
-    match read.as_ref().map(|group| group.start_profile.0.as_str()) {
+    match read.as_ref().map(|group| group.profile.0.as_str()) {
         Ok("last") => Start::Last,
         Ok("ask") | Err(_) => Start::Ask,
         Ok(name) => Start::Named(names.wanted(Some(name))),

@@ -410,17 +410,21 @@ registered in the command palette and usable via `kyubi-ctl do`):
 
 **Settings (`network_map.*`, application and profile scopes):**
 
-- `network_map.size_mode`: `"dual"` (default) | `"members"` |
+- `interface.network_map.size_mode`: `"dual"` (default) | `"members"` |
   `"activity"`
-- `network_map.window`: `"24h"` | `"7d"` (default) | `"30d"` | `"all"`
-- `network_map.show_hierarchy`: `true` (default)
-- `network_map.show_hulls`: `true` (default)
-- `network_map.show_people`: `true` (default)
-- `network_map.labels`: `"auto"` (default) | `"all"` | `"none"`
-- `network_map.live_signals`: `true` (default; overridden to off when
-  reduced motion is active)
-- `network_map.max_people_per_room`: integer, default `12` (`0..=100`)
-- `network_map.max_people_total`: integer, default `400` (`0..=2000`)
+- `interface.network_map.window`: `"24h"` | `"7d"` (default) | `"30d"` |
+  `"all"`
+- `interface.network_map.show_hierarchy`: `true` (default)
+- `interface.network_map.show_hulls`: `true` (default)
+- `interface.network_map.show_people`: `true` (default)
+- `interface.network_map.labels`: `"auto"` (default) | `"all"` |
+  `"none"`
+- `interface.network_map.live_signals`: `true` (default; overridden to
+  off when reduced motion is active)
+- `interface.network_map.max_people_per_room`: integer, default `12`
+  (`0..=100`)
+- `interface.network_map.max_people_total`: integer, default `400`
+  (`0..=2000`)
 
 **`kyubi-ctl` semantic snapshot (`ModelSnap::NetworkMap`):** exposes
 counts (`spaces`, `rooms`, `people`, `accounts`, `canonical_edges`,
@@ -462,6 +466,28 @@ D71, audited under D89, verified and tested on CI under D93):
   bounded lossy `NetworkPulse` feed from synced account events to edge
   comets and arrival ripples, and wire the multi-account picker when
   opening a shared room from `All accounts` view.
+
+## 6a. Second round, from 2027-01-01
+
+The owner used the map for some days and asked for the following. What
+is built names its record; the rest is planned in this order.
+
+1. *Built:* controls that can be typed, dragged, held and put back,
+   panning that grabs no node, and "Show in network map" from the menus
+   and info of rooms, spaces and people (D1293).
+2. Filters for rooms, spaces and people, with what they are connected
+   to. Direct chats as a line between two people, as rooms, or left out.
+   Replies and mentions as lines between people.
+3. Avatars on the nodes. Arrows on the lines between spaces and rooms,
+   solid where canonical and dashed where not. People sized by activity,
+   spaces by members, with their canonical children if chosen. Circles
+   for everything, with a colour for the kind of node, as another look.
+4. Outlines of spaces as a Venn diagram: also for spaces without
+   subspaces, and overlapping only around rooms that are in both. No
+   node over another. People closer to the rooms they write in more.
+5. What the audit of 2027-01-01 found in this part: the inspector lists
+   the most active people and not the lowest numbers; the arrow keys go
+   to the nearest node in their direction; `/` searches.
 
 ## 7. Candidate open questions
 

@@ -79,7 +79,7 @@ pub struct RoomSeen {
     pub said: bool,
 }
 
-/// `encryption.send_to`: which devices the account shares its room keys with.
+/// `security.encryption.send_to`: which devices the account shares its room keys with.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum SendTo {
     /// `all-devices`, matrix-sdk's `AllDevices`.

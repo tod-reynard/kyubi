@@ -11,8 +11,39 @@
 //! runs the supervisor's own parse and mapping without this crate's network
 //! graph.
 
+use std::net::IpAddr;
+
 use kyubi_core::network::HelperEvent;
 use serde::Deserialize;
+
+/// One hop of a circuit, as the helper tells it
+/// ([D1351](../../../../docs/architecture.md#decision-records)).
+#[derive(Clone, PartialEq, Eq, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Hop {
+    /// A relay.
+    Relay {
+        /// Every IP address it is known by.
+        addresses: Vec<IpAddr>,
+    },
+    /// The first relay where the user has bridges. The helper keeps its
+    /// address.
+    Bridge,
+    /// Everything an onion service chose.
+    Onion,
+}
+
+// Which relays an account uses goes to the window to be drawn, and into no
+// log, error or other text.
+impl std::fmt::Debug for Hop {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Relay { .. } => "Relay",
+            Self::Bridge => "Bridge",
+            Self::Onion => "Onion",
+        })
+    }
+}
 
 /// A line the helper wrote to stdout (protocol version 1).
 #[derive(Debug, Deserialize)]
@@ -37,6 +68,13 @@ pub(crate) enum HelperLine {
         #[expect(dead_code, reason = "shown by the status bar once it exists")]
         text: String,
     },
+    /// `circuits {ask, circuits}`.
+    Circuits {
+        /// The number of the question it answers.
+        ask: u64,
+        /// The circuits in use, that of the newest stream first.
+        circuits: Vec<Vec<Hop>>,
+    },
     /// `error {kind, text}`.
     Error {
         /// The error's kind.
@@ -54,14 +92,14 @@ pub(crate) fn parse(line: &str) -> Result<HelperLine, serde_json::Error> {
 
 impl HelperLine {
     /// The event this line feeds to the core, as of `at_secs`: `listening`
-    /// and `bootstrap` carried over, `error` none (the supervisor only logs
-    /// it). A `listening` line of another protocol version is fed all the
+    /// and `bootstrap` carried over, `circuits` none (it answers a question of the
+    /// window's) and `error` none (the supervisor only logs it). A `listening` line of another protocol version is fed all the
     /// same; the supervisor logs the mismatch.
     pub(crate) fn event(&self, at_secs: u64) -> Option<HelperEvent> {
         match *self {
             Self::Listening { port, .. } => Some(HelperEvent::Listening { port }),
             Self::Bootstrap { ready, .. } => Some(HelperEvent::Bootstrap { ready, at_secs }),
-            Self::Error { .. } => None,
+            Self::Circuits { .. } | Self::Error { .. } => None,
         }
     }
 }

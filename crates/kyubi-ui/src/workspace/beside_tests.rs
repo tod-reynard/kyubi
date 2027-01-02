@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! View tests of the one view beside a room (D961): with
-//! `tabs.keep_previews = "when-asked"`, room info, search, the members, a
+//! `interface.tabs.keep_previews = "when-asked"`, room info, search, the members, a
 //! person, the threads and a message's source share one place beside their
 //! room, whoever opens the next, until the user asks to keep one. The core
 //! decides the place (LT-61 to LT-64); these ask that the shell calls it
@@ -307,7 +307,7 @@ fn a_view_closes_with_a_room_that_makes_way(cx: &mut TestAppContext) {
 }
 
 /// Threads that open as tabs share one tab of the room's group. They have
-/// one each where `threads.tab_replaces` is off, since that asks for them;
+/// one each where `messages.threads.tab_replaces` is off, since that asks for them;
 /// so here, where the threads module and its settings are not linked in.
 #[gpui::test]
 fn a_threads_tab_is_the_rooms_one_view(cx: &mut TestAppContext) {

@@ -1027,9 +1027,9 @@ fn launch(
             std::ffi::OsStr::new(window),
             std::ffi::OsStr::new("--set"),
             std::ffi::OsStr::new(if reports {
-                "privacy.logs.reports=true"
+                "advanced.logs.reports=true"
             } else {
-                "privacy.logs.reports=false"
+                "advanced.logs.reports=false"
             }),
         ],
         &["KYUBI_DATA_ROOT"],

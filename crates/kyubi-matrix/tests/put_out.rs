@@ -103,20 +103,20 @@ fn joined(room: &RoomId) -> JoinedRoomBuilder {
 /// The settings where every room is at `level`.
 fn settings_at(level: &'static str) -> RoomSettingsLookups {
     let values = HashMap::from([
-        ("notifications.enabled", json!(true)),
-        ("notifications.level", json!(level)),
-        ("notifications.show_encrypted_text", json!(true)),
-        ("notifications.show_room", json!(false)),
-        ("notifications.content", json!("full")),
-        ("notifications.images", json!(true)),
-        ("notifications.show_account", json!(true)),
-        ("notifications.from_own_accounts", json!(false)),
-        ("notifications.quiet_hours", json!(false)),
-        ("notifications.quiet_from", json!("22:00")),
-        ("notifications.quiet_to", json!("08:00")),
-        ("notifications.quiet_days", json!(["monday"])),
-        ("notifications.quiet_whole_days", json!([])),
-        ("notifications.direct_level", json!("same")),
+        ("notifications.messages.enabled", json!(true)),
+        ("notifications.messages.level", json!(level)),
+        ("notifications.details.show_encrypted_text", json!(true)),
+        ("notifications.details.show_room", json!(false)),
+        ("notifications.details.content", json!("full")),
+        ("notifications.details.images", json!(true)),
+        ("notifications.details.show_account", json!(true)),
+        ("notifications.messages.from_own_accounts", json!(false)),
+        ("notifications.quiet.hours", json!(false)),
+        ("notifications.quiet.from", json!("22:00")),
+        ("notifications.quiet.to", json!("08:00")),
+        ("notifications.quiet.days", json!(["monday"])),
+        ("notifications.quiet.whole_days", json!([])),
+        ("notifications.messages.direct_level", json!("same")),
     ]);
     let (route, mut asked) = RoomSettingsLookups::channel();
     tokio::spawn(async move {

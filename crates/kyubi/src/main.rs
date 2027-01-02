@@ -96,7 +96,7 @@ use tracing as _;
 const QUITTING: Duration = Duration::from_secs(8);
 
 /// The setting `--log-filter` is the shorthand for (D34).
-const LOG_FILTER: &str = "log.filter";
+const LOG_FILTER: &str = "advanced.logs.filter";
 
 /// What an automation session logs where `RUST_LOG` is not set, as if it
 /// were (D770): kyubi's own `debug` events too, which say what a test or an
@@ -104,28 +104,28 @@ const LOG_FILTER: &str = "log.filter";
 const AUTOMATION_LOG: &str = "warn,kyubi=debug";
 
 /// The D43 setting the account manager passes to the egress decision.
-const IPV4_ONLY: &str = "network.direct.ipv4_only";
+const IPV4_ONLY: &str = "network.connections.ipv4_only";
 
 /// The D720 setting each account's TLS connections are made with.
-const KEY_EXCHANGE: &str = "network.key_exchange";
+const KEY_EXCHANGE: &str = "network.connections.key_exchange";
 
 /// The NP-4 setting the account manager passes to the core's account policy.
-const REQUIRE_TOR: &str = "network.require_tor";
+const REQUIRE_TOR: &str = "network.tor.required";
 
 /// The NP-9 setting the account manager passes to the core's account policy.
 const DETECT_ENVIRONMENT: &str = "network.tor.detect_environment";
 
 /// The setting the account manager builds each new account's client with.
-const BACKUP_DOWNLOAD: &str = "encryption.backup_download";
+const BACKUP_DOWNLOAD: &str = "security.encryption.backup_download";
 
 /// The trust a client requires of a sender's device (MSC4153), fixed when
 /// the client is built and kept by the key pool for the account's actor.
-const RECEIVE_FROM: &str = "encryption.receive_from";
-const SEND_TO: &str = "encryption.send_to";
+const RECEIVE_FROM: &str = "security.encryption.receive_from";
+const SEND_TO: &str = "security.encryption.send_to";
 
 /// The threads module's subscriptions setting, which fixes each new
 /// account's client's threading support (features-and-mscs.md, Threads).
-const THREADS_SUBSCRIPTIONS: &str = "threads.subscriptions";
+const THREADS_SUBSCRIPTIONS: &str = "messages.threads.subscriptions";
 
 /// The longest start delay of an account (D11).
 const STARTUP_DELAY_MAX: &str = "privacy.timing.startup_delay_max_secs";
@@ -140,12 +140,12 @@ struct Args {
     data_root: Option<PathBuf>,
     automation: bool,
     /// `--set <key>=<value>`, and `--log-filter <directives>` as
-    /// `--set log.filter=<directives>` (D34), in command-line order: a later
+    /// `--set advanced.logs.filter=<directives>` (D34), in command-line order: a later
     /// value for a key replaces an earlier one. They are never written to a
     /// file (SR-22).
     sets: Vec<(String, String)>,
     /// `--profile <name>`: the profile to show instead of the one
-    /// `application.start_profile` names (D134).
+    /// `general.start.profile` names (D134).
     profile: Option<String>,
     /// `--choose-profile`: show the list of profiles and connect none (D1340).
     choose: bool,
@@ -356,7 +356,7 @@ fn apply_sets(settings: &mut Settings, sets: &[(String, String)]) -> Result<(), 
     Ok(())
 }
 
-/// `log.filter` as the store resolves it, the command line's value
+/// `advanced.logs.filter` as the store resolves it, the command line's value
 /// included.
 fn resolved_log_filter(settings: &Settings) -> Result<String, String> {
     let resolved = settings
@@ -364,15 +364,15 @@ fn resolved_log_filter(settings: &Settings) -> Result<String, String> {
             profile: kyubi_core::settings::DEFAULT_PROFILE,
         })
         .and_then(|stack| stack.get(LOG_FILTER))
-        .map_err(|e| format!("log.filter did not resolve: {e}"))?;
+        .map_err(|e| format!("advanced.logs.filter did not resolve: {e}"))?;
     resolved
         .value
         .as_str()
         .map(str::to_owned)
-        .ok_or_else(|| "log.filter is not text".to_owned())
+        .ok_or_else(|| "advanced.logs.filter is not text".to_owned())
 }
 
-/// `network.direct.ipv4_only` as the store resolves it in `context` (D43),
+/// `network.connections.ipv4_only` as the store resolves it in `context` (D43),
 /// which an account may set for itself (D145). A value that does not
 /// resolve stops the start: the setting decides whether a direct account
 /// may leave over IPv6, so it is never guessed.
@@ -380,16 +380,16 @@ fn resolved_ipv4_only(settings: &Settings, context: &Context<'_>) -> Result<bool
     let resolved = settings
         .stack(context)
         .and_then(|stack| stack.get(IPV4_ONLY))
-        .map_err(|e| format!("network.direct.ipv4_only did not resolve: {e}"))?;
+        .map_err(|e| format!("network.connections.ipv4_only did not resolve: {e}"))?;
     resolved
         .value
         .as_bool()
-        .ok_or_else(|| "network.direct.ipv4_only is not a boolean".to_owned())
+        .ok_or_else(|| "network.connections.ipv4_only is not a boolean".to_owned())
 }
 
-/// `network.key_exchange` as the store resolves it in `context`, converted
+/// `network.connections.key_exchange` as the store resolves it in `context`, converted
 /// to the type `build_client` takes (D720). A value that does not resolve
-/// stops the start, as for `network.direct.ipv4_only`.
+/// stops the start, as for `network.connections.ipv4_only`.
 fn resolved_key_exchange(
     settings: &Settings,
     context: &Context<'_>,
@@ -405,7 +405,7 @@ fn resolved_key_exchange(
     }
 }
 
-/// `network.require_tor` as the store resolves it in `context`, the derived
+/// `network.tor.required` as the store resolves it in `context`, the derived
 /// policy value of Tails and Whonix included. A profile may require Tor for
 /// its own accounts (D145), so each account's own context is asked, never
 /// one window's for all of them. A value that does not resolve stops the
@@ -415,17 +415,17 @@ fn resolved_require_tor(settings: &Settings, context: &Context<'_>) -> Result<bo
     let resolved = settings
         .stack(context)
         .and_then(|stack| stack.get(REQUIRE_TOR))
-        .map_err(|e| format!("network.require_tor did not resolve: {e}"))?;
+        .map_err(|e| format!("network.tor.required did not resolve: {e}"))?;
     resolved
         .value
         .as_bool()
-        .ok_or_else(|| "network.require_tor is not a boolean".to_owned())
+        .ok_or_else(|| "network.tor.required is not a boolean".to_owned())
 }
 
 /// `network.tor.detect_environment` as the store resolves it. Its widest
 /// scope is the application, so the window's stack gives the application's
 /// value. A value that does not resolve stops the start, as for
-/// `network.direct.ipv4_only`: it decides whether Tails or Whonix require
+/// `network.connections.ipv4_only`: it decides whether Tails or Whonix require
 /// Tor (NP-9).
 fn resolved_detect_environment(settings: &Settings) -> Result<bool, String> {
     let resolved = settings
@@ -442,7 +442,7 @@ fn resolved_detect_environment(settings: &Settings) -> Result<bool, String> {
 
 /// `privacy.timing.startup_delay_max_secs` as the store resolves it, an
 /// application-scope setting. A value that does not resolve keeps the
-/// profile from connecting, as for `network.direct.ipv4_only`: it bounds the
+/// profile from connecting, as for `network.connections.ipv4_only`: it bounds the
 /// delays of the accounts that wait before they start (D134).
 fn resolved_startup_delay(settings: &Settings) -> Result<u32, String> {
     let resolved = settings
@@ -618,9 +618,9 @@ fn profile_settings(settings: &Settings) -> Result<BTreeMap<String, ClientSettin
         .collect()
 }
 
-/// `encryption.backup_download` as the store resolves it in `context`,
+/// `security.encryption.backup_download` as the store resolves it in `context`,
 /// converted to the type `build_client` takes. A value that does not
-/// resolve stops the start, as for `network.direct.ipv4_only`.
+/// resolve stops the start, as for `network.connections.ipv4_only`.
 fn resolved_backup_download(
     settings: &Settings,
     context: &Context<'_>,
@@ -628,17 +628,17 @@ fn resolved_backup_download(
     let resolved = settings
         .stack(context)
         .and_then(|stack| stack.get(BACKUP_DOWNLOAD))
-        .map_err(|e| format!("encryption.backup_download did not resolve: {e}"))?;
+        .map_err(|e| format!("security.encryption.backup_download did not resolve: {e}"))?;
     match resolved.value.as_str() {
         Some("once") => Ok(BackupDownload::Once),
         Some("once-and-per-message") => Ok(BackupDownload::OnceAndPerMessage),
-        _ => Err("encryption.backup_download is not one of its values".to_owned()),
+        _ => Err("security.encryption.backup_download is not one of its values".to_owned()),
     }
 }
 
-/// `encryption.receive_from` as the store resolves it in `context`,
+/// `security.encryption.receive_from` as the store resolves it in `context`,
 /// converted to the type `build_client` takes. A value that does not
-/// resolve stops the start, as for `encryption.backup_download`.
+/// resolve stops the start, as for `security.encryption.backup_download`.
 fn resolved_receive_from(
     settings: &Settings,
     context: &Context<'_>,
@@ -655,9 +655,9 @@ fn resolved_receive_from(
     }
 }
 
-/// `encryption.send_to` as the store resolves it in `context`, converted
+/// `security.encryption.send_to` as the store resolves it in `context`, converted
 /// to the type `build_client` takes. A value that does not resolve stops
-/// the start, as for `encryption.receive_from`.
+/// the start, as for `security.encryption.receive_from`.
 fn resolved_send_to(settings: &Settings, context: &Context<'_>) -> Result<SendTo, String> {
     let resolved = settings
         .stack(context)
@@ -672,7 +672,7 @@ fn resolved_send_to(settings: &Settings, context: &Context<'_>) -> Result<SendTo
 }
 
 /// The threading support a client is built with: on when the threads
-/// module is linked, with subscriptions when `threads.subscriptions`
+/// module is linked, with subscriptions when `messages.threads.subscriptions`
 /// resolves true in `context`. Without the module the key is not
 /// registered, and threading is off.
 fn resolved_threading(settings: &Settings, context: &Context<'_>) -> Threading {
@@ -751,7 +751,7 @@ fn application_group<G: kyubi_settings::Setting>(settings: &Settings) -> Result<
         .map_err(|e| format!("a setting did not resolve: {e}"))
 }
 
-/// `privacy.at_rest.key_storage`. A value that does not resolve stops the
+/// `security.lock.key_storage`. A value that does not resolve stops the
 /// start: it decides where a new installation's keys go.
 fn key_storage(settings: &Settings) -> Result<KeyStorage, String> {
     use kyubi_settings::groups;
@@ -1190,9 +1190,9 @@ fn main() -> ExitCode {
     // The logging layer, before anything logs: every value redacted, then
     // stored in the ring. The core chooses where the filter comes from
     // (D34, LF-1 to LF-4): the flag, else `RUST_LOG` in a development build,
-    // else `log.filter`. The flag is `--set log.filter=` or its shorthand
+    // else `advanced.logs.filter`. The flag is `--set advanced.logs.filter=` or its shorthand
     // `--log-filter`, which the store holds in its command-line layer, so for
-    // the flag and the setting alike the filter is `log.filter` as the store
+    // the flag and the setting alike the filter is `advanced.logs.filter` as the store
     // resolves it: the flag's value, unless a policy file locks the setting
     // (SR-22). No source can turn the redactor off: it runs before the
     // filter keeps a record.
@@ -1222,7 +1222,7 @@ fn main() -> ExitCode {
         Ok(filter) => filter,
         Err(e) => return refuse(&format!("the log filter does not parse: {e}")),
     };
-    // Behind a reload handle, so the log view can set `log.filter` for the
+    // Behind a reload handle, so the log view can set `advanced.logs.filter` for the
     // session (Q361, D108).
     let (filter, filter_handle) = tracing_subscriber::reload::Layer::new(filter);
     let reloader = Rc::new(logs::Reloader::new(
@@ -1618,7 +1618,7 @@ impl Start {
                 .with_detect_environment(detect_environment)
                 .with_room_settings(sender)
                 .with_decoder(picture_decoder())
-                // The window tells the pool `key_pool.enabled` for each
+                // The window tells the pool `security.key_pool.enabled` for each
                 // profile (kyubi-ui, when an account starts and after a
                 // settings write).
                 .with_key_pool(kyubi_matrix::key_pool::KeyPool::new()),
@@ -1706,13 +1706,13 @@ impl Opened {
     }
 }
 
-/// Has the log files follow `privacy.logs.to_file`, now and as it changes. A
+/// Has the log files follow `advanced.logs.to_file`, now and as it changes. A
 /// value that does not resolve writes none.
 fn follow_log_setting(files: log_files::LogFiles, cx: &mut gpui::App) {
     let apply = move |cx: &mut gpui::App| {
         let settings = &cx.global::<kyubi_ui::settings::SettingsGlobal>().0;
         files.set_to_file(
-            application_group::<kyubi_settings::groups::Logs>(settings)
+            application_group::<kyubi_settings::groups::Log>(settings)
                 .is_ok_and(|logs| logs.to_file),
         );
     };
@@ -2037,23 +2037,29 @@ mod tests {
         }
     }
 
-    /// D34: `--log-filter` is `--set log.filter=`'s shorthand, and `--set`
+    /// D34: `--log-filter` is `--set advanced.logs.filter=`'s shorthand, and `--set`
     /// repeats; values keep their `=` and their spaces.
     #[test]
     fn set_and_its_log_filter_shorthand() {
         assert_eq!(
             sets(&[
                 "--set",
-                "composer.send_key=ctrl-enter",
+                "writing.composer.send_key=ctrl-enter",
                 "--log-filter",
                 "debug",
                 "--set",
-                "log.filter=warn,kyubi=trace a",
+                "advanced.logs.filter=warn,kyubi=trace a",
             ]),
             [
-                ("composer.send_key".to_owned(), "ctrl-enter".to_owned()),
-                ("log.filter".to_owned(), "debug".to_owned()),
-                ("log.filter".to_owned(), "warn,kyubi=trace a".to_owned()),
+                (
+                    "writing.composer.send_key".to_owned(),
+                    "ctrl-enter".to_owned()
+                ),
+                ("advanced.logs.filter".to_owned(), "debug".to_owned()),
+                (
+                    "advanced.logs.filter".to_owned(),
+                    "warn,kyubi=trace a".to_owned()
+                ),
             ]
         );
         let _refused = parse(&["--set", "=x"]).unwrap_err();
@@ -2097,14 +2103,14 @@ mod tests {
         std::fs::create_dir_all(&dir).expect("a temp dir");
         std::fs::write(
             dir.join("settings.jsonc"),
-            "{ \"log.filter\": \"error\" }\n",
+            "{ \"advanced.logs.filter\": \"error\" }\n",
         )
         .expect("an application file");
         let mut settings = load_settings(&dir).expect("the store loads");
         assert_eq!(resolved_log_filter(&settings), Ok("error".to_owned()));
         apply_sets(
             &mut settings,
-            &[("log.filter".to_owned(), "debug".to_owned())],
+            &[("advanced.logs.filter".to_owned(), "debug".to_owned())],
         )
         .expect("the set applies");
         assert_eq!(resolved_log_filter(&settings), Ok("debug".to_owned()));
@@ -2113,7 +2119,7 @@ mod tests {
         let wrong = apply_sets(
             &mut settings,
             &[(
-                "timeline.show_membership_events".to_owned(),
+                "messages.timeline.show_membership_events".to_owned(),
                 "secret-ish".to_owned(),
             )],
         );
@@ -2371,7 +2377,7 @@ mod tests {
         }
     }
 
-    /// The default of `log.filter` is in the subset of `EnvFilter` syntax
+    /// The default of `advanced.logs.filter` is in the subset of `EnvFilter` syntax
     /// that tracing-subscriber's `Targets` reads.
     #[test]
     fn the_default_log_filter_parses() {
@@ -2382,7 +2388,7 @@ mod tests {
         let _parsed = tracing_subscriber::filter::Targets::from_str(&filter).expect("it parses");
     }
 
-    /// D43: `network.direct.ipv4_only` resolves to `false` by default, and
+    /// D43: `network.connections.ipv4_only` resolves to `false` by default, and
     /// `--set` turns it on for the account manager.
     #[test]
     fn the_ipv4_only_setting_resolves() {
@@ -2458,7 +2464,7 @@ mod tests {
         let _removed = std::fs::remove_dir_all(&dir);
     }
 
-    /// NP-4: `network.require_tor` resolves to what the settings file says,
+    /// NP-4: `network.tor.required` resolves to what the settings file says,
     /// `false` with none, and `--set` turns it on for the account manager.
     #[test]
     fn the_require_tor_setting_resolves() {
@@ -2477,8 +2483,11 @@ mod tests {
         assert_eq!(resolved_require_tor(&settings, &window_context()), Ok(true));
 
         std::fs::create_dir_all(&dir).expect("a directory");
-        std::fs::write(dir.join("settings.toml"), "[network]\nrequire_tor = true\n")
-            .expect("a settings file");
+        std::fs::write(
+            dir.join("settings.toml"),
+            "[network.tor]\nrequired = true\n",
+        )
+        .expect("a settings file");
         let settings = load_settings(&dir).expect("the config loads");
         assert_eq!(resolved_require_tor(&settings, &window_context()), Ok(true));
         let _removed = std::fs::remove_dir_all(&dir);
@@ -2486,7 +2495,7 @@ mod tests {
 
     /// D145: a profile that requires Tor requires it of its own accounts
     /// alone, whichever profile is the default, and an account's own
-    /// `network.direct.ipv4_only` is its own; both reach the restore and
+    /// `network.connections.ipv4_only` is its own; both reach the restore and
     /// what a login into each profile takes. The application's requirement
     /// binds every profile, which cannot take it back.
     #[test]
@@ -2610,7 +2619,7 @@ mod tests {
         };
         let file = dir.join("profiles").join("strict").join("settings.jsonc");
         std::fs::create_dir_all(file.parent().expect("a directory")).expect("a directory");
-        std::fs::write(&file, "{ \"network.require_tor\": true").expect("a settings file");
+        std::fs::write(&file, "{ \"network.tor.required\": true").expect("a settings file");
         // The default profile comes first.
         assert_eq!(required(), (true, false, vec![false, true]));
         std::fs::write(&file, "{}").expect("a settings file");
@@ -2629,7 +2638,7 @@ mod tests {
         std::fs::create_dir_all(&dir).expect("a directory");
         std::fs::write(
             dir.join("settings.toml"),
-            "[network]\nrequire_tor = false\n",
+            "[network.tor]\nrequired = false\n",
         )
         .expect("a settings file");
         let settings = Settings::load(kyubi_settings::store::Options {
@@ -2664,7 +2673,7 @@ mod tests {
         assert_eq!(resolved_detect_environment(&settings), Ok(false));
     }
 
-    /// `encryption.backup_download` resolves to `once` by default, and `--set`
+    /// `security.encryption.backup_download` resolves to `once` by default, and `--set`
     /// chooses the per-message download for the account manager.
     #[test]
     fn the_backup_download_setting_resolves() {
@@ -2688,11 +2697,11 @@ mod tests {
         );
     }
 
-    /// `encryption.receive_from` (TODO.md, "`encryption.receive_from` as a
+    /// `security.encryption.receive_from` (TODO.md, "`security.encryption.receive_from` as a
     /// registered setting"): the restore resolves it in each account's own
     /// context, so an account whose layer says `cross-signed` is built
     /// `cross-signed` while another account and the window, which a new
-    /// login takes, keep `any-device` (D135). `encryption.send_to` resolves
+    /// login takes, keep `any-device` (D135). `security.encryption.send_to` resolves
     /// the same way, and keeps `cross-signed-devices` by default.
     #[test]
     fn the_restore_resolves_receive_from_in_each_accounts_own_context() {
@@ -2755,13 +2764,22 @@ mod tests {
         use kyubi_core::connect_when::StartMode;
         let cases = [
             ("{}", StartMode::Auto),
-            (r#"{ "accounts.start_mode": "auto" }"#, StartMode::Auto),
-            (r#"{ "accounts.start_mode": "paused" }"#, StartMode::Paused),
             (
-                r#"{ "accounts.start_mode": "on-demand" }"#,
+                r#"{ "accounts.connection.start_mode": "auto" }"#,
+                StartMode::Auto,
+            ),
+            (
+                r#"{ "accounts.connection.start_mode": "paused" }"#,
+                StartMode::Paused,
+            ),
+            (
+                r#"{ "accounts.connection.start_mode": "on-demand" }"#,
                 StartMode::OnDemand,
             ),
-            (r#"{ "accounts.start_mode": 7 }"#, StartMode::Unread),
+            (
+                r#"{ "accounts.connection.start_mode": 7 }"#,
+                StartMode::Unread,
+            ),
             ("{", StartMode::Unread),
         ];
         let dir = std::env::temp_dir().join(format!("kyubi-modes-{}", std::process::id()));
@@ -2824,7 +2842,7 @@ mod tests {
         let _removed = std::fs::remove_dir_all(&dir);
     }
 
-    /// The restore resolves `threads.subscriptions` in each account's own
+    /// The restore resolves `messages.threads.subscriptions` in each account's own
     /// context (TODO.md, threads at restore): one account's layer turns
     /// subscriptions on where its profile has them off, and another account
     /// and the window's context, which a new login takes, keep the profile's
@@ -2917,7 +2935,7 @@ mod tests {
         let Ok(Run::Config { data_root, command }) = parse(&[
             "config",
             "get",
-            "log.filter",
+            "advanced.logs.filter",
             "--explain",
             "--data-root",
             "s",
@@ -2928,7 +2946,7 @@ mod tests {
         assert_eq!(
             command,
             config::Command::Get {
-                key: "log.filter".to_owned(),
+                key: "advanced.logs.filter".to_owned(),
                 explain: true,
                 profile: "default".to_owned()
             }

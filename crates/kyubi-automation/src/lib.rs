@@ -29,10 +29,10 @@ use kyubi_automation_proto::{
     AccountSnapshot, ActedOnSnapshot, ActingSnapshot, ActionInfo, AddAccountSnapshot,
     AttachmentReviewSnapshot, BlockAskSnapshot, BlockFailedSnapshot, BroadcastFlowSnapshot,
     BroadcastRowSnapshot, BroadcastRunSnapshot, BroadcastShareSnapshot, BroadcastSnapshot,
-    ChatAskSnapshot, CommandSnapshot, CommonRoomSnapshot, CompletionSnapshot, ConfirmSnapshot,
-    ConnectionSnapshot, CreateJoinSnapshot, DISCOVERY_DIR, DeedSnapshot, DeletedSnapshot,
-    DeletingSnapshot, DeletionSnapshot, DeviceSnapshot, DevicesSnapshot, Discovery,
-    EmojiPickerSnapshot, EmojiSnapshot, EntrySnapshot, ErrorCode, FailedInviteSnapshot,
+    ChatAskSnapshot, CircuitSnapshot, CommandSnapshot, CommonRoomSnapshot, CompletionSnapshot,
+    ConfirmSnapshot, ConnectionSnapshot, CreateJoinSnapshot, DISCOVERY_DIR, DeedSnapshot,
+    DeletedSnapshot, DeletingSnapshot, DeletionSnapshot, DeviceSnapshot, DevicesSnapshot,
+    Discovery, EmojiPickerSnapshot, EmojiSnapshot, EntrySnapshot, ErrorCode, FailedInviteSnapshot,
     FeatureRowSnapshot, FieldOutline, FlowSnapshot, FoundSnapshot, HintSnapshot, IdentitySnapshot,
     InCommonSnapshot, InboxRowSnapshot, InvitationSnapshot, InviteDialogSnapshot, KnockSnapshot,
     LONGEST_STALL_MS, LackingKeysSnapshot, LeavingSnapshot, LinkAskSnapshot, LinkBrowserSnapshot,
@@ -1919,6 +1919,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             total,
             message,
             text_edit,
+            folded,
             rows,
         } => PanelModel::Settings {
             account: account.map(|a| format!("acct:{a}")),
@@ -1945,6 +1946,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 text: t.text.clone(),
                 notes: t.notes,
             }),
+            folded: folded.iter().map(|&area| area.to_owned()).collect(),
             rows: rows
                 .iter()
                 .map(|r| SettingRowSnapshot {
@@ -2643,6 +2645,15 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             }),
             reconnecting: manager.reconnecting,
             left_stopped: manager.left_stopped,
+            circuit: manager.circuit.as_ref().map(|c| CircuitSnapshot {
+                says: c.says.to_owned(),
+                circuits: c
+                    .circuits
+                    .iter()
+                    .map(|stops| stops.iter().map(|stop| (*stop).to_owned()).collect())
+                    .collect(),
+                addresses: c.addresses,
+            }),
         },
         ModelSnap::Features { rows } => PanelModel::Features {
             rows: rows
