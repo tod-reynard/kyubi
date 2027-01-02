@@ -284,6 +284,7 @@ fn asks(command: &Command) -> Asks<'_> {
         // Opening, reading and loading, and the actor's own housekeeping.
         | Command::OpenTimeline { .. }
         | Command::CloseTimeline { .. }
+        | Command::FetchTimelines
         | Command::Paginate { .. }
         | Command::FetchSentEvent { .. }
         | Command::LookForKey { .. }
@@ -451,6 +452,7 @@ fn asks(command: &Command) -> Asks<'_> {
         | Command::Saved(_)
         | Command::ReadKeyLoss { .. }
         | Command::CollectNetworkMap { .. }
+        | Command::LeaveNetworkMap
         | Command::WatchNetworkPulses { .. }
         | Command::SyncNetworkMembers { .. }
         | Command::Shutdown

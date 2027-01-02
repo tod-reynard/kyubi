@@ -58,6 +58,16 @@ fn inventory_collects_every_first_setting() {
         "privacy.media.autoload_other_servers",
         "privacy.media.check_own",
         "privacy.media.mark_exposed",
+        "privacy.people.other_accounts",
+        "messages.media_limits.auto_mb",
+        "messages.media_limits.largest_mb",
+        "messages.media_limits.svg_mb",
+        "messages.media_limits.svg_seconds",
+        "messages.media_limits.text_preview_kb",
+        "messages.media_limits.text_mb",
+        "advanced.decoding.at_once",
+        "advanced.decoding.ready",
+        "advanced.decoding.ready_minutes",
         "privacy.activity.read_receipts",
         "privacy.attachments.strip",
         "privacy.attachments.original_quality",
@@ -174,6 +184,19 @@ fn defaults_are_the_documented_ones() {
         ("privacy.media.autoload_other_servers", json!(true)),
         ("privacy.media.check_own", json!("downloaded")),
         ("privacy.media.mark_exposed", json!(false)),
+        // D1204: the other accounts ask nothing by themselves.
+        ("privacy.people.other_accounts", json!("on-refresh")),
+        // D1202.
+        ("messages.media_limits.auto_mb", json!(8)),
+        ("messages.media_limits.largest_mb", json!(64)),
+        ("messages.media_limits.svg_mb", json!(1)),
+        ("messages.media_limits.svg_seconds", json!(2)),
+        ("messages.media_limits.text_preview_kb", json!(256)),
+        ("messages.media_limits.text_mb", json!(4)),
+        // D1201.
+        ("advanced.decoding.at_once", json!(3)),
+        ("advanced.decoding.ready", json!(3)),
+        ("advanced.decoding.ready_minutes", json!(0)),
         ("privacy.activity.read_receipts", json!("private")),
         ("privacy.attachments.strip", json!(true)),
         ("privacy.attachments.original_quality", json!(false)),
@@ -236,6 +259,16 @@ fn defaults_are_the_documented_ones() {
         ("notifications.taskbar.badge_profiles", json!("active")),
         ("notifications.taskbar.badge_unread", json!(false)),
         ("notifications.taskbar.flash", json!("brief")),
+        ("privacy.people.other_accounts", json!("on-refresh")),
+        ("messages.media_limits.auto_mb", json!(8)),
+        ("messages.media_limits.largest_mb", json!(64)),
+        ("messages.media_limits.svg_mb", json!(1)),
+        ("messages.media_limits.svg_seconds", json!(2)),
+        ("messages.media_limits.text_preview_kb", json!(256)),
+        ("messages.media_limits.text_mb", json!(4)),
+        ("advanced.decoding.at_once", json!(3)),
+        ("advanced.decoding.ready", json!(3)),
+        ("advanced.decoding.ready_minutes", json!(0)),
     ];
     for (key, value) in expect {
         assert_eq!(defaults.get(key), Some(&value), "default of {key}");
@@ -255,6 +288,9 @@ fn documented_scopes_and_merge_kinds() {
         .map(|m| m.key)
         .collect();
     let mut expected = [
+        "advanced.decoding.at_once",
+        "advanced.decoding.ready",
+        "advanced.decoding.ready_minutes",
         "appearance.fonts.files",
         "advanced.logs.filter",
         "controls.keyboard.preset",
@@ -274,6 +310,7 @@ fn documented_scopes_and_merge_kinds() {
         "security.lock.lock_on_screen_lock",
         "security.lock.lock_on_sleep",
         "advanced.logs.to_file",
+        "advanced.logs.reports",
         "general.outside_links.kyubi",
         "general.outside_links.matrix",
     ];

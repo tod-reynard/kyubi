@@ -3827,6 +3827,11 @@ document in brackets at the end of an entry is the one that raised it.
   They hold for the file of any image, sticker or custom emoji that is
   to play, encrypted or not, whose size the event may not say.
 
+  *The sizes answered 2027-01-01
+  ([D1202](architecture.md#decision-records)):* they are settings, with
+  the values there were as defaults. The decode limits protect the
+  process that reads a hostile file and stay fixed (D1200).
+
   *Proposed 2026-12-21, not answered:* the core's spec of image previews
   ([verification.md §82](verification.md#82-image-previews)) takes 8 MiB
   without a click and 64 MiB on one, for the encrypted image and for its
@@ -5225,6 +5230,9 @@ document in brackets at the end of an entry is the one that raised it.
   *Decided by recommendation, 2026-12-23, open to change*
   ([D840](architecture.md#decision-records)): the sizes stay, 256 KiB
   and 4 MiB.
+
+  *Answered 2027-01-01* ([D1202](architecture.md#decision-records)):
+  they are the defaults of two settings.
 
 - **Q861. Are the joiners and the variation selectors named in a text
   file?** (Raised 2026-12-23 with the specification of
@@ -7892,6 +7900,17 @@ document in brackets at the end of an entry is the one that raised it.
   colours in overlays. If it fails, gpui-component's widgets follow the
   focused window's profile. [ui-and-keyboard.md,
   plans/settings-scopes.md]
+
+- **Q1350. A report of an end without a panic.** (Raised 2027-01-01 with
+  [D1160](architecture.md#decision-records).) An access violation, a
+  full stack and an abort end the process without the panic hook, and
+  leave no report. Can a handler (`SetUnhandledExceptionFilter` and a
+  stack of its own on Windows, a signal handler on Unix) write the
+  addresses of the calls into a file that was opened and encrypted
+  beforehand, without allocating and without weakening D632? Or is it
+  enough that the next start sees that the last run did not end in
+  order, and says so? Recommended: the second first, since it also finds
+  an end that no handler sees.
 
 - **Q1370. Pings when the computer wakes.** An HTTP/2 ping whose time
   passed during sleep goes out at once on waking

@@ -207,6 +207,9 @@ mod invite_tests;
 mod key_lookup;
 pub(crate) mod key_tip;
 pub(crate) use key_tip::plain_tip;
+mod freeze_reports;
+#[cfg(test)]
+mod freeze_reports_tests;
 #[cfg(test)]
 mod kept_tasks_tests;
 mod keys_mark;
@@ -337,6 +340,7 @@ mod requests;
 mod require_tor;
 mod reroute;
 mod resend_state;
+mod rich_paste;
 mod rich_rows;
 mod room_commands;
 pub use room_commands::RoomsSnap;
@@ -403,6 +407,8 @@ mod space_rows;
 #[cfg(test)]
 pub(crate) mod stage_tests;
 mod staged;
+#[cfg(test)]
+mod timeline_turns_tests;
 pub(crate) use staged::Seat;
 mod start;
 mod status;
@@ -507,6 +513,7 @@ pub use emoji_picker::actions as emoji_picker_actions;
 pub use file_facts::actions as file_facts_actions;
 pub use focused::actions as event_panel_actions;
 pub use forward::actions as forward_actions;
+pub use freeze_reports::actions as freeze_report_actions;
 pub use hints::actions as hint_actions;
 pub use identity_notice::actions as identity_actions;
 pub use invites::actions as invite_actions;
@@ -526,6 +533,7 @@ pub use message_ticks::actions as message_ticks_actions;
 pub(crate) use motions::Scene;
 pub use motions::actions as motion_actions;
 use navigator::OpenRoom;
+use page_turns::AskedBy;
 pub(crate) use people::plain_name;
 pub use person::actions as person_actions;
 pub use pins::actions as pins_actions;
@@ -740,6 +748,10 @@ pub struct Workspace {
     notice: Option<StatusLine>,
     /// What the last screen-capture call put in [`Self::notice`].
     capture_said: Option<CaptureSaid>,
+    /// Whether the copy and the paste being made are of plain text (D1330,
+    /// D1331).
+    plain_copy: bool,
+    plain_paste: bool,
     /// The time the message on screen has left (D420).
     message_clock: status_bar::MessageClock,
     /// `appearance.status_bar` (D420), as of the last read.
@@ -900,6 +912,9 @@ pub struct Workspace {
     /// The room picker of `spaces::AddChild`, while it is open
     /// (`room_picker.rs`).
     room_picker: Option<Entity<room_picker::RoomPicker>>,
+    /// The reports of freezes and crashes, while they are shown
+    /// (`freeze_reports.rs`).
+    freeze_reports: Option<Entity<freeze_reports::FreezeReports>>,
     /// The list of layouts, while it is open (`layout_list.rs`).
     layout_list: Option<Entity<layout_list::LayoutList>>,
     /// What had the focus when the list of layouts opened.
@@ -1214,6 +1229,8 @@ impl Workspace {
             status,
             notice: None,
             capture_said: None,
+            plain_copy: false,
+            plain_paste: false,
             edge_press: std::rc::Rc::default(),
             message_clock: status_bar::MessageClock::default(),
             status_bar: kyubi_settings::groups::StatusBar::default(),
@@ -1291,6 +1308,7 @@ impl Workspace {
             recent_emoji: Vec::new(),
             emoji_tone: 0,
             room_picker: None,
+            freeze_reports: None,
             layout_list: None,
             layout_list_back: None,
             joined: space_edit::JoinedSets::default(),
@@ -2020,6 +2038,9 @@ impl Workspace {
             .map(|a| (a.acct.to_string(), Arc::clone(&a.handle), a.state))
             .collect();
         self.features.settings_changed(&accounts, cx);
+        for account in self.features.take_moved() {
+            self.timelines_changed(account, cx);
+        }
         for model in self.accounts.iter().filter(|m| !m.removed) {
             // It may be set to count no reactions now (D516). A stopped one
             // looks when it starts.
@@ -2199,9 +2220,35 @@ impl Workspace {
 
     /// Opens the timeline of (`account`, `room`) from the focused panel, by
     /// the core's rules for where an open lands, and asks that account's
-    /// actor, and no other, to stream it (D11, D38).
+    /// actor, and no other, to stream it (D11, D38). Only the handler of a
+    /// key press or a click calls it: its homeserver is asked at once.
     fn open_room(
         &mut self,
+        account: usize,
+        room: RoomKey,
+        kind: OpenKind,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.open_room_by(AskedBy::Press, account, room, kind, window, cx);
+    }
+
+    /// As [`Self::open_room`], once an answer has come: the homeserver is
+    /// asked in the account's turn (`page_turns.rs`).
+    fn open_room_later(
+        &mut self,
+        account: usize,
+        room: RoomKey,
+        kind: OpenKind,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.open_room_by(AskedBy::Later, account, room, kind, window, cx);
+    }
+
+    fn open_room_by(
+        &mut self,
+        by: AskedBy,
         account: usize,
         room: RoomKey,
         kind: OpenKind,
@@ -2215,7 +2262,7 @@ impl Workspace {
         let from = self.layout.focused_panel();
         let opened = self.edited(window, cx, |l| l.open(from, facts, kind));
         if opened.is_some() {
-            self.ask_timeline(account, room, cx);
+            self.ask_timeline_by(account, room, by, cx);
         }
     }
 
@@ -2264,7 +2311,7 @@ impl Workspace {
             }
         });
         if opened.is_some() {
-            self.ask_timeline(account, room, cx);
+            self.ask_timeline_by(account, room, AskedBy::Press, cx);
         }
     }
 
@@ -2646,8 +2693,12 @@ impl Workspace {
             .iter()
             .map(|a| Arc::clone(&a.handle))
             .collect();
-        self.features
+        let closed = self
+            .features
             .keep_rooms(&shown, &|index| handles.get(index).cloned(), cx);
+        for account in closed {
+            self.timelines_changed(account, cx);
+        }
         let editors = self.editors.len();
         self.editors.retain(|raw, _| live.contains(raw));
         if self.editors.len() < editors {
@@ -2759,6 +2810,7 @@ impl Workspace {
             || self.menu.is_some()
             || self.emoji_picker.is_some()
             || self.quiet.dialog.is_some()
+            || self.freeze_reports.is_some()
             || self.focus_broadcast(window, cx)
             || self.viewer_stays(cx)
         {
@@ -2985,7 +3037,7 @@ impl Workspace {
                     self.on_network_map_opened(cx);
                 } else {
                     if nm_was_open && !self.network_map_is_open() {
-                        self.cancel_network_member_sync();
+                        self.network_map_closed();
                     }
                     self.sync_network_pulse_watch(cx);
                 }
@@ -3193,6 +3245,7 @@ impl Workspace {
         }
         self.menu = None;
         self.quiet.dialog = None;
+        self.freeze_reports = None;
         self.close_layout_list(window, cx);
         self.close_viewer(window, cx);
         let workspace = cx.entity().downgrade();
@@ -4145,7 +4198,8 @@ impl Workspace {
                 // Before the composer's own paste, which knows only text.
                 .capture_action(cx.listener(move |this, _: &Paste, w, cx| {
                     if this.has_a_composers_keys(panel, w, cx)
-                        && this.paste_attachment(panel, w, cx)
+                        && (this.paste_attachment(panel, w, cx)
+                            || this.paste_formatted(panel, w, cx))
                     {
                         cx.stop_propagation();
                     }
@@ -4976,7 +5030,10 @@ impl Render for Workspace {
                 w.toggle_fullscreen();
             }))
             .on_action(cx.listener(|this, _: &composer::Paste, w, cx| {
-                this.paste_into_composer(w, cx);
+                this.paste_into_composer(false, w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &composer::PastePlain, w, cx| {
+                this.paste_plain(w, cx);
             }))
             .on_action(cx.listener(|this, _: &actions::SwapNext, w, cx| {
                 let g = this.layout.focus();
@@ -5401,6 +5458,9 @@ impl Render for Workspace {
             }))
             .on_action(cx.listener(|this, _: &actions::ToggleLog, w, cx| {
                 this.toggle_view(ViewKind::Log, w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &log_actions::OpenReports, w, cx| {
+                this.toggle_freeze_reports(w, cx);
             }))
             .on_action(cx.listener(|this, _: &log_actions::FocusFilter, w, cx| {
                 this.focus_log_filter(w, cx);
@@ -5887,6 +5947,9 @@ impl Render for Workspace {
             }))
             .on_action(cx.listener(|this, _: &accounts::CopyText, w, cx| {
                 this.copy_text(w, cx);
+            }))
+            .on_action(cx.listener(|this, a: &accounts::CopyPlain, w, cx| {
+                this.copy_plain(a.message, w, cx);
             }))
             .on_action(cx.listener(|this, _: &accounts::SelectText, w, cx| {
                 this.open_message_text(w, cx);
@@ -7225,6 +7288,7 @@ impl Render for Workspace {
             .children(self.quiet.dialog.clone())
             .children(self.room_picker.clone())
             .children(self.layout_list.clone())
+            .children(self.freeze_reports.clone())
             .children(self.render_broadcast(window, cx))
             // Last, so that they are over all else.
             .child(self.render_badges(cx))
@@ -7617,6 +7681,10 @@ impl Workspace {
             let rebuilt = this.features.take_rebuilt();
             for &(account, room) in &rebuilt {
                 this.lists.rebuilt(account, room);
+                this.timelines_changed(account, cx);
+            }
+            for account in this.features.take_moved() {
+                this.timelines_changed(account, cx);
             }
             for (account, room) in rebuilt {
                 this.reader_page_lost(account, room, cx);

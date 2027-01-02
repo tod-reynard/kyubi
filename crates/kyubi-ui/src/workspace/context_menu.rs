@@ -80,6 +80,9 @@ use crate::theme::{
 use crate::views::ViewKind;
 use crate::workspace::quick_reactions::{self, Quick};
 
+/// Copies the message of a menu as `timeline::CopyText` does, plain.
+const COPY_PLAIN: accounts::CopyPlain = accounts::CopyPlain { message: true };
+
 /// The context menu's actions (D25).
 pub mod actions {
     #![expect(
@@ -610,13 +613,15 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Closes an open menu or quiet dialog for the one that takes its place:
+    /// Closes an open menu or dialog of the window for the one that takes its place:
     /// the focus is to come back to where it was before either.
     pub(super) fn leave_overlay(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let menu = self.menu.take().and_then(|m| m.read(cx).back.clone());
         let dialog = self.quiet.dialog.take();
         let dialog = dialog.and_then(|d| d.read(cx).back());
-        if let Some(back) = menu.or(dialog) {
+        let reports = self.freeze_reports.take();
+        let reports = reports.and_then(|r| r.read(cx).back());
+        if let Some(back) = menu.or(dialog).or(reports) {
             window.focus(&back, cx);
         }
     }
@@ -1086,6 +1091,8 @@ impl Workspace {
                 items.on_chosen("emoji", "Insert an emoji", emoji);
                 let sticker = accounts::composer::PickSticker;
                 items.on_chosen("sticker", "Send a sticker", sticker);
+                let paste = accounts::composer::PastePlain;
+                items.on_chosen("paste_plain", "Paste as plain text", paste);
                 let attach = accounts::composer::Attach::default();
                 items.on_chosen("attach", "Attach a file", attach);
                 let timeline = self
@@ -1342,6 +1349,7 @@ impl Workspace {
             }
             if matches!(row.content, RowContent::Message { .. }) {
                 items.on_chosen("copy", "Copy text", accounts::CopyText);
+                items.on_chosen("copy_plain", "Copy as plain text", COPY_PLAIN);
             }
             if forward {
                 items.on_chosen("forward", "Forward", Forward);
@@ -1390,6 +1398,7 @@ impl Workspace {
                 "Copy text"
             };
             items.on_chosen("copy", label, accounts::CopyText);
+            items.on_chosen("copy_plain", "Copy as plain text", COPY_PLAIN);
             items.on_chosen("select_text", "Select text", accounts::SelectText);
         }
         items.on_chosen(
@@ -2247,6 +2256,8 @@ impl Workspace {
             "Log as this run started",
             log::ResetSessionFilter,
         );
+        items.line();
+        items.on_chosen("reports", "Freezes and crashes", log::OpenReports);
     }
 
     /// The entry that reports a room to the account's homeserver, where the

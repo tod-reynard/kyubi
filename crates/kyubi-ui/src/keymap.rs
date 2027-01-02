@@ -462,6 +462,11 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         all("secondary-k", actions::switcher::Open, "Workspace"),
         vim("space space", actions::switcher::Open, WS),
         all("ctrl-q", actions::Quit, "Workspace"),
+        all(
+            "secondary-shift-c",
+            accounts::CopyPlain::default(),
+            "Workspace",
+        ),
         // `escape` is out of reach (D569). In a field the copy of what is
         // selected there comes first, but in Vim, where `y` copies.
         kyubi("ctrl-c", actions::Escape, "Workspace"),
@@ -508,6 +513,11 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         vim("space o s", actions::OpenSettings, WS),
         vim("space o c", account_settings::OpenSettings::default(), WS),
         vim("space o l", actions::OpenLog, WS),
+        vim(
+            "space o shift-l",
+            crate::workspace::log_actions::OpenReports,
+            WS,
+        ),
         vim("space o f", crate::features::actions::Open, WS),
         vim("space d h", actions::FocusDock { side: Side::Left }, WS),
         vim("space d l", actions::FocusDock { side: Side::Right }, WS),
@@ -805,6 +815,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             accounts::composer::Paste,
             "Workspace && !Input",
         ),
+        // A field pastes plain text already where it is no composer.
+        all("secondary-shift-v", accounts::composer::PastePlain, "Input"),
         all("up", edits::EditLast, "(Composer && empty) > Input"),
         all("tab", accounts::composer::Complete, "Composer > Input"),
         all("secondary-e", accounts::composer::PickEmoji, "Composer"),
@@ -1451,6 +1463,7 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             standard("secondary-c", log::CopySelected, LOG),
             bare("shift-y", log::CopySelectedRedacted, LOG),
             standard("secondary-shift-c", log::CopySelectedRedacted, LOG),
+            bare("r", log::OpenReports, LOG),
             bare("shift-l", log::EditSessionFilter, LOG),
             bare("shift-x", log::ResetSessionFilter, LOG),
             all("enter", log::ApplySessionFilter::default(), SESSION),
@@ -2521,6 +2534,27 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         for (key, account) in DIGITS.into_iter().zip(1..) {
             rows.push(bare(key, network_map::OpenSelectedAs { account }, CHOOSING));
         }
+    }
+    // The reports of freezes and crashes (D1160).
+    {
+        use crate::workspace::freeze_report_actions as reports;
+        const SHOWN: &str = "FreezeReports";
+        rows.extend([
+            all("down", reports::SelectNext, SHOWN),
+            all("up", reports::SelectPrev, SHOWN),
+            bare("j", reports::SelectNext, SHOWN),
+            bare("k", reports::SelectPrev, SHOWN),
+            all("pagedown", reports::PageDown, SHOWN),
+            all("pageup", reports::PageUp, SHOWN),
+            vim("ctrl-d", reports::PageDown, SHOWN),
+            vim("ctrl-u", reports::PageUp, SHOWN),
+            bare("y", reports::Copy, SHOWN),
+            all("secondary-c", reports::Copy, SHOWN),
+            bare("d", reports::Delete, SHOWN),
+            all("delete", reports::Delete, SHOWN),
+            all("enter", reports::Confirm, SHOWN),
+            all("escape", reports::Close, SHOWN),
+        ]);
     }
     // Timed mutes, and why something notified (D340, D342), with the
     // dialog of both.

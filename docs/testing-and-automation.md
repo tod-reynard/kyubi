@@ -1012,13 +1012,14 @@ Not covered by Kani, and why:
   states the same property over every text of up to five characters of
   the eight and every placement of one identifier, about 754,000 cases,
   as `every_condition_set_reads_back` does for `CondSet`.
-- The network map's quadtree: a step down inserts two nodes, the one
-  that was there and the new one, and Kani unrolls both to the last
-  level, which doubles the work with each. Two nodes in one place ran 44
-  minutes without a verdict at the app's depth of 20, and 8 at a depth
-  of 2 (2026-12-30). A unit test,
-  `coincident_nodes_end_the_tree_at_its_last_level`, states it at the
-  app's depth over a grid of 160,801 places.
+- The network map's tree of nodes. On its first form, a quadtree that
+  nodes were put into one by one, two nodes in one place ran 44 minutes
+  without a verdict at the app's depth of 20, and 8 at a depth of 2
+  (2026-12-30). Since D1280 the tree is cut from a sorted list and goes
+  16 levels deep by construction. Unit tests in
+  `workspace/network_map/layout.rs` state that each node is in one leaf
+  (`leaves_hold_each_node_once`) and that no place becomes infinite or
+  not a number (`places_stay_finite`).
 
 **How it runs.** `just kani [<crate>|all] [<harness>]` runs
 `scripts/kani.sh`, which runs
@@ -2906,7 +2907,8 @@ absolute.
 
 | Subcommand | Arguments | Backed by | JSON output and notes |
 |---|---|---|---|
-| `launch` (D25) | `--fixture <name>`, `--instance <name>`, `--profile dev\|automation-opt` (default `dev`), `--window minimized|background|shown` (default `minimized`), `--timeout` | `kyubi-ctl` | Builds nothing; building is `just automation-build`. Takes `kyubi` from `<target>/<profile>/` and fails with `NotAutomationBuild` unless the binary contains the endpoint's sentinel ([Gating](#gating-dev-builds-only)). Fails with `NoHarness` or `StaleFixture` as [Test-account control](#test-account-control) describes. Shuts down the instance already running on the same root (same worktree, fixture and instance): that is the relaunch, the one case in which `launch` replaces an instance, and the output's `replaced` field names the process it stopped. Copies the binary to a shadow path under `<target>/kyubi-ctl/run/`, writes the harness file into the root, and starts the copy detached (below) with `--automation`, `--data-root <root>` and no `KYUBI_DATA_ROOT`. On Windows a running `kyubi.exe` cannot be overwritten, so the shadow copy keeps `cargo build` free to replace the built binary (plausible, not tested). `--window` passes the same option to `kyubi`, which accepts it only with `--automation`. `minimized` opens the window without focus and minimizes it at once, so a session never comes to the front: it sits on the taskbar, and actions, keystrokes, snapshots and screenshots work as when shown. `background` shows it without activating it, and `shown` is a normal start. GPUI's `WindowOptions` gives `show` and `focus`, and `Window::minimize_window` minimizes (gpui-pre 0.3.14, read 2026-11-30). A window never shown at all is not offered: its screenshot is 1x1, because GPUI sizes the drawing surface on the first normal show ([Q86](open-questions.md#settled-by-a-test-or-prototype)). Prints `{pid, data_root, instance, build_id, started_at, fixture_session, replaced}` |
+| `launch` (D25) | `--fixture <name>`, `--instance <name>`, `--profile dev\|automation-opt` (default `dev`), `--window minimized|background|shown` (default `minimized`), `--reports`, `--timeout` | `kyubi-ctl` | Builds nothing; building is `just automation-build`. Takes `kyubi` from `<target>/<profile>/` and fails with `NotAutomationBuild` unless the binary contains the endpoint's sentinel ([Gating](#gating-dev-builds-only)). Fails with `NoHarness` or `StaleFixture` as [Test-account control](#test-account-control) describes. Shuts down the instance already running on the same root (same worktree, fixture and instance): that is the relaunch, the one case in which `launch` replaces an instance, and the output's `replaced` field names the process it stopped. Copies the binary to a shadow path under `<target>/kyubi-ctl/run/`, writes the harness file into the root, and starts the copy detached (below) with `--automation`, `--data-root <root>` and no `KYUBI_DATA_ROOT`. On Windows a running `kyubi.exe` cannot be overwritten, so the shadow copy keeps `cargo build` free to replace the built binary (plausible, not tested). `--window` passes the same option to `kyubi`, which accepts it only with `--automation`. `minimized` opens the window without focus and minimizes it at once, so a session never comes to the front: it sits on the taskbar, and actions, keystrokes, snapshots and screenshots work as when shown. `background` shows it without activating it, and `shown` is a normal start. GPUI's `WindowOptions` gives `show` and `focus`, and `Window::minimize_window` minimizes (gpui-pre 0.3.14, read 2026-11-30). A window never shown at all is not offered: its screenshot is 1x1, because GPUI sizes the drawing surface on the first normal show ([Q86](open-questions.md#settled-by-a-test-or-prototype)). Prints `{pid, data_root, instance, build_id, started_at, fixture_session, replaced}` |
+| `stall` | `<time>` | `Request::Stall`, at most 30 seconds | Blocks the app's main thread, as a defect that freezes the window would, and returns once it goes on. With `launch --reports` kyubi then writes a report of the freeze (D1160); without it `launch` turns reports off (`--set advanced.logs.reports=false`), since a debug build on a busy machine can stop for seconds and the notice would take the status bar. Prints `{stalled_ms}` |
 | `shutdown` | | the app | Asks the app to quit and waits for its process to exit. Prints `{pid, exit_code}` |
 | `actions` (D25) | `--available`, `--filter <text>`, `[<name>]` | `all_action_names`, `action_documentation`, `action_schema_by_name`, `Window::available_actions`, `highest_precedence_binding_for_action` | Per action: name, doc, argument JSON Schema (or none), current binding, available now. With a name, that action alone. Kyubi's `nvim_get_api_info` |
 | `do` (D25) | `<action> [<json args>]`, `--args-file <path>` (`-` for stdin), `--panel <ref>`, `--no-settle`, `--timeout` | `build_action`; `Window::is_action_available` without `--panel`, `Window::is_action_available_in(action, focus_handle)` with it; then `Window::dispatch_action` or the panel's `FocusHandle::dispatch_action` | `Window::dispatch_action` defers and targets the focus in the *rendered* frame, so the app pre-checks availability, and draws a frame first, since a background window may not have drawn since the last edit moved focus and the action would miss the new group (seen 2026-11-30). `is_action_available` checks only the rendered focus path, so with `--panel` the check uses `is_action_available_in` on that panel's `FocusHandle` (gpui-pre 0.3.14 `window.rs`, read 2026-11-29). The reply comes after the next frame and then idle ([Waiting for idle](#waiting-for-idle)) and carries `revision_changed: bool`, so an action that changes nothing still returns. Errors: `NotFound`, `ActionArgsInvalid` (from `build_action`), `NotAvailable{context_stack}`, `SettleTimeout{dispatched, settled}`, and `Refused` or `Failed` with the status line's text when this action itself was refused or did not succeed, read before any task runs, so never an earlier action's text, a success or a later answer (2026-12-15). The text can name an account or a file, so it crosses the socket only under a permit for `StatusText` ([D25](architecture.md#decision-records)); without one the same code comes with a fixed sentence (AG-8) |
@@ -3945,7 +3947,12 @@ installs what is missing, so it works without the setup script too, puts
 the privacy guard ([D1142](architecture.md#decision-records)) in place
 and ends with an error if it can't. A project's threads don't run the
 hooks of `.claude/settings.json`, so nothing else would do it before the
-first `just lint`.
+first `just lint`. It also stops while the branch has a name that Claude
+Code made up: `git branch -m <task>`, then run it again
+([D1402](architecture.md#decision-records)). Plain `gh` asks the guard
+there too, before it sends anything. Words that the guard should know
+and no cloud machine can, such as the user's name on their own computer,
+go into `privacy/words` in the project's folder, one a line.
 
 **Then**:
 

@@ -41,6 +41,7 @@ mod contrast_setting_tests;
 mod contrast_tests;
 #[cfg(test)]
 mod copied_tests;
+pub mod decoding;
 mod device_px;
 mod edit_source;
 mod emoji;
@@ -80,6 +81,7 @@ pub mod platform;
 mod profiles_tests;
 #[cfg(test)]
 mod reading_tests;
+pub mod reports;
 #[cfg(test)]
 mod rich_text_tests;
 mod scroll;

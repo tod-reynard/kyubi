@@ -168,6 +168,7 @@ yaml-edit = "0.3.6"
 
 # Attachments.
 blurhash = "0.2.3"
+flate2 = "1.1.11"
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "gif", "webp"] }
 img-parts = "0.4.2"
 kamadak-exif = "0.6.2"
@@ -191,6 +192,9 @@ zbus-secret-service-keyring-store = { version = "1.0.1", features = ["rt-tokio-c
 zeroize = "1.9.2"
 # The log redactor's tags: a keyed hash under a key drawn at startup (D33).
 blake3 = { version = "1.8.7", default-features = false, features = ["std"] }
+
+# The functions in a stack, for the reports of freezes and crashes (D1160).
+backtrace = "0.3.77"
 
 # Page encryption of the SDK's SQLite files (D630): the vendored
 # libsqlite3-sys compiles sqlite3mc-src's amalgamation, and kyubi-sqlite

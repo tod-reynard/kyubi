@@ -452,7 +452,8 @@ impl Workspace {
 
     /// `timeline::CopyText`: puts the selected message's text on the
     /// clipboard, with its spoilers masked as a quote has them, or the
-    /// selected text where that takes in some of the message (D207).
+    /// selected text where that takes in some of the message (D207), with
+    /// its formatting beside it unless a plain copy was asked for (D1330).
     pub(super) fn copy_text(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         if self.act_on_ticked(MessageAct::Copy, window, cx) {
             return;
@@ -463,15 +464,19 @@ impl Workspace {
             return;
         };
         let panel = self.layout.focused_panel().raw();
-        if let Some(text) = self.selected_in(panel, row.key, window, cx) {
-            self.copied_selection(panel, &text, cx);
+        if let Some(selected) = self.selected_in(panel, row.key, window, cx) {
+            self.copied_selection(panel, &selected, cx);
             return;
         }
         self.status = Some(match &row.content {
             RowContent::Message { body, .. } => {
                 let text = self.masked_body(&row, body);
+                let html = (!self.plain_copy)
+                    .then(|| self.formatted_row(&row))
+                    .flatten();
                 let from = self.focused_origin();
-                StatusLine::copied("Message", clipboard::copy(&text, from.as_ref(), cx))
+                let copied = clipboard::copy_formatted(&text, html.as_deref(), from.as_ref(), cx);
+                StatusLine::copied("Message", copied)
             }
             _ => "Refused: the selected message has no text to copy".into(),
         });
@@ -675,7 +680,7 @@ impl Workspace {
             )
         });
         if opened.is_some() {
-            self.ask_timeline(account, pending.by_room, cx);
+            self.ask_timeline_by(account, pending.by_room, AskedBy::Press, cx);
         }
     }
 

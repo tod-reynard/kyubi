@@ -5,11 +5,15 @@
 //! process, and what is made to hold it up or to reach out of it is not.
 
 use std::fmt::Write as _;
-use std::io::Cursor;
+use std::io::{Cursor, Write as _};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+use flate2::Compression;
+use flate2::write::GzEncoder;
 use image::{ImageFormat, Rgba, RgbaImage};
+use kyubi_core::decoding::drawing::MOST_UNPACKED_BYTES;
+use kyubi_core::media_limits::MediaLimits;
 use kyubi_decoder::{Decoder, NotDecoded, Palette, Program};
 
 const RED: Rgba<u8> = Rgba([255, 0, 0, 255]);
@@ -85,7 +89,12 @@ fn an_everyday_file_is_drawn_at_the_size_asked_for() {
     let file = everyday();
     for side in [640, 2560] {
         let there = decoder
-            .drawing(side, Palette::PAPER, file.as_bytes())
+            .drawing(
+                side,
+                Palette::PAPER,
+                &MediaLimits::defaults(),
+                file.as_bytes(),
+            )
             .expect("it is drawn")
             .image;
         assert_eq!(there.dimensions(), (side, side / 2));
@@ -194,14 +203,24 @@ fn a_file_that_holds_up_its_process_is_given_up_once() {
     let everyday = everyday();
     for (what, file) in hostile() {
         let from = Instant::now();
-        let answer = decoder.drawing(640, Palette::PAPER, file.as_bytes());
+        let answer = decoder.drawing(
+            640,
+            Palette::PAPER,
+            &MediaLimits::defaults(),
+            file.as_bytes(),
+        );
         let took = from.elapsed();
         assert_eq!(answer.map(|_| ()), Err(NotDecoded::Refused), "{what}");
         // Two seconds and the start of a process on a busy machine. A second
         // try would show in the test of the lying process.
         assert!(took < Duration::from_secs(12), "{what}: {took:?}");
         decoder
-            .drawing(640, Palette::PAPER, everyday.as_bytes())
+            .drawing(
+                640,
+                Palette::PAPER,
+                &MediaLimits::defaults(),
+                everyday.as_bytes(),
+            )
             .expect("the next one is drawn");
     }
 }
@@ -213,7 +232,12 @@ fn what_is_no_svg_or_too_large_is_refused() {
     large.push_str(&" ".repeat(1_048_576 - large.len()));
     assert!(
         decoder
-            .drawing(640, Palette::PAPER, large.as_bytes())
+            .drawing(
+                640,
+                Palette::PAPER,
+                &MediaLimits::defaults(),
+                large.as_bytes()
+            )
             .is_ok(),
         "1 MiB"
     );
@@ -224,7 +248,7 @@ fn what_is_no_svg_or_too_large_is_refused() {
     for (what, file) in [
         ("over 1 MiB", large.as_bytes()),
         ("empty", b"".as_slice()),
-        ("compressed", &gzip),
+        ("nothing, packed", &gzip),
         ("a picture", &red_png()),
         ("a page", b"<html><body>Fox</body></html>"),
         (
@@ -232,7 +256,56 @@ fn what_is_no_svg_or_too_large_is_refused() {
             b"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox",
         ),
     ] {
-        let answer = decoder.drawing(640, Palette::PAPER, file).map(|_| ());
+        let answer = decoder
+            .drawing(640, Palette::PAPER, &MediaLimits::defaults(), file)
+            .map(|_| ());
         assert_eq!(answer, Err(NotDecoded::Refused), "{what}");
     }
+}
+
+/// `file`, packed as an `.svgz` is.
+fn packed(file: &[u8]) -> Vec<u8> {
+    let mut packer = GzEncoder::new(Vec::new(), Compression::best());
+    packer.write_all(file).expect("it packs");
+    packer.finish().expect("it packs")
+}
+
+/// A packed SVG is drawn as the same one is unpacked (D1203); one that is
+/// too large, packed twice, cut short or no SVG is refused.
+#[test]
+fn a_packed_svg_is_unpacked_once() {
+    let decoder = decoder();
+    let draw = |file: &[u8]| {
+        let limits = MediaLimits::defaults();
+        let drawn = decoder.drawing(64, Palette::PAPER, &limits, file);
+        drawn.map(|drawn| drawn.image)
+    };
+    let file = everyday();
+    let small = packed(file.as_bytes());
+    let plain = draw(file.as_bytes()).expect("a drawing");
+    assert_eq!(draw(&small), Ok(plain));
+
+    let most = usize::try_from(MOST_UNPACKED_BYTES).expect("it fits");
+    let padded = |length: usize| {
+        let mut file = svg("");
+        file.push_str(&" ".repeat(length - file.len()));
+        packed(file.as_bytes())
+    };
+    assert!(draw(&padded(most)).is_ok(), "16 MiB");
+    for (what, file) in [
+        ("over 16 MiB", padded(most + 1)),
+        ("a bomb", padded(64 * most)),
+        ("packed twice", packed(&small)),
+        ("cut short", small[..small.len() / 2].to_vec()),
+        ("a packed picture", packed(&red_png())),
+    ] {
+        assert_eq!(draw(&file), Err(NotDecoded::Refused), "{what}");
+    }
+
+    // One inside another is not unpacked, as before.
+    let inner = base64(&packed(svg("<rect width=\"9\" height=\"9\"/>").as_bytes()));
+    let outer = svg(&format!(
+        "<image width=\"9\" height=\"9\" href=\"data:image/svg+xml;base64,{inner}\"/>"
+    ));
+    assert_eq!(draw(outer.as_bytes()), draw(svg("").as_bytes()));
 }

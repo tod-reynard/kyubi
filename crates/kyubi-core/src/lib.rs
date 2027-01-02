@@ -59,7 +59,10 @@
 //! setting is set in ([`settings_search`]), and how its sections stand under
 //! their areas, which fold ([`settings_outline`]). For a copy of a message's text:
 //! which parts of the stretch are copied as text, and which stand for a
-//! masked spoiler ([`copied`]).
+//! masked spoiler ([`copied`]), whether HTML goes beside it, and how the lists
+//! and quotes around its parts nest there ([`formatted_copy`]). For a paste
+//! into the composer: whether it is put in as Markdown or as plain text, and
+//! with how many line ends around it ([`rich_paste`]).
 //! For Vim keys: what a key means in the composer's modes, what a command
 //! does to a text, its caret and the registers, and the counts outside text
 //! ([`vim`]).
@@ -95,7 +98,9 @@
 //! the notification decision would show, what the account's push rules mean,
 //! and why a message or a room does or does not notify ([`quiet`]). For
 //! received files: what opening a message does, whether the media viewer
-//! fetches an image whole, which body is accepted, and its zoom ([`received`]).
+//! fetches an image whole, which body is accepted, and its zoom ([`received`]);
+//! and how large a picture, a drawing and a text may be, as the settings have it
+//! ([`media_limits`]).
 //! For a text file: whether a file claims to be one, when it is fetched and
 //! which body is accepted, how its bytes are read, which characters are named
 //! because they cannot be seen, the rows it is drawn in, and how much of it is
@@ -401,6 +406,10 @@ pub mod emoji_search;
 
 pub mod exposure;
 
+pub mod formatted_copy;
+
+pub mod freeze;
+
 pub mod gate;
 
 pub mod history_ahead;
@@ -468,6 +477,8 @@ pub mod logs;
 pub mod long_message;
 
 pub mod map_controls;
+
+pub mod media_limits;
 
 pub mod members;
 
@@ -540,6 +551,8 @@ pub mod replied;
 pub mod reruns;
 
 pub mod rich_line;
+
+pub mod rich_paste;
 
 pub mod rich_text;
 

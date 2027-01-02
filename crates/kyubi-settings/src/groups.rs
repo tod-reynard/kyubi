@@ -12,6 +12,8 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 use kyubi_core::appearance::{ZOOM_DEFAULT, ZOOM_MAX, ZOOM_MIN};
+use kyubi_core::decoding::MOST_IN_HAND;
+use kyubi_core::media_limits as limits;
 use kyubi_core::wheel::{SPEED_DEFAULT, SPEED_MAX, SPEED_MIN};
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Serialize};
@@ -42,6 +44,15 @@ pub struct Log {
     /// memory and gone when Kyubi quits.
     #[setting(max_scope = "application", safe = false, tags = ["privacy"], keywords = ["log", "debug", "file", "disk"])]
     pub to_file: bool,
+
+    /// # Keep reports of freezes and crashes
+    /// When the window stops answering for 5 seconds, or a part of Kyubi
+    /// fails, keep an encrypted report on this computer: how long it was,
+    /// which functions it was in, and the names of the last log events. It
+    /// holds no messages, names, rooms or addresses, and is never sent. The
+    /// newest ten are kept. The log view shows them.
+    #[setting(max_scope = "application", safe = false, tags = ["privacy"], keywords = ["log", "debug", "freeze", "hang", "crash", "disk"])]
+    pub reports: bool,
 }
 
 impl Default for Log {
@@ -49,6 +60,7 @@ impl Default for Log {
         Self {
             filter: "warn,kyubi=info".to_owned(),
             to_file: false,
+            reports: true,
         }
     }
 }
@@ -631,7 +643,8 @@ pub struct AppearanceShape {
 
     /// # Round pictures of people
     /// Whether people's pictures are round, which tells a person from a room
-    /// or a space. Off, they have the corners of everything else.
+    /// or a space. A direct chat with one other person counts as a person.
+    /// Off, they have the corners of everything else.
     #[setting(max_scope = "profile", keywords = ["theme", "corners", "round", "square", "avatar", "picture"])]
     pub round_people: bool,
 
@@ -1941,6 +1954,12 @@ pub struct NetworkMap {
     /// Most locally observed people shown across the whole map (0 to 20000).
     #[setting(max_scope = "profile", keywords = ["network", "map", "graph", "people", "cap", "limit"])]
     pub max_people_total: Within<0, 20000, 1500>,
+    /// # Lines at once
+    /// Most lines between people and rooms drawn at the same time (0 to
+    /// 200000). Of more, each person's busiest line comes first, then others
+    /// with messages. More lines need more memory and a faster graphics card.
+    #[setting(max_scope = "profile", keywords = ["network", "map", "graph", "lines", "edges", "speed", "memory", "limit"])]
+    pub max_lines: Within<0, 200_000, 20_000>,
 }
 
 impl Default for NetworkMap {
@@ -1955,6 +1974,7 @@ impl Default for NetworkMap {
             live_signals: true,
             max_people_per_room: Within::default(),
             max_people_total: Within::default(),
+            max_lines: Within::default(),
         }
     }
 }
@@ -2775,6 +2795,78 @@ impl Default for Media {
     }
 }
 
+/// # Size limits of media
+/// How large a received file may be to be shown in Kyubi. Every limit has a
+/// ceiling. Larger files can still be saved.
+#[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
+#[setting(group = "messages.media_limits")]
+pub struct MediaLimits {
+    /// # Pictures that load by themselves (MB)
+    /// A larger picture waits for a click where its message has no small
+    /// copy of it. A higher number costs data, and lets whoever writes in
+    /// the room have your computer fetch more.
+    #[setting(tags = ["network"], keywords = ["image", "picture", "size", "limit", "preview", "megabytes", "data"])]
+    pub auto_mb: Within<1, { limits::MOST_PICTURE_MB }, { limits::AUTO_MB }>,
+
+    /// # Largest picture (MB)
+    /// A larger picture is not shown, not even after a click. A picture
+    /// takes as much memory as its file has while it loads, and an animated
+    /// one for as long as it plays.
+    #[setting(tags = ["network"], keywords = ["image", "picture", "gif", "animation", "size", "limit", "click", "viewer", "megabytes"])]
+    pub largest_mb: Within<1, { limits::MOST_PICTURE_MB }, { limits::LARGEST_MB }>,
+
+    /// # Largest SVG drawing (MB)
+    /// A larger drawing is shown as a file.
+    #[setting(keywords = ["svg", "svgz", "vector", "drawing", "diagram", "size", "limit", "megabytes"])]
+    pub svg_mb: Within<1, { limits::MOST_SVG_MB }, { limits::SVG_MB }>,
+
+    /// # Time to draw an SVG (seconds)
+    /// A drawing that takes longer is given up. One can be made to take for
+    /// ever, and keeps a processor core busy and other pictures waiting
+    /// until then.
+    #[setting(keywords = ["svg", "svgz", "vector", "drawing", "diagram", "time limit", "timeout"])]
+    pub svg_seconds: Within<1, { limits::MOST_SVG_SECONDS }, { limits::SVG_SECONDS }>,
+
+    /// # Text files that load by themselves (KB)
+    /// The first lines of a smaller text file show under its message. A
+    /// larger one waits for a click.
+    #[setting(tags = ["network"], keywords = ["text", "code", "file", "size", "limit", "preview", "kilobytes"])]
+    pub text_preview_kb: Within<1, { limits::MOST_TEXT_PREVIEW_KB }, { limits::TEXT_PREVIEW_KB }>,
+
+    /// # Largest text file (MB)
+    /// A larger one does not open in Kyubi. A very long text makes the
+    /// viewer slow to open.
+    #[setting(tags = ["network"], keywords = ["text", "code", "file", "size", "limit", "viewer", "megabytes"])]
+    pub text_mb: Within<1, { limits::MOST_TEXT_MB }, { limits::TEXT_MB }>,
+}
+
+/// # Decoding pictures
+/// Every picture you receive is decoded by a process of its own, which can
+/// reach nothing else on this computer and ends with the picture.
+#[derive(Setting, Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[setting(group = "advanced.decoding")]
+pub struct Decoding {
+    /// # Pictures decoded at once
+    /// More is faster where many pictures load together and the computer has
+    /// the processor cores. Each can take up to 768 MB of memory while it
+    /// works, though most take far less.
+    #[setting(max_scope = "application", keywords = ["image", "picture", "process", "parallel", "speed", "cpu", "memory", "ram"])]
+    pub at_once: Within<1, 16, MOST_IN_HAND>,
+
+    /// # Processes that wait ready
+    /// A picture shows a few milliseconds sooner where a process waits for
+    /// it. One that waits takes about 1 MB of memory and none of the
+    /// processor. With 0, each starts when its picture comes.
+    #[setting(max_scope = "application", keywords = ["image", "picture", "process", "ready", "start", "speed", "memory", "ram"])]
+    pub ready: Within<0, 16, MOST_IN_HAND>,
+
+    /// # How long they wait (minutes)
+    /// They end this long after the last picture, and start again with the
+    /// next. 0 is for as long as Kyubi runs.
+    #[setting(max_scope = "application", keywords = ["image", "picture", "process", "ready", "idle", "time", "memory", "ram"])]
+    pub ready_minutes: Within<0, 1440, 0>,
+}
+
 /// Who learns how far you have read. Variants are listed from the safest to
 /// the least safe.
 #[derive(
@@ -2809,6 +2901,38 @@ pub enum LinkLookUp {
     /// Ask for links in encrypted messages too. Your homeserver then learns
     /// that one of them links to what is asked for.
     Always,
+}
+
+/// When your other accounts ask their homeservers about a person. Variants
+/// are listed from the safest to the least safe.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema, SafeOrder,
+)]
+#[serde(rename_all = "kebab-case")]
+#[schemars(transform = crate::schema::off_last)]
+pub enum OthersAskAboutPeople {
+    /// Never. The panel shows what this computer knows of their rooms.
+    Never,
+    /// Only when you choose "Refresh" in the panel.
+    #[default]
+    OnRefresh,
+    /// Whenever you open the panel of somebody the account has met.
+    Always,
+}
+
+/// # People
+#[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
+#[setting(group = "privacy.people")]
+pub struct People {
+    /// # Ask with your other accounts too
+    /// The panel of a person lists the rooms that each of your accounts
+    /// shares with them. This computer knows nearly all of them. Your other
+    /// accounts can also ask their homeservers, which gives the rest, and
+    /// the names of the person's devices. But a homeserver that sees two
+    /// accounts look at the same person within seconds can tell that both
+    /// are yours.
+    #[setting(max_scope = "profile", safe = "variants", tags = ["privacy", "network"], keywords = ["person", "panel", "profile", "shared rooms", "devices", "accounts", "linking"])]
+    pub other_accounts: OthersAskAboutPeople,
 }
 
 /// What the tooltip of a link asks a server for.

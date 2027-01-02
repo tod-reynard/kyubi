@@ -295,7 +295,7 @@ impl Workspace {
             self.on_network_map_opened(cx);
         } else {
             if nm_was_open && !self.network_map_is_open() {
-                self.cancel_network_member_sync();
+                self.network_map_closed();
             }
             self.sync_network_pulse_watch(cx);
         }
@@ -354,6 +354,7 @@ impl Workspace {
         self.keep_create_join(&none);
         self.log.forget_panels();
         self.quiet.dialog = None;
+        self.freeze_reports = None;
         // Its entries act on a row or a panel by number.
         self.menu = None;
         self.data_revision += 1;

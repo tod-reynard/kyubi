@@ -148,6 +148,7 @@ pub const RENAMED: &[(&str, &str)] = &[
         "network_map.live_signals",
         "interface.network_map.live_signals",
     ),
+    ("network_map.max_lines", "interface.network_map.max_lines"),
     (
         "network_map.max_people_per_room",
         "interface.network_map.max_people_per_room",
@@ -239,6 +240,7 @@ pub const RENAMED: &[(&str, &str)] = &[
     ("privacy.expect_vpn", "network.connections.expect_vpn"),
     ("privacy.tor_circuit", "network.tor.circuit"),
     ("privacy.logs.to_file", "advanced.logs.to_file"),
+    ("privacy.logs.reports", "advanced.logs.reports"),
     ("privacy.receipts.send", "privacy.activity.read_receipts"),
     ("privacy.typing.send", "privacy.activity.typing_notices"),
     ("profile.label", "general.profile.label"),

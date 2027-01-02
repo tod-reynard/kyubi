@@ -183,7 +183,8 @@ jobs:
             cargo nextest run --workspace --locked --run-ignored only --no-tests=fail \
               -E 'test(/^secret_clipboard::readback_tests::/)'
           }
-          Xvfb :97 -screen 0 640x480x24 -nolisten tcp &
+          # Without -noreset it starts over when its last client leaves.
+          Xvfb :97 -screen 0 640x480x24 -nolisten tcp -noreset &
           sleep 1
           DISPLAY=:97 WAYLAND_DISPLAY= read_back
           export XDG_RUNTIME_DIR=$(mktemp -d) && chmod 700 "$XDG_RUNTIME_DIR"

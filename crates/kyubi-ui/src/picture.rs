@@ -451,6 +451,12 @@ pub(crate) fn decode_in_process() {
     });
 }
 
+/// Has this thread's test decode with `decoder`.
+#[cfg(test)]
+pub(crate) fn decode_with(decoder: Decoder) {
+    THUMBNAILS.with_borrow_mut(|thumbnails| thumbnails.decoder = Some(decoder));
+}
+
 /// Has this thread's test find a decoding program of another version.
 #[cfg(test)]
 pub(crate) fn decode_with_another_version() {

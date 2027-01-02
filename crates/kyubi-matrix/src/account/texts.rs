@@ -273,10 +273,11 @@ impl Loader {
     /// else for its card.
     async fn text(&self, key: FileKey, room: RoomKey, opened: bool) -> Result<Arc<str>, NoText> {
         let file = self.keys.sent_file(key).ok_or(NoText::Failed)?;
+        let limits = self.gate.limits(room).await.ok_or(NoText::Failed)?;
         let learnt = locked(&self.learnt).get(&key).copied();
         let request = whole(&file);
         let claimed = self.keys.claims_text(key);
-        let (bytes, fetched) = match text_fetch(&facts(&file, claimed, learnt, opened)) {
+        let (bytes, fetched) = match text_fetch(&facts(&file, claimed, learnt, opened), &limits) {
             TextFetch::NotText => return Err(NoText::NotText),
             TextFetch::TooLarge => return Err(NoText::TooLarge),
             TextFetch::NotLoaded => return Err(NoText::NotLoaded),
@@ -290,13 +291,15 @@ impl Loader {
             },
             TextFetch::Fetch => self.unasked(&file, room).await?,
         };
+        // The request may have waited long for its turn.
+        let limits = self.gate.limits(room).await.ok_or(NoText::Failed)?;
         let size = len(&bytes);
         let learn = |refused| {
             locked(&self.learnt).insert(key, Learnt { size, refused });
         };
-        if !text_kept(size, opened) {
+        if !text_kept(size, opened, &limits) {
             learn(false);
-            return Err(if text_kept(size, true) {
+            return Err(if text_kept(size, true, &limits) {
                 NoText::NotLoaded
             } else {
                 NoText::TooLarge

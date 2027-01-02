@@ -213,6 +213,22 @@ fn a_held_image_loads_when_asked_for(cx: &mut TestAppContext) {
     assert!(!offered(&workspace, cx));
     show(cx, ShowImage::default());
     assert_eq!(asked(&heard), []);
+    // Another state of the account changes nothing about that, and another
+    // setting may (D1202).
+    workspace.update(cx, |ws, cx| {
+        ws.previews.ask_again(Some(0));
+        cx.notify();
+    });
+    draw(cx);
+    cx.run_until_parked();
+    assert_eq!(asked(&heard), []);
+    workspace.update(cx, |ws, cx| {
+        ws.previews.ask_again(None);
+        cx.notify();
+    });
+    draw(cx);
+    cx.run_until_parked();
+    assert_eq!(asked(&heard), [(7, 1, false)]);
 
     let text = ShowImage {
         panel: None,

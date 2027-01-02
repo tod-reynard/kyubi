@@ -36,11 +36,14 @@ use kyubi_core::egress::{
     MediaKind, PreviewFetch, PreviewFile, PreviewImage, PreviewOver, SenderThumbnail,
     preview_fetch, preview_limit, preview_over,
 };
+use kyubi_core::media_limits::MediaLimits;
 use kyubi_core::timing::delay_in;
 use kyubi_decoder::film::{Opening, Player};
 use kyubi_decoder::{Kind, NotDecoded, Palette};
 use matrix_sdk::Client;
-use matrix_sdk::media::{MediaFormat, MediaRequestParameters, MediaThumbnailSettings};
+use matrix_sdk::media::{
+    MediaFetcher as _, MediaFormat, MediaRequestParameters, MediaThumbnailSettings,
+};
 use matrix_sdk::ruma::events::room::MediaSource;
 use matrix_sdk::ruma::{MxcUri, uint};
 use tokio::sync::{Semaphore, mpsc, oneshot};
@@ -49,7 +52,7 @@ use tracing::Instrument as _;
 
 use super::actor::AccountEvent;
 use super::attachments::Reviewed;
-use super::avatars::over_limit;
+use super::avatars::{AuthenticatedMedia, over_limit};
 use super::drawings::{CodeWant, DrawnAs, DrawnFor};
 use super::media_rules::{MediaGate, Rules};
 use super::pictures::{Pictures, Svg};
@@ -78,6 +81,10 @@ const IN_MEMORY: usize = 8;
 /// How long one preview's request may take, the SDK's retries included: as
 /// long as the fetcher gives an encrypted file.
 const TIMEOUT: Duration = Duration::from_secs(60);
+
+/// How long one that the user asked for may take: 64 MB in a minute need a
+/// connection that Tor rarely has.
+const CLICKED_TIMEOUT: Duration = Duration::from_mins(5);
 /// How long a code block waits before it asks again for a decoding process
 /// while none starts. Then its code is shown, which can be read.
 const WAITS: [Duration; 3] = [
@@ -370,6 +377,7 @@ impl Previews {
                 keys,
                 events,
                 slots: Arc::new(Semaphore::new(AT_A_TIME)),
+                clicks: Arc::new(Semaphore::new(AT_A_TIME)),
                 reads: Arc::new(Semaphore::new(READS_AT_A_TIME)),
                 in_memory: Arc::new(Semaphore::new(IN_MEMORY)),
                 opening: Arc::default(),
@@ -461,6 +469,9 @@ struct Loader {
     events: mpsc::UnboundedSender<AccountEvent>,
     gate: MediaGate,
     slots: Arc<Semaphore>,
+    /// The same for what the user clicked, which may take five minutes each:
+    /// what loads by itself does not wait for those.
+    clicks: Arc<Semaphore>,
     reads: Arc<Semaphore>,
     in_memory: Arc<Semaphore>,
     /// What fetching a preview taught that its event does not say, so that
@@ -549,19 +560,23 @@ impl Loader {
             let wanted = DrawnFor::Message { declared: None };
             let mut waits = WAITS.into_iter();
             loop {
-                if let Some(answer) = self.held_back(want).await {
-                    return answer;
-                }
+                let limits = match self.lets_draw(want).await {
+                    Ok(limits) => limits,
+                    Err(held) => return held,
+                };
                 if code.is_gone() {
                     return PreviewAnswer::Failed;
                 }
                 let text = Svg::Code(Arc::clone(&code.text.0));
-                match self.pictures.drawing(wanted, want.palette, text).await {
+                let drawn = self.pictures.drawing(wanted, want.palette, text, limits);
+                match drawn.await {
                     Ok((image, shown)) => {
                         // It may have waited long for its turn, and the rules
                         // may be others by now.
-                        let held = self.held_back(want).await;
-                        return held.unwrap_or_else(|| PreviewAnswer::Drawn(image.into(), shown));
+                        return match self.lets_draw(want).await {
+                            Ok(_limits) => PreviewAnswer::Drawn(image.into(), shown),
+                            Err(held) => held,
+                        };
                     }
                     Err(NotDecoded::Refused) => {
                         self.learn(want.preview, |learnt| learnt.no_image = true);
@@ -580,14 +595,17 @@ impl Loader {
         .await;
     }
 
-    /// Why the code block `want` is not drawn under the room's rules as they
-    /// are now; `None` where it is.
-    async fn held_back(&self, want: PreviewWant) -> Option<PreviewAnswer> {
+    /// The room's limits as they are now, where its rules let the code block
+    /// `want` be drawn, and else the answer that says why not.
+    async fn lets_draw(&self, want: PreviewWant) -> Result<MediaLimits, PreviewAnswer> {
         let Some(rules) = self.gate.rules(Some(want.room)).await else {
-            return Some(PreviewAnswer::Failed);
+            return Err(PreviewAnswer::Failed);
         };
-        (!MediaGate::allows_drawing(&rules, want.clicked || want.shown))
-            .then_some(PreviewAnswer::Held)
+        if MediaGate::allows_drawing(&rules, want.clicked || want.shown) {
+            Ok(rules.limits)
+        } else {
+            Err(PreviewAnswer::Held)
+        }
     }
 
     /// Loads one preview, from the account's media cache or else from its
@@ -611,8 +629,9 @@ impl Loader {
                 .drawing
                 .unwrap_or(DrawnFor::Message { declared: None }),
             palette: want.palette,
+            limits: rules.limits,
         };
-        let fetch = preview_fetch(&files.facts(learnt, want.clicked));
+        let fetch = preview_fetch(&files.facts(learnt, want.clicked), &made.limits);
         let file = match fetch {
             PreviewFetch::Fetch(file) => file,
             PreviewFetch::Stored => {
@@ -650,7 +669,12 @@ impl Loader {
         let Ok(_held) = self.in_memory.acquire().await else {
             return PreviewAnswer::Failed;
         };
-        let Ok(slot) = self.slots.acquire().await else {
+        let places = if want.clicked {
+            &self.clicks
+        } else {
+            &self.slots
+        };
+        let Ok(slot) = places.acquire().await else {
             return PreviewAnswer::Failed;
         };
         // The same image shown in another room may have come meanwhile.
@@ -663,15 +687,26 @@ impl Loader {
         if !self.allows(&request, &rules, want.clicked) {
             return PreviewAnswer::Held;
         }
+        // So may the limits be others. Where they lead to another file, this
+        // one has not loaded, and the change has the view ask again.
+        let made = Made {
+            limits: rules.limits,
+            ..made
+        };
+        match preview_fetch(&files.facts(learnt, want.clicked), &made.limits) {
+            now if now == fetch => {}
+            PreviewFetch::NeedsClick => return PreviewAnswer::Held,
+            PreviewFetch::TooLarge => return PreviewAnswer::TooLarge,
+            PreviewFetch::Fetch(_) | PreviewFetch::Stored => return PreviewAnswer::Failed,
+        }
         // Not kept by the SDK, which would keep it before its size is known.
-        let media = self.client.media();
-        let fetched = tokio::time::timeout(TIMEOUT, media.get_media_content(&request, false));
+        let fetched = self.fetched(&request, want.clicked);
         let bytes = match fetched.await {
             Ok(Ok(bytes)) => bytes,
             // The fetcher holds the homeserver's thumbnails to the limit
             // itself, and does not say by how much one is over it.
             Ok(Err(error)) if over_limit(&error) => {
-                return over(fetch, want.clicked, u64::MAX);
+                return over(fetch, want.clicked, u64::MAX, &made.limits);
             }
             Ok(Err(_)) | Err(_) => return PreviewAnswer::Failed,
         };
@@ -710,7 +745,7 @@ impl Loader {
         bytes: &Arc<Vec<u8>>,
         made: Made,
     ) -> PreviewAnswer {
-        if len(bytes) <= preview_limit(fetch, want.clicked) {
+        if len(bytes) <= preview_limit(fetch, want.clicked, &made.limits) {
             let mut answer = decoded(&self.pictures, fetch, Arc::clone(bytes), made).await;
             match &mut answer {
                 PreviewAnswer::Refused => {
@@ -736,7 +771,7 @@ impl Loader {
             }
             _ => {}
         }
-        over(fetch, want.clicked, len(bytes))
+        over(fetch, want.clicked, len(bytes), &made.limits)
     }
 
     /// Remembers what a fetched file taught, while the account runs.
@@ -770,7 +805,7 @@ impl Loader {
         // bytes, where anything is.
         let step = async |found: Option<u64>| {
             let rules = self.gate.rules(Some(want.room)).await?;
-            Some(file_step(FileFacts {
+            let facts = FileFacts {
                 motion: Motion::Plays,
                 tried: worth_trying(facts, want.pressed),
                 pressed: want.pressed,
@@ -778,7 +813,8 @@ impl Loader {
                 size: files.bytes.max(found),
                 loads: self.allows(&request, &rules, want.pressed),
                 local: files.pending,
-            }))
+            };
+            Some(file_step(facts, &rules.limits))
         };
         let refused = |step| refused(step, facts.learned);
         if let Some(answer) = refused(step(learnt.image).await) {
@@ -802,9 +838,7 @@ impl Loader {
             if let Some(answer) = refused(step(learnt.image).await) {
                 return answer;
             }
-            let media = self.client.media();
-            let fetched = tokio::time::timeout(TIMEOUT, media.get_media_content(&request, false));
-            match fetched.await {
+            match self.fetched(&request, want.pressed).await {
                 Ok(Ok(bytes)) => (bytes, true),
                 Ok(Err(_)) | Err(_) => return PlayAnswer::Failed,
             }
@@ -831,6 +865,22 @@ impl Loader {
             self.learn(want.preview, |learnt| learnt.moves = moves);
         }
         answer
+    }
+
+    /// The file `request` names, from the homeserver. One the user `clicked`
+    /// has longer to come (D1202).
+    async fn fetched(
+        &self,
+        request: &MediaRequestParameters,
+        clicked: bool,
+    ) -> Result<matrix_sdk::Result<Vec<u8>>, tokio::time::error::Elapsed> {
+        let limit = if clicked { CLICKED_TIMEOUT } else { TIMEOUT };
+        let fetcher = AuthenticatedMedia::with_file_timeout(limit);
+        tokio::time::timeout(
+            limit,
+            fetcher.fetch_media_content(&self.client, request, None),
+        )
+        .await
     }
 
     /// The file the account's media store holds for `request`, once it is
@@ -867,8 +917,8 @@ const fn refused(step: Option<FileStep>, proved: Option<bool>) -> Option<PlayAns
 }
 
 /// The core's answer for a body of `body` bytes, over the limit of `fetch`.
-fn over(fetch: PreviewFetch, clicked: bool, body: u64) -> PreviewAnswer {
-    match preview_over(fetch, clicked, body) {
+fn over(fetch: PreviewFetch, clicked: bool, body: u64, limits: &MediaLimits) -> PreviewAnswer {
+    match preview_over(fetch, clicked, body, limits) {
         PreviewOver::NeedsClick => PreviewAnswer::Held,
         PreviewOver::TooLarge => PreviewAnswer::TooLarge,
     }
@@ -893,6 +943,8 @@ pub(super) struct Made {
     pub drawing: DrawnFor,
     /// The colours it is drawn in where it asks for the reader's (D933).
     pub palette: Palette,
+    /// How large its file may be, and how long a drawing may take.
+    pub limits: MediaLimits,
 }
 
 impl From<RgbaImage> for PreviewPixels {
@@ -914,7 +966,7 @@ pub(super) async fn decoded(
     made: Made,
 ) -> PreviewAnswer {
     let shown = if is_drawing(fetch, &bytes) {
-        let drawn = pictures.drawing(made.drawing, made.palette, Svg::File(bytes));
+        let drawn = pictures.drawing(made.drawing, made.palette, Svg::File(bytes), made.limits);
         let drawn = drawn.await;
         drawn.map(|(image, shown)| PreviewAnswer::Drawn(image.into(), shown))
     } else {

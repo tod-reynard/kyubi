@@ -769,6 +769,7 @@ impl Workspace {
             self.close_palette(window, cx);
         }
         self.close_layout_list(window, cx);
+        self.freeze_reports = None;
         let from = self.layout.focused_panel();
         if let PanelKind::Search(..) = self.panel_kind(from) {
             self.set_search_scope(reach, cx);
@@ -1406,7 +1407,7 @@ impl Workspace {
                 match place {
                     Ok(Some((room, LinkedEvent::Row(row)))) => {
                         this.status = None;
-                        this.show_room(account, room, window, cx);
+                        this.show_room_later(account, room, window, cx);
                         this.go_to_linked(account, room, Some(LinkedEvent::Row(row)), window, cx);
                     }
                     Ok(Some((room, LinkedEvent::NotLoaded(key)))) => {

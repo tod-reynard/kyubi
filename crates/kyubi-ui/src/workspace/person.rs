@@ -846,6 +846,10 @@ impl Workspace {
                 return;
             }
             (Cause::KeysAsked, details.devices_asked)
+        } else if details.profile_asked == Asked::No {
+            // "Load the profile", in a view that came back with the layout:
+            // what opening it would have done.
+            (Cause::Opened, Asked::No)
         } else {
             (Cause::Refreshed, details.profile_asked)
         };
@@ -1327,7 +1331,7 @@ impl Workspace {
                 match outcome {
                     Ok(Ok(room)) if here => {
                         this.status = None;
-                        this.show_room(account, room, window, cx);
+                        this.show_room_later(account, room, window, cx);
                     }
                     Ok(Ok(_)) if create => {
                         this.status = Some("The direct chat was started".into());
@@ -1506,7 +1510,7 @@ impl Workspace {
                 .gap(scaled(16.))
                 .child(self.devices_foot(p, details, view.is_some_and(|v| v.devices)))
                 .children(self.person_others(p, details, view.is_some_and(|v| v.fields)))
-                .children(self.mutual_head(p, whom, details)),
+                .children(self.mutual_head(p, whom, details, cx)),
         );
         let selected = self.selected_mutual(key);
         let (drawn, rooms) = self.drawn_shared(key);
@@ -2267,11 +2271,11 @@ impl Workspace {
 
     /// The heading over the shared rooms, and how far asking for them got;
     /// none for the account's own user.
-    fn mutual_head(&self, p: u64, whom: Whom, details: &PersonDetails) -> Option<Div> {
+    fn mutual_head(&self, p: u64, whom: Whom, details: &PersonDetails, cx: &App) -> Option<Div> {
         if details.own {
             return None;
         }
-        let note = self.rooms_note(whom, details);
+        let note = self.rooms_note(whom, details, cx);
         let count = self.shared_with(whom).map_or(0, |with| with.rooms.len());
         Some(
             div()
@@ -2373,7 +2377,7 @@ impl Workspace {
             rooms_asked: details.map(|d| d.mutual_asked.name()),
             rooms_note: details
                 .filter(|d| !d.own)
-                .and_then(|d| self.rooms_note(whom, d)),
+                .and_then(|d| self.rooms_note(whom, d, cx)),
             selected: self
                 .selected_mutual(key)
                 .and_then(|at| self.drawn_shared(key).0.get(at).map(|s| s.number)),

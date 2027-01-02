@@ -185,6 +185,14 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("context_menu::SelectRight", &[]),
     ("context_menu::Confirm", &[]),
     ("context_menu::Close", &[]),
+    ("freeze_reports::SelectNext", &[]),
+    ("freeze_reports::SelectPrev", &[]),
+    ("freeze_reports::PageDown", &[]),
+    ("freeze_reports::PageUp", &[]),
+    ("freeze_reports::Copy", &[]),
+    ("freeze_reports::Delete", &[]),
+    ("freeze_reports::Confirm", &[]),
+    ("freeze_reports::Close", &[]),
     ("quiet_dialog::SelectNext", &[]),
     ("quiet_dialog::SelectPrev", &[]),
     ("quiet_dialog::Confirm", &[]),
@@ -603,9 +611,10 @@ fn an_action_not_offered_is_reached_otherwise() {
     assert_eq!(problems, Vec::<String>::new());
 }
 
-/// Actions that a key runs in more places than they work in, where they are
-/// refused.
-const BOUND_WIDER: &[&str] = &["timeline::ToggleMembers"];
+/// Actions that a key runs in more places than the palette offers them in:
+/// the members where they are refused, and the plain copy where it copies
+/// what is selected there, which an open palette takes the keys from.
+const BOUND_WIDER: &[&str] = &["timeline::ToggleMembers", "timeline::CopyPlain"];
 
 /// The media viewer closes as the palette opens, so the palette is never
 /// asked what works in it.
@@ -901,6 +910,7 @@ const REFUSED: &[(&str, &str)] = &[
         "timeline::CopyPermalink",
         "the fixture's actor answers nothing",
     ),
+    ("composer::PastePlain", "the fixture's clipboard is empty"),
     (
         "notifications::Levels.0",
         "the fixture has no report of a room's settings; `quiet_tests` has",
@@ -1143,6 +1153,7 @@ fn what_can_be_gone_to_is_offered_by_name(cx: &mut TestAppContext) {
             "Show the invitations in the inbox",
             "Show the space Garden",
             "Show the direct messages",
+            "Show the reports of freezes and crashes",
         ]
     );
     assert_eq!(named("Go to group"), ["Go to group 1", "Go to group 2"]);
