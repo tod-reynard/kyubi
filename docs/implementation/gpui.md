@@ -1081,6 +1081,8 @@ until:
   ([D200](../architecture.md#decision-records));
 - any account-side effect (send, receipt, typing) goes through a core
   permit and the panel's `AccountHandle`;
+- no border has a thickness of its own: `OUTLINE`, `FOCUS` or `MARK`,
+  which clippy asks for in place of `border_1` and its sides (D1133);
 - code under a D15 exception names its class by ID in a comment, and
   adapted Zed, gpui-kit or Huddle code keeps its notices and names its
   origin.

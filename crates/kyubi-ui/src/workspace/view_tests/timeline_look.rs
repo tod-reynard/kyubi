@@ -1386,7 +1386,7 @@ fn every_written_text_of_a_room_is_drawn_with_the_chosen_emoji(cx: &mut TestAppC
         key: FLAG.to_owned(),
         count: 1,
         own: false,
-        others: Vec::new(),
+        people: Vec::new(),
         image: None,
     }];
     let (workspace, cx, _panel) = shown(cx, vec![row]);

@@ -43,9 +43,10 @@ People with a client that lacks it see a room named after its members.
 
 Built so far (2026-12-26): reading, sending, the choice for a new room
 and in Manage, `/resendstate` with its button, and sending again after
-the user's own invitation. Left: `encryption.resend_state_on_join`, the
-words for somebody who has no key to a name, and a timeline without the
-repeats.
+the user's own invitation. Since 2027-01-01 the timeline says what an
+encrypted change changed (D1098). Left:
+`encryption.resend_state_on_join`, the words for somebody who has no key
+to a name, and a timeline without the repeats.
 
 1. **Reading**, always on (D1090, D1091). Kyubi asks its homeserver for
    the encrypted state of the rooms that say they have it, since the
@@ -90,7 +91,7 @@ that key reads it:
 | Invited, history from the invitation on | What was sent again after the invitation |
 | History from the join on | What was sent again after the join |
 | Joined by themselves | What was sent again after the join (tested) |
-| Offered the history later (`/sharehistory`) | All of it, once the keys are taken in |
+| Offered the history later (`/sharehistory`) | All of it, once the keys are taken in (tested) |
 
 - **The inviter sends it again.** Right after the user's own invitation
   Kyubi sends the state again, also where the history was shared, since

@@ -621,6 +621,17 @@ impl Workspace {
         }
     }
 
+    /// A count of unread messages in words, with an `@` in front where one
+    /// mentions the account and its colour is not to say so alone (D1220).
+    pub(super) fn unread_text(&self, count: u64, mentions: bool) -> String {
+        let count = count_text(count);
+        if mentions && self.without_colour {
+            format!("@{count}")
+        } else {
+            count
+        }
+    }
+
     /// A count of what notifies on the top right corner of an avatar, in
     /// [`Self::count_colours`], named `name` for the tests.
     fn corner_badge(&self, count: u64, mentions: bool, own: Option<Hsla>, name: String) -> Div {
@@ -645,7 +656,7 @@ impl Workspace {
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_size(scaled(9.))
                     .debug_selector(|| name)
-                    .child(count_text(count)),
+                    .child(self.unread_text(count, mentions)),
             )
     }
 
@@ -653,7 +664,7 @@ impl Workspace {
     /// [`Self::count_colours`].
     pub(super) fn unread_pill(&self, count: u64, mentions: bool, own: Option<Hsla>) -> Div {
         let (back, ink, token) = self.count_colours(mentions, own);
-        pill(count_text(count), back, ink).shows(token)
+        pill(self.unread_text(count, mentions), back, ink).shows(token)
     }
 
     /// A count of something else, such as running tasks: a quiet one.

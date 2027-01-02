@@ -3068,8 +3068,8 @@ Everything else stays an offer.
 shield says "*name* shared the key to this message; Kyubi cannot tell
 whether *sender* wrote it", on the timeline, in threads and wherever a
 row's shield is shown. An own message says "*name* shared the key to
-this message, which says it is from you". This holds for a share on an
-invitation as well.
+this message, which says it is from *sender*". This holds for a share on
+an invitation as well.
 
 *Built on 2026-12-26.* `RowSource::shared` names the person, and the
 core's `row_says` gives the shield and the words (HX-18). A row's

@@ -19,7 +19,7 @@ use super::timeline_view::click_all;
 use crate::a11y::{Pressable as _, shortcut};
 use crate::accounts::{self, AccountModel, Text};
 use crate::assets::{Icon, icon};
-use crate::theme::{OUTLINE, RADIUS_CONTROL, scaled, spaced};
+use crate::theme::{MARK, OUTLINE, RADIUS_CONTROL, scaled, spaced};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Action, AnyElement, App, ClickEvent, Div, InteractiveElement as _, IntoElement as _,
@@ -529,7 +529,7 @@ impl Workspace {
             .items_center()
             .justify_center()
             .rounded_full()
-            .border(OUTLINE)
+            .border(MARK)
             .border_color(if on { t.link } else { t.border })
             .children(on.then(|| div().size(scaled(6.)).rounded_full().bg(t.link)));
         div()

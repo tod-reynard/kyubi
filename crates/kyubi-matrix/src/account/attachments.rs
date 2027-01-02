@@ -238,8 +238,10 @@ pub enum PrepareError {
 /// Why the core issued no permit (`NotClean`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum NotSent {
-    /// The re-parse failed: no confirmation gets a permit (Q141).
-    #[error("the file could not be read, so nothing is sent")]
+    /// What the file holds is not known: the re-parse failed, or it is a video
+    /// for which nothing was listed (AT-30). No confirmation gets a permit
+    /// (Q141, Q295).
+    #[error("the file could not be checked, so nothing is sent")]
     ParseFailed,
     /// Something was found and `privacy.attachments.unstrippable` refuses.
     #[error("metadata was found and privacy.attachments.unstrippable is refuse")]

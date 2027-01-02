@@ -14,9 +14,10 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use kyubi_matrix::account::links::{PermalinkError, permalink, permalink_text};
+use kyubi_matrix::account::links::{Permalink, PermalinkError, Through, permalink, permalink_text};
 use kyubi_matrix::account::rows::{self, Keys, RoomKey, RowContent, RowKey};
 use matrix_sdk::Room;
+use matrix_sdk::ruma::events::room::member::RoomMemberEvent;
 use matrix_sdk::ruma::events::{AnySyncStateEvent, AnySyncTimelineEvent};
 use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::ruma::{EventId, event_id, owned_server_name, room_id};
@@ -169,6 +170,8 @@ async fn a_rows_permalink_is_the_one_ruma_writes() {
         before,
         "a permalink reads no member or state from the server"
     );
+    assert_eq!(link.through, Through::Servers);
+    let link = link.link;
     let ruma = sdk_room
         .matrix_to_event_permalink(event_id!("$hello:hs.test"))
         .await
@@ -220,4 +223,138 @@ fn an_identifier_the_core_refuses_is_an_error() {
         written.as_deref(),
         Ok("https://matrix.to/#/!room:hs.test/$hello:hs.test?via=hs.test")
     );
+}
+
+/// A state event with the key `key`.
+fn state(kind: &str, key: &str, content: &serde_json::Value) -> Raw<AnySyncStateEvent> {
+    serde_json::from_value(json!({
+        "type": kind,
+        "event_id": format!("$state-{kind}-{}:hs.test", key.len()),
+        "sender": "@mod:other.test",
+        "state_key": key,
+        "origin_server_ts": 1_699_999_995_000_u64,
+        "content": content,
+    }))
+    .expect("raw state")
+}
+
+/// The permalink of the one message of a room with `events` in its state,
+/// through the account `@example:localhost` of the mock client, and how often
+/// the homeserver was asked who is in the room. It answers with `members`.
+async fn link_of(
+    events: Vec<Raw<AnySyncStateEvent>>,
+    members: Vec<Raw<RoomMemberEvent>>,
+) -> (Permalink, usize) {
+    let server = MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    let room_id = room_id!("!room:hs.test");
+    server.mock_get_members().ok(members).mount().await;
+    let builder = events.into_iter().fold(
+        JoinedRoomBuilder::new(room_id)
+            .add_state_event(create())
+            .add_timeline_event(message()),
+        JoinedRoomBuilder::add_state_event,
+    );
+    let sdk_room = server.sync_room(&client, builder).await;
+    let timeline = Arc::new(
+        TimelineBuilder::new(&sdk_room)
+            .build()
+            .await
+            .expect("a timeline"),
+    );
+    let keys = Keys::default();
+    let room = keys.room(room_id);
+    let row = message_row(&keys, room, &timeline).await;
+    let before = room_reads(&server).await;
+    let link = permalink(&client, &keys, Some((timeline, 0)), room, row)
+        .await
+        .expect("a permalink");
+    (link, room_reads(&server).await - before)
+}
+
+fn via(link: &Permalink) -> Vec<&str> {
+    let (_, query) = link.link.split_once('?').unwrap_or_default();
+    query
+        .split('&')
+        .filter_map(|item| item.strip_prefix("via="))
+        .collect()
+}
+
+fn member(user: &str, n: u32) -> Raw<RoomMemberEvent> {
+    let mut event: serde_json::Value = joined(user, n).deserialize_as_unchecked().expect("JSON");
+    event["room_id"] = json!("!room:hs.test");
+    serde_json::from_value(event).expect("raw member")
+}
+
+/// Most of the members whom the store knows are on the account's own server,
+/// the most powerful one too, as where the others were not loaded: the link
+/// names the other server and asks nobody (B1680, D1320).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_permalink_leaves_the_accounts_own_server_out() {
+    let (link, asked) = link_of(
+        vec![
+            state(
+                "m.room.power_levels",
+                "",
+                &json!({ "users": { "@example:localhost": 100 } }),
+            ),
+            joined("@example:localhost", 1),
+            joined("@b:localhost", 2),
+            joined("@c:localhost", 3),
+            joined("@a:one.test", 4),
+        ],
+        vec![],
+    )
+    .await;
+    assert_eq!(via(&link), ["one.test"]);
+    assert_eq!((link.through, asked), (Through::Servers, 0));
+}
+
+/// The servers of the room's addresses come first, the main one before the
+/// others, also where it is the account's own: everybody's link names it. A
+/// server that the room shuts out is not named.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_permalink_names_the_rooms_addresses_first() {
+    let addresses = json!({
+        "alias": "#room:localhost",
+        "alt_aliases": ["#room:two.test", "#room:shut.test"],
+    });
+    let (link, asked) = link_of(
+        vec![
+            state("m.room.canonical_alias", "", &addresses),
+            state(
+                "m.room.server_acl",
+                "",
+                &json!({ "allow": ["*"], "deny": ["shut.test"] }),
+            ),
+            joined("@example:localhost", 1),
+            joined("@a:one.test", 2),
+            joined("@b:one.test", 3),
+            joined("@c:two.test", 4),
+            joined("@d:shut.test", 5),
+        ],
+        vec![],
+    )
+    .await;
+    assert_eq!(via(&link), ["localhost", "two.test", "one.test"]);
+    assert_eq!((link.through, asked), (Through::Servers, 0));
+}
+
+/// Where the store knows nobody on another server, the homeserver is asked
+/// who is in the room. Only where that brings nobody either does the link
+/// name the account's own server, and says so.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_permalink_asks_who_is_there_before_it_names_the_own_server() {
+    let own = || vec![joined("@example:localhost", 1)];
+    let (link, asked) = link_of(
+        own(),
+        vec![member("@example:localhost", 1), member("@a:one.test", 2)],
+    )
+    .await;
+    assert_eq!(via(&link), ["one.test"]);
+    assert_eq!((link.through, asked), (Through::Servers, 1));
+
+    let (link, asked) = link_of(own(), vec![member("@example:localhost", 1)]).await;
+    assert_eq!(via(&link), ["localhost"]);
+    assert_eq!((link.through, asked), (Through::OwnOnly, 1));
 }
