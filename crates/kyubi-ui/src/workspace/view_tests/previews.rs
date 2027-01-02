@@ -181,6 +181,44 @@ fn an_image_is_asked_for_once_and_shown(cx: &mut TestAppContext) {
     assert_eq!(asked(&heard), []);
 }
 
+/// `appearance.picture_size` bounds a picture that is shown already, and
+/// asks for none again (D1207).
+#[gpui::test]
+fn a_picture_is_as_large_as_the_setting_says(cx: &mut TestAppContext) {
+    use super::super::stage_tests::Config;
+    use crate::settings::SettingsGlobal;
+
+    let (workspace, cx, heard) = shown(cx);
+    draw(cx);
+    cx.run_until_parked();
+    answer(&workspace, cx, 1, pixels(640, 320));
+    let panel = cx.update(|_, cx| workspace.read(cx).layout.focused_panel().raw());
+    let selector: &'static str = Box::leak(format!("preview-{panel}-5").into_boxed_str());
+    asked(&heard);
+    let mut width = |file: &str| {
+        let config = Config::new(&[]);
+        config.write("settings.jsonc", file);
+        let settings = config.load();
+        cx.update(|_, cx| cx.set_global(SettingsGlobal(settings)));
+        workspace.update_in(cx, Workspace::apply_appearance);
+        draw(cx);
+        cx.run_until_parked();
+        let bounds = cx.debug_bounds(selector).expect("the picture is drawn");
+        f32::from(bounds.size.width)
+    };
+    for (file, wanted) in [
+        ("{}", 320.),
+        (r#"{ "appearance.picture_size": 160 }"#, 160.),
+        // The event says that it is 400 pixels wide, and it is never
+        // drawn larger.
+        (r#"{ "appearance.picture_size": 480 }"#, 400.),
+    ] {
+        let drawn = width(file);
+        assert!((drawn - wanted).abs() < 1., "{drawn} for {wanted}");
+    }
+    assert_eq!(asked(&heard), []);
+}
+
 /// An image held back, or one that did not load, is asked for as the
 /// user's own wish by `timeline::ShowImage`, on the selected message or a
 /// named one; an image too large is not.

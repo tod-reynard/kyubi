@@ -689,38 +689,43 @@ fn what_a_strip_leaves_can_be_confirmed(cx: &mut TestAppContext) {
 }
 
 /// Of a file that Kyubi has no parser for the dialog says that it can't tell
-/// what is hidden in it, and sends it only once that is confirmed (Q186).
+/// what is hidden in it, and a send names it as confirmed only once the user
+/// has done that (Q186). The actor refuses the send that doesn't.
 #[gpui::test]
 fn a_file_that_is_not_read_goes_only_after_it_is_confirmed(cx: &mut TestAppContext) {
     let (workspace, cx, asked) = open(cx);
     let panel = focused(&workspace, cx);
-    attach(&workspace, cx, panel, "clip.webm");
-    let mut clip = picture(1, "clip.webm", false);
-    clip.sniffed = Sniffed {
-        stem: Stem::Video,
-        mime: Some(MimeKey::Webm),
-    };
-    clip.mime_type = "video/webm";
-    clip.done = Done::Ask;
-    clip.findings = vec![Finding {
-        id: 0,
-        kind: FindingKind::Unknown,
-    }];
-    (clip.picture, clip.dimensions) = (None, None);
-    answer(&asked, cx, clip);
+    for (item, confirms) in [(1, false), (2, true)] {
+        attach(&workspace, cx, panel, "clip.webm");
+        let mut clip = picture(item, "clip.webm", false);
+        clip.sniffed = Sniffed {
+            stem: Stem::Video,
+            mime: Some(MimeKey::Webm),
+        };
+        clip.mime_type = "video/webm";
+        clip.done = Done::Ask;
+        clip.findings = vec![Finding {
+            id: 0,
+            kind: FindingKind::Unknown,
+        }];
+        (clip.picture, clip.dimensions) = (None, None);
+        answer(&asked, cx, clip);
 
-    let tree = cx.update(|window, _| window.debug_a11y_tree_json());
-    let tree = tree.expect("a screen reader is connected");
-    assert!(tree.contains("tell you what is hidden in it"), "it says so");
-    cx.dispatch_action(review::Send);
-    settle(cx);
-    assert!(held(&asked).sent.is_empty(), "not confirmed yet");
-    cx.dispatch_action(review::ConfirmFindings);
-    settle(cx);
-    cx.dispatch_action(review::Send);
-    settle(cx);
-    let confirmed = held(&asked).sent.last().map(|s| s.confirmed.clone());
-    assert_eq!(confirmed, Some(vec![0]));
+        let tree = cx.update(|window, _| window.debug_a11y_tree_json());
+        let tree = tree.expect("a screen reader is connected");
+        assert!(tree.contains("tell you what is hidden in it"), "it says so");
+        if confirms {
+            cx.dispatch_action(review::ConfirmFindings);
+            settle(cx);
+        }
+        cx.dispatch_action(review::Send);
+        settle(cx);
+        let sent = held(&asked)
+            .sent
+            .last()
+            .map(|s| (s.item, s.confirmed.len()));
+        assert_eq!(sent, Some((item, usize::from(confirms))));
+    }
 }
 
 /// Holding the key for original quality runs the step once more, not once

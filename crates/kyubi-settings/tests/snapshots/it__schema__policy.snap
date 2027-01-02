@@ -1312,6 +1312,18 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
+    "appearance.picture_size": {
+      "type": "integer",
+      "minimum": 80,
+      "maximum": 640,
+      "title": "Size of pictures in messages",
+      "description": "How wide and how high a picture in a message gets at most, from 80 to\n640. Above 320, pictures can look soft on a display with a high\nresolution. A click shows a picture whole.",
+      "markdownDescription": "How wide and how high a picture in a message gets at most, from 80 to\n640. Above 320, pictures can look soft on a display with a high\nresolution. A click shows a picture whole.",
+      "default": 320,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "appearance.shape.corners": {
       "type": "integer",
       "minimum": 0,
@@ -2907,6 +2919,21 @@ expression: s
         "network"
       ]
     },
+    "network.tor.keep_running_minutes": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 1440,
+      "title": "Keep Tor running (minutes)",
+      "description": "How long Tor stays connected after the last account that uses it has\nstopped. An account that starts meanwhile connects at once. Until\nthen Tor takes memory, and your network can see that it runs. Kyubi\nreads this when it starts.",
+      "markdownDescription": "How long Tor stays connected after the last account that uses it has\nstopped. An account that starts meanwhile connects at once. Until\nthen Tor takes memory, and your network can see that it runs. Kyubi\nreads this when it starts.",
+      "default": 1,
+      "x-kyubi-max-scope": "application",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "network"
+      ]
+    },
     "network_map.labels": {
       "description": "Which node labels are shown on the canvas (auto, all, or none).",
       "type": "string",
@@ -3881,6 +3908,23 @@ expression: s
       "x-kyubi-sync": "default",
       "x-kyubi-tags": [
         "privacy"
+      ],
+      "x-kyubi-safe-order": {
+        "safe": false
+      }
+    },
+    "privacy.media.share_downloads": {
+      "type": "boolean",
+      "title": "Share downloads between accounts",
+      "description": "Where several of the profile's accounts get the same encrypted picture\nor file, download it once and let the others use that copy. It saves data and\ntime. The homeserver of an account that never downloads what it was\nsent can tell that you have it from another account, and somebody who\nsends a file to two accounts can find out that both are yours.",
+      "markdownDescription": "Where several of the profile's accounts get the same encrypted picture\nor file, download it once and let the others use that copy. It saves data and\ntime. The homeserver of an account that never downloads what it was\nsent can tell that you have it from another account, and somebody who\nsends a file to two accounts can find out that both are yours.",
+      "default": false,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "default",
+      "x-kyubi-tags": [
+        "privacy",
+        "network"
       ],
       "x-kyubi-safe-order": {
         "safe": false
@@ -5792,6 +5836,18 @@ expression: s
           "description": "How wide settings, lists and facts run in a panel, such as where you\nmanage a room or look at a person, from 320 to 4000. auto fills the\npanel. Messages always do.",
           "markdownDescription": "How wide settings, lists and facts run in a panel, such as where you\nmanage a room or look at a person, from 320 to 4000. `auto` fills the\npanel. Messages always do.",
           "default": "auto",
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "picture_size": {
+          "type": "integer",
+          "minimum": 80,
+          "maximum": 640,
+          "title": "Size of pictures in messages",
+          "description": "How wide and how high a picture in a message gets at most, from 80 to\n640. Above 320, pictures can look soft on a display with a high\nresolution. A click shows a picture whole.",
+          "markdownDescription": "How wide and how high a picture in a message gets at most, from 80 to\n640. Above 320, pictures can look soft on a display with a high\nresolution. A click shows a picture whole.",
+          "default": 320,
           "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
@@ -9241,6 +9297,21 @@ expression: s
             "network"
           ]
         },
+        "tor.keep_running_minutes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1440,
+          "title": "Keep Tor running (minutes)",
+          "description": "How long Tor stays connected after the last account that uses it has\nstopped. An account that starts meanwhile connects at once. Until\nthen Tor takes memory, and your network can see that it runs. Kyubi\nreads this when it starts.",
+          "markdownDescription": "How long Tor stays connected after the last account that uses it has\nstopped. An account that starts meanwhile connects at once. Until\nthen Tor takes memory, and your network can see that it runs. Kyubi\nreads this when it starts.",
+          "default": 1,
+          "x-kyubi-max-scope": "application",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "network"
+          ]
+        },
         "direct": {
           "type": "object",
           "properties": {
@@ -9290,6 +9361,21 @@ expression: s
               "description": "On Tails and Whonix, accounts connect through the Tor that the system\nalready runs. Kyubi never starts a second one there, and an account\nset up to connect any other way does not start. When this is off,\nKyubi treats them like any other system.",
               "markdownDescription": "On Tails and Whonix, accounts connect through the Tor that the system\nalready runs. Kyubi never starts a second one there, and an account\nset up to connect any other way does not start. When this is off,\nKyubi treats them like any other system.",
               "default": true,
+              "x-kyubi-max-scope": "application",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "network"
+              ]
+            },
+            "keep_running_minutes": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1440,
+              "title": "Keep Tor running (minutes)",
+              "description": "How long Tor stays connected after the last account that uses it has\nstopped. An account that starts meanwhile connects at once. Until\nthen Tor takes memory, and your network can see that it runs. Kyubi\nreads this when it starts.",
+              "markdownDescription": "How long Tor stays connected after the last account that uses it has\nstopped. An account that starts meanwhile connects at once. Until\nthen Tor takes memory, and your network can see that it runs. Kyubi\nreads this when it starts.",
+              "default": 1,
               "x-kyubi-max-scope": "application",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never",
@@ -10297,6 +10383,23 @@ expression: s
             "safe": false
           }
         },
+        "media.share_downloads": {
+          "type": "boolean",
+          "title": "Share downloads between accounts",
+          "description": "Where several of the profile's accounts get the same encrypted picture\nor file, download it once and let the others use that copy. It saves data and\ntime. The homeserver of an account that never downloads what it was\nsent can tell that you have it from another account, and somebody who\nsends a file to two accounts can find out that both are yours.",
+          "markdownDescription": "Where several of the profile's accounts get the same encrypted picture\nor file, download it once and let the others use that copy. It saves data and\ntime. The homeserver of an account that never downloads what it was\nsent can tell that you have it from another account, and somebody who\nsends a file to two accounts can find out that both are yours.",
+          "default": false,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "default",
+          "x-kyubi-tags": [
+            "privacy",
+            "network"
+          ],
+          "x-kyubi-safe-order": {
+            "safe": false
+          }
+        },
         "people.other_accounts": {
           "description": "The panel of a person lists the rooms that each of your accounts\nshares with them. This computer knows nearly all of them. Your other\naccounts can also ask their homeservers, which gives the rest, and\nthe names of the person's devices. But a homeserver that sees two\naccounts look at the same person within seconds can tell that both\nare yours.",
           "type": "string",
@@ -10939,6 +11042,23 @@ expression: s
               "x-kyubi-sync": "default",
               "x-kyubi-tags": [
                 "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safe": false
+              }
+            },
+            "share_downloads": {
+              "type": "boolean",
+              "title": "Share downloads between accounts",
+              "description": "Where several of the profile's accounts get the same encrypted picture\nor file, download it once and let the others use that copy. It saves data and\ntime. The homeserver of an account that never downloads what it was\nsent can tell that you have it from another account, and somebody who\nsends a file to two accounts can find out that both are yours.",
+              "markdownDescription": "Where several of the profile's accounts get the same encrypted picture\nor file, download it once and let the others use that copy. It saves data and\ntime. The homeserver of an account that never downloads what it was\nsent can tell that you have it from another account, and somebody who\nsends a file to two accounts can find out that both are yours.",
+              "default": false,
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "default",
+              "x-kyubi-tags": [
+                "privacy",
+                "network"
               ],
               "x-kyubi-safe-order": {
                 "safe": false
