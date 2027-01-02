@@ -18,8 +18,10 @@
 //! `EX-1`.
 
 pub mod actions;
+mod numbers;
 mod paint;
 mod reading;
+mod show;
 pub(super) mod sim;
 mod view;
 
@@ -117,6 +119,9 @@ pub(super) struct PanDrag {
     pub(super) cam_tx: f32,
     pub(super) cam_ty: f32,
     pub(super) moved: bool,
+    /// Whether a press that moves nothing takes the selection away: one on
+    /// the free canvas, not one that may have hit a node.
+    pub(super) clears: bool,
 }
 
 /// Pointer node drag state.
@@ -218,6 +223,8 @@ pub(super) struct NetworkMapUi {
     pub(super) live_signals: bool,
     pub(super) max_people_per_room: usize,
     pub(super) max_people_total: usize,
+    /// How the numbers of the controls are being changed.
+    pub(super) numbers: numbers::NumbersUi,
     /// The settings as last read. A choice made in the panel stays until the
     /// setting behind it changes.
     pub(super) settings: Option<NetworkMapSettings>,
@@ -251,6 +258,11 @@ pub(super) struct NetworkMapUi {
 
     pub(super) selected: Option<NodeRef>,
     pub(super) hovered: Option<NodeRef>,
+    /// What the map was asked to show and has not found yet.
+    wanted: Option<show::Sought>,
+    /// The node kept in the middle while the map settles, until the user
+    /// moves the view.
+    followed: Option<NodeRef>,
     pub(super) dragging: Option<NodeDrag>,
     pub(super) panning: Option<PanDrag>,
     pub(super) inspector_open: bool,
@@ -330,6 +342,7 @@ impl Default for NetworkMapUi {
             live_signals: true,
             max_people_per_room: 50,
             max_people_total: 1500,
+            numbers: numbers::NumbersUi::default(),
             settings: None,
             snapshots: HashMap::new(),
             graph: NetworkGraph {
@@ -352,6 +365,8 @@ impl Default for NetworkMapUi {
             canvas_bounds: Rc::new(Cell::new(Bounds::default())),
             selected: None,
             hovered: None,
+            wanted: None,
+            followed: None,
             dragging: None,
             panning: None,
             inspector_open: true,
@@ -385,7 +400,8 @@ impl Default for NetworkMapUi {
 
 /// Registers every `network_map::*` action handler on the workspace root (D25).
 pub(super) fn on_actions<E: InteractiveElement>(root: E, cx: &Context<'_, Workspace>) -> E {
-    root.on_action(cx.listener(|this, _: &actions::Open, w, cx| this.open_network_map(w, cx)))
+    show::on_actions(numbers::on_actions(root, cx), cx)
+        .on_action(cx.listener(|this, _: &actions::Open, w, cx| this.open_network_map(w, cx)))
         .on_action(cx.listener(|this, _: &actions::Toggle, w, cx| this.toggle_network_map(w, cx)))
         .on_action(cx.listener(|this, _: &actions::StepNext, _, cx| {
             this.step_network_selection(StepDir::Next, cx);
@@ -506,6 +522,7 @@ pub(super) fn on_actions<E: InteractiveElement>(root: E, cx: &Context<'_, Worksp
         .on_action(cx.listener(|this, _: &actions::Fit, _, cx| {
             let (w, h) = this.network_canvas_dims();
             this.network_map.camera = this.network_map.sim.fit(w, h);
+            this.network_map.followed = None;
             this.network_map.fitted_once = true;
             this.network_map_acted(cx);
         }))
@@ -514,6 +531,7 @@ pub(super) fn on_actions<E: InteractiveElement>(root: E, cx: &Context<'_, Worksp
             this.settle_or_animate_network(cx);
             let (w, h) = this.network_canvas_dims();
             this.network_map.camera = this.network_map.sim.fit(w, h);
+            this.network_map.followed = None;
             this.network_map_acted(cx);
         }))
         .on_action(cx.listener(|this, _: &actions::ResetLayout, _, cx| {
@@ -521,41 +539,20 @@ pub(super) fn on_actions<E: InteractiveElement>(root: E, cx: &Context<'_, Worksp
             this.settle_or_animate_network(cx);
             let (w, h) = this.network_canvas_dims();
             this.network_map.camera = this.network_map.sim.fit(w, h);
+            this.network_map.followed = None;
             this.network_map_acted(cx);
         }))
-        .on_action(cx.listener(|this, _: &actions::ResetForces, _, cx| {
-            this.network_map.sim.reset_forces();
-            this.settle_or_animate_network(cx);
-            this.network_map_acted(cx);
+        .on_action(cx.listener(|this, a: &actions::Pan, _, cx| {
+            this.pan_network_map(a.direction, cx);
         }))
-        .on_action(cx.listener(|this, a: &actions::AdjustForce, _, cx| {
-            this.adjust_network_force(a.param, a.delta, cx);
-        }))
-        .on_action(cx.listener(|this, a: &actions::SetPeopleCaps, _, cx| {
-            let mut changed = false;
-            if let Some(per_room) = a.per_room {
-                let clamped = per_room.min(5000);
-                if this.network_map.max_people_per_room != clamped {
-                    this.network_map.max_people_per_room = clamped;
-                    changed = true;
-                }
-            }
-            if let Some(total) = a.total {
-                let clamped = total.min(20_000);
-                if this.network_map.max_people_total != clamped {
-                    this.network_map.max_people_total = clamped;
-                    changed = true;
-                }
-            }
-            if changed {
-                this.rebuild_network_map_graph(cx);
+        .on_action(
+            cx.listener(|this, _: &actions::ToggleControls, window, cx| {
+                let open = !this.network_map.controls_open;
+                this.select_map_number(None, window, cx);
+                this.network_map.controls_open = open;
                 this.network_map_acted(cx);
-            }
-        }))
-        .on_action(cx.listener(|this, _: &actions::ToggleControls, _, cx| {
-            this.network_map.controls_open = !this.network_map.controls_open;
-            this.network_map_acted(cx);
-        }))
+            }),
+        )
         .on_action(cx.listener(|this, _: &actions::ToggleInspector, _, cx| {
             this.network_map.inspector_open = !this.network_map.inspector_open;
             this.network_map_acted(cx);
@@ -772,31 +769,6 @@ impl Workspace {
         } else {
             self.ensure_network_anim(cx);
         }
-    }
-
-    /// Adjusts one force-directed physics knob by `delta` discrete steps.
-    fn adjust_network_force(
-        &mut self,
-        param: actions::ForceParamArg,
-        delta: i32,
-        cx: &mut Context<'_, Self>,
-    ) {
-        let mut cfg = self.network_map.sim.force_config();
-        #[expect(
-            clippy::cast_precision_loss,
-            reason = "delta is a small stepper click count"
-        )]
-        let step = delta as f32;
-        match param {
-            actions::ForceParamArg::Center => cfg.center_strength += step * 0.015,
-            actions::ForceParamArg::Repel => cfg.repel_strength += step * 0.2,
-            actions::ForceParamArg::LinkStrength => cfg.link_strength += step * 0.2,
-            actions::ForceParamArg::LinkDistance => cfg.link_distance += step * 0.15,
-            actions::ForceParamArg::Spacing => cfg.collide_padding += step * 2.0,
-        }
-        self.network_map.sim.set_force_config(cfg);
-        self.settle_or_animate_network(cx);
-        self.network_map_acted(cx);
     }
 
     /// Toggles `ViewKind::NetworkMap`: closes it if already open, otherwise opens it.
@@ -1238,6 +1210,54 @@ impl Workspace {
         self.layout.find(ViewKind::NetworkMap.key()).is_some()
     }
 
+    /// The `network_map.*` settings that hold in this window.
+    fn network_map_settings(&self, cx: &App) -> NetworkMapSettings {
+        let context = kyubi_settings::store::Context::Window {
+            profile: self.window_profile(),
+        };
+        cx.try_global::<SettingsGlobal>()
+            .and_then(|s| s.0.stack(&context).ok())
+            .and_then(|stack| stack.group().ok())
+            .unwrap_or_default()
+    }
+
+    /// The key context of the map: a question comes first, then a number of
+    /// the controls.
+    pub(super) const fn network_map_key_context(&self) -> &'static str {
+        if self.network_map.choosing_account.is_some() {
+            "NetworkMap choosing"
+        } else if self.network_map.controls_open && self.network_map.numbers.has_keys() {
+            "NetworkMap numbers"
+        } else {
+            "NetworkMap"
+        }
+    }
+
+    /// Where the selected node is drawn, in the window.
+    #[cfg(test)]
+    pub(super) fn network_node_place(&self) -> Option<gpui::Point<Pixels>> {
+        let (wx, wy) = self.network_map.sim.pos_of(self.network_map.selected?)?;
+        let (x, y) = self.network_map.camera.world_to_screen(wx, wy);
+        let at = self.network_map.canvas_bounds.get().origin;
+        Some(gpui::point(at.x + gpui::px(x), at.y + gpui::px(y)))
+    }
+
+    /// Moves the view over the map by part of its size.
+    fn pan_network_map(&mut self, direction: actions::DirectionArg, cx: &mut Context<'_, Self>) {
+        let (w, h) = self.network_canvas_dims();
+        let step = (w.min(h) * 0.15).max(24.);
+        let (dx, dy) = match direction {
+            actions::DirectionArg::Left => (step, 0.),
+            actions::DirectionArg::Right => (-step, 0.),
+            actions::DirectionArg::Up => (0., step),
+            actions::DirectionArg::Down => (0., -step),
+        };
+        self.network_map.followed = None;
+        self.network_map.camera.tx += dx;
+        self.network_map.camera.ty += dy;
+        self.network_map_acted(cx);
+    }
+
     /// Loads the preferences of `network_map.*` once per workspace.
     fn load_network_map_defaults(&mut self, cx: &App) {
         if self.network_map.settings.is_none() {
@@ -1266,14 +1286,7 @@ impl Workspace {
     /// Takes over each setting that is not as it was last read, all of them
     /// the first time. Says whether there was one.
     fn take_network_map_settings(&mut self, cx: &App) -> bool {
-        let context = kyubi_settings::store::Context::Window {
-            profile: self.window_profile(),
-        };
-        let now: NetworkMapSettings = cx
-            .try_global::<SettingsGlobal>()
-            .and_then(|s| s.0.stack(&context).ok())
-            .and_then(|stack| stack.group().ok())
-            .unwrap_or_default();
+        let now = self.network_map_settings(cx);
         let was = self.network_map.settings.replace(now.clone());
         if was.as_ref() == Some(&now) {
             return false;
@@ -1807,6 +1820,11 @@ impl Workspace {
                             return false;
                         }
                         let moved = this.network_map.sim.tick();
+                        if moved {
+                            this.follow_network_node();
+                        } else {
+                            this.network_map.followed = None;
+                        }
                         let signals = this.step_network_signals(ANIM_STEP.as_secs_f32());
                         if moved || signals {
                             this.notify_network_canvas(cx);
@@ -1884,6 +1902,7 @@ impl Workspace {
         cx: &mut Context<'_, Self>,
     ) {
         self.network_map.selected = target;
+        self.network_map.followed = None;
         self.network_map.choosing_account = None;
         if let Some(node) = target {
             if open_inspector {
