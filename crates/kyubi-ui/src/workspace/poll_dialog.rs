@@ -210,6 +210,13 @@ impl PollDraft {
         }
     }
 
+    /// Its text fields: the question's first, and the answers' in no order.
+    pub(super) fn inputs(&self) -> impl Iterator<Item = &Entity<InputState>> {
+        std::iter::once(&self.question)
+            .chain(self.answers.values())
+            .map(|field| &field.input)
+    }
+
     fn text(&self, at: PollField, cx: &App) -> String {
         self.field(at)
             .map_or_default(|field| field.read(cx).value().to_string())

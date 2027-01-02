@@ -543,7 +543,7 @@ impl Workspace {
             .px(scaled(11.))
             .py(scaled(8.))
             .rounded(RADIUS_CONTROL)
-            .border_1()
+            .border(OUTLINE)
             .border_color(t.danger)
             .bg(t.overlay)
             .flex()

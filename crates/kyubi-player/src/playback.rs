@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 
 use kyubi_core::playing::clock::{
     Clock, Piece, Played, Waiting, WayBack, asks, due, goes_silent, is_done, is_short, jump,
-    picture_before, plays, sound_at, tenth, time_of, way_back,
+    picture_before, plays, silent_until, sound_at, tenth, time_of, way_back,
 };
 
 use crate::client::{
@@ -342,7 +342,7 @@ impl State {
             }
             let next = self.sounds.front().map(Heard::piece);
             let silent = goes_silent(&self.waiting());
-            let until = sound_at(i64::try_from(self.until()).unwrap_or(i64::MAX));
+            let until = silent_until(self.until(), self.over, behind);
             match plays(self.given, next, silent, until, room) {
                 Played::Late => {
                     if let Some(late) = self.sounds.pop_front() {
@@ -964,6 +964,33 @@ mod tests {
             assert!(now.abs_diff(u64::try_from(at).expect("positive")) <= 20_000);
         }
         assert!(is_done(&state.waiting()));
+    }
+
+    /// A file whose sound ends before its last picture ends too, however far the
+    /// card is behind and wherever that picture is between two moments of sound,
+    /// as in every film with 24 pictures a second (B1681).
+    #[test]
+    fn a_file_ends_whose_sound_ends_before_its_pictures() {
+        for behind in [0, 7_000, 30_000, 200_000] {
+            for rate in [24_000, 25_000, 29_970, 30_000, 60_000] {
+                let mut state = state(true);
+                for step in 0..30 {
+                    state.came(picture(step * 1_000 * SECOND / rate), 0);
+                }
+                let last = state.until();
+                state.came(sound(0, 300, 0.5), 0);
+                state.came(Next::End, 0);
+                let mut now = 0;
+                while !is_done(&state.waiting()) {
+                    assert!(now < 2 * SECOND, "{behind} behind, {rate}: it stands");
+                    let mut out = [0.0; 480 * CHANNELS];
+                    state.fill(&mut out, behind, now);
+                    state.show(now);
+                    now += 10_000;
+                }
+                assert_eq!(state.on_screen, Some(last));
+            }
+        }
     }
 
     /// While sound may still come, the file waits for it, and does not make up

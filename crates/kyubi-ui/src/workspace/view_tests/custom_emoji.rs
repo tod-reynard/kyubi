@@ -34,7 +34,7 @@ use super::super::Workspace;
 use super::super::drafts::ReplyTo;
 use super::super::quotes::words;
 use super::rich::{draw, html_row, status};
-use super::{draft, feed, message_row, thread_waiting, waiting, workspace};
+use super::{BELL, draft, feed, message_row, thread_waiting, waiting, workspace};
 use crate::accounts::{self, composer};
 use crate::snapshot::{EmojiPickerSnap, ModelSnap};
 use crate::workspace::custom_emoji::ReactionKey;
@@ -428,7 +428,7 @@ fn the_emoji_of_the_selected_message_play(cx: &mut TestAppContext) {
     cx.update(|cx| crate::features::install(Modules::collect(), cx));
     let mut w = Window::new(cx);
     w.cx.update(|window, cx| {
-        cx.set_reduce_motion(false);
+        crate::os_window::pretend_less_motion(false, cx);
         window.activate_window();
     });
     super::motions::set(&w.workspace, w.cx, "hover");
@@ -560,7 +560,7 @@ fn a_custom_reaction_is_called_by_its_name(cx: &mut TestAppContext) {
         key: WAVE.to_owned(),
         count: 2,
         own: true,
-        others: Vec::new(),
+        people: Vec::new(),
         image: Some(PreviewKey(1)),
     }];
     let reaction = row.reactions[0].clone();
@@ -599,7 +599,7 @@ fn packs_are_asked_for_again_after_a_sync(cx: &mut TestAppContext) {
         key: WAVE.to_owned(),
         count: 1,
         own: false,
-        others: Vec::new(),
+        people: Vec::new(),
         image: Some(PreviewKey(1)),
     }];
     w.rows(vec![row]);
@@ -750,7 +750,7 @@ fn a_sticker_is_sent_as_it_is_taken(cx: &mut TestAppContext) {
     w.typed("later");
     w.reply_to_5();
     // The reply's bell holds for it as for a text (D695).
-    w.keys("alt-i secondary-e secondary-e");
+    w.keys(&format!("{BELL} secondary-e secondary-e"));
     let own = Some("Your pack".to_owned());
     assert_eq!(w.picked(), ("stickers", own, Some(":nap:".to_owned())));
     w.keys("enter");
@@ -997,7 +997,7 @@ fn a_message_s_menu_starts_with_the_quick_reactions(cx: &mut TestAppContext) {
         key: PARTY.to_owned(),
         count: 1,
         own: true,
-        others: Vec::new(),
+        people: Vec::new(),
         image: None,
     }];
     w.rows(vec![row]);

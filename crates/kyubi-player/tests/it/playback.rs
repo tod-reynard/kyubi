@@ -118,6 +118,11 @@ impl Drop for Card {
 }
 
 fn card(loud: &Arc<AtomicU64>) -> Speakers {
+    card_behind(loud, 10)
+}
+
+/// The same that is heard `behind` milliseconds after it was given something.
+fn card_behind(loud: &Arc<AtomicU64>, behind: u64) -> Speakers {
     let loud = Arc::clone(loud);
     Box::new(move |feed: Feed| {
         let ended = Arc::new(AtomicBool::new(false));
@@ -126,7 +131,7 @@ fn card(loud: &Arc<AtomicU64>) -> Speakers {
             let mut next = Instant::now();
             while !ended.load(Ordering::Relaxed) {
                 let mut out = [0.0; 960];
-                feed.fill(&mut out, Duration::from_millis(10));
+                feed.fill(&mut out, Duration::from_millis(behind));
                 if out.iter().any(|s| s.abs() > 0.01) {
                     loud.fetch_add(1, Ordering::Relaxed);
                 }
@@ -302,5 +307,23 @@ fn a_file_that_is_closed_lets_go_of_its_bytes() {
     while Arc::strong_count(&file) > 1 {
         assert!(from.elapsed() < Duration::from_secs(10), "it is still held");
         sleep(Duration::from_millis(5));
+    }
+}
+
+/// A file whose sound ends before its last picture comes to its end and plays
+/// again from its start, with a card that is far behind and without one
+/// (B1681).
+#[test]
+fn a_finished_video_starts_again() {
+    for speakers in [card_behind(&Arc::default(), 60), none()] {
+        let playback = start(Arrives::all("sound-ends-first.mp4"), speakers);
+        let end = until(&playback, "the end", |s| s.done);
+        assert!((1_900_000..2_200_000).contains(&end.position), "{end:?}");
+        playback.play(true);
+        until(&playback, "the start again", |s| {
+            is_red(s) && !s.done && s.position < 1_000_000
+        });
+        until(&playback, "the second half again", is_blue);
+        until(&playback, "the end again", |s| s.done);
     }
 }

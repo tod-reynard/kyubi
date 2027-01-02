@@ -15,13 +15,13 @@
 //! The sender's server sets the time, so a value outside what a calendar
 //! holds leaves the time out of the label instead of failing the row.
 //!
-//! The marks are the core's room badge (TH-6, TH-7) over the room list's
-//! counts, as the room's level shows it (NL-4, D501), without threads: the room list does not count threads
-//! in the first release (the owner's decision of 2026-12-06,
-//! features-and-mscs.md, Threads).
+//! The marks are the core's room number (HN-2, D1240): of the room list's
+//! counts, which hold no replies in threads, and of what the account has heard
+//! and not read, threads included, as the room's level shows it (NL-4, D501).
 
 use jiff::civil::{Date, Weekday};
 use jiff::{Timestamp, tz::TimeZone};
+use kyubi_core::inbox::number::room_number;
 use kyubi_core::layout::PanelId;
 use kyubi_core::levels::everyone::RoomMentions;
 use kyubi_core::levels::{Level, level_marks, notifying, total_marks};
@@ -226,35 +226,44 @@ const NOTHING: RoomBadge = RoomBadge {
 /// How much a room of `model` notifies: as at the default level until the
 /// account has reported its levels (D501).
 pub(super) fn level_of(model: &AccountModel, room: RoomKey) -> Level {
-    model
-        .levels
-        .get(&room)
-        .map_or(Level::Mentions, |known| known.level)
+    model.level(room).unwrap_or(Level::Mentions)
 }
 
 /// The marks of an entry of `model`: the core's, over the room list's
-/// counts and the room's level (D501).
+/// counts, what the account has heard there and not read, which counts the
+/// replies in threads too, and the room's level (D501, D1240).
 pub(super) fn entry_badge(model: &AccountModel, entry: &RoomEntry) -> RoomBadge {
-    level_marks(level_of(model, entry.room), counted(Some((model, entry))))
+    room_number(
+        model.level(entry.room),
+        counted(model, entry),
+        model.heard.in_room(entry.room),
+    )
 }
 
 /// What the room list counts as unread in `entry`, and what of it notifies at
 /// the room's level (D1145): the homeserver's own count of that rests on its
-/// push rules, which know nothing of kyubi's levels. Nothing for a room it
-/// does not list. Its mentions are those that `@room`
-/// counts as for the account (D506).
-pub(super) fn counted(listed: Option<(&AccountModel, &RoomEntry)>) -> RoomBadge {
-    listed.map_or(NOTHING, |(model, entry)| {
-        let mentions = model.mentions_in(entry);
-        room_badge(
-            UnreadCounts {
-                messages: entry.messages,
-                notifications: notifying(level_of(model, entry.room), entry.messages, mentions),
-                mentions,
-            },
-            &[],
-        )
-    })
+/// push rules, which know nothing of kyubi's levels. Its mentions are those
+/// that `@room` counts as for the account (D506).
+fn counted(model: &AccountModel, entry: &RoomEntry) -> RoomBadge {
+    room_badge(
+        UnreadCounts {
+            messages: entry.messages,
+            notifications: notifies(model, entry),
+            mentions: model.mentions_in(entry),
+        },
+        &[],
+    )
+}
+
+/// How many of the messages that the room list counts in `entry` notify at
+/// the room's level (NL-6).
+pub(super) fn notifies(model: &AccountModel, entry: &RoomEntry) -> u64 {
+    notifying(
+        level_of(model, entry.room),
+        entry.messages,
+        entry.silent,
+        model.mentions_in(entry),
+    )
 }
 
 /// [`entry_badge`], and for an invitation that waits for an answer a dot,
@@ -378,14 +387,34 @@ impl Workspace {
 
     /// The marks of a collapsed group of tabs together: each room and each
     /// thread once, though it has several tabs, and as itself in each account.
+    /// A room's number holds those of its threads (D1240), so a thread whose
+    /// room has a tab here too adds no number of its own. What a timed mute
+    /// holds for is left out, as of every sum.
     pub(super) fn group_marks(&self, panels: &[PanelId]) -> RoomBadge {
         let kinds: Vec<PanelKind> = panels.iter().map(|p| self.panel_kind(*p)).collect();
         let marks: Vec<(u64, RoomBadge)> = panels
             .iter()
             .zip(&kinds)
+            .filter(|(_, kind)| match **kind {
+                PanelKind::Timeline(account, room) | PanelKind::Thread(account, room, _) => {
+                    !self.is_hushed(account, room)
+                }
+                _ => true,
+            })
             .map(|(panel, kind)| {
                 let first = kinds.iter().position(|other| other == kind);
-                (first.unwrap_or_default() as u64, self.panel_marks(*panel))
+                let own = self.panel_marks(*panel);
+                let counted = matches!(kind, PanelKind::Thread(account, room, _)
+                    if kinds.contains(&PanelKind::Timeline(*account, *room)));
+                let marks = if counted {
+                    RoomBadge {
+                        unread: own.unread,
+                        ..NOTHING
+                    }
+                } else {
+                    own
+                };
+                (first.unwrap_or_default() as u64, marks)
             })
             .collect();
         total_marks(&marks)
@@ -574,6 +603,7 @@ mod tests {
             direct: false,
             highlights,
             everyone: 0,
+            silent: 0,
             messages,
             notifications,
             space: false,

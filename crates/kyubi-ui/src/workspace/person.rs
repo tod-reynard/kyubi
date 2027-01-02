@@ -38,6 +38,7 @@ use gpui::{
 };
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
+use kyubi_core::device_trust::DeviceTrust;
 use kyubi_core::layout::{
     AcctRef, Axis, ContextKey, OpenKind, PanelAccounts, PanelFacts, PanelId, PanelRole, Side,
     SidePlace,
@@ -68,7 +69,7 @@ use super::questions::Answer;
 use super::shared_rooms::Shared;
 use super::staged::InPlace as _;
 use super::status::StatusLine;
-use super::{PanelKind, Workspace};
+use super::{PanelKind, Workspace, device_mark};
 use crate::a11y::Pressable as _;
 use crate::accounts::{Reader, Text, UNNAMED_PERSON};
 use crate::assets::Icon;
@@ -76,7 +77,7 @@ use crate::clipboard;
 use crate::picture::{Cut, pictured_later};
 use crate::scroll::scrolled;
 use crate::snapshot::{ChatAskSnap, ModelSnap, PersonDeviceSnap, PersonRoomSnap};
-use crate::theme::{Mark, OUTLINE, RADIUS_CONTROL, fonts, mark_icon, scaled, spaced};
+use crate::theme::{Mark, OUTLINE, OnPage as _, RADIUS_CONTROL, fonts, mark_icon, scaled, spaced};
 use crate::views::ViewKind;
 
 /// Why a device of the user's own is not blocked.
@@ -89,8 +90,6 @@ pub(super) const PERSON_VIEW: &str = "person";
 const PICTURE: f32 = 168.;
 /// The height of the banner, in design pixels.
 const BANNER: f32 = 150.;
-/// How wide what the view says may be, in design pixels.
-const WIDTH: f32 = 640.;
 /// How many devices and how many rooms are drawn until all are asked for.
 const FIRST: usize = 12;
 
@@ -341,6 +340,25 @@ const fn shown_reads(device: &DeviceOf) -> DeviceReads {
         Trust::Blocked => DeviceReads::Blocked,
         _ => device.reads,
     }
+}
+
+/// What a line says of a device beside its name, for a person who is the
+/// account's own user where `own`: who vouches for it (D1300), and whether it
+/// reads what is sent. What the second says of the first is not said twice.
+fn device_words(device: &DeviceOf, own: bool) -> Vec<&'static str> {
+    let reads = shown_reads(device);
+    let said = matches!(
+        (device.trust, reads),
+        (DeviceTrust::Blocked, DeviceReads::Blocked)
+            | (DeviceTrust::NotSigned, DeviceReads::NotSigned)
+    );
+    let trust = (!said).then(|| device_mark::words(device.trust, own));
+    let reads = if device.this {
+        "This is where you are"
+    } else {
+        reads_text(reads)
+    };
+    trust.into_iter().chain([reads]).collect()
 }
 
 /// The same for a snapshot.
@@ -1439,7 +1457,7 @@ impl Workspace {
                 .p(scaled(12.))
                 .into_any_element();
         };
-        let column = || div().w_full().max_w(scaled(WIDTH)).px(scaled(16.));
+        let column = || div().w_full().on_page(self.page_width).px(scaled(16.));
         let view = self.person.views.get(&key);
         let top = div()
             .w_full()
@@ -1638,7 +1656,7 @@ impl Workspace {
         let button = |words: &'static str| {
             div()
                 .w_full()
-                .max_w(scaled(WIDTH))
+                .on_page(self.page_width)
                 .px(scaled(16.))
                 .pt(spaced(12.))
                 .flex()
@@ -2050,8 +2068,8 @@ impl Workspace {
             }))
     }
 
-    /// One device: its name, its ID, whether it reads what the account sends
-    /// and which accounts block it, and the button that blocks it. The ID is
+    /// One device: its name, its ID, who vouches for it, whether it reads what
+    /// the account sends and which accounts block it, and the button that blocks it. The ID is
     /// drawn, and in no label (D92).
     fn device_line(
         &self,
@@ -2070,24 +2088,11 @@ impl Workspace {
             name
         };
         let name_of_button = name.clone();
-        let words = if device.this {
-            "This is where you are"
-        } else {
-            reads_text(shown_reads(device))
-        };
+        let words = device_words(device, details.own);
         let notes = self.block_notes(whom, details, device);
-        let mut said = vec![format!("{name}: {words}")];
+        let mut said = vec![format!("{name}: {}", words.join(". "))];
         said.extend(notes.iter().map(|(note, _)| note.label.clone()));
-        let good = device.this
-            || matches!(
-                shown_reads(device),
-                DeviceReads::Reads | DeviceReads::OnRequest
-            );
-        let (mark, ink) = if good {
-            (Icon::Lock, Mark::Safe)
-        } else {
-            (Icon::ShieldWarning, Mark::Careful)
-        };
+        let (mark, ink): (Icon, Mark) = device_mark::mark(device.trust);
         div()
             .id(SharedString::from(format!("person-{p}-device-{at}")))
             .debug_selector(|| format!("person-{p}-device-{number}"))
@@ -2105,11 +2110,16 @@ impl Workspace {
             .gap(scaled(10.))
             .border_b(OUTLINE)
             .border_color(t.divider)
-            .child(if selected {
-                mark_icon(t, mark, 15., ink, &[t.selection])
-            } else {
-                mark_icon(t, mark, 15., ink, &t.grounds())
-            })
+            .child(
+                div()
+                    .flex_none()
+                    .debug_selector(|| device_mark::selector(at, (mark, ink)))
+                    .child(if selected {
+                        mark_icon(t, mark, 15., ink, &[t.selection])
+                    } else {
+                        mark_icon(t, mark, 15., ink, &t.grounds())
+                    }),
+            )
             .child(
                 div()
                     .flex_1()
@@ -2129,7 +2139,7 @@ impl Workspace {
                             .gap_x(scaled(10.))
                             .text_size(scaled(11.5))
                             .text_color(t.text_muted)
-                            .child(words)
+                            .children(words)
                             .child(
                                 div()
                                     .font_family(fonts::code())
@@ -2342,6 +2352,7 @@ impl Workspace {
                         PersonDeviceSnap {
                             device: self.blocks.number_of(d, device),
                             name: self.device_name(whom, device).map(|(name, _)| name),
+                            trust: device_mark::name(device.trust),
                             reads: reads_name(shown_reads(device)),
                             this: device.this,
                             button: self.block_act(d, device).map(act_name),

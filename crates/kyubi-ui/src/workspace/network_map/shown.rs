@@ -194,7 +194,7 @@ impl Workspace {
                 .role(Role::Group)
                 .aria_label("What the map is narrowed to")
                 .max_w_full()
-                .occlude()
+                .block_mouse_except_scroll()
                 .px(scaled(8.))
                 .py(spaced(4.))
                 .rounded(RADIUS_OVERLAY)

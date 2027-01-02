@@ -88,6 +88,116 @@ expression: s
       ],
       "x-kyubi-safe-order": "subset"
     },
+    "appearance.accessibility.differentiate_without_colour": {
+      "description": "Whether a count of unread messages with a mention among them has an\n@ in front, which its colour alone says otherwise.",
+      "type": "string",
+      "enum": [
+        "system",
+        "on",
+        "off"
+      ],
+      "enumDescriptions": [
+        "As the system says.",
+        "Always.",
+        "Never."
+      ],
+      "markdownEnumDescriptions": [
+        "As the system says.",
+        "Always.",
+        "Never."
+      ],
+      "title": "Don't tell things apart by colour alone",
+      "markdownDescription": "Whether a count of unread messages with a mention among them has an\n`@` in front, which its colour alone says otherwise.",
+      "default": "system",
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.accessibility.follow_text_scale": {
+      "type": "boolean",
+      "title": "Follow the system's text size",
+      "description": "Whether Kyubi grows with the text size of the system's settings. It\nmultiplies the zoom.",
+      "markdownDescription": "Whether Kyubi grows with the text size of the system's settings. It\nmultiplies the zoom.",
+      "default": true,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.accessibility.reduce_motion": {
+      "description": "Whether scrolling, the network map and everything else that moves by\nitself holds still. Animated pictures then wait for a press.",
+      "type": "string",
+      "enum": [
+        "system",
+        "on",
+        "off"
+      ],
+      "enumDescriptions": [
+        "As the system says.",
+        "Always.",
+        "Never."
+      ],
+      "markdownEnumDescriptions": [
+        "As the system says.",
+        "Always.",
+        "Never."
+      ],
+      "title": "Less motion",
+      "markdownDescription": "Whether scrolling, the network map and everything else that moves by\nitself holds still. Animated pictures then wait for a press.",
+      "default": "system",
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.accessibility.reduce_transparency": {
+      "description": "Whether the window and menus are solid and no picture lies behind\nthem. on counts even against an effect or an opacity of your own.\nWith system, your own still counts and a theme's doesn't.",
+      "type": "string",
+      "enum": [
+        "system",
+        "on",
+        "off"
+      ],
+      "enumDescriptions": [
+        "As the system says.",
+        "Always.",
+        "Never."
+      ],
+      "markdownEnumDescriptions": [
+        "As the system says.",
+        "Always.",
+        "Never."
+      ],
+      "title": "Less transparency",
+      "markdownDescription": "Whether the window and menus are solid and no picture lies behind\nthem. `on` counts even against an effect or an opacity of your own.\nWith `system`, your own still counts and a theme's doesn't.",
+      "default": "system",
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.accessibility.scrollbars": {
+      "description": "Whether scroll bars show as the system's do, only when they are\nneeded, or always.",
+      "type": "string",
+      "enum": [
+        "system",
+        "overlay",
+        "always"
+      ],
+      "enumDescriptions": [
+        "As the system shows its own.",
+        "Only when they are needed, and then they go.",
+        "Always."
+      ],
+      "markdownEnumDescriptions": [
+        "As the system shows its own.",
+        "Only when they are needed, and then they go.",
+        "Always."
+      ],
+      "title": "Scroll bars",
+      "markdownDescription": "Whether scroll bars show as the system's do, only when they are\nneeded, or always.",
+      "default": "system",
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "appearance.contrast": {
       "description": "Whether the light and dark themes are the high-contrast ones: text at\n7:1 or more against what it is on, stronger borders, nothing drawn\nfaint, no colours a sender chose, and hidden spoilers with a label.",
       "type": "string",
@@ -1134,6 +1244,25 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
+    "appearance.page_width": {
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": 320,
+          "maximum": 4000
+        },
+        {
+          "const": "auto"
+        }
+      ],
+      "title": "Width of pages",
+      "description": "How wide settings, lists and facts run in a panel, such as where you\nmanage a room or look at a person, from 320 to 4000. auto fills the\npanel. Messages always do.",
+      "markdownDescription": "How wide settings, lists and facts run in a panel, such as where you\nmanage a room or look at a person, from 320 to 4000. `auto` fills the\npanel. Messages always do.",
+      "default": "auto",
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "appearance.shape.corners": {
       "type": "integer",
       "minimum": 0,
@@ -1289,8 +1418,8 @@ expression: s
     "appearance.smooth_scrolling": {
       "type": "boolean",
       "title": "Smooth scrolling",
-      "description": "The mouse wheel and jumps to a message glide instead of being there\nat once. Off by itself while the system asks for less motion.",
-      "markdownDescription": "The mouse wheel and jumps to a message glide instead of being there\nat once. Off by itself while the system asks for less motion.",
+      "description": "The mouse wheel and jumps to a message glide instead of being there\nat once. Off by itself while less motion is asked for.",
+      "markdownDescription": "The mouse wheel and jumps to a message glide instead of being there\nat once. Off by itself while less motion is asked for.",
       "default": true,
       "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
@@ -2236,6 +2365,41 @@ expression: s
       ],
       "x-kyubi-restricted": true
     },
+    "links.own_server": {
+      "description": "A link to a message names servers that others can join the room\nthrough, and a homeserver of yours among them can tell who you are.\nKyubi takes the servers of the room's address and of its other\nmembers. Choose what it does with yours.",
+      "type": "string",
+      "enum": [
+        "never",
+        "ask",
+        "allow"
+      ],
+      "enumDescriptions": [
+        "Never. Where nobody else's server is in the room, the link names none\nand opens only for those who are in the room already.",
+        "Only where the room's own address is on it, or where no other server is\nin the room and you agree.",
+        "Like any other server."
+      ],
+      "markdownEnumDescriptions": [
+        "Never. Where nobody else's server is in the room, the link names none\nand opens only for those who are in the room already.",
+        "Only where the room's own address is on it, or where no other server is\nin the room and you agree.",
+        "Like any other server."
+      ],
+      "title": "Your homeserver in links",
+      "markdownDescription": "A link to a message names servers that others can join the room\nthrough, and a homeserver of yours among them can tell who you are.\nKyubi takes the servers of the room's address and of its other\nmembers. Choose what it does with yours.",
+      "default": "ask",
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy"
+      ],
+      "x-kyubi-safe-order": {
+        "safest-first": [
+          "never",
+          "ask",
+          "allow"
+        ]
+      }
+    },
     "mouse.fast_scroll": {
       "type": "integer",
       "minimum": 1,
@@ -2244,6 +2408,18 @@ expression: s
       "description": "How many times faster everything scrolls while alt is held, from\n1 to 20.",
       "markdownDescription": "How many times faster everything scrolls while `alt` is held, from\n1 to 20.",
       "default": 5,
+      "x-kyubi-max-scope": "profile",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "mouse.wheel_speed": {
+      "type": "integer",
+      "minimum": 10,
+      "maximum": 1000,
+      "title": "Wheel speed",
+      "description": "How far the wheel scrolls, in percent, from 10 to 1000. At 100 it\ngoes as far as in a browser. The number of lines is the system's. A\ntouchpad has its own way.",
+      "markdownDescription": "How far the wheel scrolls, in percent, from 10 to 1000. At 100 it\ngoes as far as in a browser. The number of lines is the system's. A\ntouchpad has its own way.",
+      "default": 100,
       "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
@@ -2283,8 +2459,8 @@ expression: s
     "navigator.follow_open_room": {
       "type": "boolean",
       "title": "Always show the open room",
-      "description": "When you open another room or go to it, the list goes to that room\ntoo: it shows a space that has it, selects it and scrolls to it. You\ncan still look at other spaces meanwhile. A right click on the\nbutton that shows the open room changes this too.",
-      "markdownDescription": "When you open another room or go to it, the list goes to that room\ntoo: it shows a space that has it, selects it and scrolls to it. You\ncan still look at other spaces meanwhile. A right click on the\nbutton that shows the open room changes this too.",
+      "description": "The list goes to the room you are in: it shows a space that has it,\nselects it and scrolls to it. You can still look at other spaces, and\nthe list comes back when you go back to the room. The button with\nthe crosshair over the list changes this too.",
+      "markdownDescription": "The list goes to the room you are in: it shows a space that has it,\nselects it and scrolls to it. You can still look at other spaces, and\nthe list comes back when you go back to the room. The button with\nthe crosshair over the list changes this too.",
       "default": false,
       "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
@@ -3949,6 +4125,116 @@ expression: s
     "appearance": {
       "type": "object",
       "properties": {
+        "accessibility.differentiate_without_colour": {
+          "description": "Whether a count of unread messages with a mention among them has an\n@ in front, which its colour alone says otherwise.",
+          "type": "string",
+          "enum": [
+            "system",
+            "on",
+            "off"
+          ],
+          "enumDescriptions": [
+            "As the system says.",
+            "Always.",
+            "Never."
+          ],
+          "markdownEnumDescriptions": [
+            "As the system says.",
+            "Always.",
+            "Never."
+          ],
+          "title": "Don't tell things apart by colour alone",
+          "markdownDescription": "Whether a count of unread messages with a mention among them has an\n`@` in front, which its colour alone says otherwise.",
+          "default": "system",
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "accessibility.follow_text_scale": {
+          "type": "boolean",
+          "title": "Follow the system's text size",
+          "description": "Whether Kyubi grows with the text size of the system's settings. It\nmultiplies the zoom.",
+          "markdownDescription": "Whether Kyubi grows with the text size of the system's settings. It\nmultiplies the zoom.",
+          "default": true,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "accessibility.reduce_motion": {
+          "description": "Whether scrolling, the network map and everything else that moves by\nitself holds still. Animated pictures then wait for a press.",
+          "type": "string",
+          "enum": [
+            "system",
+            "on",
+            "off"
+          ],
+          "enumDescriptions": [
+            "As the system says.",
+            "Always.",
+            "Never."
+          ],
+          "markdownEnumDescriptions": [
+            "As the system says.",
+            "Always.",
+            "Never."
+          ],
+          "title": "Less motion",
+          "markdownDescription": "Whether scrolling, the network map and everything else that moves by\nitself holds still. Animated pictures then wait for a press.",
+          "default": "system",
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "accessibility.reduce_transparency": {
+          "description": "Whether the window and menus are solid and no picture lies behind\nthem. on counts even against an effect or an opacity of your own.\nWith system, your own still counts and a theme's doesn't.",
+          "type": "string",
+          "enum": [
+            "system",
+            "on",
+            "off"
+          ],
+          "enumDescriptions": [
+            "As the system says.",
+            "Always.",
+            "Never."
+          ],
+          "markdownEnumDescriptions": [
+            "As the system says.",
+            "Always.",
+            "Never."
+          ],
+          "title": "Less transparency",
+          "markdownDescription": "Whether the window and menus are solid and no picture lies behind\nthem. `on` counts even against an effect or an opacity of your own.\nWith `system`, your own still counts and a theme's doesn't.",
+          "default": "system",
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "accessibility.scrollbars": {
+          "description": "Whether scroll bars show as the system's do, only when they are\nneeded, or always.",
+          "type": "string",
+          "enum": [
+            "system",
+            "overlay",
+            "always"
+          ],
+          "enumDescriptions": [
+            "As the system shows its own.",
+            "Only when they are needed, and then they go.",
+            "Always."
+          ],
+          "markdownEnumDescriptions": [
+            "As the system shows its own.",
+            "Only when they are needed, and then they go.",
+            "Always."
+          ],
+          "title": "Scroll bars",
+          "markdownDescription": "Whether scroll bars show as the system's do, only when they are\nneeded, or always.",
+          "default": "system",
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "contrast": {
           "description": "Whether the light and dark themes are the high-contrast ones: text at\n7:1 or more against what it is on, stronger borders, nothing drawn\nfaint, no colours a sender chose, and hidden spoilers with a label.",
           "type": "string",
@@ -4995,6 +5281,25 @@ expression: s
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
+        "page_width": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 320,
+              "maximum": 4000
+            },
+            {
+              "const": "auto"
+            }
+          ],
+          "title": "Width of pages",
+          "description": "How wide settings, lists and facts run in a panel, such as where you\nmanage a room or look at a person, from 320 to 4000. auto fills the\npanel. Messages always do.",
+          "markdownDescription": "How wide settings, lists and facts run in a panel, such as where you\nmanage a room or look at a person, from 320 to 4000. `auto` fills the\npanel. Messages always do.",
+          "default": "auto",
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "shape.corners": {
           "type": "integer",
           "minimum": 0,
@@ -5150,8 +5455,8 @@ expression: s
         "smooth_scrolling": {
           "type": "boolean",
           "title": "Smooth scrolling",
-          "description": "The mouse wheel and jumps to a message glide instead of being there\nat once. Off by itself while the system asks for less motion.",
-          "markdownDescription": "The mouse wheel and jumps to a message glide instead of being there\nat once. Off by itself while the system asks for less motion.",
+          "description": "The mouse wheel and jumps to a message glide instead of being there\nat once. Off by itself while less motion is asked for.",
+          "markdownDescription": "The mouse wheel and jumps to a message glide instead of being there\nat once. Off by itself while less motion is asked for.",
           "default": true,
           "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
@@ -5454,6 +5759,122 @@ expression: s
           "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
+        },
+        "accessibility": {
+          "type": "object",
+          "properties": {
+            "differentiate_without_colour": {
+              "description": "Whether a count of unread messages with a mention among them has an\n@ in front, which its colour alone says otherwise.",
+              "type": "string",
+              "enum": [
+                "system",
+                "on",
+                "off"
+              ],
+              "enumDescriptions": [
+                "As the system says.",
+                "Always.",
+                "Never."
+              ],
+              "markdownEnumDescriptions": [
+                "As the system says.",
+                "Always.",
+                "Never."
+              ],
+              "title": "Don't tell things apart by colour alone",
+              "markdownDescription": "Whether a count of unread messages with a mention among them has an\n`@` in front, which its colour alone says otherwise.",
+              "default": "system",
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "follow_text_scale": {
+              "type": "boolean",
+              "title": "Follow the system's text size",
+              "description": "Whether Kyubi grows with the text size of the system's settings. It\nmultiplies the zoom.",
+              "markdownDescription": "Whether Kyubi grows with the text size of the system's settings. It\nmultiplies the zoom.",
+              "default": true,
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "reduce_motion": {
+              "description": "Whether scrolling, the network map and everything else that moves by\nitself holds still. Animated pictures then wait for a press.",
+              "type": "string",
+              "enum": [
+                "system",
+                "on",
+                "off"
+              ],
+              "enumDescriptions": [
+                "As the system says.",
+                "Always.",
+                "Never."
+              ],
+              "markdownEnumDescriptions": [
+                "As the system says.",
+                "Always.",
+                "Never."
+              ],
+              "title": "Less motion",
+              "markdownDescription": "Whether scrolling, the network map and everything else that moves by\nitself holds still. Animated pictures then wait for a press.",
+              "default": "system",
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "reduce_transparency": {
+              "description": "Whether the window and menus are solid and no picture lies behind\nthem. on counts even against an effect or an opacity of your own.\nWith system, your own still counts and a theme's doesn't.",
+              "type": "string",
+              "enum": [
+                "system",
+                "on",
+                "off"
+              ],
+              "enumDescriptions": [
+                "As the system says.",
+                "Always.",
+                "Never."
+              ],
+              "markdownEnumDescriptions": [
+                "As the system says.",
+                "Always.",
+                "Never."
+              ],
+              "title": "Less transparency",
+              "markdownDescription": "Whether the window and menus are solid and no picture lies behind\nthem. `on` counts even against an effect or an opacity of your own.\nWith `system`, your own still counts and a theme's doesn't.",
+              "default": "system",
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "scrollbars": {
+              "description": "Whether scroll bars show as the system's do, only when they are\nneeded, or always.",
+              "type": "string",
+              "enum": [
+                "system",
+                "overlay",
+                "always"
+              ],
+              "enumDescriptions": [
+                "As the system shows its own.",
+                "Only when they are needed, and then they go.",
+                "Always."
+              ],
+              "markdownEnumDescriptions": [
+                "As the system shows its own.",
+                "Only when they are needed, and then they go.",
+                "Always."
+              ],
+              "title": "Scroll bars",
+              "markdownDescription": "Whether scroll bars show as the system's do, only when they are\nneeded, or always.",
+              "default": "system",
+              "x-kyubi-max-scope": "profile",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            }
+          },
+          "additionalProperties": false
         },
         "custom": {
           "type": "object",
@@ -7647,6 +8068,41 @@ expression: s
             "privacy"
           ],
           "x-kyubi-restricted": true
+        },
+        "own_server": {
+          "description": "A link to a message names servers that others can join the room\nthrough, and a homeserver of yours among them can tell who you are.\nKyubi takes the servers of the room's address and of its other\nmembers. Choose what it does with yours.",
+          "type": "string",
+          "enum": [
+            "never",
+            "ask",
+            "allow"
+          ],
+          "enumDescriptions": [
+            "Never. Where nobody else's server is in the room, the link names none\nand opens only for those who are in the room already.",
+            "Only where the room's own address is on it, or where no other server is\nin the room and you agree.",
+            "Like any other server."
+          ],
+          "markdownEnumDescriptions": [
+            "Never. Where nobody else's server is in the room, the link names none\nand opens only for those who are in the room already.",
+            "Only where the room's own address is on it, or where no other server is\nin the room and you agree.",
+            "Like any other server."
+          ],
+          "title": "Your homeserver in links",
+          "markdownDescription": "A link to a message names servers that others can join the room\nthrough, and a homeserver of yours among them can tell who you are.\nKyubi takes the servers of the room's address and of its other\nmembers. Choose what it does with yours.",
+          "default": "ask",
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safest-first": [
+              "never",
+              "ask",
+              "allow"
+            ]
+          }
         }
       },
       "additionalProperties": false
@@ -7662,6 +8118,18 @@ expression: s
           "description": "How many times faster everything scrolls while alt is held, from\n1 to 20.",
           "markdownDescription": "How many times faster everything scrolls while `alt` is held, from\n1 to 20.",
           "default": 5,
+          "x-kyubi-max-scope": "profile",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "wheel_speed": {
+          "type": "integer",
+          "minimum": 10,
+          "maximum": 1000,
+          "title": "Wheel speed",
+          "description": "How far the wheel scrolls, in percent, from 10 to 1000. At 100 it\ngoes as far as in a browser. The number of lines is the system's. A\ntouchpad has its own way.",
+          "markdownDescription": "How far the wheel scrolls, in percent, from 10 to 1000. At 100 it\ngoes as far as in a browser. The number of lines is the system's. A\ntouchpad has its own way.",
+          "default": 100,
           "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
@@ -7707,8 +8175,8 @@ expression: s
         "follow_open_room": {
           "type": "boolean",
           "title": "Always show the open room",
-          "description": "When you open another room or go to it, the list goes to that room\ntoo: it shows a space that has it, selects it and scrolls to it. You\ncan still look at other spaces meanwhile. A right click on the\nbutton that shows the open room changes this too.",
-          "markdownDescription": "When you open another room or go to it, the list goes to that room\ntoo: it shows a space that has it, selects it and scrolls to it. You\ncan still look at other spaces meanwhile. A right click on the\nbutton that shows the open room changes this too.",
+          "description": "The list goes to the room you are in: it shows a space that has it,\nselects it and scrolls to it. You can still look at other spaces, and\nthe list comes back when you go back to the room. The button with\nthe crosshair over the list changes this too.",
+          "markdownDescription": "The list goes to the room you are in: it shows a space that has it,\nselects it and scrolls to it. You can still look at other spaces, and\nthe list comes back when you go back to the room. The button with\nthe crosshair over the list changes this too.",
           "default": false,
           "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
@@ -10188,6 +10656,41 @@ expression: s
           ],
           "x-kyubi-restricted": true
         },
+        "links.own_server": {
+          "description": "A link to a message names servers that others can join the room\nthrough, and a homeserver of yours among them can tell who you are.\nKyubi takes the servers of the room's address and of its other\nmembers. Choose what it does with yours.",
+          "type": "string",
+          "enum": [
+            "never",
+            "ask",
+            "allow"
+          ],
+          "enumDescriptions": [
+            "Never. Where nobody else's server is in the room, the link names none\nand opens only for those who are in the room already.",
+            "Only where the room's own address is on it, or where no other server is\nin the room and you agree.",
+            "Like any other server."
+          ],
+          "markdownEnumDescriptions": [
+            "Never. Where nobody else's server is in the room, the link names none\nand opens only for those who are in the room already.",
+            "Only where the room's own address is on it, or where no other server is\nin the room and you agree.",
+            "Like any other server."
+          ],
+          "title": "Your homeserver in links",
+          "markdownDescription": "A link to a message names servers that others can join the room\nthrough, and a homeserver of yours among them can tell who you are.\nKyubi takes the servers of the room's address and of its other\nmembers. Choose what it does with yours.",
+          "default": "ask",
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": {
+            "safest-first": [
+              "never",
+              "ask",
+              "allow"
+            ]
+          }
+        },
         "notifications.content": {
           "description": "What a notification shows: generic (\"New message\" and the\naccount), sender (the sender's name as well) or full (the message\ntext as well, of encrypted messages too unless you turn that off\nbelow). Your operating system can read and keep what a notification\nshows, and may pass it on, for example to a linked phone.",
           "type": "string",
@@ -11547,6 +12050,41 @@ expression: s
                 "privacy"
               ],
               "x-kyubi-restricted": true
+            },
+            "own_server": {
+              "description": "A link to a message names servers that others can join the room\nthrough, and a homeserver of yours among them can tell who you are.\nKyubi takes the servers of the room's address and of its other\nmembers. Choose what it does with yours.",
+              "type": "string",
+              "enum": [
+                "never",
+                "ask",
+                "allow"
+              ],
+              "enumDescriptions": [
+                "Never. Where nobody else's server is in the room, the link names none\nand opens only for those who are in the room already.",
+                "Only where the room's own address is on it, or where no other server is\nin the room and you agree.",
+                "Like any other server."
+              ],
+              "markdownEnumDescriptions": [
+                "Never. Where nobody else's server is in the room, the link names none\nand opens only for those who are in the room already.",
+                "Only where the room's own address is on it, or where no other server is\nin the room and you agree.",
+                "Like any other server."
+              ],
+              "title": "Your homeserver in links",
+              "markdownDescription": "A link to a message names servers that others can join the room\nthrough, and a homeserver of yours among them can tell who you are.\nKyubi takes the servers of the room's address and of its other\nmembers. Choose what it does with yours.",
+              "default": "ask",
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never",
+              "x-kyubi-tags": [
+                "privacy"
+              ],
+              "x-kyubi-safe-order": {
+                "safest-first": [
+                  "never",
+                  "ask",
+                  "allow"
+                ]
+              }
             }
           },
           "additionalProperties": false

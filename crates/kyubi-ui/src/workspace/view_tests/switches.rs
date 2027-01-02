@@ -95,8 +95,7 @@ fn a_reply_count_is_no_button_where_threads_do_not_work(cx: &mut TestAppContext)
     root.thread = Some(RowThread::Root(Arc::new(RootSummary {
         thread: ThreadKey(7),
         replies: 3,
-        latest_sender: None,
-        latest_body: None,
+        latest: None,
         info: None,
     })));
     feed(

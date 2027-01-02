@@ -51,6 +51,7 @@ use crate::snapshot::ModelSnap;
 use crate::views::ViewKind;
 
 mod deleted;
+mod numbers;
 pub(super) mod put_out;
 mod requests;
 mod tabs;
@@ -1488,6 +1489,16 @@ fn what_waited_before_the_start_is_looked_for(cx: &mut TestAppContext) {
     let (workspace, cx) = workspace_of(cx, vec![handle]);
     act(cx, OpenInbox);
     list(&workspace, cx, 0, vec![room(1, "general", 1, 0)]);
+    let level = RoomLevel {
+        level: Level::All,
+        from: LevelFrom::Room,
+    };
+    tell(
+        &workspace,
+        cx,
+        0,
+        AccountEvent::Levels(vec![(RoomKey(1), level)]),
+    );
     let looks = |cx: &mut VisualTestContext, event| {
         tell(&workspace, cx, 0, AccountEvent::Looks(event));
     };

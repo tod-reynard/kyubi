@@ -50,9 +50,9 @@
 //! `format_matrix_to` (ID-13, ID-14), from the room ID, the event ID and
 //! the room's routing servers, each read first by the core's own parser;
 //! a refusal there is an error, never a fallback to ruma's writer. The
-//! routing servers are the SDK's `Room::route`, read from the store alone
-//! (the room's server ACL and joined members), so a permalink asks no
-//! server (inventory row 10).
+//! routing servers are those of `link_servers.rs` (D1320), read from the
+//! store; where it knows none but the user's own, the account's homeserver is
+//! asked who is in the room (inventory row 10).
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -78,6 +78,7 @@ use matrix_sdk_ui::timeline::{Timeline, TimelineItem};
 use tokio::sync::oneshot;
 
 use super::history_share::OwnJoins;
+use super::link_servers::Purpose;
 use super::moderation::{Failure, Sent, Stop, Tries, failure, once, patiently};
 use super::notify::ProfileIds;
 use super::quiet::Shown;
@@ -330,8 +331,39 @@ impl PermalinkError {
     }
 }
 
-/// What a permalink command answers: the `matrix.to` link.
-pub type PermalinkOutcome = Result<String, PermalinkError>;
+/// The `matrix.to` link to a row, and what it says of the user (D1320). Its
+/// `Debug` prints no link.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Permalink {
+    /// The link.
+    pub link: String,
+    /// Which servers it names.
+    pub through: Through,
+}
+
+impl std::fmt::Debug for Permalink {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Permalink")
+            .field("through", &self.through)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Which servers a link names. Of several links the greatest counts: one that
+/// has to be asked for is asked for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Through {
+    /// Servers that say nothing of the user, or that the user lets links name.
+    Servers,
+    /// None: it opens only for those who are in the room.
+    Nobody,
+    /// The user's own alone: there is no other, and the user is asked before
+    /// the link is copied.
+    OwnOnly,
+}
+
+/// What a permalink command answers.
+pub type PermalinkOutcome = Result<Permalink, PermalinkError>;
 
 /// A channel for a permalink's answer.
 pub fn permalink_reply() -> (
@@ -706,17 +738,7 @@ pub(super) async fn command(
             return;
         }
         LinkCommand::Permalink { room, row, done } => {
-            let answer = permalink(client, keys, live(room), room, row).await;
-            match &answer {
-                Ok(_) => {
-                    tracing::debug!(name: log_events::ACCOUNT_PERMALINK_WRITTEN, room = room.0);
-                }
-                Err(e) => tracing::info!(
-                    name: log_events::ACCOUNT_PERMALINK_REFUSED,
-                    reason = e.reason()
-                ),
-            }
-            let _gone = done.send(answer);
+            permalink_told(client, keys, live(room), (room, row), done).await;
             return;
         }
     };
@@ -1278,9 +1300,31 @@ pub(super) async fn start_dm(client: &Client, user: &UserId) -> matrix_sdk::Resu
     client.create_dm(user).await
 }
 
+/// [`permalink`] for the command, which `done` is told of and the log.
+pub(super) async fn permalink_told(
+    client: &Client,
+    keys: &Keys,
+    live: Option<(Arc<Timeline>, u64)>,
+    (room, row): (RoomKey, RowKey),
+    done: oneshot::Sender<PermalinkOutcome>,
+) {
+    let answer = permalink(client, keys, live, room, row).await;
+    match &answer {
+        Ok(_) => {
+            tracing::debug!(name: log_events::ACCOUNT_PERMALINK_WRITTEN, room = room.0);
+        }
+        Err(e) => tracing::info!(
+            name: log_events::ACCOUNT_PERMALINK_REFUSED,
+            reason = e.reason()
+        ),
+    }
+    let _gone = done.send(answer);
+}
+
 /// The permalink of `row` of `room`'s live timeline, `live` with the
 /// generation its rows' keys are made with, if one is open. Reads the
-/// store alone.
+/// store, and asks the homeserver for the room's members where the store
+/// knows no server to name but the user's own (D1320).
 ///
 /// # Errors
 ///
@@ -1305,11 +1349,19 @@ pub async fn permalink(
     let event_id = event.event_id().ok_or(PermalinkError::NotSent)?.to_owned();
     let room_id = keys.room_id(room).ok_or(PermalinkError::NotOpen)?;
     let sdk_room = client.get_room(&room_id).ok_or(PermalinkError::NotOpen)?;
-    let via = sdk_room
-        .route()
+    let named = keys
+        .link_servers()
+        .of_room(&sdk_room, Purpose::Copied)
         .await
         .map_err(|_unread| PermalinkError::Route)?;
-    permalink_text(&room_id, &event_id, &via)
+    Ok(Permalink {
+        link: permalink_text(&room_id, &event_id, &named.servers)?,
+        through: match (named.asks, named.servers.is_empty()) {
+            (true, _) => Through::OwnOnly,
+            (false, true) => Through::Nobody,
+            (false, false) => Through::Servers,
+        },
+    })
 }
 
 /// The `matrix.to` permalink of `event` in `room` through `via`, written by
@@ -1320,7 +1372,11 @@ pub async fn permalink(
 ///
 /// [`PermalinkError::Identifier`] where the core's parser refuses the room
 /// ID, the event ID or a routing server.
-pub fn permalink_text(room: &RoomId, event: &EventId, via: &[OwnedServerName]) -> PermalinkOutcome {
+pub fn permalink_text(
+    room: &RoomId,
+    event: &EventId,
+    via: &[OwnedServerName],
+) -> Result<String, PermalinkError> {
     let room =
         core_ids::RoomId::parse(room.as_str()).map_err(|_refused| PermalinkError::Identifier)?;
     let event =

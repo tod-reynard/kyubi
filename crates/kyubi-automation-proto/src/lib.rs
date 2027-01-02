@@ -2359,8 +2359,11 @@ pub struct DeviceSnapshot {
     pub device: u64,
     /// Whether it is the one the app runs as.
     pub this: bool,
-    /// Whether the account's identity signed it, where that is known.
+    /// Whether it is verified, where the client knows keys of it.
     pub verified: Option<bool>,
+    /// Who vouches for it, as in a person view; none where the client knows
+    /// no keys of it (protocol 91).
+    pub trust: Option<String>,
     /// Whether it is the selected one.
     pub selected: bool,
 }
@@ -2673,6 +2676,12 @@ pub struct RailSnapshot {
     pub tag: Option<String>,
     /// Whether it is the browsed account.
     pub selected: bool,
+    /// The number on its avatar: its unread messages that notify.
+    #[serde(default)]
+    pub count: u64,
+    /// Whether anything in its rooms is unread: a dot where there is no number.
+    #[serde(default)]
+    pub unread: bool,
 }
 
 /// One space tab of the navigator.
@@ -3239,6 +3248,9 @@ pub struct PersonDeviceSnapshot {
     pub reference: String,
     /// The name its owner gave it, or a length marker.
     pub name: Option<String>,
+    /// Who vouches for it: `verified`, `signed`, `own_unverified`,
+    /// `owner_changed`, `not_signed` or `blocked` (protocol 91).
+    pub trust: String,
     /// Whether it can read what the account sends: `reads`, `on_request`,
     /// or why not, as `not_signed`, `not_verified`, `blocked`,
     /// `identity_changed`, `no_own_identity`, `own_unverified` or
