@@ -71,7 +71,7 @@ found is answered under I or V, which would have come before it.
 | Q. Clean machines | the packages and the installed app, each installed, started, updated over an older version and removed on machines that never built or ran kyubi: old and new releases of several systems | it starts and shows its window, its helper answers, what the system's menu shows is complete, the user's files stay byte for byte, and nothing of the program is left behind | 9: B810, B811, B812, B813, B814, B932, B966, B1300, B1702 | yes for the packages, but for an update under a running app, since 2026-12-23: `packages.yml`, with `packaging/linux/try.sh` and `packaging/windows/try.ps1` |
 | T. Account timing | runs of two or more accounts in more than one profile, under random user actions that reach several accounts (settings changes, undecryptable rows, paging keys, drags that span frames) while the shell is busy, on a virtual clock | D11's budget, read from each account's request instants: no two accounts' requests that one action caused are closer than the least gap | 19: B52, B53, B54, B55, B193, B195, B383, B384, B472, B473, B681, B682, B685, B865, B1015, B1314, B1336, B1452, B1454 | no; `TODO.md`, "Account timing under D11's budget" |
 | F. Fuzzers | fuzzed input to parsers and boundaries | no panic; round trips; an invariant of the output (masked text stays masked, an empty result says so) | 34: B17, B21, B22, B23, B59, B74, B140, B200, B234, B276, B392, B514, B516, B531, B570, B573, B580, B581, B620, B688, B1119, B1213, B1220, B1277, B1307, B1312, B1410, B1629, B1681, B1682, B1756, B1757, B1870, B1871 | yes, nightly (`fuzz.yml`), judging no panic, round trips and limits only |
-| O. Every OS | the same tests on each OS | two outputs that describe one thing agree (the accessibility tree's key and the automation endpoint's); a name kyubi asks the platform for (a face's family) resolves there | 12: B16, B93, B126, B269, B350, B1051, B1540, B1541, B1542, B1543, B1544, B1581 | nightly only on macOS |
+| O. Every OS | the same tests on each OS | two outputs that describe one thing agree (the accessibility tree's key and the automation endpoint's); a name kyubi asks the platform for (a face's family) resolves there | 13: B16, B93, B126, B269, B350, B1051, B1475, B1540, B1541, B1542, B1543, B1544, B1581 | nightly only on macOS |
 | V. Second statements | each rule stated a second time from the design in another form: the design's worked examples and sentences in values, cases at its corners, relational properties (a set in another order is the same set) (D77) | Verus proves each against the frozen spec | 6: B24, B25, B26, B551, B653, B1785 | yes, for properties specified or changed since 2026-12-12 (D77); older properties have them where a change touched them |
 | A. Spec audit | nothing run: an agent that did not write the spec reads the design, then the frozen spec and the source of the libraries it relies on (D89) | each case the spec permits that the design rules out | 15: B40, B41, B44, B45, B48, B142, B271, B326, B482, B760, B1214, B1411, B1658, B1683, B1701 | yes, at every freeze since 2026-12-16; the one-time audit of 2026-12-16 ran it late over specs proved before |
 | E. The change's own tests | the fixed cases written with a change, from its design | the outcome the design states | 92: B49, B109, B110, B173, B174, B177, B197, B238, B354, B355, B393, B405, B437, B438, B439, B550, B562, B566, B571, B572, B583, B585, B586, B597, B624, B673, B674, B690, B691, B693, B695, B696, B697, B730, B785, B786, B815, B816, B861, B862, B866, B867, B900, B902, B904, B905, B921, B922, B926, B929, B953, B959, B1070, B1081, B1090, B1111, B1114, B1182, B1184, B1200, B1201, B1202, B1203, B1204, B1206, B1241, B1315, B1316, B1318, B1321, B1335, B1338, B1346, B1400, B1473, B1480, B1481, B1510, B1582, B1583, B1669, B1670, B1671, B1672, B1710, B1750, B1762, B1786, B1789, B1790, B1864, B1872 | yes, with every change |
@@ -19494,6 +19494,28 @@ found is answered under I or V, which would have come before it.
 - **Regression test**: none: the order cannot be forced from outside,
   and one lock now covers all four.
 - **Fixed by**: this entry's commit.
+
+### B1475. 2027-01-02, on macOS a frozen window's calls begin with the recorder's own
+
+- **Found by**: `a_waiting_thread_says_what_it_waits_in`, the first time
+  it ran on macOS
+  ([check ledger](check-ledger.md#2027-01-02-the-calls-of-a-waiting-thread-on-macos-bug)).
+- **Where**: `kyubi-platform`, `stack/unix.rs`, unverified shell.
+- **What goes wrong**: the unwinder of macOS passes over the function
+  that the signal interrupted and goes on with its caller, if that
+  function keeps nothing on the stack, as the system's waiting calls do.
+  The handler's own calls were told from the thread's by that address
+  alone. So a report began with three lines of the recorder, and the
+  call the thread was in was missing.
+- **Since**: be107ed2, which brought the recorder.
+- **Would have caught it first**: O: the same test on every OS before a
+  landing, judged by: the calls of a thread hold none of whoever asks.
+  It exists, nightly on macOS.
+- **Regression test**: the same test, which also asks now that the
+  innermost call of a waiting thread is the system's.
+- **Fixed by**: this entry's commit: what lies lower on the stack than
+  where the thread's own ended belongs to the handler, and the address
+  that was interrupted is put first.
 
 ### B1480. 2027-01-01, outlines stay in a theme that takes them away
 

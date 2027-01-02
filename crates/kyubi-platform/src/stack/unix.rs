@@ -43,6 +43,9 @@ const ANSWERED: u8 = 3;
 static STATE: AtomicU8 = AtomicU8::new(IDLE);
 /// Where the thread was when the signal came.
 static AT: AtomicUsize = AtomicUsize::new(0);
+/// How many of [`CALLS`] come before the thread's own: the handler, and how the
+/// system called it.
+static BEFORE: AtomicUsize = AtomicUsize::new(0);
 /// How many of [`CALLS`] are of this answer.
 static LENGTH: AtomicUsize = AtomicUsize::new(0);
 /// The addresses, the handler's own included.
@@ -151,9 +154,17 @@ impl Thread {
         let at = AT.load(Ordering::Relaxed);
         STATE.store(IDLE, Ordering::Release);
         // What comes before the place the signal found the thread at is the
-        // handler.
-        let first = all.iter().position(|&call| call == at).unwrap_or(0);
-        Ok(all.into_iter().skip(first).take(MOST_CALLS).collect())
+        // handler. The unwinder of macOS may pass over that place, and go on
+        // with the call around it.
+        if let Some(first) = all.iter().position(|&call| call == at) {
+            return Ok(all.into_iter().skip(first).take(MOST_CALLS).collect());
+        }
+        let before = BEFORE.load(Ordering::Relaxed);
+        Ok(std::iter::once(at)
+            .filter(|&at| at != 0)
+            .chain(all.into_iter().skip(before))
+            .take(MOST_CALLS)
+            .collect())
     }
 }
 
@@ -166,12 +177,14 @@ extern "C" fn answer(_signal: c_int, _info: *mut libc::siginfo_t, context: *mut 
     {
         return;
     }
-    AT.store(interrupted_at(context), Ordering::Relaxed);
+    let (at, stack) = interrupted_at(context);
+    AT.store(at, Ordering::Relaxed);
     // The code that was interrupted may be about to read it.
     let error = last_error();
     // SAFETY: this thread's own, which lives as long as the thread.
     let before = unsafe { error.read() };
     let mut length = 0;
+    let mut handlers = 0;
     // SAFETY: what it asks for is that no other thread does the same through
     // `backtrace`'s lock where its parts share state. On Unix a walk shares
     // none: it is the C library's unwinder, on this thread's own stack.
@@ -180,12 +193,18 @@ extern "C" fn answer(_signal: c_int, _info: *mut libc::siginfo_t, context: *mut 
             if let Some(call) = CALLS.get(length) {
                 call.store(frame.ip().addr(), Ordering::Relaxed);
                 length += 1;
+                // The handler runs on the thread's own stack, which grows
+                // downwards, so what belongs to it lies lower.
+                if frame.sp().addr() < stack {
+                    handlers = length;
+                }
             }
             length < ROOM
         });
     }
     // SAFETY: as above.
     unsafe { error.write(before) };
+    BEFORE.store(handlers, Ordering::Relaxed);
     LENGTH.store(length, Ordering::Relaxed);
     STATE.store(ANSWERED, Ordering::Release);
 }
@@ -205,28 +224,35 @@ fn last_error() -> *mut c_int {
     }
 }
 
-/// The address the thread goes on at after the handler.
+/// The address the thread goes on at after the handler, and where its stack
+/// ended when the signal came.
 #[expect(
     unsafe_code,
     reason = "the context a POSIX handler is given (D35, D1160)"
 )]
-fn interrupted_at(context: *mut c_void) -> usize {
+fn interrupted_at(context: *mut c_void) -> (usize, usize) {
     let context = context.cast::<libc::ucontext_t>();
     // SAFETY: with SA_SIGINFO the third argument is the thread's `ucontext_t`,
     // which lives as long as the handler runs.
     let machine = unsafe { &(*context).uc_mcontext };
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    let at = machine.gregs[libc::REG_RIP as usize].cast_unsigned();
+    let (at, stack) = (
+        machine.gregs[libc::REG_RIP as usize].cast_unsigned(),
+        machine.gregs[libc::REG_RSP as usize].cast_unsigned(),
+    );
     #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
-    let at = machine.pc;
+    let (at, stack) = (machine.pc, machine.sp);
     #[cfg(target_os = "macos")]
     // SAFETY: on macOS the field points to the registers, which live as long.
     let registers = unsafe { &(**machine).__ss };
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-    let at = registers.__pc;
+    let (at, stack) = (registers.__pc, registers.__sp);
     #[cfg(all(target_os = "macos", target_arch = "x86_64"))]
-    let at = registers.__rip;
-    usize::try_from(at).unwrap_or(0)
+    let (at, stack) = (registers.__rip, registers.__rsp);
+    (
+        usize::try_from(at).unwrap_or(0),
+        usize::try_from(stack).unwrap_or(0),
+    )
 }
 
 /// [`super::place`].

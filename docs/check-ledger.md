@@ -13530,6 +13530,38 @@ Backfilled on 2026-12-19 (issue 2).
   reason beside it.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
+### 2027-01-02, a report's functions on macOS, slip
+
+- **Check**: `a_panic_leaves_a_report` of `kyubi`, in `ci-macos.yml`
+  started by hand, run 53261625935: the first time the recorder's tests
+  ran on macOS, after it had landed.
+- **Change under test**: the recorder of freezes (D1160).
+- **What failed**: the report was whole, but named the function
+  `this_fails` where the test looked for its module as well.
+- **Cause**: a build for macOS with line tables alone names the
+  functions of kyubi's own crates without their modules. The source file
+  and line are beside each, so the report still says which one it was.
+- **Bug**: none.
+- **Follow-up**: this entry's commit has the tests look for the function
+  without its module, also in `kyubi-platform`'s tests of the stack
+  reader, which that run did not reach, and D1160 says it.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, the calls of a waiting thread on macOS, bug
+
+- **Check**: `a_waiting_thread_says_what_it_waits_in` of
+  `kyubi-platform`, on macOS, run 53277474083 of `ci-macos.yml`, which
+  ran that crate alone for it. A run before had passed without these
+  tests: they need the crate's feature `stack`, which only the workspace
+  turns on.
+- **Change under test**: the recorder of freezes (D1160).
+- **What failed**: the calls began with the signal's handler.
+- **Cause**: the unwinder there does not name the place that the signal
+  interrupted, by which the handler was told from the thread.
+- **Bug**: B1475.
+- **Follow-up**: this entry's commit; its run 53278421263 passed.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
 ### 2027-01-02, `the_workspace_holds_under_a_random_walk`, older bug
 
 - **Check**: the random walk of `kyubi-ui`, in a cloud thread's run of
