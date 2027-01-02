@@ -2240,6 +2240,27 @@ pub proof fn lemma_mo5_the_authorization_rules(own: Own, needs: Needs, person: P
 {
 }
 
+/// MO-3. Who is out of the room already, by the reason a removal or a ban is
+/// refused with: somebody else, no creator, whom an account in the room would
+/// have removed or banned had they not left, never come or been banned before.
+pub proof fn lemma_mo3_who_is_out_already(own: Own, needs: Needs, person: Person)
+    ensures
+        ({
+            let removal = spec_act_refusal(Act::Remove, own, needs, person);
+            let ban = spec_act_refusal(Act::Ban, own, needs, person);
+            let other = own.joined && !person.own && person.power is Level;
+            &&& removal == Some(Refusal::NotThere) <==> other && (person.membership is None
+                || person.membership == Some(Membership::Left))
+            &&& removal == Some(Refusal::IsBanned) <==> other && person.membership == Some(
+                Membership::Banned,
+            )
+            &&& ban == Some(Refusal::AlreadyBanned) <==> other && person.membership == Some(
+                Membership::Banned,
+            )
+        }),
+{
+}
+
 /// MO-4 to MO-6. Which power is lacking. Of an act that a creator could do
 /// here, an account with a number is refused with the level the room asks for
 /// exactly when it does not reach that; else with the person's rank exactly
