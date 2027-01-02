@@ -5902,7 +5902,7 @@ debug_variants!(crate::room_tree::Presence {
 });
 
 // The navigator's orders and the line of a room's latest message (RO-1 to
-// RO-9). A room's name is content: its length is written, never its text.
+// RO-10). A room's name is content: its length is written, never its text.
 debug_variants!(crate::room_order::RoomOrder {
     Recent,
     Name,
@@ -5922,6 +5922,12 @@ debug_variants!(crate::room_order::LatestNames {
     Nobody,
     Before,
     Begins
+});
+
+debug_variants!(crate::room_order::LatestTips {
+    Always,
+    AsRows,
+    Never
 });
 
 // A space's own order (SO-1 to SO-8). A state names no space, and a user's
@@ -11082,7 +11088,7 @@ impl fmt::Debug for crate::broadcast_queue::Settled {
     }
 }
 
-// Background tasks (BT-1 to BT-19): kinds, states, flags, counts and times.
+// Background tasks (BT-1 to BT-21): kinds, states, flags, counts and times.
 // What a task is about never comes into the core.
 debug_variants!(crate::tasks::Kind {
     People,
@@ -11110,6 +11116,35 @@ debug_variants!(crate::tasks::Over {
     Stopped,
     Cut
 });
+
+debug_variants!(crate::tasks::Shows {
+    AtOnce,
+    OnceSlow,
+    Never,
+});
+
+impl fmt::Debug for crate::tasks::Limits {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Limits")
+            .field("after_ms", &self.after_ms)
+            .field("at_once_from", &self.at_once_from)
+            .field("marked_read_from", &self.marked_read_from)
+            .field("files_from", &self.files_from)
+            .field("keep_ended", &self.keep_ended)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::tasks::Does {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Does")
+            .field("kind", &self.kind)
+            .field("reads", &self.reads)
+            .field("steps", &self.steps)
+            .field("bytes", &self.bytes)
+            .finish()
+    }
+}
 
 impl fmt::Debug for crate::tasks::Can {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -11190,7 +11225,7 @@ impl fmt::Debug for crate::tasks::PutOff {
 impl fmt::Debug for crate::tasks::Entry {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Entry")
-            .field("quiet", &self.quiet)
+            .field("shows", &self.shows)
             .field("began_ms", &self.began_ms)
             .field("over", &self.over)
             .field("seen", &self.seen)

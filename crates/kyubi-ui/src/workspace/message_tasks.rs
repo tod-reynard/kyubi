@@ -16,13 +16,13 @@ use std::pin::{Pin, pin};
 use std::sync::Arc;
 use std::task::Poll;
 
-use gpui::{Context, PathPromptOptions, Window};
+use gpui::{AsyncApp, Context, PathPromptOptions, WeakEntity, Window};
 use kyubi_core::tasks::Item;
 use kyubi_core::ticks::{React, Reactable, react_all};
-use kyubi_matrix::account::actor::{Command, SendError, send_reply};
+use kyubi_matrix::account::actor::{AccountHandle, Command, SendError, send_reply};
 use kyubi_matrix::account::downloads::{FileKey, NotSaved};
 use kyubi_matrix::account::message_acts::{MessagesAct, MessagesCommand};
-use kyubi_matrix::account::moderation::{Failure, Stop, stopper};
+use kyubi_matrix::account::moderation::{Failure, Stop};
 use kyubi_matrix::account::reactions::plain;
 use kyubi_matrix::account::rows::{RoomKey, RowKey, TimelineRow};
 use kyubi_matrix::account::send_as::{SendAs, Target};
@@ -37,7 +37,8 @@ use super::send_as::PendingSend;
 use super::several_messages::messages;
 use super::staged::InPlace as _;
 use super::status::StatusLine;
-use super::tasks::{About, Task, What, failed_item, with_ways};
+use super::tasks::job::{Doing, Job, Ready};
+use super::tasks::{About, Task, What, failed_item};
 use super::{Workspace, labels};
 
 /// A reaction to several messages that is on its way or waits for an answer.
@@ -346,8 +347,7 @@ impl Workspace {
             // Files are fetched one by one (`save_files`).
             OnMessages::Save => return,
         };
-        let (mut stopper, stop) = stopper();
-        let mut ways = stopper.ways();
+        let (ready, stop) = Ready::new();
         let (answers, mut come) = mpsc::unbounded_channel();
         let (done, begun) = send_reply();
         let command = Command::Messages(MessagesCommand {
@@ -381,7 +381,7 @@ impl Workspace {
         };
         cx.spawn_in(window, async move |this, cx| {
             let outcome = begun.await.unwrap_or(Err(SendError::Gone));
-            let task = this.in_place(cx, |this, window, cx| {
+            let _begun = this.in_place(cx, |this, window, cx| {
                 let begins = outcome.is_ok();
                 match (pending, outcome) {
                     (Some((number, pending)), outcome) => {
@@ -397,42 +397,38 @@ impl Workspace {
                 // It was removed, or went to another profile, meanwhile:
                 // nothing of it is listed here any more.
                 if !this.still_here(account, acct) {
-                    stopper.stop();
-                    return None;
+                    ready.called_off();
+                    return;
                 }
                 if let Some(again) = again.filter(|_| !begins) {
                     this.put_task_back(again, cx);
                 }
-                let steps = listed.into_iter().map(About::OneMessage).collect();
-                let what = What::OnMessages { room, act, pooled };
-                begins.then(|| this.begin_task(Some(account), what, steps, Some(stopper), cx))
-            });
-            let Ok(Some(task)) = task else {
-                return;
-            };
-            loop {
-                let next = match &mut ways {
-                    Some(ways) => {
-                        with_ways(ways, come.recv(), |new| {
-                            let _gone = this.update(cx, |this, cx| this.task_ways(task, &new, cx));
-                        })
-                        .await
+                if !begins {
+                    return;
+                }
+                let job = Job {
+                    account: Some(account),
+                    what: What::OnMessages { room, act, pooled },
+                    steps: listed.into_iter().map(About::OneMessage).collect(),
+                    ready,
+                };
+                this.run_job(job, cx, async move |doing, this, cx| {
+                    while let Some(new) = doing.answers(&mut come, cx).await {
+                        let _gone = this.update(cx, |this, cx| {
+                            for (at, answer) in new {
+                                let step = match answer {
+                                    Ok(()) => (Item::Done, None),
+                                    Err(Failure::Stopped) => (Item::NotSent, None),
+                                    Err(why) => {
+                                        (failed_item(why), Some(sentence(&why.to_string())))
+                                    }
+                                };
+                                doing.heard(this, at, step, cx);
+                            }
+                        });
                     }
-                    None => come.recv().await,
-                };
-                let Some((at, answer)) = next else {
-                    break;
-                };
-                let _gone = this.update(cx, |this, cx| {
-                    let (item, why) = match answer {
-                        Ok(()) => (Item::Done, None),
-                        Err(Failure::Stopped) => (Item::NotSent, None),
-                        Err(why) => (failed_item(why), Some(sentence(&why.to_string()))),
-                    };
-                    this.task_heard(task, at, item, why, cx);
                 });
-            }
-            let _gone = this.update(cx, |this, cx| this.task_gone(task, cx));
+            });
         })
         .detach();
     }
@@ -486,49 +482,30 @@ impl Workspace {
                 });
                 return;
             };
-            let (stopper, mut stop) = stopper();
-            let begun = this.update(cx, |this, cx| {
+            let _begun = this.update(cx, |this, cx| {
                 // The dialog may have been open for long.
                 if !this.still_here(account, acct) {
-                    this.refuse("Refused: the account is not connected", cx);
-                    return None;
+                    return this.refuse("Refused: the account is not connected", cx);
                 }
                 this.media.saves_to(folder.clone());
                 if let Some(before) = before {
                     this.drop_task(before, cx);
                 }
-                let what = What::OnMessages {
-                    room,
-                    act: OnMessages::Save,
-                    pooled: false,
+                let (ready, stop) = Ready::new();
+                let job = Job {
+                    account: Some(account),
+                    what: What::OnMessages {
+                        room,
+                        act: OnMessages::Save,
+                        pooled: false,
+                    },
+                    steps: files.iter().cloned().map(About::OneMessage).collect(),
+                    ready,
                 };
-                let steps = files.iter().cloned().map(About::OneMessage).collect();
-                Some(this.begin_task(Some(account), what, steps, Some(stopper), cx))
-            });
-            let Ok(Some(task)) = begun else {
-                return;
-            };
-            for (at, one) in files.iter().enumerate() {
-                let outcome = if stop.may_go().await {
-                    let Some(file) = one.file else {
-                        continue;
-                    };
-                    let (done, answer) = oneshot::channel();
-                    let fetch = Command::FetchFile { file, room, done };
-                    if handle.command(fetch).is_err() {
-                        break;
-                    }
-                    save_one(&this, answer, &mut stop, &folder, cx).await
-                } else {
-                    Err(None)
-                };
-                let _gone = this.update(cx, |this, cx| match outcome {
-                    Ok(()) => this.task_heard(task, at, Item::Done, None, cx),
-                    Err(None) => this.task_heard(task, at, Item::NotSent, None, cx),
-                    Err(why) => this.task_heard(task, at, Item::Failed, why, cx),
+                this.run_job(job, cx, async move |doing, this, cx| {
+                    save_each(doing, this, (handle, room, files), stop, &folder, cx).await;
                 });
-            }
-            let _gone = this.update(cx, |this, cx| this.task_gone(task, cx));
+            });
         })
         .detach();
     }
@@ -568,10 +545,42 @@ impl Workspace {
     }
 }
 
+/// Fetches the files of messages of `room` one by one into `folder`.
+async fn save_each(
+    doing: &mut Doing,
+    this: WeakEntity<Workspace>,
+    (handle, room, files): (Arc<dyn AccountHandle>, RoomKey, Vec<OneMessage>),
+    mut stop: Stop,
+    folder: &Path,
+    cx: &mut AsyncApp,
+) {
+    for (at, one) in files.iter().enumerate() {
+        let outcome = if stop.may_go().await {
+            let Some(file) = one.file else {
+                continue;
+            };
+            let (done, answer) = oneshot::channel();
+            let fetch = Command::FetchFile { file, room, done };
+            if handle.command(fetch).is_err() {
+                break;
+            }
+            save_one(&this, answer, &mut stop, folder, cx).await
+        } else {
+            Err(None)
+        };
+        let step = match outcome {
+            Ok(()) => (Item::Done, None),
+            Err(None) => (Item::NotSent, None),
+            Err(why) => (Item::Failed, why),
+        };
+        let _gone = this.update(cx, |this, cx| doing.heard(this, at, step, cx));
+    }
+}
+
 /// Waits for one file and writes it into `folder`, under a name no file has
 /// there. Why it is not there, or nothing for one the user gave up.
 async fn save_one(
-    this: &gpui::WeakEntity<Workspace>,
+    this: &WeakEntity<Workspace>,
     answer: oneshot::Receiver<
         Result<
             kyubi_matrix::account::downloads::ReceivedFile,
@@ -580,7 +589,7 @@ async fn save_one(
     >,
     stop: &mut Stop,
     folder: &Path,
-    cx: &mut gpui::AsyncWindowContext,
+    cx: &mut AsyncApp,
 ) -> Result<(), Option<String>> {
     let fetched = {
         let mut answer = answer;

@@ -1996,3 +1996,21 @@ fn a_theme_with_gaps_is_arranged_too() {
     assert_eq!(crate::theme::shape::gap(), Some(8.), "the theme has gaps");
     end(running);
 }
+
+/// The controls of the network map, as the walk found them: GPUI draws the
+/// rounded track of a choice in strips, and the paint-order check took the
+/// outline of the chosen one, which lies inside the track, for one that
+/// crosses the strip in the middle.
+#[test]
+fn the_controls_of_the_network_map_are_painted_in_order() {
+    let mut running = Running::start(KeymapPreset::Vim, 0);
+    act(
+        &mut running,
+        Box::new(crate::workspace::network_map::actions::Open),
+    );
+    act(
+        &mut running,
+        Box::new(crate::workspace::network_map::actions::PrevNumber),
+    );
+    end(running);
+}
