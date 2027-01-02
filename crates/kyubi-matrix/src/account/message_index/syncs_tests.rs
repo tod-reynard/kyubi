@@ -17,8 +17,8 @@ use matrix_sdk_base::sync::{JoinedRoomUpdate, Timeline};
 use rusqlite::Connection;
 use serde_json::json;
 
-use super::super::now_ms;
 use super::super::table;
+use super::super::{ReadPage, now_ms};
 use super::lines::Reaches;
 use super::*;
 
@@ -291,4 +291,36 @@ async fn a_run_that_could_not_be_noted_leaves_a_note() {
     drop(database);
     let (connection, _) = table::open(&dir.0).expect("opened");
     assert!(!lines::begin_run(&connection).expect("asked"));
+}
+
+/// The keys of a page's sessions may have come while it was read, and nobody
+/// else asks about them: what the page lacked is asked about once it is
+/// written (D1432), and so is what the key at hand did not open.
+#[tokio::test]
+async fn what_a_page_lacked_is_asked_about_again() {
+    let server = MatrixMockServer::new().await;
+    let client = server.client_builder().build().await;
+    let room = server
+        .sync_joined_room(&client, room_id!("!tea:hs.test"))
+        .await;
+    let dir = Temp::new();
+    let index = MessageIndex::open(&dir.0).await;
+    let mut heard = locked(&index.inner.heard).take().expect("never attended");
+    let read = ReadPage {
+        events: Vec::new(),
+        lacking: vec!["none".to_owned()],
+        early: vec!["an event".to_owned()],
+    };
+    let _paged = index
+        .page(&room, 0, read, None, None, now_ms())
+        .await
+        .expect("written");
+    let Some(Told::Keys(sessions)) = heard.recv().await else {
+        panic!("the sessions are asked about");
+    };
+    assert_eq!(sessions, [(tea(), "none".to_owned())]);
+    let Some(Told::Early(of, events)) = heard.recv().await else {
+        panic!("the events are tried");
+    };
+    assert_eq!((of, events), (tea(), vec!["an event".to_owned()]));
 }
