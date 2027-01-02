@@ -11,6 +11,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use kyubi_core::addresses::Stands;
 use kyubi_core::moderation::{Act, ActQuestion, EditRefusal, LevelRefusal, Refusal};
 use kyubi_decoder::Decoder;
 use kyubi_matrix::account::actor::Busy;
@@ -22,6 +23,7 @@ use kyubi_matrix::account::own_users::OwnUsers;
 use kyubi_matrix::account::pictures::Pictures;
 use kyubi_matrix::account::reach::{OwnAsked, ReachStep, Reaches};
 use kyubi_matrix::account::read_only::{HeldBack, ReadOnly};
+use kyubi_matrix::account::room_addresses::{AddressRefusal, AddressesEdit};
 use kyubi_matrix::account::room_admin::{
     EditAnswer, LevelChange, LevelName, Question, RoomChange, RoomEdit, ServersEdit, run_edits,
 };
@@ -71,6 +73,16 @@ struct Held {
     loses_answers: Arc<Mutex<bool>>,
     /// As `pauses`, for the acts with a reason alone.
     pauses_reasons: Arc<Mutex<u32>>,
+    /// How many requests are answered before the pauses begin.
+    passes: Arc<Mutex<u32>>,
+    /// After how many acts somebody else gives the room which addresses.
+    then: Arc<Mutex<Option<(usize, Value)>>>,
+    /// Whether no address may be freed, and whether somebody else frees one
+    /// just before.
+    keeps: Arc<Mutex<bool>>,
+    loses_address: Arc<Mutex<bool>>,
+    /// Where each address leads, of any homeserver.
+    directory: Arc<Mutex<BTreeMap<String, String>>>,
 }
 
 /// A path's parts after `/rooms/` or `/list/room/`, unescaped.
@@ -85,6 +97,7 @@ fn parts(request: &Request) -> Vec<String> {
             part.replace("%21", "!")
                 .replace("%3A", ":")
                 .replace("%40", "@")
+                .replace("%23", "#")
         })
         .collect()
 }
@@ -95,8 +108,15 @@ impl Respond for Held {
         let part = |at: usize| parts.get(at).map_or_default(String::as_str);
         let body: Value = serde_json::from_slice(&request.body).unwrap_or_default();
         let ok = |body: Value| ResponseTemplate::new(200).set_body_json(body);
+        let addresses = request.url.path().contains("/directory/room/");
         if request.method.as_str() == "GET" {
             return match part(1) {
+                "" if addresses => match self.directory.lock().expect("lock").get(part(0)) {
+                    Some(room) => ok(json!({ "room_id": room, "servers": [] })),
+                    None => ResponseTemplate::new(404)
+                        .set_body_json(json!({"errcode": "M_NOT_FOUND", "error": "none"})),
+                },
+                "aliases" => ok(json!({ "aliases": self.leading_to(part(0)) })),
                 "state" => {
                     let key = (part(0).into(), part(2).into(), part(3).into());
                     let whole = request.url.query() == Some("format=event");
@@ -123,7 +143,10 @@ impl Respond for Held {
         };
         {
             let mut pauses = counted.lock().expect("lock");
-            if *pauses > 0 {
+            let mut passes = self.passes.lock().expect("lock");
+            if *passes > 0 {
+                *passes -= 1;
+            } else if *pauses > 0 {
                 *pauses -= 1;
                 if let Some((kind, key, content)) = self.meanwhile.lock().expect("lock").take() {
                     self.set(&kind, &key, content);
@@ -133,6 +156,11 @@ impl Respond for Held {
                 }));
             }
         }
+        if addresses {
+            let answer = self.lead(request.method.as_str(), part(0), &body);
+            self.somebody_else();
+            return answer;
+        }
         if *self.refuses.lock().expect("lock")
             || reasoned && *self.refuses_reasons.lock().expect("lock")
         {
@@ -140,6 +168,10 @@ impl Respond for Held {
                 .set_body_json(json!({ "errcode": "M_FORBIDDEN", "error": "no" }));
         }
         let what = match part(1) {
+            "state" if part(2) == ALIAS && !self.all_lead_to(part(0), &body) => {
+                return ResponseTemplate::new(400)
+                    .set_body_json(json!({ "errcode": "M_BAD_ALIAS", "error": "no" }));
+            }
             "state" => {
                 let key = (part(0).into(), part(2).into(), part(3).into());
                 self.state.lock().expect("lock").insert(key, body.clone());
@@ -149,6 +181,7 @@ impl Respond for Held {
             act => act.to_owned(),
         };
         self.sent.lock().expect("lock").push((what, body.clone()));
+        self.somebody_else();
         if *self.loses_answers.lock().expect("lock") {
             let user = body["user_id"].as_str().unwrap_or_default();
             self.set("m.room.member", user, json!({ "membership": "invite" }));
@@ -173,6 +206,64 @@ impl Held {
             .get(&(ROOM.into(), kind.into(), String::new()))
             .cloned()
             .unwrap_or_default()
+    }
+
+    /// The addresses of the accounts' homeserver that lead to `room`.
+    fn leading_to(&self, room: &str) -> Vec<String> {
+        let directory = self.directory.lock().expect("lock");
+        let leading = directory
+            .iter()
+            .filter(|(address, to)| *to == room && address.ends_with(":localhost"));
+        leading.map(|(address, _)| address.clone()).collect()
+    }
+
+    /// Somebody else changes the room's addresses, once it is their turn.
+    fn somebody_else(&self) {
+        let sent = self.sent.lock().expect("lock").len();
+        let mut then = self.then.lock().expect("lock");
+        if let Some((_, content)) = then.take_if(|(after, _)| *after == sent) {
+            self.set(ALIAS, "", content);
+        }
+    }
+
+    /// Whether every address in the content of a room's address event leads
+    /// to it.
+    fn all_lead_to(&self, room: &str, content: &Value) -> bool {
+        let directory = self.directory.lock().expect("lock");
+        let others = content["alt_aliases"].as_array();
+        let mut all = others.into_iter().flatten().chain(content.get("alias"));
+        all.all(|address| {
+            let to = directory.get(address.as_str().unwrap_or_default());
+            to.is_some_and(|to| to == room)
+        })
+    }
+
+    /// Makes or frees an address, as a homeserver's directory does.
+    fn lead(&self, method: &str, address: &str, body: &Value) -> ResponseTemplate {
+        let mut directory = self.directory.lock().expect("lock");
+        let refused = |status, code| {
+            ResponseTemplate::new(status).set_body_json(json!({ "errcode": code, "error": "no" }))
+        };
+        if method == "DELETE" {
+            if *self.keeps.lock().expect("lock") {
+                return refused(403, "M_FORBIDDEN");
+            }
+            if *self.loses_address.lock().expect("lock") {
+                directory.remove(address);
+            }
+            if directory.remove(address).is_none() {
+                return refused(404, "M_NOT_FOUND");
+            }
+        } else {
+            if directory.contains_key(address) {
+                return refused(409, "M_UNKNOWN");
+            }
+            let room = body["room_id"].as_str().unwrap_or_default();
+            directory.insert(address.to_owned(), room.to_owned());
+        }
+        let what = (format!("{method} {address}"), Value::Null);
+        self.sent.lock().expect("lock").push(what);
+        ResponseTemplate::new(200).set_body_json(json!({}))
     }
 
     /// What was written since the last call.
@@ -248,7 +339,7 @@ async fn fixture_with(more: impl FnOnce(&Held)) -> Fixture {
     }
     more(&held);
     Mock::given(path_regex(
-        r"^/_matrix/client/v3/(rooms/[^/]+/(state/.*|members|kick|ban|unban|invite)|directory/list/room/.*)$",
+        r"^/_matrix/client/v3/(rooms/[^/]+/(state/.*|members|aliases|kick|ban|unban|invite)|directory/(list/)?room/.*)$",
     ))
     .respond_with(held.clone())
     .mount(server.server())
@@ -343,6 +434,16 @@ impl Fixture {
     }
 
     async fn edit(&self, edit: RoomEdit, agreed: Option<Question>) -> EditAnswer {
+        self.edit_or_look(edit, agreed, false).await
+    }
+
+    /// [`Self::edit`], or with `dry` only what it would do.
+    async fn edit_or_look(
+        &self,
+        edit: RoomEdit,
+        agreed: Option<Question>,
+        dry: bool,
+    ) -> EditAnswer {
         let (answers, mut heard) = mpsc::unbounded_channel();
         let (_stopper, stop) = stopper();
         let changes = [RoomChange {
@@ -355,7 +456,7 @@ impl Fixture {
             &self.keys,
             &self.gate,
             &changes,
-            false,
+            dry,
             stop,
             &answers,
         )
@@ -1359,4 +1460,311 @@ async fn a_moving_picture_has_to_be_small() {
     assert!(small.moves());
     let large = cleaned(moving(1025)).await;
     assert_eq!(large.err(), Some(PictureError::MovesTooLarge));
+}
+
+const ALIAS: &str = "m.room.canonical_alias";
+
+/// A room whose main address is `#tea:localhost`, listed beside one of
+/// another homeserver, with a third that is in no list.
+async fn with_addresses() -> Fixture {
+    fixture_with(|held| {
+        held.set(
+            ALIAS,
+            "",
+            json!({
+                "alias": "#tea:localhost", "alt_aliases": ["#tea:b.example"],
+                "org.unknown": "kept",
+            }),
+        );
+        let mut directory = held.directory.lock().expect("lock");
+        for address in ["#tea:localhost", "#tea:b.example", "#old:localhost"] {
+            directory.insert(address.into(), ROOM.into());
+        }
+        directory.insert("#coffee:localhost".into(), "!other:a.example".into());
+        directory.insert("#coffee:b.example".into(), "!other:a.example".into());
+        directory.insert("#green:b.example".into(), ROOM.into());
+    })
+    .await
+}
+
+fn addresses(wanted: &[(&str, Stands)]) -> RoomEdit {
+    let mut edit = AddressesEdit::default();
+    for (address, stands) in wanted {
+        edit.want(address, *stands);
+    }
+    RoomEdit::Addresses(edit)
+}
+
+/// An address is made before the room names it and freed after the room has
+/// stopped naming it, so that the room never names one that leads nowhere.
+#[tokio::test]
+async fn addresses_are_made_shown_and_freed_in_that_order() {
+    let f = with_addresses().await;
+    let edit = addresses(&[
+        ("#tea:localhost", Stands::Gone),
+        ("#new:localhost", Stands::Main),
+        ("#green:b.example", Stands::Listed),
+    ]);
+    let asked = f.edit(edit.clone(), None).await;
+    let question = Question::Addresses {
+        room: f.room(),
+        names: vec!["#tea:localhost".into()],
+    };
+    assert_eq!(asked, EditAnswer::Asks(question.clone()));
+    assert_eq!(f.held.sent(), []);
+    assert_eq!(f.edit(edit, Some(question)).await, EditAnswer::Done);
+    let sent = f.held.sent();
+    let names: Vec<&str> = sent.iter().map(|(name, _)| name.as_str()).collect();
+    assert_eq!(
+        names,
+        ["PUT #new:localhost", ALIAS, "DELETE #tea:localhost"]
+    );
+    assert_eq!(
+        f.held.get(ALIAS),
+        json!({
+            "alias": "#new:localhost",
+            "alt_aliases": ["#tea:b.example", "#green:b.example"],
+            "org.unknown": "kept",
+        })
+    );
+}
+
+/// Agreeing to free one address frees no other.
+#[tokio::test]
+async fn an_address_is_freed_only_if_it_was_shown() {
+    let f = with_addresses().await;
+    let question = |names: &[&str]| Question::Addresses {
+        room: f.room(),
+        names: names.iter().map(ToString::to_string).collect(),
+    };
+    let edit = addresses(&[
+        ("#tea:localhost", Stands::Gone),
+        ("#old:localhost", Stands::Gone),
+    ]);
+    let EditAnswer::Asks(asked) = f
+        .edit(edit.clone(), Some(question(&["#old:localhost"])))
+        .await
+    else {
+        panic!("nothing was asked");
+    };
+    assert_eq!(f.held.sent(), []);
+    let Question::Addresses { names, .. } = &asked else {
+        panic!("another question: {asked:?}");
+    };
+    assert!(
+        names.contains(&"#tea:localhost".to_owned()),
+        "{}",
+        names.len()
+    );
+    assert_eq!(f.edit(edit, Some(asked)).await, EditAnswer::Done);
+    assert_eq!(f.held.leading_to(ROOM), [""; 0]);
+}
+
+/// An address that leads to another room is never written into this one.
+#[tokio::test]
+async fn an_address_of_another_room_is_named() {
+    let f = with_addresses().await;
+    for (address, refusal) in [
+        (
+            "#coffee:localhost",
+            AddressRefusal::Taken("#coffee:localhost".into()),
+        ),
+        (
+            "#coffee:b.example",
+            AddressRefusal::Elsewhere("#coffee:b.example".into()),
+        ),
+        (
+            "#nowhere:b.example",
+            AddressRefusal::Elsewhere("#nowhere:b.example".into()),
+        ),
+    ] {
+        let edit = addresses(&[(address, Stands::Main)]);
+        assert_eq!(f.edit(edit, None).await, EditAnswer::Address(refusal));
+        assert_eq!(f.held.sent(), []);
+    }
+    // One that is listed already leads here no longer.
+    let gone = f
+        .held
+        .directory
+        .lock()
+        .expect("lock")
+        .remove("#tea:b.example");
+    assert!(gone.is_some());
+    let edit = addresses(&[("#old:localhost", Stands::Main)]);
+    assert_eq!(
+        f.edit(edit, None).await,
+        EditAnswer::Address(AddressRefusal::Event)
+    );
+}
+
+/// After a pause the addresses are read again, so that what somebody else
+/// wrote meanwhile stays, and what was done already is not done twice.
+#[tokio::test]
+async fn addresses_changed_during_a_pause_stay() {
+    let f = with_addresses().await;
+    *f.held.pauses.lock().expect("lock") = 1;
+    *f.held.meanwhile.lock().expect("lock") = Some((
+        ALIAS.into(),
+        String::new(),
+        json!({ "alias": "#tea:localhost", "alt_aliases": ["#green:b.example"] }),
+    ));
+    let edit = addresses(&[("#new:localhost", Stands::Listed)]);
+    assert_eq!(f.edit(edit, None).await, EditAnswer::Done);
+    assert_eq!(
+        f.held.get(ALIAS),
+        json!({
+            "alias": "#tea:localhost",
+            "alt_aliases": ["#green:b.example", "#new:localhost"],
+        })
+    );
+    let made = f.held.sent();
+    assert_eq!(
+        made.iter()
+            .filter(|(name, _)| name == "PUT #new:localhost")
+            .count(),
+        1
+    );
+}
+
+/// A look makes, writes and frees nothing, and says already which address is
+/// another room's, also where the user is asked about one too.
+#[tokio::test]
+async fn a_look_at_addresses_changes_nothing() {
+    let f = with_addresses().await;
+    let new = ("#new:localhost", Stands::Main);
+    let taken = ("#coffee:localhost", Stands::Listed);
+    let gone = ("#old:localhost", Stands::Gone);
+    let look =
+        async |wanted: &[(&str, Stands)]| f.edit_or_look(addresses(wanted), None, true).await;
+    assert_eq!(look(&[new]).await, EditAnswer::Ready);
+    let asks = look(&[new, gone]).await;
+    assert!(matches!(asks, EditAnswer::Asks(Question::Addresses { .. })));
+    let refusal = EditAnswer::Address(AddressRefusal::Taken("#coffee:localhost".into()));
+    assert_eq!(look(&[new, taken]).await, refusal);
+    assert_eq!(look(&[new, taken, gone]).await, refusal);
+    assert_eq!(f.held.sent(), []);
+}
+
+/// What somebody else lists while addresses are made stays listed.
+#[tokio::test]
+async fn an_address_listed_while_others_are_made_stays() {
+    let f = with_addresses().await;
+    let content = json!({ "alias": "#tea:localhost", "alt_aliases": ["#green:b.example"] });
+    *f.held.then.lock().expect("lock") = Some((1, content));
+    let edit = addresses(&[("#new:localhost", Stands::Listed)]);
+    assert_eq!(f.edit(edit, None).await, EditAnswer::Done);
+    let now = json!({
+        "alias": "#tea:localhost",
+        "alt_aliases": ["#green:b.example", "#new:localhost"],
+    });
+    assert_eq!(f.held.get(ALIAS), now);
+}
+
+/// Somebody else lists an address again that is about to be freed: it is
+/// taken from the list once more first, and never freed while it is there.
+#[tokio::test]
+async fn an_address_is_not_freed_while_the_room_names_it() {
+    let f = with_addresses().await;
+    let content = json!({ "alt_aliases": ["#tea:b.example", "#tea:localhost"] });
+    *f.held.then.lock().expect("lock") = Some((1, content));
+    let edit = addresses(&[("#tea:localhost", Stands::Gone)]);
+    let question = Question::Addresses {
+        room: f.room(),
+        names: vec!["#tea:localhost".into()],
+    };
+    assert_eq!(f.edit(edit, Some(question)).await, EditAnswer::Done);
+    let sent = f.held.sent();
+    let names: Vec<&str> = sent.iter().map(|(name, _)| name.as_str()).collect();
+    assert_eq!(names, [ALIAS, ALIAS, "DELETE #tea:localhost"]);
+    assert_eq!(
+        f.held.get(ALIAS),
+        json!({ "alt_aliases": ["#tea:b.example"] })
+    );
+}
+
+/// A pause between two requests goes on with what is left, whichever request
+/// it holds up, and the step is not told to have done nothing: an address
+/// was made before it.
+#[tokio::test]
+async fn a_change_of_addresses_goes_on_after_a_pause() {
+    for passes in 0..4 {
+        let f = with_addresses().await;
+        *f.held.passes.lock().expect("lock") = passes;
+        *f.held.pauses.lock().expect("lock") = 1;
+        let edit = addresses(&[
+            ("#new:localhost", Stands::Main),
+            ("#tea:localhost", Stands::Gone),
+            ("#old:localhost", Stands::Gone),
+        ]);
+        let question = Question::Addresses {
+            room: f.room(),
+            names: vec!["#tea:localhost".into(), "#old:localhost".into()],
+        };
+        let (answers, mut heard) = mpsc::unbounded_channel();
+        let (mut stopper, stop) = stopper();
+        let mut ways = stopper.ways().expect("the first to ask");
+        let changes = [RoomChange {
+            room: f.room(),
+            edit,
+            agreed: Some(question),
+        }];
+        let (client, keys, gate) = (&f.client, &f.keys, &f.gate);
+        run_edits(client, keys, gate, &changes, false, stop, &answers).await;
+        let answer = heard.recv().await.expect("an answer").1;
+        assert_eq!(answer, EditAnswer::Done, "{passes}");
+        let sent = f.held.sent();
+        let mut names: Vec<&str> = sent.iter().map(|(name, _)| name.as_str()).collect();
+        names[2..].sort_unstable();
+        let all = [
+            "PUT #new:localhost",
+            ALIAS,
+            "DELETE #old:localhost",
+            "DELETE #tea:localhost",
+        ];
+        assert_eq!(names, all, "{passes}");
+        let mut put_off = 0;
+        while let Ok((_, way)) = ways.try_recv() {
+            put_off += u32::from(way == Way::PutOff);
+        }
+        assert_eq!(put_off, u32::from(passes == 0), "{passes}");
+    }
+}
+
+/// A homeserver that lets nobody free an address says so after the rest was
+/// done, and one that somebody else freed meanwhile is no failure.
+#[tokio::test]
+async fn a_change_of_addresses_can_be_done_in_part() {
+    let f = with_addresses().await;
+    *f.held.keeps.lock().expect("lock") = true;
+    let edit = addresses(&[("#tea:localhost", Stands::Gone)]);
+    let question = Question::Addresses {
+        room: f.room(),
+        names: vec!["#tea:localhost".into()],
+    };
+    let answer = f.edit(edit.clone(), Some(question.clone())).await;
+    let partly = AddressRefusal::Partly(Failure::NotAllowed);
+    assert_eq!(answer, EditAnswer::Address(partly));
+    assert_eq!(f.held.get(ALIAS)["alias"], Value::Null);
+    *f.held.keeps.lock().expect("lock") = false;
+    *f.held.loses_address.lock().expect("lock") = true;
+    assert_eq!(f.edit(edit, Some(question)).await, EditAnswer::Done);
+}
+
+/// Who may not write the room's event makes no address for it either.
+#[tokio::test]
+async fn addresses_need_the_level_of_the_rooms_event() {
+    let f = fixture_with(|held| {
+        held.set(
+            "m.room.power_levels",
+            "",
+            json!({ "users": { ADA: 100, OWN: 50 }, "events": { ALIAS: 60 } }),
+        );
+    })
+    .await;
+    let edit = addresses(&[("#new:localhost", Stands::Unlisted)]);
+    assert_eq!(
+        f.edit(edit, None).await,
+        EditAnswer::Refused(EditRefusal::Level(60))
+    );
+    assert_eq!(f.held.sent(), []);
 }

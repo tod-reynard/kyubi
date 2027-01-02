@@ -34,6 +34,8 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections.abc import Callable
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -49,6 +51,7 @@ import land  # noqa: E402
 import land_together  # noqa: E402
 import merge_records  # noqa: E402
 import origin_repo  # noqa: E402
+import start_checks  # noqa: E402
 
 spec = importlib.util.spec_from_file_location("app_install", HERE / "app-install.py")
 assert spec is not None and spec.loader is not None
@@ -1285,49 +1288,91 @@ def test_attention() -> None:
         "      no good run is known, so any landing before it may have broken it"])
 
 
-def test_since_good() -> None:
-    """The scheduled checks of master run only where it changed, and take no
-    runner from the landings (D1177)."""
-    paths = [".", ":(exclude)docs", ":(exclude,glob)*.md"]
+def test_start_checks() -> None:
+    """The slow checks of master run one at a time, each at most every four
+    hours and only where it changed (D1179)."""
+    now = datetime(2027, 1, 2, 12, tzinfo=timezone.utc)
+    paths = (".", ":(exclude)docs", ":(exclude,glob)*.md")
+
+    def run(hours: float, conclusion: str = "success", status: str = "completed") -> dict:
+        return {"status": status, "conclusion": conclusion, "createdAt": f"{now - timedelta(hours=hours):%Y-%m-%dT%H:%M:%SZ}"}
+
     with sandbox() as box:
         good = box.git("rev-parse", "HEAD")
 
-        def ask(answer: object) -> tuple[bool, list[str]]:
-            def gh(*_args: object) -> object:
+        def faked(act: Callable[[], object], runs: dict[str, list[dict]], answer: object = good) -> object:
+            def gh(_env: object, *args: str) -> object:
+                name = args[args.index("--workflow") + 1]
+                if "success" not in args:
+                    return runs.get(name, [])
                 if isinstance(answer, Exception):
                     raise answer
-                return [{"event": "schedule", "headSha": answer}] if answer else []
+                return [{"event": "workflow_dispatch", "headSha": answer}] if answer else []
 
             real, attention.gh = attention.gh, gh
             root, origin_repo.ROOT = origin_repo.ROOT, box.clone
             try:
-                return attention.since_good({}, "w.yml", paths)
+                with contextlib.redirect_stdout(io.StringIO()):
+                    return act()
             finally:
                 attention.gh, origin_repo.ROOT = real, root
 
-        expect("a run of the same commit is not repeated", ask(good)[0], False)
+        def ask(answer: object) -> tuple[bool, list[str]]:
+            return faked(lambda: start_checks.since_good({}, "ci-e2e.yml", paths), {}, answer)
+
+        def choose(**hours: dict | list[dict]) -> str:
+            names = {"windows": "ci-windows.yml", "e2e": "ci-e2e.yml", "codeql": "codeql.yml", "release": "release-check.yml"}
+            runs = {names[key]: one if isinstance(one, list) else [one] for key, one in hours.items()}
+            return faked(lambda: start_checks.choose({}, now), runs)
+
+        old = {"windows": run(9), "e2e": run(10), "codeql": run(8), "release": run(20)}
+        expect("nothing is started for a master already checked", (ask(good)[0], choose(**old)), (False, ""))
+        expect("but once a week it is", choose(**{**old, "codeql": run(24 * 8)}), "codeql.yml")
         (box.clone / "docs").mkdir(exist_ok=True)
         box.commit("Only words", **{"docs/a.txt": "a\n", "README.md": "b\n"})
-        run, lines = ask(good)
-        expect("documentation alone starts no check", (run, lines[0], lines[1].split(" ", 1)[1]),
+        changed, lines = ask(good)
+        expect("documentation alone starts no check", (changed, lines[0], lines[1].split(" ", 1)[1]),
                (False, f"1 landing since the last good run, at {good[:9]}:", "Only words"))
         box.commit("Code", b="b\n")
-        run, lines = ask(good)
-        expect("a change starts the checks and is named", (run, [line.split(" ", 1)[1] for line in lines[1:3]]),
+        changed, lines = ask(good)
+        expect("a change is checked and named", (changed, [line.split(" ", 1)[1] for line in lines[1:3]]),
                (True, ["Only words", "Code"]))
-        expect("in doubt the checks run", [ask(answer)[0] for answer in (
+        expect("in doubt it is checked", [ask(answer)[0] for answer in (
             "", "d" * 40, attention.Unreadable("gh: no answer"))], [True, True, True])
+        expect("the one that waits longest starts, if what it checks changed", choose(**old), "ci-e2e.yml")
+        expect("one that never ran is first", choose(windows=run(9), e2e=run(10), release=run(20)), "codeql.yml")
+        expect("none starts while another runs", choose(**{**old, "windows": run(1, "", "in_progress")}), "")
+        expect("none starts twice in four hours, failed or not", choose(
+            windows=run(3.9, "failure"), e2e=run(3), codeql=run(1), release=run(2)), "")
+        expect("a run that was cancelled is no run", choose(
+            windows=[run(1, "cancelled"), run(5)], e2e=run(3), codeql=run(1), release=run(2)), "ci-windows.yml")
 
     files = {path.name: path.read_text(encoding="utf-8") for path in (HERE.parent / ".github" / "workflows").glob("*.yml")}
-    asking = {name: text for name, text in files.items() if "attention.py --since-good" in text}
-    expect("the slow checks of master run on a schedule", sorted(asking),
-           ["ci-e2e.yml", "ci-windows.yml", "codeql.yml", "release-check.yml"])
-    for name, text in asking.items():
-        jobs = re.findall(r"^  ([\w-]+):\n(.*\n.*)", text[text.index("\njobs:"):], re.M)
-        expect(f"{name} runs on no landing, and asks about itself before any other job", (
-            "branches:" in text.split("\njobs:")[0], f"--since-good {name} -- " in text, jobs[0][0],
-            {lines for _, lines in jobs[1:]}),
-            (False, True, "plan", {"    needs: plan\n    if: needs.plan.outputs.run == 'true'"}))
+    triggers = {name: text.split("\njobs:")[0] for name, text in files.items()}
+    expect("both scripts mean the same checks", tuple(start_checks.CHECKS), attention.STARTED)
+    for name in start_checks.CHECKS:
+        expect(f"{name} is started by master-checks.yml, not by a landing or a schedule",
+               [word in triggers[name] for word in ("workflow_dispatch:", "branches:", "schedule:")], [True, False, False])
+    starter = triggers["master-checks.yml"]
+    followed = re.search(r"^    workflows: \[(.+)\]$", starter, re.M)[1].split(", ")
+    expect("master-checks.yml follows each of them, and a nightly run", (
+        sorted(set(followed) - {"kani"}), "schedule:" in triggers["kani.yml"]),
+        (sorted(name.removesuffix(".yml") for name in start_checks.CHECKS), True))
+    expect("a landing that starts no check is one of documentation alone",
+           re.search(r"paths-ignore: (.+)", starter)[1], '["docs/**", "*.md", ".agents/**", ".claude/**"]')
+    expect("release-check.yml is started for the paths a pull request names",
+           [path.removeprefix(":(glob)") for path in start_checks.RELEASE],
+           re.findall(r'^      - "(.+)"$', triggers["release-check.yml"], re.M))
+    expect("a version's tag starts every check a release needs",
+           sorted(name for name, text in files.items() if 'tags: ["v*"]' in text),
+           ["app.yml", "ci-e2e.yml", "ci-macos.yml", "ci-ui-stress.yml", "ci-windows.yml", "release-check.yml"])
+
+    every = {name: attention.interval(text) for name, text in files.items() if attention.interval(text)}
+    expect("how often a schedule starts is read from its file", (every["kani.yml"], every["upstream.yml"]),
+           (timedelta(days=1), timedelta(days=7)))
+    expect("a schedule counts as silent after two runs and some hours", [
+        attention.overdue(timedelta(days=1), now - timedelta(hours=hours), now) for hours in (25, 51, 53)], [False, False, True])
+
     def job(text: str, name: str) -> str:
         return re.search(rf"^  {name}:\n((?:    .*\n|\n)+)", text, re.M)[1]
 
@@ -1342,12 +1387,6 @@ def test_since_good() -> None:
            sorted(settings.findall(files["ci.yml"].split("\njobs:")[0] + landing)),
            sorted(settings.findall(files["ci-windows.yml"].split("\njobs:")[0])))
     expect("gate waits for it", "clippy-windows" in re.search(r"needs: \[(.+)\]", job(files["ci.yml"], "gate"))[1], True)
-    release = asking["release-check.yml"]
-    expect("release-check.yml asks about the paths a pull request names", re.findall(r"':\(glob\)(.+?)'", release),
-           re.findall(r'^      - "(.+)"$', release, re.M))
-    expect("a version's tag starts every check a release needs",
-           sorted(name for name, text in files.items() if 'tags: ["v*"]' in text),
-           ["app.yml", "ci-e2e.yml", "ci-macos.yml", "ci-ui-stress.yml", "ci-windows.yml", "release-check.yml"])
 
 
 def test_local_master() -> None:
@@ -1474,7 +1513,7 @@ def test_local_master() -> None:
             (0, landed, "b2\n", "theirs\n", False))
 
 
-TESTS = (test_attention, test_since_good, test_landing, test_a_session_link_stays_out, test_local_master, test_failure, test_unanswered,
+TESTS = (test_attention, test_start_checks, test_landing, test_a_session_link_stays_out, test_local_master, test_failure, test_unanswered,
          test_lock, test_free, test_refusals, test_two_commits, test_records, test_batch, test_place, test_unblocks,
          test_a_threads_name_stays_out, test_what_the_guard_refuses_stays_behind,
          test_prepared, test_lock_deleted, test_hurry, test_batch_of_others, test_forgotten_failure, test_leases,

@@ -12,12 +12,14 @@
 //! original quality" and encoded as "JPEG at
 //! `writing.images.jpeg_quality` (85) when no pixel is transparent, or
 //! lossless WebP when one is" (D85, the owner's answer of 2026-12-13 to
-//! Q260). Until then the format was AT-22's: PNG for an image with an alpha
+//! Q260). A picture drawn from an SVG is a lossless WebP always (D1375).
+//! Until D85 the format was AT-22's: PNG for an image with an alpha
 //! channel and JPEG for one without.
 //!
 //! `kyubi-media` asks [`scaled_size`] for the size, resizes the decoded
 //! image to exactly that width and height, asks [`image_encoding`] for the
-//! format with whether a pixel it is about to write is transparent, and
+//! format with whether a pixel it is about to write is transparent and
+//! whether the image was drawn from an SVG, and
 //! writes the image in the format answered. [`encoded_as`] is the type the
 //! output is then sent as, which gives its neutral name (AT-1). An image for
 //! which `scaled_size` answers a refusal is not encoded and not sent.
@@ -107,9 +109,10 @@ pub open spec fn nearest_short(scaled: int, short: int, long: int, bound: int) -
 }
 
 /// AT-32. The format of a re-encoded image: lossless WebP when a pixel of
-/// it is transparent, JPEG when none is.
-pub closed spec fn spec_image_encoding(transparent: bool) -> Encoding {
-    if transparent {
+/// it is transparent or when it is the picture of a drawing (D1375), JPEG
+/// otherwise.
+pub closed spec fn spec_image_encoding(transparent: bool, drawing: bool) -> Encoding {
+    if transparent || drawing {
         Encoding::Webp
     } else {
         Encoding::Jpeg
@@ -304,19 +307,23 @@ fn scaled_short(short: u32, long: u32, bound: u32) -> (scaled: u32)
 /// Decides the format a re-encoded image is written in. `transparent` is
 /// whether any pixel of the image, as it is about to be written, is
 /// transparent: whether an alpha sample of its eight-bit pixels is below
-/// 255. For an image without an alpha channel it is `false`.
+/// 255. For an image without an alpha channel it is `false`. `drawing` is
+/// whether the image was drawn from an SVG (D1375), which stands on white and so
+/// often has no transparent pixel; JPEG would blur its lines and letters.
 ///
-/// - AT-32: lossless WebP exactly when a pixel is transparent, JPEG exactly
-///   when none is.
+/// - AT-32: lossless WebP exactly when a pixel is transparent or the image
+///   is a drawing's, JPEG exactly when neither is so.
 /// - AT-23: no precondition, no panic.
-pub fn image_encoding(transparent: bool) -> (encoding: Encoding)
+pub fn image_encoding(transparent: bool, drawing: bool) -> (encoding: Encoding)
     ensures
-        encoding == spec_image_encoding(transparent),
-        // AT-32. WebP with a transparent pixel, JPEG without one.
-        encoding is Webp <==> transparent,
-        encoding is Jpeg <==> !transparent,
+        encoding == spec_image_encoding(transparent, drawing),
+        // AT-32. A drawing is WebP. Of any other, WebP with a transparent pixel
+        // and JPEG without one.
+        drawing ==> encoding is Webp,
+        !drawing ==> (encoding is Webp <==> transparent),
+        encoding is Jpeg <==> !transparent && !drawing,
 {
-    if transparent {
+    if transparent || drawing {
         Encoding::Webp
     } else {
         Encoding::Jpeg
@@ -647,11 +654,13 @@ pub proof fn lemma_at21_cases()
 
 /// AT-32 in values. An image with a transparent pixel is written as
 /// lossless WebP and sent as `image.webp`; one without is written as JPEG
-/// and sent as `image.jpg`.
+/// and sent as `image.jpg`, unless it is a drawing's, which is WebP either way.
 pub proof fn lemma_at32_formats()
     ensures
-        spec_image_encoding(true) == Encoding::Webp,
-        spec_image_encoding(false) == Encoding::Jpeg,
+        spec_image_encoding(true, false) == Encoding::Webp,
+        spec_image_encoding(false, false) == Encoding::Jpeg,
+        spec_image_encoding(true, true) == Encoding::Webp,
+        spec_image_encoding(false, true) == Encoding::Webp,
         spec_encoded_as(Encoding::Webp) == (Sniffed {
             stem: Stem::Image,
             mime: Some(MimeKey::Webp),
@@ -660,8 +669,9 @@ pub proof fn lemma_at32_formats()
             stem: Stem::Image,
             mime: Some(MimeKey::Jpeg),
         }),
-        spec_neutral(spec_encoded_as(spec_image_encoding(true))) == "image.webp"@,
-        spec_neutral(spec_encoded_as(spec_image_encoding(false))) == "image.jpg"@,
+        spec_neutral(spec_encoded_as(spec_image_encoding(true, false))) == "image.webp"@,
+        spec_neutral(spec_encoded_as(spec_image_encoding(false, false))) == "image.jpg"@,
+        spec_neutral(spec_encoded_as(spec_image_encoding(false, true))) == "image.webp"@,
 {
     reveal_strlit("image");
     reveal_strlit("webp");
@@ -672,20 +682,33 @@ pub proof fn lemma_at32_formats()
     assert(spec_neutral(spec_encoded_as(Encoding::Jpeg)) =~= "image.jpg"@);
 }
 
-/// AT-32, from the type sent back to the pixels. A re-encoded image is sent
+/// AT-32, from the type sent back to the pixels, for an image that is no
+/// drawing's. A re-encoded image is sent
 /// as `image/jpeg` exactly when none of its pixels is transparent and as
 /// `image/webp` exactly when one is; it is an image either way, and never
 /// `image/png`, which AT-22 sent until D85. Two images get one format
 /// exactly when they agree on whether a pixel is transparent.
 pub proof fn lemma_at32_jpeg_only_without_a_transparent_pixel(transparent: bool, other: bool)
     ensures
-        spec_encoded_as(spec_image_encoding(transparent)).stem is Image,
-        spec_encoded_as(spec_image_encoding(transparent)).mime == Some(MimeKey::Jpeg)
+        spec_encoded_as(spec_image_encoding(transparent, false)).stem is Image,
+        spec_encoded_as(spec_image_encoding(transparent, false)).mime == Some(MimeKey::Jpeg)
             <==> !transparent,
-        spec_encoded_as(spec_image_encoding(transparent)).mime == Some(MimeKey::Webp)
+        spec_encoded_as(spec_image_encoding(transparent, false)).mime == Some(MimeKey::Webp)
             <==> transparent,
-        spec_encoded_as(spec_image_encoding(transparent)).mime != Some(MimeKey::Png),
-        spec_image_encoding(transparent) == spec_image_encoding(other) <==> transparent == other,
+        spec_encoded_as(spec_image_encoding(transparent, false)).mime != Some(MimeKey::Png),
+        spec_image_encoding(transparent, false) == spec_image_encoding(other, false)
+            <==> transparent == other,
+{
+}
+
+/// AT-32, D1375. The picture of a drawing is sent as `image/webp`, whether or not
+/// a pixel of it is transparent.
+pub proof fn lemma_at32_a_drawing_is_webp(transparent: bool)
+    ensures
+        spec_encoded_as(spec_image_encoding(transparent, true)) == (Sniffed {
+            stem: Stem::Image,
+            mime: Some(MimeKey::Webp),
+        }),
 {
 }
 

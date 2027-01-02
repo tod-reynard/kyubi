@@ -22,9 +22,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use image::RgbaImage;
 use kyubi_core::attachment::{Inventory, MimeKey, Sniffed, Stem, kept_name};
 
-use crate::decode::{ImageFormat, dimensions};
+use crate::decode::{ImageFormat, OutputFormat, dimensions, write};
 use crate::inventory::inventory;
-use crate::process::{Outcome, Settings, animated, process_with};
+use crate::process::{Outcome, Pixels, Settings, animated, on_white, process_with, strip_image};
 use crate::{MediaError, sniff};
 
 /// The next handle; 0 is never given out.
@@ -61,6 +61,37 @@ pub enum TextType {
     Plain,
 }
 
+/// A small picture that is sent beside a file: a lossless WebP with pixels and
+/// nothing else.
+pub struct Thumbnail {
+    /// Its bytes.
+    pub bytes: Vec<u8>,
+    /// Its width and height.
+    pub dimensions: (u32, u32),
+}
+
+impl Thumbnail {
+    fn of(image: RgbaImage) -> Result<Self, MediaError> {
+        let dimensions = image.dimensions();
+        let written = write(&on_white(image), OutputFormat::Webp)?;
+        Ok(Self {
+            bytes: strip_image(ImageFormat::Webp, &written)?,
+            dimensions,
+        })
+    }
+}
+
+/// The size an SVG gives itself, from the longer side of it and a drawing of
+/// any size.
+fn own_size((width, height): (u32, u32), longer: u32) -> (u32, u32) {
+    let most = u64::from(width.max(height)).max(1);
+    let side = |drawn: u32| {
+        let own = (u64::from(drawn) * u64::from(longer) + most / 2) / most;
+        u32::try_from(own).unwrap_or(longer).max(1)
+    };
+    (side(width), side(height))
+}
+
 /// One processed item. It cannot be cloned or built outside this crate.
 pub struct Prepared {
     item: u64,
@@ -72,6 +103,8 @@ pub struct Prepared {
     inventory: Inventory,
     /// What a text kyubi made itself is declared as.
     text: Option<TextType>,
+    /// Of an SVG, a small picture of it.
+    thumbnail: Option<Thumbnail>,
 }
 
 impl std::fmt::Debug for Prepared {
@@ -97,7 +130,9 @@ impl Prepared {
         Self::with(bytes, settings, None)
     }
 
-    /// [`Prepared::new`] with the pixels of a HEIC or AVIF picture.
+    /// [`Prepared::new`] with the pixels of a HEIC or AVIF picture, or of an
+    /// SVG, which is sent with them as its thumbnail where it is sent itself
+    /// (D1375).
     ///
     /// # Errors
     ///
@@ -106,8 +141,12 @@ impl Prepared {
     pub fn with(
         bytes: Vec<u8>,
         settings: &Settings,
-        pixels: Option<RgbaImage>,
+        pixels: Option<Pixels>,
     ) -> Result<Self, MediaError> {
+        let drawn = pixels
+            .as_ref()
+            .filter(|_| settings.original_quality || !settings.strip)
+            .and_then(|pixels| Some((pixels.image.clone(), pixels.own_side?)));
         let (sniffed, outcome) = process_with(&bytes, settings, pixels)?;
         let (done, bytes, inventory) = match outcome {
             Outcome::Processed {
@@ -122,15 +161,25 @@ impl Prepared {
             Outcome::Ask { inventory } => (Done::Ask, bytes, inventory),
             Outcome::Refused { inventory } => (Done::Refused, bytes, inventory),
         };
+        let (own_size, thumbnail) = match drawn {
+            Some((image, own_side)) if sniffed.mime == Some(MimeKey::Svg) => (
+                Some(own_size(image.dimensions(), own_side)),
+                Some(Thumbnail::of(image)?),
+            ),
+            _ => (None, None),
+        };
         Ok(Self {
             item: NEXT.fetch_add(1, Ordering::Relaxed),
             sniffed,
             done,
-            dimensions: ImageFormat::of(sniffed.mime).and_then(|format| dimensions(format, &bytes)),
+            dimensions: own_size.or_else(|| {
+                ImageFormat::of(sniffed.mime).and_then(|format| dimensions(format, &bytes))
+            }),
             animated: animated(sniffed.mime, &bytes),
             bytes,
             inventory,
             text: None,
+            thumbnail,
         })
     }
 
@@ -154,6 +203,7 @@ impl Prepared {
             inventory: inventory(mime, &bytes),
             bytes,
             text: Some(declared),
+            thumbnail: None,
         }
     }
 
@@ -184,7 +234,8 @@ impl Prepared {
     }
 
     /// The width and height the image to upload is drawn at, read from its
-    /// bytes; `None` for anything but a JPEG, PNG, WebP or GIF.
+    /// bytes, or that an SVG gives itself; `None` for anything but a JPEG, PNG,
+    /// WebP, GIF or an SVG that could be drawn.
     #[must_use]
     pub const fn dimensions(&self) -> Option<(u32, u32)> {
         self.dimensions
@@ -227,12 +278,30 @@ impl Prepared {
         self.bytes.is_empty()
     }
 
+    /// The small picture that goes with an SVG, for the clients that draw none.
+    #[must_use]
+    pub const fn thumbnail(&self) -> Option<&Thumbnail> {
+        self.thumbnail.as_ref()
+    }
+
     /// The MIME type the upload declares: that of [`Self::sniffed`], and
-    /// Markdown for a text made as it.
+    /// Markdown for a text made as it. An SVG that can't be drawn goes as a
+    /// file, and matrix-sdk takes every `image` type for a picture, so it is
+    /// declared as the XML it is.
     #[must_use]
     pub const fn mime_type(&self) -> &'static str {
         match self.text {
             Some(TextType::Markdown) => "text/markdown",
+            None if matches!(
+                self.sniffed,
+                Sniffed {
+                    stem: Stem::File,
+                    mime: Some(MimeKey::Svg),
+                }
+            ) =>
+            {
+                "application/xml"
+            }
             Some(TextType::Plain) | None => sniff::mime_type(self.sniffed.mime),
         }
     }

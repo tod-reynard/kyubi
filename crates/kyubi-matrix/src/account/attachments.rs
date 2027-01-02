@@ -43,7 +43,9 @@
 //! type is the sniffed type's (`kyubi_media::mime_type`), and the size and,
 //! for a picture, the width and height in `info` are measured from the bytes
 //! that are uploaded
-//! ([D290](../../../docs/architecture.md#decision-records)).
+//! ([D290](../../../docs/architecture.md#decision-records)). An SVG that is
+//! sent as one has a small picture beside it, and its size is the one it gives
+//! itself (D1375).
 //!
 //! A failed re-parse gets no permit, whatever was confirmed (AT-6, as the
 //! owner decided it,
@@ -57,19 +59,20 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use image::RgbaImage;
 use kyubi_core::attachment::{
     AttachmentPermit, Finding, NameMode, NameSources, Naming, NotClean, Sniffed, Unstrippable,
-    Upload, UploadDest, attachment_permit, naming, outbound_name,
+    Upload, UploadDest, attachment_permit, naming, outbound_name, svg_picture_side,
 };
 use kyubi_core::decoding::MOST_LONGER_SIDE;
 use kyubi_core::egress::NetworkPolicy;
+use kyubi_core::media_limits::MediaLimits;
 use kyubi_core::send::SendPermit;
-use kyubi_decoder::Kind;
+use kyubi_decoder::{Kind, NotDecoded};
 pub use kyubi_media::{Done, MediaError};
-use kyubi_media::{ImageFormat, Prepared, Settings};
+use kyubi_media::{ImageFormat, Pixels, Prepared, Settings};
 use matrix_sdk::attachment::{
     AttachmentConfig, AttachmentInfo, BaseAudioInfo, BaseFileInfo, BaseImageInfo, BaseVideoInfo,
+    Thumbnail,
 };
 use matrix_sdk::config::RequestConfig;
 use matrix_sdk::room::reply::{Reply, ReplyError};
@@ -161,6 +164,8 @@ pub struct Review {
     /// A small picture of the bytes to upload, when kyubi decodes them: of
     /// an animation, one still picture.
     pub picture: Option<Arc<PreviewPixels>>,
+    /// What an SVG is sent as; none of any other file.
+    pub svg: Option<SvgReview>,
     /// The MIME type the upload declares.
     pub mime_type: &'static str,
     /// Whether original quality was asked for: the panel's toggle, or the
@@ -175,6 +180,26 @@ pub struct Review {
     pub drawn: Option<Drawn>,
     /// The item itself, for sending it to several rooms.
     pub reviewed: Reviewed,
+}
+
+/// How an SVG the user attached is sent (D1375).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SvgReview {
+    /// What goes.
+    pub goes: SvgGoes,
+    /// Whether some of its text may not be drawn.
+    pub missing_text: bool,
+}
+
+/// What of an SVG is sent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SvgGoes {
+    /// A picture of it.
+    Picture,
+    /// The SVG, with a small picture beside it.
+    Itself,
+    /// The SVG as a file: no picture could be made of it.
+    File,
 }
 
 impl Review {
@@ -224,6 +249,9 @@ pub enum PrepareError {
     /// The account's network policy is not known to the actor yet.
     #[error("the account's network policy is not known yet")]
     NoPolicy,
+    /// No decoding process could be asked to draw an SVG, which passes.
+    #[error("the SVG could not be drawn just now: try again, or start Kyubi again")]
+    NotDrawnNow,
     /// The processing thread stopped.
     #[error("the processing step stopped")]
     Stopped,
@@ -713,14 +741,17 @@ pub(super) async fn prepare(
     settings: Settings,
     resolved: RoomAttachments,
     pictures: &Pictures,
+    limits: MediaLimits,
 ) -> Result<Review, PrepareError> {
     let Attachment { bytes, name } = attachment;
     let original_quality = settings.original_quality;
     let own = pictures.turn_to_send().await.ok_or(PrepareError::Stopped)?;
-    let (bytes, pixels) = if settings.strip {
+    let (bytes, pixels, svg) = drawn_apart(pictures, bytes, &settings, limits).await?;
+    let is_drawn = pixels.is_some();
+    let (bytes, pixels) = if settings.strip && pixels.is_none() {
         decoded_apart(pictures, bytes).await
     } else {
-        (bytes, None)
+        (bytes, pixels)
     };
     let turn = STEP
         .acquire()
@@ -737,6 +768,14 @@ pub(super) async fn prepare(
     .map_err(|_stopped| PrepareError::Stopped)??;
     let prepared = reviewed.item();
     let drawn = Drawn::draw();
+    let svg = svg.map(|missing_text| SvgReview {
+        goes: match prepared.thumbnail() {
+            _ if !is_drawn => SvgGoes::File,
+            Some(_) => SvgGoes::Itself,
+            None => SvgGoes::Picture,
+        },
+        missing_text,
+    });
     let review = Review {
         original_quality,
         room: resolved,
@@ -749,6 +788,7 @@ pub(super) async fn prepare(
         dimensions: prepared.dimensions(),
         animated: prepared.animated(),
         picture,
+        svg,
         mime_type: prepared.mime_type(),
         drawn,
         reviewed: reviewed.clone(),
@@ -759,7 +799,7 @@ pub(super) async fn prepare(
 
 /// `bytes` and, of a HEIC or AVIF picture, all its pixels from the confined
 /// process (D856); none where it can't be decoded or is over 8192 pixels.
-async fn decoded_apart(pictures: &Pictures, bytes: Vec<u8>) -> (Vec<u8>, Option<RgbaImage>) {
+async fn decoded_apart(pictures: &Pictures, bytes: Vec<u8>) -> (Vec<u8>, Option<Pixels>) {
     if !kyubi_media::is_decoded_apart(kyubi_media::sniff(&bytes).mime) {
         return (bytes, None);
     }
@@ -768,8 +808,62 @@ async fn decoded_apart(pictures: &Pictures, bytes: Vec<u8>) -> (Vec<u8>, Option<
         .picture(Kind::Preview, MOST_LONGER_SIDE, Arc::clone(&bytes))
         .await
         .ok()
-        .map(|decoded| decoded.image);
+        .map(|decoded| Pixels {
+            image: decoded.image,
+            own_side: None,
+        });
     (Arc::unwrap_or_clone(bytes), pixels)
+}
+
+/// The longer side of the small picture that goes with an SVG, in pixels: what
+/// homeservers make of a large picture for a message.
+const SMALL_SIDE: u32 = 800;
+
+/// `bytes` and, of an SVG, a drawing of what is sent of it, at the size it is
+/// sent in, from the confined process (D1375): no drawing where there is none
+/// to make within `limits`, which are those of a received one (D1202). Last, of
+/// an SVG alone, whether some of its text may be missing.
+///
+/// # Errors
+///
+/// [`PrepareError::NotDrawnNow`] where no process could be asked. That passes,
+/// and the file itself tells more than the picture the user would have sent.
+async fn drawn_apart(
+    pictures: &Pictures,
+    bytes: Vec<u8>,
+    settings: &Settings,
+    limits: MediaLimits,
+) -> Result<(Vec<u8>, Option<Pixels>, Option<bool>), PrepareError> {
+    let strip = settings.strip;
+    let bytes = Arc::new(bytes);
+    let read = Arc::clone(&bytes);
+    let file = tokio::task::spawn_blocking(move || {
+        kyubi_media::to_draw(&read, strip)
+            .map(|(file, missing_text)| (Arc::new(file.into_owned()), missing_text))
+    });
+    let file = file.await.ok().flatten();
+    let bytes = Arc::unwrap_or_clone(bytes);
+    let Some((file, missing_text)) = file else {
+        return Ok((bytes, None, None));
+    };
+    // Its own size is known once it was drawn.
+    let small = pictures.own_drawing(SMALL_SIDE, Arc::clone(&file), limits);
+    let mut drawn = small.await;
+    if let (Ok(drawing), true) = (&drawn, strip && !settings.original_quality) {
+        let side = svg_picture_side(drawing.says.own_side, settings.max_dimension);
+        drawn = pictures.own_drawing(side, file, limits).await;
+    }
+    let drawing = match drawn {
+        Ok(drawing) => drawing,
+        Err(NotDecoded::Refused) => return Ok((bytes, None, Some(false))),
+        Err(NotDecoded::Unavailable) => return Err(PrepareError::NotDrawnNow),
+    };
+    let pixels = Pixels {
+        image: drawing.image,
+        own_side: Some(drawing.says.own_side),
+    };
+    let missing_text = missing_text || drawing.says.missing_text;
+    Ok((bytes, Some(pixels), Some(missing_text)))
 }
 
 /// A small picture made of the bytes `prepared` uploads, so the review panel
@@ -778,7 +872,11 @@ async fn decoded_apart(pictures: &Pictures, bytes: Vec<u8>) -> (Vec<u8>, Option<
 #[expect(clippy::disallowed_methods, reason = "a file the user sends (D850)")]
 pub(super) fn picture(prepared: &Prepared) -> Option<Arc<PreviewPixels>> {
     prepared.dimensions()?;
-    let image = kyubi_media::sized::preview(prepared.bytes(), PICTURE_SIDE).ok()?;
+    // An SVG is drawn in the confined process alone, which made this of it.
+    let bytes = prepared
+        .thumbnail()
+        .map_or(prepared.bytes(), |small| &small.bytes);
+    let image = kyubi_media::sized::preview(bytes, PICTURE_SIDE).ok()?;
     Some(Arc::new(PreviewPixels {
         width: image.width(),
         height: image.height(),
@@ -813,6 +911,19 @@ fn declared(item: &Prepared) -> AttachmentInfo {
         }),
         _ => AttachmentInfo::File(BaseFileInfo { size }),
     }
+}
+
+/// The small picture that goes with an SVG, as the SDK takes it. It encrypts
+/// and uploads it beside the file.
+fn small_picture(small: &kyubi_media::Thumbnail) -> Option<Thumbnail> {
+    let (width, height) = small.dimensions;
+    Some(Thumbnail {
+        data: small.bytes.clone(),
+        content_type: "image/webp".parse().ok()?,
+        height: height.into(),
+        width: width.into(),
+        size: UInt::try_from(small.bytes.len()).ok()?,
+    })
 }
 
 /// What a file's event says of the message it answers or of its thread: the
@@ -937,6 +1048,7 @@ pub async fn upload(
     let config = AttachmentConfig {
         info: Some(declared(item)),
         caption,
+        thumbnail: item.thumbnail().and_then(small_picture),
         // Said even of nobody, as a text message says it (D410).
         mentions: Some(mentions),
         extra_content: relation.map(|it| serde_json::Map::from_iter([(RELATION.to_owned(), it)])),

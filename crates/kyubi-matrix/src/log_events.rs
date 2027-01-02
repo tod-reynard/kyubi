@@ -840,6 +840,9 @@ pub const LAYOUT_KEPT: &str = "layout.kept";
 pub const LAYOUT_SAVE_PREPARED: &str = "layout.save_prepared";
 /// No save was made; `reason` is a written-out word.
 pub const LAYOUT_SAVE_SKIPPED: &str = "layout.save_skipped";
+/// A dictionary for spell checking could not be used (D1383); `reason` is a
+/// written-out word. Never which, as it may be a file of the user's.
+pub const DICTIONARY_NOT_READ: &str = "dictionary.not_read";
 /// The window opened in its profile's saved state (D121): `state` is
 /// `windowed`, `maximized` or `full_screen`, and `moved` whether no display
 /// showed enough of its saved bounds, so that it was centred on the main
@@ -2253,6 +2256,11 @@ pub const EVENTS: &[EventDecl] = &[
     },
     EventDecl {
         name: LAYOUT_SAVE_SKIPPED,
+        level: "warn",
+        fields: &[("reason", "string")],
+    },
+    EventDecl {
+        name: DICTIONARY_NOT_READ,
         level: "warn",
         fields: &[("reason", "string")],
     },

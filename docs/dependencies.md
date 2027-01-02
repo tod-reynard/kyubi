@@ -53,6 +53,7 @@ open to revision before code depends on it) or **open**.
 - [Planned dependencies](#planned-dependencies)
   - [kyubi-ui: GPUI and components](#kyubi-ui-gpui-and-components)
   - [Bundled fonts](#bundled-fonts)
+  - [Bundled dictionaries](#bundled-dictionaries)
   - [gpui\_tokio (vendored)](#gpui_tokio-vendored)
   - [kyubi-matrix: the Matrix stack](#kyubi-matrix-the-matrix-stack)
   - [kyubi-net: HTTP](#kyubi-net-http)
@@ -61,6 +62,7 @@ open to revision before code depends on it) or **open**.
   - [kyubi-decoder: received media](#kyubi-decoder-received-media)
   - [kyubi-player: FFmpeg, dav1d and zlib](#kyubi-player-ffmpeg-dav1d-and-zlib)
   - [kyubi-fonts: the fonts of themes](#kyubi-fonts-the-fonts-of-themes)
+  - [kyubi-spelling: dictionaries](#kyubi-spelling-dictionaries)
   - [kyubi-media: attachments](#kyubi-media-attachments)
   - [kyubi-core](#kyubi-core)
   - [Shared crates without an owner in the crate map](#shared-crates-without-an-owner-in-the-crate-map)
@@ -518,6 +520,35 @@ and its checksum.
 a release, since networks change hands. The dashboard shows the table's
 day.
 
+### Bundled dictionaries
+
+The words of sixteen languages and countries for the composer's spelling
+([D1383](architecture.md#decision-records)), added 2027-01-02: 9 MB in
+`crates/kyubi-spelling/assets/`, compiled into the binary, from
+[LibreOffice's collection](https://github.com/LibreOffice/dictionaries)
+at commit `79195b017` of 2026-11-24, in UTF-8 and else unchanged.
+`sources.toml` beside them has the addresses and checksums. Where the
+authors leave a choice of licences, the table names the one Kyubi takes
+each under, as `REUSE.toml` does; GPL-3.0 can take in every one.
+
+| Dictionary | Authors' terms | Taken under |
+|---|---|---|
+| `en-US`, `en-AU`, `en-CA` | SCOWL's permissive notices | [SCOWL](../LICENSES/LicenseRef-SCOWL.txt) |
+| `en-GB` | LGPL, no version named | LGPL-2.1-or-later |
+| `de-DE`, `de-AT`, `de-CH` | GPL-2.0 or GPL-3.0 | GPL-3.0-only |
+| `fr-FR` | MPL-2.0 | MPL-2.0 |
+| `es-ES` | GPL-3.0-or-later, LGPL-3.0-or-later or MPL-1.1-or-later | GPL-3.0-or-later |
+| `pt-BR` | LGPL-3.0 or MPL | LGPL-3.0-only |
+| `pt-PT` | GPL-2.0, LGPL-2.1 or MPL-1.1 | LGPL-2.1-only, whose section 3 allows any later GPL |
+| `it-IT` | GPL-3.0 | GPL-3.0-only |
+| `nl-NL` | BSD-3-Clause or CC-BY-3.0 | BSD-3-Clause |
+| `pl-PL` | GPL-2.0, LGPL-2.1, MPL-1.1, Apache-2.0 or CC-BY-4.0 | Apache-2.0 |
+| `ru-RU` | a BSD licence that asks for changed versions to be marked | [its own text](../LICENSES/LicenseRef-Lebedev.txt) |
+| `sv-SE` | LGPL-3.0 | LGPL-3.0-only |
+
+`uv run scripts/build-dictionaries.py` makes them anew from the commit
+it names. Read each licence again when that changes.
+
 ### gpui\_tokio (vendored)
 
 **Proposed.** The [crate map](architecture.md#crate-map) lists Zed's
@@ -556,7 +587,7 @@ releases, never git `main`.
 | `ruma` | `0.18.0` | 2026-11-16 | MIT | 1.89 | `kyubi-feature-api`, `kyubi-feature-*`, `kyubi-matrix` | per module: each module enables the `unstable-mscNNNN` features it needs ([features-and-mscs.md](features-and-mscs.md#ruma-unstable-features-versus-runtime-gating)). `kyubi-feature-polls` enables `events` and `unstable-msc3381` (2026-12-03), which matrix-sdk-ui already turns on, so the lockfile does not change. The cfg `ruma_unstable_exhaustive_types` stays unset | API; matrix-sdk 0.21.0 requires `ruma ^0.18.0` (API) |
 | `vodozemac` | `0.12.0`, transitive | 2026-12-02 | Apache-2.0 | 1.96 | through `matrix-sdk-crypto` | none | API; matrix-sdk requires `^0.12.0` |
 | `tokio` | `1.54.1` (latest 1.54.x) | 2026-10-21 | MIT | 1.85 | `kyubi` (creates the runtime), `kyubi-matrix`, `kyubi-net`, `gpui_tokio`; since 2026-12-16 `kyubi-ui` (`sync` alone: the channel a drawn frame asks for avatars through, polled without a runtime); dev, since 2026-12-13, `kyubi-ui` (`rt`, `time`: the custom-event T0 test's current-thread runtime) | `rt-multi-thread`, `sync`, `time`, `macros`; `fs` and `io-util` where used; since 2026-12-23 `signal` in `kyubi`, for the end of `kyubi config edit` (D623) | API; matrix-sdk requires `^1.54.1` |
-| `brotli-decompressor` | `5.0.3` | 2026-06-14 | BSD-3-Clause/MIT | not declared | `kyubi-matrix` since 2026-12-26 (`networks`: unpacks the bundled tables of countries and networks, [D980](architecture.md#decision-records); [Bundled tables](#bundled-tables)) | default (`std`); it reads only what is compiled into the binary | API (crates.io, read 2026-12-26). Already in the lockfile through `lopdf`, so no version changed |
+| `brotli-decompressor` | `5.0.3` | 2026-06-14 | BSD-3-Clause/MIT | not declared | `kyubi-spelling` since 2027-01-02 ([Bundled dictionaries](#bundled-dictionaries)) and `kyubi-matrix` since 2026-12-26 (`networks`: unpacks the bundled tables of countries and networks, [D980](architecture.md#decision-records); [Bundled tables](#bundled-tables)) | default (`std`); it reads only what is compiled into the binary | API (crates.io, read 2026-12-26). Already in the lockfile through `lopdf`, so no version changed |
 | `eyeball` | `0.8.8` | 2024-06-22 | MPL-2.0 | 1.70 | `kyubi-matrix` (observable values to the UI) | none | API; matrix-sdk requires `^0.8.8` |
 | `eyeball-im` | `0.9.1` | 2026-09-14 | MPL-2.0 | 1.64 | `kyubi-matrix`, `kyubi-ui` (`VectorDiff` application) | default (empty) | API; matrix-sdk requires `^0.9.1` |
 | `futures-util` | `0.3.34` | 2026-08-11 | MIT OR Apache-2.0 | 1.71 | `kyubi-matrix` (`StreamExt::next` on the SDK's room-list, timeline and state streams, which matrix-sdk and matrix-sdk-ui return as `impl Stream` and do not re-export a trait for) | `default-features = false`: the stream combinators need none | API (crates.io, read 2026-11-30); already in the lockfile through matrix-sdk, so adding it changed no version |
@@ -741,7 +772,7 @@ lists the same versions.
 | `serde_path_to_error` | `0.1.20` | 2025-09-15 | MIT OR Apache-2.0 | 1.61 | `kyubi-settings` | none | API |
 | `miette` | `7.6.0` | 2025-04-27 | Apache-2.0 | 1.70 | `kyubi` (the `config check` CLI only) | as needed for terminal output | API |
 | `serde`, `serde_json` | `1.0.229`, `1.0.157` | 2026-07-18, 2026-12-07 | MIT OR Apache-2.0 | 1.56, 1.71 | `kyubi-settings`, `kyubi-feature-api`, `kyubi-matrix`, `kyubi-feature-threads` (`serde` alone, its settings' values); `serde_json` also in `kyubi` (D22's log layer, `kyubi logs` and `kyubi config`) and `kyubi-ui` (the settings editor's values, M3) | `serde/derive` | API. `serde_json` moved from 1.0.154 to 1.0.157 on 2026-12-07 for RUSTSEC-2026-0649 and RUSTSEC-2026-0650 (patched in `>= 1.0.157`, read in the advisory database that day), inside the publish-age cooldown, which was waived for that one `cargo update -p serde_json --precise 1.0.157` in each workspace |
-| `roxmltree` | `0.21.2` | 2026-10-24 | MIT OR Apache-2.0 | 1.60 | `kyubi-settings` | **`default-features = false`**, `std` | API. Reads the icons a theme brings ([D887](architecture.md#decision-records)); already in the lockfile through `usvg`. It refuses a file with a DTD unless told otherwise, so no entity grows (`ParsingOptions::allow_dtd` in its source, read 2026-12-26, and held by a test) |
+| `roxmltree` | `0.21.2` | 2026-10-24 | MIT OR Apache-2.0 | 1.60 | `kyubi-settings`, and since 2027-01-02 `kyubi-media` | **`default-features = false`**, `std` | API. Reads the icons a theme brings ([D887](architecture.md#decision-records)) and the SVG files the user sends ([D1375](architecture.md#decision-records)), there after `kyubi-media` has put in the entities and taken out the DTD, both within a bound; already in the lockfile through `usvg`. It refuses a file with a DTD unless told otherwise, so no entity grows (`ParsingOptions::allow_dtd` in its source, read 2026-12-26, and held by a test) |
 | `inventory` | `0.3.25` | 2026-10-07 | MIT OR Apache-2.0 | 1.68 | `kyubi-settings`, `kyubi-feature-api`; `kyubi-feature-*` register through it (D10) | none | API. `inventory::submit!` expands unsafe code into the calling crate; it still compiles under `forbid(unsafe_code)` ([Q53](open-questions.md#settled-by-a-test-or-prototype), Windows, 2026-11-29) |
 | `syn` | `3.0.10` | 2026-11-09 | MIT OR Apache-2.0 | 1.71 | `kyubi-settings-macros` | `full` as needed | API (**proposed**; see below) |
 | `quote`, `proc-macro2` | `1.0.47`, `1.0.107` | 2026-07-19 | MIT OR Apache-2.0 | 1.71 | `kyubi-settings-macros` | none | API |
@@ -820,6 +851,20 @@ file that a theme brings, in `kyubi-decoder`'s process. All rows are API
 the user's answer about a theme's font files is kept under (D1006). The
 lockfile already had it.
 
+### kyubi-spelling: dictionaries
+
+`kyubi-spelling` ([D1382](architecture.md#decision-records)) reads
+Hunspell dictionaries and asks them about words. All rows are API
+(crates.io, read 2027-01-02).
+
+| Crate | Version | Released | Licence | MSRV | Used for | Features | Evidence |
+|---|---|---|---|---|---|---|---|
+| `spellbook` | `0.4.2` | 2026-06-03 | MPL-2.0 | 1.70 | checking a word and suggesting others | default (`default-hasher`) | API, and its source, which has `unsafe` in its string type and where it cuts a word into parts. Helix, an editor, uses it |
+| `encoding_rs` | `0.8.44` | with the lockfile | (Apache-2.0 OR MIT) AND BSD-3-Clause | 1.88 | the user's own and the system's dictionaries, many of which are in an old encoding | default | already in the lockfile, through `lopdf` |
+| `sys-locale` | `0.3.2` | with the lockfile | MIT OR Apache-2.0 | 1.56 | the system's language, for which the composer checks while none is set | default | already in the lockfile, through `gpui-base` |
+
+It takes `brotli-decompressor` too, for the bundled dictionaries.
+
 ### kyubi-player: FFmpeg, dav1d and zlib
 
 `kyubi-player` ([D851](architecture.md#decision-records)) links three C
@@ -872,6 +917,8 @@ socket or decides anything. All rows are API, read 2026-11-29.
 | `nom-exif` | `3.8.0` | 2026-09-07 | MIT, by licence file (the API reports `non-standard`) | 1.83 | reading video metadata for the review panel | none; not `tokio` | API. The manifest has `license-file = "LICENSE"` and no `license` key, and that file is the MIT licence text (src: the 3.8.0 `.crate`, read 2026-11-29). Depends on `chrono ^0.4` and `regex` unconditionally |
 | `kamadak-exif` | `0.6.2` | 2026-11-05 | BSD-2-Clause | 1.60 | the independent re-parse of encoded images ([D51](architecture.md#decision-records), Q112), and the EXIF fields of an item as given | none exist | API, read again 2026-12-07: still the newest release. Declared on 2026-12-07 (M6 R4-A), when the pipeline's first code needed it. Its one dependency is `mutate_once` (BSD-2-Clause; the lockfile takes 0.1.2, published 2025-08-16) |
 | `lofty` | `0.25.5` | 2026-10-25 | MIT OR Apache-2.0 | 1.89 | removing audio tags; listing what remains | default `id3v2_compression_support` (`flate2`, to read compressed ID3v2 frames) | API |
+| `simplecss` | `0.2.2` | 2025-01-06 | Apache-2.0 OR MIT | 1.65 | reading the style sheets of an SVG the user sends, so that their rules can be written into its elements ([D1375](architecture.md#decision-records)) | none exist | API, 2027-01-02; already in the lockfile through `usvg`, which reads style sheets with it too, so both read one the same way |
+| `base64` | `0.23.1` | 2026-08-04 | MIT OR Apache-2.0 | 1.71.0 | the pictures an SVG the user sends embeds as `data:` addresses ([D1375](architecture.md#decision-records)) | default `std` | API, 2027-01-02; already in the lockfile |
 | `lopdf` | `0.47.0` | 2026-11-04 | MIT | 1.88 | reading a PDF's Info dictionary and XMP for the panel; never writing | **`default-features = false`**. Defaults are `chrono-clock` and `rayon` | API. Unconditional dependencies include `aes`, `cbc`, `md-5`, `sha2`, `rand`, `flate2`, `nom` 8 and `brotli-decompressor` |
 | `zip` | `9.9.0` | 2026-11-28 | MIT | 1.89 | reading entry timestamps and extra fields (Info-ZIP `0x7875`) for the panel; never extracting | **`default-features = false`**, no features. Defaults are `aes-crypto`, `bzip2`, `deflate64`, `deflate`, `lzma`, `ppmd`, `time`, `zstd`, `xz`. `zstd` and `bzip2` bring native code | API. Published with trusted publishing, the only crate in this table that is. Released one day before this read, so it falls inside the proposed seven-day publish-age cooldown ([rust skill, tooling](../.agents/skills/rust/references/tooling.md)) |
 | `blurhash` | `0.2.3` | 2024-07-23 | Apache-2.0/MIT | not declared | the blurhash of the processed pixels | default `fast-linear-to-srgb`; not `image` or `gdk-pixbuf` (kyubi passes the pixel buffer) | API. Last release 16 months before this read; no known defect that matters here |

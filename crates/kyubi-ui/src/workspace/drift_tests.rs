@@ -113,7 +113,7 @@ pub(super) const UNREACHED: &[(&str, &str, &[&str])] = &[
     (
         "network_map::SelectNode",
         "absolute select of a graph node by click",
-        &["network_map::StepNext", "network_map::StepPrev"],
+        &["network_map::StepTowards", "network_map::FindNode"],
     ),
     (
         "network_map::SetNumber",

@@ -754,6 +754,9 @@ pub(super) struct Tries {
     /// The places of the steps the act is, which are reported on.
     pub(super) places: Vec<usize>,
     put_off: u32,
+    /// Whether one of several acts is done, so that the steps have acted
+    /// whatever becomes of the rest.
+    acted: bool,
 }
 
 impl Tries {
@@ -762,12 +765,19 @@ impl Tries {
             stop: stop.clone(),
             places,
             put_off: 0,
+            acted: false,
         }
     }
 
     /// One of several acts is done: the next one has all its tries.
     pub(super) const fn done(&mut self) {
         self.put_off = 0;
+        self.acted = true;
+    }
+
+    /// Whether one of several acts is done.
+    pub(super) const fn acted(&self) -> bool {
+        self.acted
     }
 
     /// Sends a request that acts, once and in the account's turn. After a
@@ -863,7 +873,9 @@ impl Tries {
         let again = self.stop.put_off(limit.retry_after.as_ref(), self.put_off);
         self.put_off = self.put_off.saturating_add(1);
         if again {
-            for place in &self.places {
+            // A later act's pause does not undo what an earlier one did.
+            let places = self.places.iter().filter(|_| !self.acted);
+            for place in places {
                 self.stop.tell(*place, Way::PutOff);
             }
         }

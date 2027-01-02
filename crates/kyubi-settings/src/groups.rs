@@ -2362,6 +2362,44 @@ pub enum NetworkMapLabels {
     None,
 }
 
+/// How the profile network map shows direct chats (D1291).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum NetworkMapDirectChats {
+    /// As a line between the people in them. A chat of more than four people
+    /// is a room.
+    #[default]
+    Lines,
+    /// As rooms.
+    Rooms,
+    /// Not at all.
+    Hidden,
+}
+
+/// What the shape of a node of the profile network map says (D1294).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum NetworkMapNodeShape {
+    /// What it is: a space is a hexagon, a room a square, a person a circle.
+    #[default]
+    Type,
+    /// Nothing: every node is a circle.
+    Circle,
+}
+
+/// What the colour of a node of the profile network map says (D1294).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum NetworkMapNodeColour {
+    /// Which one it is: everybody and every room has a colour of their own, as
+    /// everywhere in Kyubi.
+    #[default]
+    Own,
+    /// What it is: one colour for people, one for rooms, one for spaces and one
+    /// for your accounts.
+    Type,
+}
+
 /// Defaults for the 2D profile network map (D1070). Everything it shows is
 /// read from local synced state and asks no server for anything.
 #[derive(Setting, Debug, Clone, PartialEq, Eq)]
@@ -2382,18 +2420,49 @@ pub struct NetworkMap {
     /// Draw directed canonical and listed space arcs.
     #[setting(max_scope = "profile", keywords = ["network", "map", "graph", "spaces", "hierarchy"])]
     pub show_hierarchy: bool,
-    /// # Show space hulls
-    /// Draw soft enclosures around each space's canonical children.
-    #[setting(max_scope = "profile", keywords = ["network", "map", "graph", "spaces", "hulls"])]
+    /// # Show outlines of spaces
+    /// Draw an outline around everything in a space. Two outlines overlap only
+    /// around what is in both spaces.
+    #[setting(max_scope = "profile", keywords = ["network", "map", "graph", "spaces", "hulls", "outlines", "venn"])]
     pub show_hulls: bool,
     /// # Show people
     /// Include locally observed active people beside rooms and spaces.
     #[setting(max_scope = "profile", keywords = ["network", "map", "graph", "people", "members"])]
     pub show_people: bool,
+    /// # Direct chats
+    /// Whether a direct chat is a line between the people in it (`lines`), a
+    /// room like any other (`rooms`), or left out (`hidden`).
+    #[setting(max_scope = "profile", keywords = ["network", "map", "graph", "direct", "dm", "chats", "lines"])]
+    pub direct_chats: NetworkMapDirectChats,
+    /// # Replies and mentions as lines
+    /// Draw a line between two people where one answered the other or mentioned
+    /// them within the activity window.
+    #[setting(max_scope = "profile", keywords = ["network", "map", "graph", "replies", "mentions", "people", "lines"])]
+    pub talk_lines: bool,
     /// # Labels
     /// Which node labels are shown on the canvas (`auto`, `all`, or `none`).
     #[setting(max_scope = "profile", keywords = ["network", "map", "graph", "labels"])]
     pub labels: NetworkMapLabels,
+    /// # Shapes of nodes
+    /// Whether each type of node has a shape of its own (`type`), or all are
+    /// circles (`circle`).
+    #[setting(max_scope = "profile", keywords = ["network", "map", "graph", "shape", "circle", "nodes"])]
+    pub node_shape: NetworkMapNodeShape,
+    /// # Colours of nodes
+    /// Whether a node's colour says which one it is (`own`) or what it is
+    /// (`type`).
+    #[setting(max_scope = "profile", keywords = ["network", "map", "graph", "colour", "color", "nodes"])]
+    pub node_colour: NetworkMapNodeColour,
+    /// # Pictures
+    /// Show the pictures of people, rooms and spaces in their nodes, where they
+    /// are stored on this device already. No server is asked for one.
+    #[setting(max_scope = "profile", keywords = ["network", "map", "graph", "avatar", "picture", "image"])]
+    pub pictures: bool,
+    /// # Count rooms in a space's size
+    /// Whether a space is drawn larger for the members of the rooms in it too,
+    /// and not for its own alone.
+    #[setting(max_scope = "profile", keywords = ["network", "map", "graph", "space", "size", "members"])]
+    pub count_space_rooms: bool,
     /// # Live message signals
     /// Animate incoming synced messages along edges while the map is open.
     /// Off whenever reduced motion is active.
@@ -2423,7 +2492,13 @@ impl Default for NetworkMap {
             show_hierarchy: true,
             show_hulls: true,
             show_people: true,
+            direct_chats: NetworkMapDirectChats::default(),
+            talk_lines: true,
             labels: NetworkMapLabels::default(),
+            node_shape: NetworkMapNodeShape::default(),
+            node_colour: NetworkMapNodeColour::default(),
+            pictures: true,
+            count_space_rooms: false,
             live_signals: true,
             max_people_per_room: Within::default(),
             max_people_total: Within::default(),
@@ -2456,11 +2531,11 @@ pub struct TaskList {
     /// The same for marking rooms as read, counted in rooms (1 to 10000).
     #[setting(max_scope = "profile", keywords = ["tasks", "background", "bulk", "read", "unread", "rooms"])]
     pub list_marked_read_from: Within<1, 10000, 20>,
-    /// # List saved files from
-    /// How many megabytes a file has that is listed while it is fetched to
-    /// be saved (0 to 100000). A smaller one is never listed, however long it
-    /// takes.
-    #[setting(max_scope = "profile", keywords = ["tasks", "background", "download", "save", "file", "size"])]
+    /// # List files from
+    /// How many megabytes a file has that is listed while it is sent, or
+    /// fetched to be saved (0 to 100000). A smaller one is never listed,
+    /// however long it takes.
+    #[setting(max_scope = "profile", keywords = ["tasks", "background", "download", "upload", "save", "file", "size"])]
     pub list_files_from_mb: Within<0, 100_000, 0>,
     /// # Finished tasks to keep
     /// How many finished tasks stay on the list until you clear them (0 to
@@ -2716,15 +2791,35 @@ impl Default for Search {
     }
 }
 
-/// Which languages are checked.
-#[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
+/// Whether spelling is checked, and in which languages.
+#[derive(Setting, Debug, Clone, PartialEq, Eq)]
 #[setting(group = "writing.spelling")]
 pub struct Spellcheck {
+    /// # Check spelling
+    /// Underline misspelled words while you write. Nothing you write leaves
+    /// this computer for it, and your system's own checker is not used.
+    #[setting(identifies = false, keywords = ["spelling", "spellcheck", "typo", "dictionary"])]
+    pub enabled: bool,
     /// # Spelling languages
-    /// Languages the composer checks spelling in, as language tags such as
-    /// `en-GB`. Languages set at every scope are combined.
+    /// Languages the composer checks spelling in, as language tags like
+    /// `en-GB`. A word is right if one of them has it. Languages set at every
+    /// scope are combined; with none, it is your system's language. Kyubi
+    /// has `en-US`, `en-GB`, `en-AU`, `en-CA`, `de-DE`, `de-AT`, `de-CH`,
+    /// `fr-FR`, `es-ES`, `pt-BR`, `pt-PT`, `it-IT`, `nl-NL`, `pl-PL`,
+    /// `ru-RU` and `sv-SE`, and the Hunspell dictionaries that you put in
+    /// the folder `dictionaries` beside your settings.
     #[setting(identifies = false, merge = "union", keywords = ["spelling", "dictionary"])]
     pub languages: BTreeSet<String>,
+}
+
+impl Default for Spellcheck {
+    /// On, since it asks nobody (D1384), in the system's language.
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            languages: BTreeSet::new(),
+        }
+    }
 }
 
 /// Whether sending one message to several rooms asks first when it goes

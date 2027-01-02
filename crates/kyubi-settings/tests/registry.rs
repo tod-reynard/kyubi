@@ -40,6 +40,7 @@ fn inventory_collects_every_first_setting() {
         "general.start.profile",
         "writing.composer.confirm_send",
         "writing.composer.send_key",
+        "writing.spelling.enabled",
         "writing.spelling.languages",
         "messages.timeline.show_membership_events",
         "messages.timeline.event_visibility",
@@ -181,6 +182,7 @@ fn defaults_are_the_documented_ones() {
         ("general.start.profile", json!("last")),
         ("writing.composer.confirm_send", json!("never")),
         ("writing.composer.send_key", json!("enter")),
+        ("writing.spelling.enabled", json!(true)),
         ("writing.spelling.languages", json!([])),
         ("messages.timeline.show_membership_events", json!(true)),
         (
