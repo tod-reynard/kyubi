@@ -96301,3 +96301,64 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Left unverified**: what the two sections list under *Not proved*.
 
 - **Notes**: nothing in the app calls these functions.
+
+### 2027-01-02, A turn takes no time from a glide, not verified
+
+- **Component and properties**:
+  [179. Smooth scrolling](verification.md#179-smooth-scrolling), changed
+  for [D1042](architecture.md#decision-records): GL-1 (every turn
+  glides, however short), GL-2 (turning back also drops what is due and
+  was not scrolled) and the new GL-11. In `kyubi-core::glide`, `turned`
+  has a new contract and a stub for a body; the other functions are as
+  they were. Specified and frozen; not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, by the
+  session that builds the change, in the role of the verus-specifier
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8. No switch of model.
+
+- **Size**: one specification function taken out (`spec_short`), one
+  rewritten (`spec_turn`), three lemmas added with empty bodies.
+
+- **Effort**: one session. The module alone: 28 verified, 4 errors, all
+  postconditions: of the stub, and of the three new lemmas, whose proofs
+  are the prover's.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: those that section 179 names with each
+  property.
+
+- **Mutants** (planned; a misreading goes into the body and the
+  specification function together):
+  - GL-1. Misreading: a turn shorter than a line passes where nothing
+    glides. Slip: a turn sideways alone goes nowhere.
+  - GL-2. Misreading: turning back keeps what was due. Slip: `owed`
+    joined to what is left at the turn and not to what was owed.
+  - GL-11. Misreadings: a turn adds to what was left at the last frame
+    (the rule until this day); a turn keeps the old start time. Slip:
+    what is left is computed from the time of a glide over something
+    else.
+
+  None was run. The independent pass (D84) is still to come.
+
+- **Second check**: missing: an open item of `TODO.md` ("The property
+  test of smooth scrolling").
+
+- **Human help**: the owner's words behind D1042; none with the
+  specification.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: by the verus-auditor, in the entry of the proof.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 179 lists under *Not proved*.

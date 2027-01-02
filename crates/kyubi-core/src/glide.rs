@@ -1,11 +1,11 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! How a scroll glides instead of jumping (D1040, D1041): what a notch of the
-//! wheel adds to a glide, how much of it each frame scrolls, when it ends,
-//! and how much of the way to a message is shown.
+//! How a scroll glides instead of jumping (D1040 to D1042): what a turn of
+//! the wheel adds to a glide, how much of it each frame scrolls, when it
+//! ends, and how much of the way to a message is shown.
 //!
 //! Component 179 of [verification.md](../../../docs/verification.md),
-//! properties GL-1 to GL-10. The clock is the caller's: every time is given.
+//! properties GL-1 to GL-11. The clock is the caller's: every time is given.
 //!
 //! - [`turned`]: a turn of the wheel, or a jump, which starts a glide, is added
 //!   to one, or passes as it is;
@@ -80,9 +80,10 @@ pub struct Glide {
     pub(crate) began: u64,
     /// What it scrolls.
     pub(crate) over: u64,
-    /// What was left to scroll at that moment.
+    /// What was left to scroll at that moment, with that turn.
     pub(crate) whole: Way,
-    /// What is left to scroll now.
+    /// What no frame has scrolled yet. Until the first frame after a turn it
+    /// also holds what was due before the turn.
     pub(crate) owed: Way,
 }
 
@@ -116,7 +117,7 @@ pub closed spec fn spec_still() -> Glide {
 }
 
 impl Glide {
-    /// What is left to scroll.
+    /// What no frame has scrolled yet.
     pub closed spec fn spec_owed(self) -> Way {
         self.owed
     }
@@ -160,12 +161,6 @@ impl Glide {
     }
 }
 
-/// GL-1. Whether a way is shorter than a line, or a pixel, both ways: a
-/// device that sends such ways is smooth by itself.
-pub open spec fn spec_short(by: Way) -> bool {
-    abs(by.across as int) < UNIT && abs(by.down as int) < UNIT
-}
-
 /// The nearest `i64` to a sum.
 pub open spec fn spec_held(sum: int) -> int {
     if sum > i64::MAX {
@@ -177,36 +172,13 @@ pub open spec fn spec_held(sum: int) -> int {
     }
 }
 
-/// GL-2. What is left to scroll one way when `by` is added to what is owed:
-/// the two together, but `by` alone where it turns back.
+/// GL-2. What there is to scroll one way when `by` is added to `owed`: the
+/// two together, but `by` alone where it turns back.
 pub open spec fn spec_joined(owed: int, by: int) -> int {
     if (owed > 0 && by < 0) || (owed < 0 && by > 0) {
         by
     } else {
         spec_held(owed + by)
-    }
-}
-
-/// GL-1, GL-2, GL-9. What becomes of a turn.
-pub closed spec fn spec_turn(glide: Glide, turn: Turn) -> Turned {
-    let here = if glide.over == turn.over {
-        glide
-    } else {
-        spec_still()
-    };
-    if !turn.asked || turn.less_motion {
-        Turned { glide: spec_still(), passes: true }
-    } else if turn.by == spec_none() || (here.owed == spec_none() && spec_short(turn.by)) {
-        Turned { glide: here, passes: true }
-    } else {
-        let whole = Way {
-            across: spec_joined(here.owed.across as int, turn.by.across as int) as i64,
-            down: spec_joined(here.owed.down as int, turn.by.down as int) as i64,
-        };
-        Turned {
-            glide: Glide { began: turn.now, over: turn.over, whole, owed: whole },
-            passes: false,
-        }
     }
 }
 
@@ -238,6 +210,42 @@ pub open spec fn spec_since(began: u64, now: u64) -> nat {
         (now - began) as nat
     } else {
         0
+    }
+}
+
+/// GL-1, GL-2, GL-9, GL-11. What becomes of a turn. Of a glide under way,
+/// what is left at the moment of the turn goes on with it (`whole`), and what
+/// was due by then and no frame has scrolled yet stays owed to the next one
+/// (`owed`).
+pub closed spec fn spec_turn(glide: Glide, turn: Turn) -> Turned {
+    let here = if glide.over == turn.over {
+        glide
+    } else {
+        spec_still()
+    };
+    if !turn.asked || turn.less_motion {
+        Turned { glide: spec_still(), passes: true }
+    } else if turn.by == spec_none() {
+        Turned { glide: here, passes: true }
+    } else {
+        let since = spec_since(here.began, turn.now);
+        let across = spec_left(here.whole.across as int, here.owed.across as int, since);
+        let down = spec_left(here.whole.down as int, here.owed.down as int, since);
+        Turned {
+            glide: Glide {
+                began: turn.now,
+                over: turn.over,
+                whole: Way {
+                    across: spec_joined(across, turn.by.across as int) as i64,
+                    down: spec_joined(down, turn.by.down as int) as i64,
+                },
+                owed: Way {
+                    across: spec_joined(here.owed.across as int, turn.by.across as int) as i64,
+                    down: spec_joined(here.owed.down as int, turn.by.down as int) as i64,
+                },
+            },
+            passes: false,
+        }
     }
 }
 
@@ -337,14 +345,6 @@ fn held(sum: i128) -> (held: i64)
     }
 }
 
-/// Whether a way is shorter than a line, or a pixel, in one direction.
-fn short(by: i64) -> (short: bool)
-    ensures
-        short <==> abs(by as int) < UNIT,
-{
-    -UNIT < by && by < UNIT
-}
-
 /// What is left to scroll one way when `by` is added to `owed` (GL-2).
 fn joined(owed: i64, by: i64) -> (joined: i64)
     ensures
@@ -408,12 +408,15 @@ fn left(whole: i64, owed: i64, since: u64) -> (left: i64)
 /// is under way.
 ///
 /// GL-1: it passes as it came where gliding is off or the system asks for
-/// less motion, which also ends a glide; where it goes nowhere; and where it
-/// is shorter than a line and nothing glides here, since a device with such
-/// turns is smooth already.
+/// less motion, which also ends a glide, and where it goes nowhere. Any other
+/// glides, however short.
 ///
-/// GL-2: any other is added to what is left, and turning back drops what is
-/// left, so that the wheel is answered at once. The time starts anew.
+/// GL-2: it is added to what is left, and turning back drops what is left, so
+/// that the wheel is answered at once. The time starts anew.
+///
+/// GL-11: that takes no time from the glide. What was due between the last
+/// frame and the turn is still scrolled by the next frame, so that a wheel
+/// that turns many times between two frames holds nothing back.
 ///
 /// GL-9: what is left over something else is dropped. The function has no
 /// precondition and never panics.
@@ -421,43 +424,35 @@ pub fn turned(glide: Glide, turn: Turn) -> (answer: Turned)
     ensures
         answer == spec_turn(glide, turn),
         // GL-1. When it passes, and when a glide goes on without it.
-        !turn.asked || turn.less_motion ==> answer.passes && answer.glide.spec_owed()
-            == spec_none(),
-        turn.asked && !turn.less_motion ==> (answer.passes <==> turn.by == spec_none() || (
-        spec_short(turn.by) && (glide.spec_owed() == spec_none() || glide.spec_over()
-            != turn.over))),
+        answer.passes <==> !turn.asked || turn.less_motion || turn.by == spec_none(),
+        !turn.asked || turn.less_motion ==> answer.glide.spec_owed() == spec_none(),
         answer.passes && turn.asked && !turn.less_motion && glide.spec_over() == turn.over
             ==> answer.glide == glide,
-        // GL-2. What is in the glide otherwise.
+        // GL-2. What there is to scroll otherwise.
         !answer.passes ==> answer.glide.spec_began() == turn.now && answer.glide.spec_over()
-            == turn.over && answer.glide.spec_whole() == answer.glide.spec_owed(),
+            == turn.over,
         !answer.passes && glide.spec_over() == turn.over ==> answer.glide.spec_owed().down
             == spec_joined(glide.spec_owed().down as int, turn.by.down as int)
             && answer.glide.spec_owed().across == spec_joined(
             glide.spec_owed().across as int,
             turn.by.across as int,
         ),
+        // GL-11. What of it goes on from the turn: what a frame at that moment
+        // would have left, and the turn.
+        !answer.passes && glide.spec_over() == turn.over ==> answer.glide.spec_whole().down
+            == spec_joined(
+            spec_step(glide, turn.now, turn.over).glide.spec_owed().down as int,
+            turn.by.down as int,
+        ) && answer.glide.spec_whole().across == spec_joined(
+            spec_step(glide, turn.now, turn.over).glide.spec_owed().across as int,
+            turn.by.across as int,
+        ),
         // GL-9. Nothing of a glide over something else is left.
-        !answer.passes && glide.spec_over() != turn.over ==> answer.glide.spec_owed() == turn.by,
+        !answer.passes && glide.spec_over() != turn.over ==> answer.glide.spec_owed() == turn.by
+            && answer.glide.spec_whole() == turn.by,
         answer.passes && glide.spec_over() != turn.over ==> answer.glide.spec_owed() == spec_none(),
 {
-    if !turn.asked || turn.less_motion {
-        return Turned { glide: Glide::still(), passes: true };
-    }
-    let here = if glide.over == turn.over {
-        glide
-    } else {
-        Glide::still()
-    };
-    let nowhere = turn.by.across == 0 && turn.by.down == 0;
-    if nowhere || (!here.moving() && short(turn.by.across) && short(turn.by.down)) {
-        return Turned { glide: here, passes: true };
-    }
-    let whole = Way {
-        across: joined(here.owed.across, turn.by.across),
-        down: joined(here.owed.down, turn.by.down),
-    };
-    Turned { glide: Glide { began: turn.now, over: turn.over, whole, owed: whole }, passes: false }
+    Turned { glide: Glide::still(), passes: true }
 }
 
 /// Decides what a frame at `now` scrolls, with the pointer over `over`.
@@ -620,6 +615,43 @@ pub proof fn lemma_gl6_frames_do_not_matter(glide: Glide, first: u64, then: u64,
     lemma_rest_falls(abs(glide.whole.down as int), since, later);
 }
 
+/// GL-11. A turn that does not turn back changes nothing about what a frame
+/// at that moment scrolls: with it or without it, the glide is as far.
+pub proof fn lemma_gl11_a_turn_holds_nothing_back(glide: Glide, turn: Turn)
+    requires
+        glide.spec_over() == turn.over,
+        !spec_turn(glide, turn).passes,
+        glide.spec_owed().down * turn.by.down >= 0,
+        glide.spec_owed().across * turn.by.across >= 0,
+        abs(glide.spec_owed().down as int) + abs(turn.by.down as int) <= i64::MAX,
+        abs(glide.spec_owed().across as int) + abs(turn.by.across as int) <= i64::MAX,
+    ensures
+        spec_step(spec_turn(glide, turn).glide, turn.now, turn.over).way == spec_step(
+            glide,
+            turn.now,
+            turn.over,
+        ).way,
+{
+}
+
+/// GL-11, GL-6. Whether there was a frame before a turn changes nothing about
+/// how the glide goes on from the turn, and so nothing about where it is at
+/// any later moment.
+pub proof fn lemma_gl11_frames_before_a_turn_do_not_matter(glide: Glide, frame: u64, turn: Turn)
+    requires
+        glide.spec_over() == turn.over,
+        frame <= turn.now,
+    ensures
+        ({
+            let with = spec_turn(spec_step(glide, frame, turn.over).glide, turn);
+            let without = spec_turn(glide, turn);
+            &&& with.passes == without.passes
+            &&& !with.passes ==> with.glide.spec_whole() == without.glide.spec_whole()
+                && with.glide.spec_began() == without.glide.spec_began()
+        }),
+{
+}
+
 /// A way of `down` units up or down.
 pub open spec fn spec_down(down: int) -> Way {
     Way { across: 0, down: down as i64 }
@@ -631,8 +663,8 @@ pub open spec fn spec_example(down: int, now: u64) -> Turn {
 }
 
 /// GL-1, GL-2 in values: three lines down (the wheel gives down as less than
-/// 0) glide, half a line passes, half a line during a glide is added, and one
-/// line up during it leaves one line up.
+/// 0) glide, and so does half a line; half a line during a glide is added,
+/// and one line up during it leaves one line up.
 pub proof fn lemma_gl2_turns_in_values()
     ensures
         ({
@@ -640,17 +672,41 @@ pub proof fn lemma_gl2_turns_in_values()
             let more = spec_turn(first.glide, spec_example(-3072, 1_000_000));
             let small = spec_turn(first.glide, spec_example(-512, 1_020_000));
             let back = spec_turn(first.glide, spec_example(1024, 1_020_000));
+            let alone = spec_turn(spec_still(), spec_example(-512, 1_000_000));
+            let other = spec_turn(first.glide, Turn { over: 8, ..spec_example(-512, 1_020_000) });
             &&& !first.passes && first.glide.spec_owed() == spec_down(-3072)
+            &&& first.glide.spec_whole() == spec_down(-3072)
             &&& !more.passes && more.glide.spec_owed() == spec_down(-6144)
             &&& !small.passes && small.glide.spec_owed() == spec_down(-3584)
             &&& small.glide.spec_began() == 1_020_000
             &&& !back.passes && back.glide.spec_owed() == spec_down(1024)
-            &&& spec_turn(spec_still(), spec_example(-512, 1_000_000)).passes
+            &&& back.glide.spec_whole() == spec_down(1024)
+            &&& !alone.passes && alone.glide.spec_owed() == spec_down(-512)
+            &&& !other.passes && other.glide.spec_owed() == spec_down(-512)
+            &&& spec_turn(spec_still(), spec_example(0, 1_000_000)).passes
             &&& spec_turn(
                 first.glide,
                 Turn { less_motion: true, ..spec_example(-3072, 1_020_000) },
             ).passes
-            &&& spec_turn(first.glide, Turn { over: 8, ..spec_example(-512, 1_020_000) }).passes
+        }),
+{
+}
+
+/// GL-11 in values: three lines down, and three more 16 ms later, just before
+/// the first frame. 621 of the first 3,072 units are due by then, and the
+/// frame scrolls them; the other 2,451 go on with the 3,072 of the second
+/// turn. A frame 8 ms after the turn scrolls those 621 and 574 more.
+pub proof fn lemma_gl11_a_turn_before_a_frame_in_values()
+    ensures
+        ({
+            let first = spec_turn(spec_still(), spec_example(-3072, 1_000_000));
+            let second = spec_turn(first.glide, spec_example(-3072, 1_016_000));
+            &&& second.glide.spec_owed() == spec_down(-6144)
+            &&& second.glide.spec_whole() == spec_down(-5523)
+            &&& spec_step(first.glide, 1_016_000, 7).way == spec_down(-621)
+            &&& spec_step(second.glide, 1_016_000, 7).way == spec_down(-621)
+            &&& spec_step(second.glide, 1_024_000, 7).way == spec_down(-1195)
+            &&& spec_step(second.glide, 1_166_000, 7).way == spec_down(-6144)
         }),
 {
 }

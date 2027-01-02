@@ -389,7 +389,7 @@ attempt, successful or not, is recorded in
 | 175 | Several rooms at once | `kyubi-core::several_rooms` | MR-1 to MR-15 | A setting the user did not edit is in no change; rooms are said to agree only where all that have the setting were read and do, and one that could not be read is neither called the same nor changed; every room and every edited setting is exactly one of a change, left out, so already, impossible with its reason, or without such a setting, spaces get nothing that only rooms have, and the button counts the changes, their rooms and their spaces; only changes that stood in the list can be made, and only while everything left to do in their room has the value and the spaces that were shown; a room's power levels go once, together and last; and a request takes both that check and moderation's permit, for the same room, setting, value and old levels, or gives the room's changes back ([D1020, D1021](architecture.md#decision-records)); specified, revised and proved 2026-12-26 |
 | 176 | Deleting many messages | `kyubi-core::sweep` | DL-1 to DL-10 | How far back `/delete` goes is one of a span, a number and everything, and leaving all three out is refused, never read as everything; of what a room holds only a message or an edit of somebody named is deleted, never a setting of the room, what is deleted already or what was sent before the span; `--last` takes exactly the newest messages that count, and a larger number takes the same ones first; a run ends once it has them or after 200 events in a row older than the span, and `--all` never by itself; an edit that does not go alone is on the list exactly where its message is, and every message stands before every edit; and one message is deleted only by the right that fits its sender, with the user's agreement to a list that had its place or `--yes`, under a permit that names its place in the list ([D467, D468](architecture.md#decision-records)); specified and proved 2026-12-26 |
 | 177 | Changes of the room | `kyubi-core::changes` | CG-1 to CG-15 | A member event is hidden while those are switched off, any other change looks as its type's entry says and folds without one, by the room's settings and else the account's; the collapsed changes with nothing drawn between them are one line, whatever hidden rows stand among them, and open together by the key of any; a press opens or closes its own run and no other; the line tells each deed once with who did it, and never "and 1 other"; and a difference lists exactly the values that were added, taken away or replaced, a list's entries whatever their places; a deleted message has a line by itself where the user wrote it and somebody else deleted it, unless the setting is `none`, and always where a thread hangs on it or the deletion failed, and the others fold or are hidden, as the setting says ([D1030, D1031, D1033](architecture.md#decision-records)); specified, audited and proved 2026-12-26 |
-| 179 | Smooth scrolling | `kyubi-core::glide` | GL-1 to GL-10 | A turn of the wheel passes as it came exactly where gliding is off, the system asks for less motion, or it is short and nothing glides; any other is added to what is left, or replaces it when it turns back; however the frames come, they scroll exactly what was asked, never back and never past it, and nothing is left after 150 ms; a jump shows at most its last screenful, and nothing right after another ([D1040, D1041](architecture.md#decision-records)); specified, audited and proved 2026-12-26 |
+| 179 | Smooth scrolling | `kyubi-core::glide` | GL-1 to GL-11 | A turn of the wheel passes as it came exactly where gliding is off, the system asks for less motion, or it goes nowhere; any other is added to what is left, or replaces it when it turns back, and takes no time from the glide, however turns and frames fall; however the frames come, they scroll exactly what was asked, never back and never past it, and nothing is left after 150 ms; a jump shows at most its last screenful, and nothing right after another ([D1040 to D1042](architecture.md#decision-records)); specified, audited and proved 2026-12-26, GL-11 on 2027-01-02 |
 | 180 | Which avatars load, and which are kept | `kyubi-core::avatar_queue` | AV-1 to AV-10 | No want waits twice, at most 256 wait for an account and at most four are fetched; the newest batch of wants goes first, and in a batch the one that was ready first; what no longer fits is named, so that it can be asked for again, and nothing else is lost; a want asked for anew during its load is tried once more if it does not come; a window with more than 1,024 images drops the one drawn longest ago and never one on the screen ([D1155](architecture.md#decision-records)); specified, audited and proved 2027-01-01 |
 | 181 | The poll form | `kyubi-core::poll` (`form`) | PO-1 to PO-10 | The form of a new poll has 2 to 20 answer fields under keys that are never used again, the last one empty unless there are 20, and never two empty ones at the end beyond the first two; the field that is written in never goes, one that is taken out hands the keys to the one before it, and one that is moved stands where it was put, behind no empty field at the end; how many a person may choose is never less than one nor more than the answers there are, so that a poll it gives lacks at most its question or its answers ([D1050](architecture.md#decision-records)); specified, audited and proved 2026-12-26 |
 | 182 | The account's own name and picture in one room | `kyubi-core::own_member` | OM-1 to OM-6 | `/myroomnick` and `/myroomavatar` write the account's member event only where that says that the account is in the room, so they never join one; a blank name or address is refused, a value that is there already is not written again, and else exactly the text asked for is, or with `--clear` the account's own, and no field where it has none; every field that was read is written back but the one changed, `membership`, `join_authorised_via_users_server`, `reason` and `third_party_invite` ([D469](architecture.md#decision-records)); specified and proved 2026-12-26 |
@@ -859,7 +859,7 @@ existing one:
 | How many unread messages a room shows, given what its account counts and what it has heard | [205. A room's number](#205-a-rooms-number) | [D1240](architecture.md#decision-records) |
 | How many unread messages the taskbar's icon counts, what it shows of them, and when it starts and stops asking for attention | [152. The taskbar's icon](#152-the-taskbars-icon) | [D830, D831](architecture.md#decision-records) |
 | Which avatar an account loads next, which are put off, and which image a window drops | [180. Which avatars load, and which are kept](#180-which-avatars-load-and-which-are-kept) | [D1155](architecture.md#decision-records) |
-| How far a notch of the wheel and a jump to a message scroll in each frame, and when that ends | [179. Smooth scrolling](#179-smooth-scrolling) | [D1040, D1041](architecture.md#decision-records) |
+| How far a notch of the wheel and a jump to a message scroll in each frame, and when that ends | [179. Smooth scrolling](#179-smooth-scrolling) | [D1040 to D1042](architecture.md#decision-records) |
 | What the history of the commands run from the palette holds after one more, and in which order the palette's entries stand before anything is typed | [100. Recently run commands](#100-recently-run-commands) | [D334](architecture.md#decision-records) |
 | How many lines and pixels a turn of the wheel is, also of a wheel that scrolls one screen at a time | [219. How far the wheel scrolls](#219-how-far-the-wheel-scrolls) | [D1310](architecture.md#decision-records) |
 | Which commands the command palette lists for what is typed, and in which order | [122. The palette's order](#122-the-palettes-order) | [D550](architecture.md#decision-records) |
@@ -55096,10 +55096,11 @@ walks once; and `toggled`, where it closes a run, compares each key in
 
 **Purpose.** A notch of the mouse wheel and a jump to a message scroll
 over a few frames instead of at once
-([D1040, D1041](architecture.md#decision-records)). How far each frame
+([D1040 to D1042](architecture.md#decision-records)). How far each frame
 scrolls, what a further notch does and when it is over are choices over
 plain numbers, so under D15 the core makes them: `kyubi-core::glide`,
-specified, audited and proved on 2026-12-26.
+specified, audited and proved on 2026-12-26; GL-1 and GL-2 changed and
+GL-11 added on 2027-01-02.
 
 *Sketch (as frozen):*
 
@@ -55150,15 +55151,15 @@ A key, a mouse button and anything else that ends a glide put
 **Properties.**
 
 - GL-1. What passes. A turn passes as it came where `asked` is off or
-  the system asks for less motion, and a glide under way ends then;
-  where it goes nowhere, and the glide goes on; and where it is shorter
-  than a line both ways while nothing glides here. Any other is in the
-  glide. Second statements: the literal clauses of `turned` for
-  `passes`, and `lemma_gl2_turns_in_values`.
+  the system asks for less motion, and a glide under way ends then; and
+  where it goes nowhere, and the glide goes on. Any other is in the
+  glide, however short (D1042). Second statements: the literal clauses
+  of `turned` for `passes`, and `lemma_gl2_turns_in_values`.
 - GL-2. What a turn adds. Each of the two ways by itself: the turn is
-  added to what is left, but replaces it where it goes the other way.
-  The time starts anew. A sum is held at what an `i64` has. Second
-  statement: `lemma_gl2_turns_in_values`.
+  added to what is left, but replaces it where it goes the other way,
+  with what was due and no frame has scrolled yet. The time starts anew.
+  A sum is held at what an `i64` has. Second statement:
+  `lemma_gl2_turns_in_values`.
 - GL-3. Nothing is lost. What a step scrolls and what is left after it
   are together what was left before, so the frames of a glide together
   scroll exactly what was asked, whenever they come. Second statement:
@@ -55187,29 +55188,40 @@ A key, a mouse button and anything else that ends a glide put
   known, and no list went to a message in the 150 ms before, so that the
   steps of a held key are not. Second statement: the clauses of
   `arrival` for `shown == 0`.
+- GL-11. A turn takes no time from the glide (D1042). What was due
+  between the last frame and the turn is scrolled by the next frame, and
+  only what is left at the moment of the turn goes on with it. So a turn
+  that does not turn back changes nothing about what a frame at that
+  moment scrolls, and whether there was a frame before a turn changes
+  nothing about what follows it: where a glide is depends on the turns
+  and the time, never on how the two fall between the frames. Second
+  statements: the clause of `turned` for `spec_whole`,
+  `lemma_gl11_a_turn_holds_nothing_back`,
+  `lemma_gl11_frames_before_a_turn_do_not_matter` and
+  `lemma_gl11_a_turn_before_a_frame_in_values`.
 
 **Readings chosen**, where D1040 is silent:
 
 1. **A turn sideways during a glide up or down** keeps what is left of
    it and starts the time anew for both.
-2. **A short turn during a glide** is added to it, since sent on by
-   itself it would reach a list between two parts of the glide.
-3. **A short turn over something else** passes and ends the glide.
+2. **A short turn** is treated as any other (D1042), by itself, during a
+   glide and over something else. Until 2027-01-02 it passed where
+   nothing glided.
+3. **A sum that is held** at what an `i64` has is not evenly spread.
+   GL-11's first lemma leaves it out; no wheel turns that far.
 4. **What a step has already scrolled** is not taken back when a turn
-   goes the other way.
-5. **A turn between two frames** adds to what was left at the frame
-   before it.
+   goes the other way. What was due and not yet scrolled is dropped: it
+   was never seen.
+5. **A turn between two frames** adds to what is left at its own moment
+   (GL-11). Until 2027-01-02 it added to what was left at the frame
+   before, and the time since that frame was lost (B1191).
 6. **One clock for all lists**: a jump right after one in another list
    is not shown either. A person does not follow two at once.
 7. **Every jump counts as one before**, also one that was not shown or
    went nowhere. D1040 says that a key during a slide is not animated;
    by the words alone every second step of a held key would be.
-8. **With `alt`** (D862) the longer way is judged, not the one the
-   device sent. A part of a touchpad's scroll on X11 that `alt` makes a
-   line or longer glides, since it is a jump to look at.
-9. **A fraction of a line passes on macOS too**, where a slow notch of a
-   plain wheel is one (GPUI hands on what the system says). It scrolls a
-   few pixels at once.
+8. **A touchpad on X11** sends parts of a line as a wheel does, and GPUI
+   does not tell them apart, so it glides as well (D1042).
 
 **Not proved.** That the shell sends each part once, and that a list
 scrolls by it: tests of the shell check both. That a slide looks good.

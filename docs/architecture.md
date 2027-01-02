@@ -23058,7 +23058,7 @@ user's own that a moderator had deleted, whose reason nobody saw then.
 - **The core decides** which look a deletion has
   (`kyubi_core::changes::deleted_look`, CG-15).
 
-### D1040. The wheel and jumps to a message scroll smoothly (accepted; the choices listed as proposed are proposed)
+### D1040. The wheel and jumps to a message scroll smoothly (accepted; what a wheel of high resolution does superseded by D1042 on 2027-01-02; the choices listed as proposed are proposed)
 
 The owner asked for smooth scrolling on 2026-12-26 and said yes to this:
 the mouse wheel glides, jumps to a message do too, one setting turns
@@ -23131,6 +23131,47 @@ Reason: one place serves everything that scrolls, the views that a
 component library draws included, and none of them has to know of it. An
 animation of each list's position would have to know each list, and
 would fight with the messages that load during it.
+
+### D1042. Every turn of a wheel glides, and none takes time from the glide (accepted; the choice listed as proposed is proposed)
+
+2027-01-02. The owner found that fast scrolling stutters and behaves
+oddly, most of all with a wheel that spins freely. Such a wheel sends an
+event every few milliseconds, several for each frame, and two rules of
+D1040 and D1041 did not hold up to that:
+
+- **The clock of a glide started anew with each turn**, from the turn
+  and not from the last frame, and the time between the two was lost. At
+  a turn every 8 ms and 60 frames a second, a frame scrolled between 27
+  and 367 pixels where 213 were asked for, by where the last turn
+  happened to fall, and 3,900 pixels were held back and came in a rush
+  of up to 800 a frame once the wheel stood still (computed from the
+  rule, 2027-01-02).
+- **Turns shorter than a line passed as they came**, but only while
+  nothing glided. A wheel of high resolution sends parts of a line while
+  it is slow and more than one when it is fast, so a single spin went
+  from one way of scrolling to the other.
+
+So:
+
+- **A turn adds to what is left at its own moment.** What was due by
+  then and no frame has scrolled yet is scrolled by the next frame.
+  Where a glide is depends on the turns and the time alone, and a wheel
+  that turns evenly scrolls evenly, 75 ms behind. Nothing else about a
+  glide changes: 150 ms from the last turn, fastest at its start, and
+  turning back answers at once.
+- **Every turn of a wheel glides**, however short (**proposed**). This
+  supersedes *What is smooth already stays as it is* of D1040 for a
+  wheel of high resolution. A touchpad that tells pixels keeps its own
+  way. One on X11 sends what such a wheel does and GPUI does not tell
+  them apart, so it glides too; `controls.mouse.smooth_scrolling` turns
+  that off.
+
+Reason: what a wheel sends is uneven, by its own steps and by where they
+fall between frames. Letting short turns through as they came would be
+even only where there are many for each frame. Chromium animates every
+wheel on Windows too, where it cannot tell which are smooth by
+themselves ([review](https://codereview.chromium.org/1574013002), read
+2027-01-02).
 
 ### D1050. The poll dialog is the poll being written (accepted; the choices listed as proposed are proposed)
 

@@ -3980,9 +3980,9 @@ What M6 built is under Done. What is left of the rules in
       wheel's. Done when each is built, or decided against with the
       reason here.
 
-- [ ] **The property test of smooth scrolling** (GL-1 to GL-10,
+- [ ] **The property test of smooth scrolling** (GL-1 to GL-11,
       [verification.md §179](docs/verification.md#179-smooth-scrolling)),
-      in `kyubi-ui`, by neither Verus role (D77), from D1040 and D1041
+      in `kyubi-ui`, by neither Verus role (D77), from D1040 to D1042
       without reading `glide`'s specification functions. Done when
       random runs of turns and frames are checked against a model that
       keeps what was asked and what was scrolled, `arrival` over random
