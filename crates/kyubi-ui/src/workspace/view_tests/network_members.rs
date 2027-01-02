@@ -259,7 +259,7 @@ fn two_accounts_take_turns(cx: &mut TestAppContext) {
     assert!(turns[second].try_recv().is_err());
     clock.advance_clock(longest);
     cx.run_until_parked();
-    assert!(turns[second].try_recv().is_ok());
+    assert_eq!(turns[second].try_recv(), Ok(()));
     for at in 0..fetches[second].rooms.len() {
         answer(&fetches[second], at, Ok(()));
     }
