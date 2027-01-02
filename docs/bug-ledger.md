@@ -71,7 +71,7 @@ found is answered under I or V, which would have come before it.
 | Q. Clean machines | the packages and the installed app, each installed, started, updated over an older version and removed on machines that never built or ran kyubi: old and new releases of several systems | it starts and shows its window, its helper answers, what the system's menu shows is complete, the user's files stay byte for byte, and nothing of the program is left behind | 8: B810, B811, B812, B813, B814, B932, B966, B1300 | yes for the packages, but for an update under a running app, since 2026-12-23: `packages.yml`, with `packaging/linux/try.sh` and `packaging/windows/try.ps1` |
 | T. Account timing | runs of two or more accounts in more than one profile, under random user actions that reach several accounts (settings changes, undecryptable rows, paging keys, drags that span frames) while the shell is busy, on a virtual clock | D11's budget, read from each account's request instants: no two accounts' requests that one action caused are closer than the least gap | 14: B52, B53, B54, B55, B193, B195, B383, B384, B472, B473, B865, B1015, B1314, B1336 | no; `TODO.md`, "Account timing under D11's budget" |
 | F. Fuzzers | fuzzed input to parsers and boundaries | no panic; round trips; an invariant of the output (masked text stays masked, an empty result says so) | 29: B17, B21, B22, B23, B59, B74, B140, B200, B234, B276, B392, B514, B516, B531, B570, B573, B580, B581, B620, B688, B1119, B1213, B1220, B1277, B1307, B1312, B1410, B1681, B1682 | yes, nightly (`fuzz.yml`), judging no panic, round trips and limits only |
-| O. Every OS | the same tests on each OS | two outputs that describe one thing agree (the accessibility tree's key and the automation endpoint's); a name kyubi asks the platform for (a face's family) resolves there | 11: B16, B93, B126, B269, B350, B1051, B1540, B1541, B1542, B1543, B1544 | nightly only on macOS |
+| O. Every OS | the same tests on each OS | two outputs that describe one thing agree (the accessibility tree's key and the automation endpoint's); a name kyubi asks the platform for (a face's family) resolves there | 12: B16, B93, B126, B269, B350, B1051, B1540, B1541, B1542, B1543, B1544, B1581 | nightly only on macOS |
 | V. Second statements | each rule stated a second time from the design in another form: the design's worked examples and sentences in values, cases at its corners, relational properties (a set in another order is the same set) (D77) | Verus proves each against the frozen spec | 5: B24, B25, B26, B551, B653 | yes, for properties specified or changed since 2026-12-12 (D77); older properties have them where a change touched them |
 | A. Spec audit | nothing run: an agent that did not write the spec reads the design, then the frozen spec and the source of the libraries it relies on (D89) | each case the spec permits that the design rules out | 13: B40, B41, B44, B45, B48, B142, B271, B326, B482, B760, B1214, B1411, B1683 | yes, at every freeze since 2026-12-16; the one-time audit of 2026-12-16 ran it late over specs proved before |
 | E. The change's own tests | the fixed cases written with a change, from its design | the outcome the design states | 80: B49, B109, B110, B173, B174, B177, B197, B238, B354, B355, B393, B405, B437, B438, B439, B550, B562, B566, B571, B572, B583, B585, B586, B597, B624, B673, B674, B690, B691, B693, B695, B696, B697, B730, B785, B786, B815, B816, B861, B862, B866, B867, B900, B902, B904, B905, B921, B922, B926, B929, B953, B959, B1070, B1081, B1090, B1111, B1114, B1182, B1184, B1200, B1201, B1202, B1203, B1204, B1206, B1241, B1315, B1316, B1318, B1321, B1335, B1338, B1346, B1400, B1480, B1481, B1510, B1670, B1671, B1672 | yes, with every change |
@@ -18843,6 +18843,29 @@ found is answered under I or V, which would have come before it.
 - **Regression test**:
   `a_room_that_may_have_older_messages_is_not_listed_for_that`.
 - **Fixed by**: this entry's commit (D1145).
+
+### B1581. 2027-01-01, Linux desktops put their own title bar above Kyubi's
+
+- **Found by**: the owner, in a screenshot of a cloud machine; cause
+  read in `gpui` 0.3.0's source.
+- **Where**: `kyubi_ui::open_main_window` and
+  `kyubi_ui::unlock::open_window`, unverified shell.
+- **What goes wrong**: the window has two title bars: the desktop's,
+  with the window's buttons, and kyubi's own below it, without any. KDE
+  on Wayland and most X11 desktops with a compositor show it. GNOME on
+  Wayland does not, since it has no bar to offer.
+- **Since**: kyubi draws its own bar. Neither window named its
+  decorations, and GPUI then asks for the system's, while the design
+  says that kyubi asks for its own.
+- **Would have caught it first**: the app in a live window under each
+  kind of Linux window manager (X11 with and without a compositor,
+  Wayland with `xdg-decoration`), judged by "the system adds a frame
+  only where it can't leave it out" ([O](#checks-the-entries-call-for)).
+  The end-to-end runs have no window manager at all.
+- **Regression test**: `a_window_asks_for_no_second_title_bar`, of the
+  options alone.
+- **Fixed by**: this entry's commit: both windows take their frame from
+  one place, which asks for none.
 
 ### B1432. 2026-12-31, a message that two accounts receive pops up twice
 
