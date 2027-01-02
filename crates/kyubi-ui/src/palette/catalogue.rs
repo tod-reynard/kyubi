@@ -2656,7 +2656,7 @@ fn jump_in_sound(_: &Offer) -> Vec<Filled> {
     .into_iter()
     .map(|(seconds, title)| {
         let jump = crate::workspace::media_actions::JumpInSound { seconds };
-        (Box::new(jump) as Box<dyn Action>, title.to_owned().into())
+        filled(jump, title.to_owned())
     })
     .collect()
 }
