@@ -11188,9 +11188,9 @@ Backfilled on 2026-12-19 (issue 2).
 - **Change under test**: D1223, before it landed.
 - **What failed**: seven of the eight new view tests, and the lint of
   faded elements.
-- **Cause**: in the tests, for all but one. They set the settings and did
-  not have the window read them, and then three had a wrong start: no
-  open room, a tab that could not move, and a field reached without a
+- **Cause**: in the tests, for all but one. They set the settings and
+  did not have the window read them, and then three had a wrong start:
+  no open room, a tab that could not move, and a field reached without a
   key, which has no outline on purpose. The lint looks for the letters
   `d.opacity(` and met colours whose names end in `d`; they are called
   otherwise now. One was a fault of the app.
@@ -12080,4 +12080,16 @@ Backfilled on 2026-12-19 (issue 2).
   only the test of the docks' buttons after the first repair of the bar.
 - **Bug**: none; neither reached `master`.
 - **Follow-up**: both mended.
+- **Model**: Claude Opus 5.6.
+
+### 2027-01-02, a press at a fixed place met another theme, test defect
+
+- **Check**: `walk_tests::a_theme_with_gaps_is_arranged_too`, in the
+  thread's own test run.
+- **Change under test**: four more bundled themes (D1224).
+- **What failed**: the press chose a theme without gaps.
+- **Cause**: the test, taken from a walk, pressed at a place of the
+  window, and the list of themes had moved on under it.
+- **Bug**: none.
+- **Follow-up**: the test presses the theme by its name.
 - **Model**: Claude Opus 5.6.

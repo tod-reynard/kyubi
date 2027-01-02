@@ -1,0 +1,182 @@
+# SPDX-FileCopyrightText: 2027 The Kyubi contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# After KDE Plasma 6: the roles of its Breeze Light and Breeze Dark schemes,
+# and on KDE the colours of whichever scheme the user has. The values were read
+# in BreezeLight.colors and BreezeDark.colors of https://invent.kde.org/plasma/breeze.
+# Each colour was moved as far as its contrast asks.
+
+name = "Breeze"
+description = "As KDE Plasma apps look: crisp lines, small corners, and your colour scheme."
+author = "The Kyubi contributors"
+licence = "GPL-3.0-or-later"
+
+[light]
+background = "system(window, #eff0f1)"
+surface = "system(surface, #ffffff)"
+surface_raised = "system(button, #fcfcfc)"
+overlay = "#f7f7f7"
+border = "#7f8387"
+divider = "#d5d7d9"
+text = "system(text, #232629)"
+text_muted = "system(text-muted, #5b6875)"
+text_disabled = "#a0a4a8"
+link = "system(link, #066ca3)"
+code_background = "#f7f7f7"
+accent = "system(accent, #1092cc)"
+on_accent = "#000000"
+focus_ring = "system(accent, #038bc2)"
+selection = "mix(system(accent, #3daee9), system(surface, #ffffff), 25%)"
+hover = "mix(system(accent, #3daee9), system(surface, #ffffff), 10%)"
+danger = "system(danger, #c0293f)"
+warning = "system(warning, #a74d04)"
+success = "system(success, #03763b)"
+mention_highlight = "#feeee0"
+unread_badge = "#e8e8e8"
+highlight_badge = "system(accent, #1092cc)"
+own_message = "#f5f5f5"
+spoiler = "#d1d1d1"
+hint_label_background = "#232629"
+hint_label_text = "#ffffff"
+identity = [
+  "#923a37",
+  "#8b4501",
+  "#6e5602",
+  "#406306",
+  "#016642",
+  "#016465",
+  "#38569d",
+  "#7b407f",
+]
+
+[dark]
+background = "system(window, #202326)"
+surface = "system(surface, #141618)"
+surface_raised = "system(button, #292c30)"
+overlay = "#292c30"
+border = "#7f858b"
+divider = "#3b3f44"
+text = "system(text, #fcfcfc)"
+text_muted = "system(text-muted, #a1a9b1)"
+text_disabled = "#6b7176"
+link = "system(link, #40a9fe)"
+code_background = "#1b1d1f"
+accent = "system(accent, #3daee9)"
+on_accent = "#000000"
+focus_ring = "system(accent, #3daee9)"
+selection = "mix(system(accent, #3daee9), system(surface, #141618), 25%)"
+hover = "mix(system(accent, #3daee9), system(surface, #141618), 10%)"
+danger = "system(danger, #fe7b81)"
+warning = "system(warning, #fe7e22)"
+success = "system(success, #36b86a)"
+mention_highlight = "#2f2115"
+unread_badge = "#292b2d"
+highlight_badge = "system(accent, #3daee9)"
+own_message = "#1d1f21"
+spoiler = "#3e4042"
+hint_label_background = "#fcfcfc"
+hint_label_text = "#141618"
+identity = [
+  "#f49a93",
+  "#eba16e",
+  "#cfb15d",
+  "#9dc276",
+  "#70ca9c",
+  "#4bcaca",
+  "#92b3fb",
+  "#da9edd",
+]
+
+[light_high_contrast]
+background = "#ffffff"
+surface = "#ffffff"
+surface_raised = "#ffffff"
+overlay = "#ffffff"
+border = "#505050"
+divider = "#9a9a9a"
+text = "#000000"
+text_muted = "#303030"
+text_disabled = "#6a6a6a"
+link = "#045684"
+code_background = "#f7f7f7"
+accent = "#14537a"
+on_accent = "#ffffff"
+focus_ring = "#14537a"
+selection = "#eef5fc"
+hover = "#f6f6f6"
+danger = "#a8012c"
+warning = "#873d00"
+success = "#055f2f"
+mention_highlight = "#fef5ed"
+unread_badge = "#e8e8e8"
+highlight_badge = "#14537a"
+own_message = "#f5f5f5"
+spoiler = "#e0e0e0"
+hint_label_background = "#000000"
+hint_label_text = "#ffffff"
+identity = [
+  "#8d3533",
+  "#823f00",
+  "#654f02",
+  "#3a5b01",
+  "#035e3d",
+  "#035c5d",
+  "#324f95",
+  "#763b7a",
+]
+
+[dark_high_contrast]
+background = "#000000"
+surface = "#000000"
+surface_raised = "#0d0d0d"
+overlay = "#0d0d0d"
+border = "#b0b0b0"
+divider = "#5a5a5a"
+text = "#ffffff"
+text_muted = "#e0e0e0"
+text_disabled = "#a0a0a0"
+link = "#72bcfd"
+code_background = "#080808"
+accent = "#8fd3f7"
+on_accent = "#000000"
+focus_ring = "#8fd3f7"
+selection = "#1f2a33"
+hover = "#1a1a1a"
+danger = "#fe9899"
+warning = "#ff9d64"
+success = "#4ecc7c"
+mention_highlight = "#110800"
+unread_badge = "#171717"
+highlight_badge = "#8fd3f7"
+own_message = "#0a0a0a"
+spoiler = "#1f1f1f"
+hint_label_background = "#ffffff"
+hint_label_text = "#000000"
+identity = [
+  "#f79d95",
+  "#eea470",
+  "#d0b25e",
+  "#9dc276",
+  "#70ca9c",
+  "#4bcaca",
+  "#93b4fc",
+  "#dda1e0",
+]
+
+[shape]
+corners = 5
+panel_corners = 5
+panel_borders = "solid"
+card_borders = "solid"
+card_padding = 8
+selection_style = "outline"
+tab_style = "breeze"
+focus_mark = "accent"
+
+[fonts]
+interface = "system"
+code = "system"
+
+[window]
+effect = "solid"
+controls_style = "breeze"

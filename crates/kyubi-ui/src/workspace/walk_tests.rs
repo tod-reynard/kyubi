@@ -74,6 +74,7 @@ use kyubi_settings::store::{Options, Settings};
 use proptest::prelude::*;
 use proptest_state_machine::{ReferenceStateMachine, StateMachineTest, prop_state_machine};
 
+use super::context_menu_tests::drawn;
 use super::drag_tests::entry;
 use super::session_file::WindowsFile;
 use super::session_plan::Saving;
@@ -1988,7 +1989,13 @@ fn a_theme_with_gaps_is_arranged_too() {
         &mut running,
         Box::new(crate::workspace::theme_editor::actions::Open),
     );
-    take(&mut running, &Step::Press(792, 105));
+    let end_of_id = ".theme.floating-cards";
+    let at = drawn(&mut running.cx, "kyubi.panel.theme_editor.", end_of_id);
+    let before = running.before();
+    running.done.push(format!("press {at:?}"));
+    running.cx.simulate_click(at, Modifiers::default());
+    running.cx.run_until_parked();
+    running.judge(&before, None);
     assert_eq!(crate::theme::shape::gap(), Some(8.), "the theme has gaps");
     end(running);
 }
