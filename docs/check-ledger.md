@@ -12615,3 +12615,24 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: formatted. `just fmt-check` runs as the last step
   before a request.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, `the_workspace_holds_under_a_random_walk`, wrong check
+
+- **Check**: the random walk of `kyubi-ui`, in a cloud thread's run of
+  the whole crate.
+- **Change under test**: the tooltip of a room's latest message (D1404),
+  which adds an action and a key and so gives the walk other steps.
+- **What failed**: "4 border(s) painted over a fill that overhangs their
+  element", two steps long: the network map, then
+  `network_map::PrevNumber`, which opens its controls.
+- **Cause**: GPUI draws a fill with round corners in strips. The check
+  took each strip for a fill of its own. The outline of the chosen one
+  of a row of choices lies inside the row's round track, but begins left
+  of the track's middle strip. `master` has held it since the map's
+  controls have number fields (D1293); no walk had gone there.
+- **Bug**: none; what is drawn is right.
+- **Follow-up**: the check judges a border by all the strips of a fill
+  together. `an_outline_inside_a_fill_drawn_in_strips_is_no_crossing`
+  and `the_controls_of_the_network_map_are_painted_in_order` hold it.
+  The walk passed with its own seed and with the seeds 2 to 9.
+- **Model**: Claude Opus 5.6.
