@@ -15689,6 +15689,22 @@ opened no room and sent nothing. They run beside its commands now
 Reason: an account with many keys could not be used for minutes, and
 nothing said why.
 
+### D1369. Nothing is "not in Tasks yet", and the account tells of some (accepted)
+
+2027-01-02. `Command::pace` is in the code
+(`crates/kyubi-matrix/src/account/pace.rs`). Of the six answers of D1364
+*not yet* is gone, since all that it stood for is listed, and another
+takes its place: the account **tells** of it. That is what may take long
+and runs in a way of its own, which Tasks lists by what the account
+says: an upload (D1365), the setting up of recovery and the use of its
+key (D1366, D1368) and the check of older photos. The other five stand.
+
+A command that holds others, such as those of moderation, says it for
+each of them.
+
+Reason: an answer that means "nobody has done this" would be given to
+new work too.
+
 ### D690. A replied-to message that is not loaded is looked for (accepted as a feature; the choices listed as proposed are proposed)
 
 The owner asked on 2026-12-23 that Kyubi try harder to avoid "A message

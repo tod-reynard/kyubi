@@ -101,9 +101,9 @@ the code says and not at how long something took:
 
 - **Every command of an account says how it waits.** `Command::pace` is
   a `match` without a catch-all: answered on this computer, awaited, for
-  what is on screen, a job, a step of one, or not in Tasks yet (D1364).
-  A new command does not compile before somebody has said which. A job's
-  command carries the `Stop` that only Tasks hands out.
+  what is on screen, a job, a step of one, or told of by the account
+  (D1369). A new command does not compile before somebody has said
+  which. A job's command carries the `Stop` that only Tasks hands out.
 - **Only the system makes a `Stopper`.** The inventory test fails for
   one that is made elsewhere, and lists the exceptions.
 
@@ -126,9 +126,8 @@ Each lands by itself.
        (2027-01-02: `workspace/tasks/job.rs`). What is only checked
        before a command, and a request or two that somebody waits for,
        take what steers them from `unlisted` and aren't listed.
-4. [ ] `Command::pace` and the check for who steers a job (the second:
-       2027-01-02, `only_tasks_steers_a_job`; the first is written and
-       lands by itself).
+4. [x] `Command::pace` and the check for who steers a job (2027-01-02:
+       `account/pace.rs`, D1369; `only_tasks_steers_a_job`).
 5. [ ] What is not in Tasks yet. Uploads, with how far they are, and a
        space that is left with its rooms are (2027-01-02:
        `tasks/uploads.rs`, `leave_space_and`). So are the removal of an
