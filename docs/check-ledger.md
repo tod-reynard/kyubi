@@ -12361,3 +12361,18 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: this entry's commit.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, `clippy-windows` on a test of the stack reader, slip
+
+- **Check**: `clippy-windows` of `ci.yml`, a landing's run, job
+  164896235889, and the run after it.
+- **Change under test**: the recorder of freezes (D1160).
+- **What failed**: `multiple_unsafe_ops_per_block` in
+  `crates/kyubi-platform/tests/stack.rs`: `GetCurrentProcess` inside the
+  call of `SymGetSearchPathW`. It stopped two runs of several features.
+- **Cause**: the test is compiled on Windows alone. Its tests had passed
+  there before the landing was asked for, clippy had run on Linux only.
+- **Bug**: none.
+- **Follow-up**: this entry's commit splits the block; clippy over the
+  workspace runs on Windows before the landing is asked for again.
+- **Model**: Claude Opus 5.6 in Claude Code.

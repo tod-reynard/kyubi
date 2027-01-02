@@ -243,8 +243,10 @@ fn the_systems_symbol_servers_are_not_asked() {
     assert!(!others.is_empty(), "the system started this thread");
     assert!(functions(&others).is_empty(), "no other file is read");
     let mut path = [0; 8192];
+    // SAFETY: takes nothing, and hands out a constant.
+    let process = unsafe { GetCurrentProcess() };
     // SAFETY: the buffer is writable, and nothing else asks for names here.
-    unsafe { SymGetSearchPathW(GetCurrentProcess(), &mut path) }.expect("a path");
+    unsafe { SymGetSearchPathW(process, &mut path) }.expect("a path");
     let path = String::from_utf16_lossy(&path);
     assert!(!path.contains("symbols.invalid"), "{path}");
     assert!(!path.contains("srv*"), "{path}");
