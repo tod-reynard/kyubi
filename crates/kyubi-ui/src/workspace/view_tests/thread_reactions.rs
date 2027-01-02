@@ -277,11 +277,12 @@ fn the_mouse_reacts_in_a_thread(cx: &mut TestAppContext) {
     assert_eq!(t.selected(), Some(2));
 
     t.point_at(1);
-    assert_eq!(t.parts(1), ["react"], "it answers the thread already");
+    let buttons = ["reply", "react", "source"];
+    assert_eq!(t.parts(1), buttons, "as in the room (D1436)");
     assert_eq!(t.selected(), Some(2), "pointing selects nothing");
     t.press(1, "react");
     assert_eq!(t.sent(), [], "the button sends nothing by itself");
-    assert_eq!(t.parts(1), ["react"], "it stays while the picker is open");
+    assert_eq!(t.parts(1), buttons, "they stay while the picker is open");
     t.keys("s q u i d enter");
     assert_eq!(t.sent(), plain(1, "\u{1f991}"));
     assert_eq!(t.selected(), Some(1));

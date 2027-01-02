@@ -233,12 +233,12 @@ impl Workspace {
                 }
                 None
             }
-            Err(SendError::ConfirmSend | SendError::NeedsConfirmation) if !here => {
+            Err(SendError::ConfirmSend | SendError::RootNeedsConfirmation) if !here => {
                 self.status = Some(StatusLine::failed(PANEL_GONE));
                 None
             }
             Err(SendError::ConfirmSend) => Some(self.hold_send_at(at, PendingSend::ToBot(send))),
-            Err(SendError::NeedsConfirmation) if at.thread.is_some() => {
+            Err(SendError::RootNeedsConfirmation) if at.thread.is_some() => {
                 let panel = at.panel.raw();
                 Some(self.threads.hold_to_bot(panel, send, send_confirmed))
             }
@@ -248,7 +248,7 @@ impl Workspace {
                 self.status = Some(StatusLine::refused(why));
                 None
             }
-            Err(SendError::NeedsConfirmation) if send.thread.is_some() => {
+            Err(SendError::RootNeedsConfirmation) => {
                 self.status = Some(StatusLine::refused(ASKED_IN_THREAD));
                 None
             }

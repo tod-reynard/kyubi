@@ -148,7 +148,10 @@ Verification reaches as far as Verus can express and is never narrowed
 to save effort
 ([Reach of verification](../verification.md#reach-of-verification-d18)).
 
-An account's line (component 229) is `task_line`'s.
+An account's line (component 229) is `task_line`'s. What a change names
+(component 236) is `event_lines`'s. The post-quantum upgrade of a
+session (component 240) is `pq_session`'s, and what is said of it
+(component 241) `pq_claim`'s.
 
 Quick reactions (component 165) are `quick_reactions`'s. Emoji that are
 found (component 193) are `emoji_search`'s. Device trust (component 217)
@@ -369,6 +372,8 @@ From
   `vpn_exits`).
 - **`KB-`** is the prefix of key badges (component 154).
 - **`PB-`** is the prefix of the block of a person (component 218).
+- **`PQ-`** is the prefix of post-quantum sessions, in `pq_session` and
+  `pq_claim` (components 240 and 241).
 - **`LU-`** is the prefix of the badge of the log's button (component
   151).
 - **`ST-`** is the prefix of encrypted room state (component 185).
@@ -415,6 +420,8 @@ From
   210).
 - **`TQ-`** is the prefix of an account's line (component 229, module
   `task_line`).
+- **`EL-`** is the prefix of what a change names (component 236, module
+  `event_lines`).
 - **`RU-`** is the prefix of one run at a time (component 211, module
   `reruns`).
 - **`ML-`** is the prefix of the network map's member lists (component
@@ -2267,26 +2274,30 @@ fetched, and VX-10, which list is refused.
 Component 225 (the wish to choose a profile) is on it too: CP-3, that a
 start with the wish connects nothing.
 
-Component 141 (app links) is on it too: KL-13 to KL-17, which answer
-opens a link that a stranger chose. Component 183 (the profile network
-map) is on it too: NM-1, that only accounts of the active profile
-contribute nodes, edges or `seen_by` entries, and NM-10, that opening a
-room visible to two or more active accounts under `All accounts` asks
-instead of picking one silently. Component 155 (changed identities) is
-on it too: CK-4 and CK-5, when nothing encrypted goes out into a room,
-CK-6, what takes a verification back, and CK-10, until when one that is
-owed keeps the room held. Component 218 (the block of a person) is on it
-too: PB-1 to PB-3, who can be blocked and unblocked, and PB-4 and PB-5,
-what a block settles and when nobody is blocked. Component 175 (several
-rooms at once) is on it too: MR-4, MR-5, MR-8 to MR-11 and MR-13 to
-MR-15, which rooms and settings a request may be made for, whom a join
-rule lets in, and that a room's power levels go once and last. Component
-184 (a message on one line) is on it too: OL-2, what is covered on the
-line over a reply, OL-3, what is left out of it, and OL-7, when the
-plain body may stand there instead. Component 209 (cleaning up after a
-wave of spam) is on it too: CU-1 to CU-3, whose messages are deleted
-after a removal or a ban, CU-4 to CU-7, CU-11 and CU-12, who is taken
-for a newcomer.
+Component 236 (what a change names) is on it too: EL-8, when a press
+asks a server about a room. Components 240 and 241 (post-quantum
+sessions) are on it too: PQ-1 to PQ-3, PQ-5 and PQ-7 to PQ-9, through
+which session a key may go and when a session is believed, and PQ-10 and
+PQ-12, when a message is called protected. Component 141 (app links) is
+on it too: KL-13 to KL-17, which answer opens a link that a stranger
+chose. Component 183 (the profile network map) is on it too: NM-1, that
+only accounts of the active profile contribute nodes, edges or `seen_by`
+entries, and NM-10, that opening a room visible to two or more active
+accounts under `All accounts` asks instead of picking one silently.
+Component 155 (changed identities) is on it too: CK-4 and CK-5, when
+nothing encrypted goes out into a room, CK-6, what takes a verification
+back, and CK-10, until when one that is owed keeps the room held.
+Component 218 (the block of a person) is on it too: PB-1 to PB-3, who
+can be blocked and unblocked, and PB-4 and PB-5, what a block settles
+and when nobody is blocked. Component 175 (several rooms at once) is on
+it too: MR-4, MR-5, MR-8 to MR-11 and MR-13 to MR-15, which rooms and
+settings a request may be made for, whom a join rule lets in, and that a
+room's power levels go once and last. Component 184 (a message on one
+line) is on it too: OL-2, what is covered on the line over a reply,
+OL-3, what is left out of it, and OL-7, when the plain body may stand
+there instead. Component 209 (cleaning up after a wave of spam) is on it
+too: CU-1 to CU-3, whose messages are deleted after a removal or a ban,
+CU-4 to CU-7, CU-11 and CU-12, who is taken for a newcomer.
 
 Component 210 (changing a room's addresses) is on it too: AD-5, which
 address is given up for good, and AD-6, when the user is asked first.

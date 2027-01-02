@@ -16,7 +16,7 @@
 use gpui::Hsla;
 use kyubi_core::identity::{Paint, element_paint};
 use kyubi_matrix::account::rows::RoomKey;
-use kyubi_settings::groups::{FocusMark, IdentityColours};
+use kyubi_settings::groups::{ChangeNames, FocusMark, IdentityColours};
 
 use super::Workspace;
 use super::avatars::Tile;
@@ -48,12 +48,15 @@ pub(super) enum Element {
     ComposerRoomAlias,
     TimelineNames,
     TimelineMentions,
+    /// Names in the lines of a room's changes. Its setting also says when
+    /// (D1407).
+    ChangeNames,
     AccountMarker,
 }
 
 impl Element {
     /// Every element, in the order of the settings.
-    pub(super) const ALL: [Self; 21] = [
+    pub(super) const ALL: [Self; 22] = [
         Self::Avatars,
         Self::AccountRailOpenPanel,
         Self::AccountRailIndicator,
@@ -74,6 +77,7 @@ impl Element {
         Self::ComposerRoomAlias,
         Self::TimelineNames,
         Self::TimelineMentions,
+        Self::ChangeNames,
         Self::AccountMarker,
     ];
 
@@ -100,6 +104,7 @@ impl Element {
             Self::ComposerRoomAlias => "composer_room_alias",
             Self::TimelineNames => "timeline_names",
             Self::TimelineMentions => "timeline_mentions",
+            Self::ChangeNames => "change_names",
             Self::AccountMarker => "account_marker",
         }
     }
@@ -128,6 +133,7 @@ impl Element {
             Self::ComposerRoomAlias => s.composer_room_alias,
             Self::TimelineNames => s.timeline_names,
             Self::TimelineMentions => s.timeline_mentions,
+            Self::ChangeNames => s.change_names != ChangeNames::Never,
             Self::AccountMarker => s.account_marker,
         }
     }
@@ -162,6 +168,16 @@ pub(super) fn quiet_frame(t: &Tokens, colour: Hsla) -> Hsla {
     })
 }
 
+/// The names in a change always or never in their colours, for tests.
+#[cfg(test)]
+const fn change_names(on: bool) -> ChangeNames {
+    if on {
+        ChangeNames::Always
+    } else {
+        ChangeNames::Never
+    }
+}
+
 /// Every switch on, or every switch off, for tests.
 #[cfg(test)]
 pub(super) fn switches(on: bool) -> IdentityColours {
@@ -188,6 +204,7 @@ pub(super) fn switches(on: bool) -> IdentityColours {
         timeline_names: on,
         timeline_mentions: on,
         account_marker: on,
+        change_names: change_names(on),
     }
 }
 
@@ -218,6 +235,10 @@ pub(super) fn only(element: Element, on: bool) -> IdentityColours {
         Element::TimelineNames => &mut all.timeline_names,
         Element::TimelineMentions => &mut all.timeline_mentions,
         Element::AccountMarker => &mut all.account_marker,
+        Element::ChangeNames => {
+            all.change_names = change_names(on);
+            return all;
+        }
     };
     *field = on;
     all

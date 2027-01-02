@@ -927,6 +927,22 @@ impl Threads {
             .map(|open| (Arc::clone(&open.timeline), open.generation))
     }
 
+    /// The open timeline of a thread of `room` that holds the sent message
+    /// `row`, and the generation of its row keys.
+    pub(crate) async fn timeline_with(
+        &self,
+        room: RoomKey,
+        row: rows::RowKey,
+    ) -> Option<(Arc<Timeline>, u64)> {
+        let event = self.keys.threaded_event(room, row)?;
+        for ((at, _), open) in &self.timelines {
+            if *at == room && find_event(&open.timeline, &event).await.is_some() {
+                return Some((Arc::clone(&open.timeline), open.generation));
+            }
+        }
+        None
+    }
+
     /// The same timeline, with the thread its receipts are for.
     pub fn receiving(&self, room: RoomKey, thread: ThreadKey) -> Option<Receiving> {
         let (timeline, _) = self.open_timeline(room, thread)?;
@@ -1297,7 +1313,10 @@ impl Threads {
             ThreadMessage::File(file, item, mentions) => {
                 let room = open.timeline.room();
                 let newest = newest_in(&open.timeline).await;
-                let reply = threaded(newest.unwrap_or_else(|| root.clone()));
+                let reply = super::attachments::Answering {
+                    reply: threaded(newest.unwrap_or_else(|| root.clone())),
+                    root: Some(root.clone()),
+                };
                 let answer = super::attachments::FileRelation::to(room, reply)
                     .await
                     .map_err(|e| ThreadError::Queue(Box::new(e.into())))?;

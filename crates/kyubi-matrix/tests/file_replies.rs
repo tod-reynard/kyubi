@@ -10,7 +10,7 @@
 use std::time::Duration;
 
 use kyubi_core::attachment::NameMode;
-use kyubi_matrix::account::actor::{AccountHandle as _, Command, Options, SendError};
+use kyubi_matrix::account::actor::{AccountHandle as _, Command, Options, SendError, ToThread};
 use kyubi_matrix::account::attachments::{Attachment, AttachmentSend};
 use kyubi_matrix::account::rows::RowKey;
 use kyubi_matrix::account::send_as::{SendAs, Target};
@@ -23,8 +23,8 @@ use matrix_sdk::test_utils::wiremock::{Mock, ResponseTemplate};
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
 
-use crate::actor_timelines::Account;
-use crate::message_edits::{open_thread, requests, row, seen, start};
+use crate::actor_timelines::{Account, ROOM};
+use crate::message_edits::{ME, open_thread, reply, requests, row, seen, start};
 
 /// Has the homeserver take files, and the account know what it offers.
 pub(crate) async fn takes_files(account: &Account) {
@@ -97,7 +97,10 @@ pub(crate) async fn send(
             acct: account.handle.acct(),
             room: account.room,
         },
-        thread,
+        thread: thread.map(|thread| ToThread {
+            thread,
+            confirmed: false,
+        }),
         answers,
         send: file.clone(),
         notify,
@@ -169,6 +172,91 @@ async fn a_file_goes_to_a_thread() {
     assert_eq!(relation["event_id"], "$text:hs.test");
     // Answering a message is only for clients that know no threads.
     assert_eq!(relation["is_falling_back"], true);
+    account.stop().await;
+}
+
+/// A text and a file that answer one message of a thread stay in the thread
+/// and name that message, which is no fallback for clients without threads
+/// (D1437); a message of the room that the thread doesn't hold is refused.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_answer_in_a_thread_names_its_message() {
+    let (mut account, _queue) = start("thread-answer").await;
+    takes_files(&account).await;
+    let me = SendAs::new(account.handle.acct());
+    let (_root, thread) = open_thread(&mut account).await;
+    let first = reply(&account, "first reply").expect("the thread's first reply");
+    let elsewhere = row(&account, "another's");
+    for (to, goes) in [(elsewhere, false), (first, true)] {
+        let (done, queued) = oneshot::channel();
+        account.command(Command::SendReply {
+            send_as: me,
+            room: account.room,
+            target: Target {
+                acct: account.handle.acct(),
+                room: account.room,
+            },
+            thread: Some(ToThread {
+                thread,
+                confirmed: false,
+            }),
+            row: to,
+            body: "yes".into(),
+            notify: true,
+            confirmed: false,
+            done,
+        });
+        assert_eq!(account.answer(queued).await.is_ok(), goes, "row {to:?}");
+    }
+    requests(&account, "/send/", 1).await;
+    let file = note(&mut account, Some(thread)).await;
+    let queued = send(&mut account, &file, Some(thread), Some(first), me, true).await;
+    queued.expect("it is queued");
+    let sent = requests(&account, "/send/", 2).await;
+    assert_eq!(sent.len(), 2);
+    assert_eq!(sent[0].1["body"], "yes");
+    assert_eq!(sent[1].1["msgtype"], "m.file");
+    for (_, event) in &sent {
+        let relation = &event["m.relates_to"];
+        assert_eq!(relation["rel_type"], "m.thread");
+        assert_eq!(relation["event_id"], "$text:hs.test");
+        assert_eq!(relation["m.in_reply_to"]["event_id"], "$first:hs.test");
+        assert_ne!(relation["is_falling_back"], true, "{relation}");
+    }
+    account.stop().await;
+}
+
+/// A message of a thread that was deleted meanwhile is answered no more: the
+/// deleted event says no longer which thread it was in, and an answer to it
+/// would begin one of its own (B1842).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_deleted_message_of_a_thread_is_not_answered() {
+    let (mut account, queue) = start("deleted-answer").await;
+    takes_files(&account).await;
+    let me = SendAs::new(account.handle.acct());
+    let (_root, thread) = open_thread(&mut account).await;
+    let first = reply(&account, "first reply").expect("the thread's first reply");
+    queue.push(json!({
+        "pos": "2",
+        "lists": { "all_rooms": { "count": 1 } },
+        "rooms": { ROOM: { "timeline": [{
+            "type": "m.room.redaction",
+            "event_id": "$gone:hs.test",
+            "sender": ME,
+            "origin_server_ts": 2_000,
+            "content": { "redacts": "$first:hs.test" },
+        }] } },
+    }));
+    account
+        .until(|account| reply(account, "first reply").is_none())
+        .await;
+    let file = note(&mut account, Some(thread)).await;
+    let queued = send(&mut account, &file, Some(thread), Some(first), me, true).await;
+    assert!(matches!(queued, Err(SendError::NoSuchRow)), "{queued:?}");
+    // What is written in the thread still goes there.
+    let queued = send(&mut account, &file, Some(thread), None, me, true).await;
+    queued.expect("it is queued");
+    let relation = &sent(&account).await["m.relates_to"];
+    assert_eq!(relation["event_id"], "$text:hs.test");
     account.stop().await;
 }
 

@@ -63,10 +63,11 @@ const PIN_ROW_SPACE: u64 = 1 << 41;
 
 /// A pins command from the UI.
 pub enum PinCommand {
-    /// Pin rows of the room's open live timeline: the list read from the
+    /// Pin rows of an open timeline of the room, its own or a thread's: the
+    /// list read from the
     /// homeserver, with the events added in one change.
     Pin {
-        /// The room; its live timeline must be open.
+        /// The room; the timeline must be open.
         room: RoomKey,
         /// The rows, in the order they are added.
         rows: Vec<RowKey>,
@@ -78,8 +79,8 @@ pub enum PinCommand {
         done: oneshot::Sender<PinOutcome>,
     },
     /// Unpin rows, the list read from the homeserver without them in one
-    /// change: rows of the room's live timeline, or entries of its open
-    /// pinned-events list.
+    /// change: rows of a timeline of the room, as for [`PinCommand::Pin`],
+    /// or entries of its open pinned-events list.
     Unpin {
         /// The room.
         room: RoomKey,
@@ -113,6 +114,19 @@ pub enum PinCommand {
         /// Answered with the live row, if loaded.
         done: oneshot::Sender<Option<RowKey>>,
     },
+}
+
+impl PinCommand {
+    /// The room and the first of the rows it is about, if any: all stand in
+    /// one timeline.
+    pub(crate) fn row(&self) -> Option<(RoomKey, RowKey)> {
+        match self {
+            Self::Pin { room, rows, .. } | Self::Unpin { room, rows, .. } => {
+                Some((*room, *rows.first()?))
+            }
+            _ => None,
+        }
+    }
 }
 
 impl std::fmt::Debug for PinCommand {

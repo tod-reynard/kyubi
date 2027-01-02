@@ -76,10 +76,10 @@ impl Workspace {
     /// `timeline::React`: reacts with `key` to the selected message of the
     /// focused panel, or takes that reaction back.
     pub(super) fn react(&mut self, key: String, window: &mut Window, cx: &mut Context<'_, Self>) {
-        if let Some((panel, ..)) = self.focused_timeline()
-            && !matches!(self.messages_taken(panel), Taken::Selected)
+        if let Some(at) = self.focused_messages()
+            && !matches!(self.messages_taken(at.panel.raw()), Taken::Selected)
         {
-            return self.react_to_ticked(panel, key, window, cx);
+            return self.react_to_ticked(at, key, window, cx);
         }
         if let Some((at, row)) = self.chosen_in_focus(cx) {
             self.react_at(at, key, &row, window, cx);
@@ -113,14 +113,18 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        if at.thread.is_none() {
-            let here = (at.panel.raw(), at.account, at.room);
-            self.act_on(here, Act::React(key), row, window, cx);
-            return;
-        }
-        if self.refuse_read_only(at.panel, cx) {
-            return;
-        }
+        self.act_on(at, Act::React(key), row, window, cx);
+    }
+
+    /// The same in a thread, which [`Self::act_on`] leads to.
+    pub(super) fn react_in_thread(
+        &mut self,
+        at: MessagesAt,
+        key: String,
+        row: &TimelineRow,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
         let reaction = ThreadReaction {
             at,
             row: row.key,

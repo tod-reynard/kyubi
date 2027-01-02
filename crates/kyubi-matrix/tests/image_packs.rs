@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use kyubi_matrix::account::actor::{
-    AccountEvent, AccountHandle as _, Busy, Command, Options, SendError, StickerSend,
+    AccountEvent, AccountHandle as _, Busy, Command, Options, SendError, StickerSend, ToThread,
 };
 use kyubi_matrix::account::filter::TimelineClaims;
 use kyubi_matrix::account::image_packs::{ImagePack, PackImage, Packs};
@@ -562,7 +562,10 @@ async fn a_sticker_goes_out_with_what_it_needs_alone() {
         send_as: me,
         room: account.room,
         target,
-        thread: Some(thread),
+        thread: Some(ToThread {
+            thread,
+            confirmed: false,
+        }),
         answers: None,
         image: Box::new(wave.clone()),
         notify: true,

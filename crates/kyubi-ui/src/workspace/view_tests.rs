@@ -544,6 +544,7 @@ pub(super) fn change(
                 .iter()
                 .any(|kind| kind.event_type == event_type),
             what,
+            guarded: false,
         },
     ))
 }
@@ -1911,6 +1912,10 @@ mod identity;
 /// D1031).
 mod changes;
 
+/// What those lines name: their colours, and what a press opens
+/// (`view_tests/change_lines.rs`, D1406 to D1408).
+mod change_lines;
+
 /// Somebody's changed identity, said over the composer
 /// (`view_tests/changed_identity.rs`, D870, D871).
 mod changed_identity;
@@ -2188,6 +2193,10 @@ mod ticks;
 /// Selecting several messages and acting on them
 /// (`view_tests/several_messages.rs`, D1011).
 mod several_messages;
+
+/// Acting on a thread's messages as on a room's
+/// (`view_tests/thread_messages.rs`, D1436 to D1438).
+mod thread_messages;
 
 /// What leads into the composer and out of it in the `standard` preset
 /// (`into_composer.rs`).

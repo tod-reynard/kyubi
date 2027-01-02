@@ -971,8 +971,12 @@ impl Workspace {
     /// and a double click keeps it (D99), as a room's header does.
     ///
     /// A thread view's says what its strip says under a tab bar, and has
-    /// its buttons (D612).
+    /// its buttons (D612). While messages of the thread are ticked, their
+    /// bar takes its place, as in a room.
     fn render_view_header(&self, panel: PanelId, cx: &App) -> AnyElement {
+        if let Some(bar) = self.thread_bar(panel) {
+            return bar;
+        }
         let t = &self.tokens;
         let p = panel.raw();
         let preview = self.gives_way(panel);

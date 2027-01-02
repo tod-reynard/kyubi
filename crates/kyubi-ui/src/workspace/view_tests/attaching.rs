@@ -104,7 +104,12 @@ impl AccountHandle for Keeping {
                 done,
                 ..
             } => {
-                asked.to.push((thread, answers, confirmed));
+                // The question before it is of the message it answers, or of
+                // the thread's first.
+                let confirmed = confirmed || thread.as_ref().is_some_and(|to| to.confirmed);
+                asked
+                    .to
+                    .push((thread.map(|to| to.thread), answers, confirmed));
                 asked.notify.push(notify);
                 asked.sent.push(send);
                 if asked.holds_sends {
@@ -1183,7 +1188,7 @@ fn a_file_goes_to_the_thread_it_was_attached_in(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("enter");
     settle(cx);
     let asks = |cx: &mut VisualTestContext| thread_waiting(&workspace, cx).map(|(what, _)| what);
-    answer_send(&asked, cx, Err(SendError::NeedsConfirmation));
+    answer_send(&asked, cx, Err(SendError::RootNeedsConfirmation));
     assert_eq!(asks(cx).as_deref(), Some("pooled_thread_reply"));
     assert!(dialog(&workspace, cx).expect("the dialog").sending);
     cx.simulate_keystrokes("enter");
@@ -1209,7 +1214,7 @@ fn a_file_goes_to_the_thread_it_was_attached_in(cx: &mut TestAppContext) {
     answer(&asked, cx, picture(2, "", false));
     cx.simulate_keystrokes("enter");
     settle(cx);
-    answer_send(&asked, cx, Err(SendError::NeedsConfirmation));
+    answer_send(&asked, cx, Err(SendError::RootNeedsConfirmation));
     click(cx, ".attachment.cancel");
     assert_eq!((dialog(&workspace, cx), asks(cx)), (None, None));
     assert_eq!(held(&asked).discarded, [2]);

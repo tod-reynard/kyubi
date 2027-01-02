@@ -78,6 +78,7 @@ use super::previews::{PreviewFiles, PreviewKey, unsent};
 pub use super::quotes::QuoteText;
 use super::quotes::Quotes;
 use super::reactions::Reacted;
+use super::room_settings::LookupFor;
 use super::threads::{ThreadInfo, ThreadKey};
 use crate::key_pool::{PooledContent, item_own};
 use crate::markdown::EMOTICON;
@@ -1584,6 +1585,12 @@ impl Keys {
             .find(|((of, _), row)| *of == room && **row == key)
             .map(|((_, event), _)| event.clone())
     }
+
+    /// Whether the sent message `row` stands in `room`'s timeline or in that
+    /// of a thread, for the settings that an act on it reads.
+    pub(crate) fn lookup_of(&self, room: RoomKey, row: RowKey) -> LookupFor {
+        LookupFor::of(self.threaded_event(room, row).as_ref())
+    }
 }
 
 /// How many rooms' latest messages are named at once: each reads the store
@@ -1723,8 +1730,8 @@ pub(super) fn sticker_content(sticker: &StickerEventContent) -> RowContent {
 
 /// What the account's own client shows of an event: its content, as the
 /// core timeline or the renderer dispatch reads it.
-fn own_content(keys: &Keys, event: &EventTimelineItem) -> RowContent {
-    if let Some(change) = Change::of(keys, event) {
+fn own_content(keys: &Keys, room: RoomKey, event: &EventTimelineItem) -> RowContent {
+    if let Some(change) = Change::of(keys, room, event) {
         return RowContent::Change(Arc::new(change));
     }
     match event.content() {
@@ -2461,7 +2468,7 @@ pub fn row(
         // it shows as the client holds it.
         (RowStanding::Own, _) if undecryptable => (RowContent::Undecryptable, None),
         (RowStanding::Own, _) if !counts(event) => (RowContent::Other, None),
-        (RowStanding::Own, _) => (own_content(keys, event), None),
+        (RowStanding::Own, _) => (own_content(keys, room, event), None),
         (
             RowStanding::Pooled,
             Some(PoolMark::Shown {
