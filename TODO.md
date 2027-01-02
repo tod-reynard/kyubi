@@ -7181,15 +7181,27 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       `a_file_gives_the_same_from_its_start_again` in `kyubi-player`
       hold for it.
 
-- [ ] A 4K video with a slow sound card ([B1683](docs/bug-ledger.md)).
-      *Problem:* the pictures that may wait (VP-17) can span less than
-      the card is behind, and then the clock stays before all of them
-      where no sound follows. By the audit's model that happens from 90
-      ms at 4K and 60 pictures a second. *Intended outcome:* such a
-      video plays to its end. Done when a proved rule says that the
-      clock reaches the first waiting picture whenever no more are asked
-      for, and a test in `kyubi-player` plays such a file with a card
-      that is 200 ms behind.
+- [ ] A video that stands where its sound ends
+      ([B1871](docs/bug-ledger.md)). *Problem:* the first silence after
+      sound waits for as many pictures as may wait, which is seconds of
+      small ones, so a video that is still fetched stands there and says
+      that it loads. *Intended outcome:* it goes on with the pictures
+      that wait, and still waits for sound that is only late.
+      *Done when* VP-17 says what is enough, and a test in
+      `kyubi-player` plays such a file while it arrives.
+
+- [ ] Large videos with a sound card more than half a second behind
+      (VP-29's reading in
+      [verification.md](docs/verification.md#168-the-playing-process)).
+      *Problem:* a 4K video at 60 a second loses its sound when the card
+      says that it is more than about 550 milliseconds behind, since the
+      player gives sound half a second ahead (`SOUND_AHEAD` in
+      `c/player.c`). No card is known to be that slow: on Linux Kyubi
+      itself keeps it at 100 milliseconds, and on Windows and macOS
+      nobody has measured one. *Intended outcome:* its sound is heard.
+      *Done when* the process is told how far the card is behind and
+      gives sound that far ahead, or a measurement shows that no card
+      needs it.
 
 - [ ] A file the account sent encrypted answers for its bare address
       ([B1564](docs/bug-ledger.md)). *Problem:* matrix-sdk keeps what an
@@ -7724,6 +7736,16 @@ to a verified rule begins with the verus-specifier.
       ([Q1580](docs/open-questions.md#settled-by-a-test-or-prototype)).
       The property test and the mutation pass are an item of their own
       above.
+
+- [x] A 4K video with a slow sound card
+      ([B1683, B1870](docs/bug-ledger.md)), done 2027-01-02. It plays to
+      its end and at its speed, however far the card is behind, and with
+      all of its sound up to half a second. Evidence: VP-29's
+      `lemma_vp29_it_never_stands_before_a_picture` (verified), and in
+      `kyubi-player` `large_pictures_never_stand_before_a_slow_card` and
+      `a_very_large_video_ends_with_a_slow_card`, which plays a file of
+      3840 by 2160 through the real program with cards 200 and 400
+      milliseconds behind. Nobody tried it with real headphones.
 
 - [x] 2027-01-02: The composer's send key setting
       ([D1193](docs/architecture.md#decision-records)). With

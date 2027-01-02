@@ -52081,7 +52081,7 @@ impl Clock {
     pub fn jumped(&mut self, to: u64, now: u64);
 }
 pub fn due(times: &[i64], position: u64, shown: bool) -> (r: Option<usize>);
-pub struct Waiting { over, video, pictures, picture_bytes, audio, sound }
+pub struct Waiting { over, video, pictures, picture_bytes, audio, sound, silent }
 pub fn asks(waiting: &Waiting) -> (r: bool);
 pub fn goes_silent(waiting: &Waiting) -> (r: bool);
 pub fn is_done(waiting: &Waiting) -> (r: bool);
@@ -52092,6 +52092,7 @@ pub fn way_back(placed: bool, refused: u64, asked: bool, last: u64) -> (r: WayBa
 pub struct Piece { pub from: u64, pub end: u64 }
 pub enum Played { Sound { skip: u64, len: u64 }, Late, Silence { len: u64 }, Nothing }
 pub fn plays(at: u64, next: Option<Piece>, silent: bool, until: u64, room: u64) -> (r: Played);
+pub fn silent_until(last: u64, behind: u64) -> (r: u64);
 pub fn sound_at(us: i64) -> (r: u64);
 pub fn time_of(sound: u64) -> (r: u64);
 pub fn jump(position: u64, by: i64, length: Option<u64>) -> (r: u64);
@@ -52201,9 +52202,11 @@ VP-11 and VP-12 are the ones for the owner to read: they are rule 4 of
   nor after the file's end. The limit on their number holds a process
   that sends pictures of one pixel without end, which cost kyubi more
   than their bytes. Where no sound waits, and either the file is over or
-  as many pictures wait as may, it goes on in silence. It is done once
-  it is over and nothing waits. Second statements: the literal clause of
-  `asks`, `lemma_vp17_it_never_waits_for_nothing`, and the tests.
+  as many pictures wait as may, it goes on in silence; and from then on,
+  until sound comes, while one picture waits. It is done once it is over
+  and nothing waits. Second statements: the literal clauses of `asks`
+  and `goes_silent`, `lemma_vp17_it_never_waits_for_nothing`, and the
+  tests. The clause on one picture is new on 2027-01-02, for B1870.
 
 - VP-18. Where a key leads. Exactly so far from here, and never before
   the start or past the end; a digit to its tenth. Second statement:
@@ -52278,16 +52281,20 @@ VP-11 and VP-12 are the ones for the owner to read: they are rule 4 of
   there either. Second statements: the literal clauses of `way_back`,
   and the test of `kyubi-player` with a process that refuses.
 
-- VP-29. How far a file goes on in silence once its sound is over
-  (`silent_until`). While more may come, to the last picture that waits,
-  rounded down. Once the file is over, for so long that what is heard,
-  and not only what the card was given, reaches that picture's moment:
-  for the time the card is behind longer, and both rounded up, less than
-  42 microseconds past it. So the last picture is seen, nothing waits
-  any more, and the file is done (VP-17). Second statements: the literal
-  clause, `lemma_vp29_the_last_picture_is_seen` of the clock,
-  `lemma_vp29_a_film_in_values`, and the tests of `kyubi-player`. New on
-  2027-01-01, for B1681.
+- VP-29. How far a file goes on in silence where no sound waits and
+  VP-17 lets it (`silent_until`). For so long that what is heard, and
+  not only what the card was given, reaches the moment of the last
+  picture that waits: for the time the card is behind longer, and both
+  rounded up, less than 42 microseconds past it. So every picture that
+  waits is seen however far the card is behind. Then more is asked for,
+  or the file is over, nothing waits any more, and it is done (VP-17).
+  Second statements: the literal clause,
+  `lemma_vp29_the_last_picture_is_seen` of the clock,
+  `lemma_vp29_it_never_stands_before_a_picture`,
+  `lemma_vp29_a_film_in_values`, `lemma_vp29_large_pictures_in_values`,
+  and the tests of `kyubi-player`. New on 2027-01-01, for B1681; on
+  2027-01-02 a file of which more may come got the rule of one that is
+  over, for B1683.
 
 **Readings chosen**, where D851 is silent or leaves room:
 
@@ -52300,8 +52307,24 @@ VP-11 and VP-12 are the ones for the owner to read: they are rule 4 of
   can't decode by itself, and says "refused" only when it can't go on.
 - **Sound comes without being asked for**, in answer to the question for
   the next picture. The player sorts the two by their moments, with
-  sound a quarter of a second ahead, however far apart the file keeps
-  them, as long as no more than 32 MiB of it has to wait for that.
+  sound half a second ahead, and a quarter before the first picture
+  after the start or a jump, so that it is seen early. That holds
+  however far apart the file keeps them, as long as no more than 32 MiB
+  of it has to wait for that.
+- **Sound that comes after such a silence can be late, and is then left
+  out.** The silence lasts as long as the card is behind, and sound
+  comes half a second before its picture, so a card that is less far
+  behind hears all of it. With one that is farther behind, a video whose
+  pictures are so large that those that may wait don't last as long is
+  silent from the first such moment to its end, also where its sound has
+  no pause: of five pictures of 3840 by 2160 at 60 a second, from about
+  550 milliseconds on. It stood for ever before B1683, and the other way
+  out is to have the sound farther ahead (`TODO.md`).
+- **One picture is enough once the file went on in silence**, since the
+  player gives sound before the pictures of its moments. A file whose
+  sound lies more than 32 MiB behind its pictures breaks that order, and
+  its late sound is left out then. The first silence still waits for as
+  many pictures as may wait (B1871, open).
 - **A process that was called off must say so**, and nothing else. It
   waits for bytes when it is told, so no older answer can be under way.
 - **After the file's end it can still be asked**, to jump back.
@@ -52328,9 +52351,9 @@ VP-11 and VP-12 are the ones for the owner to read: they are rule 4 of
 - **A file that ended its player is not tried again by itself.** D850
   asks for a picture once more, since nobody sees that it failed. Here
   the user does, and presses play again if they want to.
-- **A picture that is a little early is not late.** The silence of a
-  file that is over ends up to 42 microseconds after its last picture's
-  moment, less than two moments of sound.
+- **A picture that is a little early is not late.** The silence of VP-29
+  ends up to 42 microseconds after its last picture's moment, less than
+  two moments of sound.
 
 **Not proved.**
 
