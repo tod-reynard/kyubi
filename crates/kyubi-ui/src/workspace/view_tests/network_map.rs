@@ -20,7 +20,6 @@ use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command};
 use kyubi_matrix::account::avatars::{AvatarAsk, AvatarKey, Face};
 use kyubi_matrix::account::network_map::{
     NetworkMapSnapshot, NetworkMembership, NetworkPersonInfo, NetworkPulse, NetworkRoomInfo,
-    NetworkTalk,
 };
 use kyubi_matrix::account::network_members::FetchMembers;
 use kyubi_matrix::account::rows::{Membership, RoomEntry, RoomKey, UserKey};

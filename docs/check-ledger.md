@@ -12766,6 +12766,22 @@ Backfilled on 2026-12-19 (issue 2).
   again.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
+### 2027-01-02, clippy on Windows in a landing, the network map's tests, slip
+
+- **Check**: `clippy-windows` of a landing's CI run.
+- **Change under test**: the filters, looks and outlines of the network
+  map (D1290 to D1298).
+- **What failed**: `scale.rs` used a function of `pictures.rs`, which is
+  built on Linux alone, and the tests' root imported a type that only
+  `pictures.rs` uses.
+- **Cause**: a module behind `#[cfg(target_os = "linux")]`, and every
+  check before the landing ran on Linux.
+- **Bug**: none.
+- **Follow-up**: what both files need is in `scale.rs`, and what one
+  needs in itself. Checked with the module left out on Linux, and with
+  clippy on a Windows runner, before the next landing.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
 ### 2027-01-02, a closure for a method, and an `expect` beside an `Option`, slip
 
 - **Check**: clippy in `just check`, in a cloud thread.

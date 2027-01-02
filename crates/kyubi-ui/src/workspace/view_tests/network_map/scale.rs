@@ -12,7 +12,7 @@
 use std::collections::BTreeSet;
 use std::time::Instant;
 
-use kyubi_matrix::account::avatars::AvatarKey;
+use kyubi_matrix::account::avatars::{AvatarImage, AvatarKey};
 
 use super::*;
 
@@ -28,6 +28,45 @@ struct Scale {
     memberships: u64,
     per_room: usize,
     total: usize,
+}
+
+/// A made-up picture: two colours of `seed` and a figure.
+pub(super) fn painted(seed: u64) -> AvatarImage {
+    const SIDE: u32 = 96;
+    let hue = |turn: u64| {
+        let colour: gpui::Rgba = gpui::hsla(
+            f32::from(u16::try_from((seed * 47 + turn * 130) % 360).unwrap_or(0)) / 360.,
+            0.55,
+            if turn == 0 { 0.32 } else { 0.72 },
+            1.,
+        )
+        .into();
+        image::Rgba([colour.r, colour.g, colour.b, 1.].map(|part| {
+            #[expect(
+                clippy::cast_possible_truncation,
+                clippy::cast_sign_loss,
+                reason = "a part of a colour"
+            )]
+            let byte = (part * 255.) as u8;
+            byte
+        }))
+    };
+    let (back, fore) = (hue(0), hue(1));
+    let drawn = image::RgbaImage::from_fn(SIDE, SIDE, |x, y| {
+        let (dx, dy) = (x.abs_diff(SIDE / 2), y.abs_diff(SIDE / 2));
+        let inside = match seed % 4 {
+            0 => dx * dx + dy * dy < 30 * 30,
+            1 => dx + dy < 34,
+            2 => (x + y) / 16 % 2 == 0,
+            _ => y > SIDE / 2 && dx < (y - SIDE / 2) + 6,
+        };
+        if inside { fore } else { back }
+    });
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::ImageRgba8(drawn)
+        .write_to(&mut png, image::ImageFormat::Png)
+        .expect("a small PNG encodes");
+    AvatarImage(Arc::from(png.into_inner()))
 }
 
 /// A small generator of repeatable numbers (xorshift), as the map's shape must
@@ -223,7 +262,7 @@ fn measure(cx: &mut TestAppContext, name: &str, scale: &Scale) {
                 .chain(20_000..20_000 + scale.rooms)
                 .chain(1_000_000..1_000_000 + 600)
             {
-                ws.avatar_loaded(0, AvatarKey(id), &pictures::painted(id));
+                ws.avatar_loaded(0, AvatarKey(id), &painted(id));
             }
         });
     }
