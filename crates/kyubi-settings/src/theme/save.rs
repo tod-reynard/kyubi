@@ -126,6 +126,15 @@ impl Change {
     }
 }
 
+/// The names that what `change` changes had before, in the same table.
+fn former_names(change: &Change) -> impl Iterator<Item = &'static str> {
+    let given = match change {
+        Change::Setting(key, _) => Given::ALL.iter().find(|given| given.key == *key),
+        Change::Colour(..) => None,
+    };
+    given.into_iter().flat_map(Given::former_names)
+}
+
 /// `text` with `op` done at `path`.
 fn edited(text: &str, format: FileFormat, path: &[&str], op: &EditOp) -> Result<String, EditError> {
     match format {
@@ -176,11 +185,17 @@ pub fn changed(
             tables.push(None);
         }
         let op = value.map_or(EditOp::Remove, EditOp::Set);
+        let [part, name] = path(change)?;
         for table in tables {
             change.make(&mut wanted, table);
             let own = table.map(|platform| [platform::TABLE, platform.name()]);
-            let path: Vec<&str> = own.into_iter().flatten().chain(path(change)?).collect();
-            new = edited(&new, format, &path, &op)?;
+            let within: Vec<&str> = own.into_iter().flatten().chain([part]).collect();
+            // The line that says it by a former name goes.
+            for former in former_names(change) {
+                let path = [within.as_slice(), &[former]].concat();
+                new = edited(&new, format, &path, &EditOp::Remove)?;
+            }
+            new = edited(&new, format, &[within.as_slice(), &[name]].concat(), &op)?;
         }
     }
     let mut got = read_theme(&new, format).theme.ok_or(SaveError::Mismatch)?;

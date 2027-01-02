@@ -8,11 +8,12 @@ use kyubi_core::network::EnvFindings;
 use kyubi_settings::groups::{AppearanceCustom, PartFrom, ThemeId};
 use kyubi_settings::read::Severity;
 use kyubi_settings::schema::FileFormat;
-use kyubi_settings::store::{Context, Options, Settings};
+use kyubi_settings::shape::Shape;
+use kyubi_settings::store::{Context, Options, Settings, parse};
 use kyubi_settings::theme::{
-    Change, Colour, ColourError, Given, NewTheme, Part, ReadTheme, SaveError, Scheme, SchemeKind,
-    Token, changed, free_theme_id, own_themes, read_icon, read_theme, save_theme, set_aside,
-    theme_schema, valid_theme_id,
+    Change, Colour, ColourError, Given, NewTheme, PICTURE, Part, Platform, ReadTheme, SaveError,
+    Scheme, SchemeKind, Token, changed, free_theme_id, own_themes, read_icon, read_theme,
+    save_theme, set_aside, theme_schema, valid_theme_id,
 };
 use serde_json::{Value, json};
 
@@ -331,6 +332,10 @@ gap = 0.04
     assert_eq!(mistakes(&toml(every_key)), []);
     for part in Part::ALL {
         let mut expected: Vec<&str> = Given::of(part).map(|g| g.name).collect();
+        if part == Part::Shape {
+            // The former name of `focus_mark`.
+            expected.push("focus_border");
+        }
         expected.sort_unstable();
         let mut found = keys(&format!("/$defs/{}/properties", part.name()));
         found.sort_unstable();
@@ -557,12 +562,14 @@ fn a_themes_icons_lie_beside_its_file() {
 /// A theme names its fonts, one visible line each.
 #[test]
 fn a_theme_names_its_fonts() {
-    let read =
-        toml("name = \"Mine\"\n[fonts]\ninterface = \"Atkinson Hyperlegible\"\ncode = \"\"\n");
+    let read = toml(
+        "name = \"Mine\"\n[fonts]\ninterface = \"Atkinson Hyperlegible\"\nmessages = \"Example Serif\"\ncode = \"\"\n",
+    );
     assert_eq!(mistakes(&read).len(), 1);
     let settings = read.theme.expect("a theme").settings;
     let interface = ("appearance.fonts.interface", json!("Atkinson Hyperlegible"));
-    assert_eq!(settings, [interface].into_iter().collect());
+    let messages = ("appearance.fonts.messages", json!("Example Serif"));
+    assert_eq!(settings, [interface, messages].into_iter().collect());
 }
 
 /// An edit in the theme editor changes the lines of its values and nothing
@@ -598,6 +605,120 @@ fn a_saved_change_keeps_the_rest_of_the_file() {
     ];
     let new = changed(toml, FileFormat::Toml, &without, &[]).expect("changed");
     assert!(!new.contains("accent") && new.contains("link") && !new.contains("dark"));
+}
+
+/// A theme saved before `focus_border` was called `focus_mark` keeps what it
+/// says and passes the schema, and saving the value writes the new name
+/// (B1570).
+#[test]
+fn a_former_name_is_still_read() {
+    let validator = jsonschema::validator_for(&theme_schema()).expect("a schema");
+    let old = r#"{ "name": "Mine", "shape": { "corners": 3, "focus_border": "dim" } }"#;
+    let read = read_theme(old, FileFormat::Jsonc);
+    assert_eq!(mistakes(&read), []);
+    let settings = read.theme.expect("read").settings;
+    assert_eq!(settings.get("appearance.focus_mark"), Some(&json!("dim")));
+    assert!(validator.is_valid(&serde_json::from_str(old).expect("JSON")));
+    for (format, old) in [
+        (FileFormat::Jsonc, old),
+        (
+            FileFormat::Toml,
+            "name = \"Mine\"\n[shape]\nfocus_border = \"dim\"\n",
+        ),
+        (
+            FileFormat::Yaml,
+            "name: Mine\nshape:\n  focus_border: dim\n",
+        ),
+    ] {
+        let to = |value| [Change::Setting("appearance.focus_mark", value)];
+        let new = changed(old, format, &to(Some(json!("off"))), &[]).expect("changed");
+        assert!(
+            !new.contains("focus_border") && new.contains("focus_mark"),
+            "{new}"
+        );
+        let new = changed(old, format, &to(None), &[]).expect("changed");
+        assert!(!new.contains("focus"), "{new}");
+    }
+    // In what a theme has for one system too.
+    let old = "name = \"Mine\"\n[platform.linux.shape]\nfocus_border = \"dim\"\n";
+    let to = [Change::Setting("appearance.focus_mark", Some(json!("off")))];
+    let new = changed(old, FileFormat::Toml, &to, &[Platform::Linux]).expect("changed");
+    assert!(
+        !new.contains("focus_border") && new.contains("[platform.linux.shape]\nfocus_mark"),
+        "{new}"
+    );
+}
+
+/// Whatever the theme editor can save passes the schema that Kyubi writes
+/// for theme files: every value of a list, both ends of every number, and
+/// every colour, in a new file and in each format (B1570).
+#[test]
+fn whatever_is_saved_passes_the_schema() {
+    let validator = jsonschema::validator_for(&theme_schema()).expect("a schema");
+    let values = |given: &Given| -> Vec<Value> {
+        let meta = given.setting().expect("a setting");
+        let shape = Shape::of(meta);
+        let texts: Vec<String> = match &shape {
+            Shape::Toggle => vec!["true".into(), "false".into()],
+            Shape::Choice(choices) => choices.iter().map(|c| c.value.clone()).collect(),
+            Shape::Number { min, max, auto } => {
+                let ends = [min, max].map(|n| n.expect("a bound").to_string());
+                let auto = auto.then(|| "auto".to_owned());
+                ends.into_iter().chain(auto).collect()
+            }
+            Shape::Text => vec!["Example".into()],
+            other => panic!("{} is {}", given.key, other.name()),
+        };
+        let values = texts.iter().map(|text| {
+            let value = meta.value_from_text(&shape.typed(text));
+            value.unwrap_or_else(|e| panic!("{} = {text}: {}", given.key, e.message))
+        });
+        values.collect()
+    };
+    let most = Given::ALL.iter().map(|given| values(given).len()).max();
+    for format in [FileFormat::Toml, FileFormat::Jsonc, FileFormat::Yaml] {
+        for turn in 0..most.expect("some") {
+            let settings = Given::ALL.iter().map(|given| {
+                let values = values(given);
+                let value = values.iter().cycle().nth(turn).cloned();
+                Change::Setting(given.key, value)
+            });
+            let colours = SchemeKind::ALL.into_iter().flat_map(|kind| {
+                let all = Token::ALL.iter();
+                all.map(move |token| Change::Colour(kind, *token, Some(Colour([1, 160, 255]))))
+            });
+            let changes: Vec<Change> = settings
+                // Saving copies the picture, which is another test's.
+                .filter(|change| !matches!(change, Change::Setting(PICTURE, _)))
+                .chain(colours)
+                .collect();
+            let config = std::env::temp_dir().join(format!(
+                "kyubi-schema-{}-{turn}-{}",
+                format.name(),
+                std::process::id()
+            ));
+            let _clean = std::fs::remove_dir_all(&config);
+            let new = NewTheme {
+                name: "Mine",
+                extends: Some("nord"),
+                format,
+            };
+            let read = save_theme(&config, "mine", new, &changes, &[]).expect("saved");
+            assert_eq!(mistakes(&read), []);
+            let file = config.join(format!("themes/mine/theme.{}", format.name()));
+            let text = std::fs::read_to_string(file).expect("the file");
+            std::fs::remove_dir_all(&config).expect("removed");
+            let Ok((root, _)) = parse(&text, format) else {
+                panic!("the file is not read: {text}");
+            };
+            let value = root.to_json();
+            let wrong: Vec<String> = validator
+                .iter_errors(&value)
+                .map(|e| format!("{}: {e}", e.instance_path()))
+                .collect();
+            assert!(wrong.is_empty(), "{wrong:?} in {text}");
+        }
+    }
 }
 
 /// A change that no theme can hold, or one of a file that can't be read, is

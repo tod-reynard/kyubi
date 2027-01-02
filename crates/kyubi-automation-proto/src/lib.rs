@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 92;
+pub const PROTOCOL_VERSION: u32 = 93;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -1573,6 +1573,10 @@ pub enum PanelModel {
         /// stopped (protocol 63).
         #[serde(default)]
         left_stopped: bool,
+        /// The selected account's Tor circuits, where it goes through Tor
+        /// (protocol 93).
+        #[serde(default)]
+        circuit: Option<CircuitSnapshot>,
     },
     /// An account's verification panel: its verifications, each with the
     /// emoji to compare and the actions the app offers at its step, and the
@@ -1685,7 +1689,7 @@ pub enum PanelModel {
         tab: String,
         /// The slider the keys move: `lightness`, `colourfulness` or `hue`.
         slider: String,
-        /// `field`, `choices` or `name`, while one is open.
+        /// `field`, `choices`, `themes` or `name`, while one is open.
         open: Option<String>,
         /// Whether a click in the window selects the colour drawn there.
         pointing: bool,
@@ -2330,6 +2334,21 @@ pub struct DevicesSnapshot {
     /// The homeserver's page, once it was asked for: `asking`, `none`,
     /// `failed`, `open`, `ask_first`, `show_only` or `refuse`.
     pub page: Option<String>,
+}
+
+/// What an account's page shows of its Tor circuits (protocol 93): no
+/// address, no country and no network.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct CircuitSnapshot {
+    /// `unseen`, `not_connected`, `asking`, `none_in_use` or `circuits`.
+    pub says: String,
+    /// The circuits in use, the newest connection's first, each with what
+    /// its stops are: `computer`, `entry`, `bridge`, `middle`, `meeting`,
+    /// `exit`, `onion_relays`, `homeserver` or `onion_homeserver`. One that
+    /// cannot be drawn has none.
+    pub circuits: Vec<Vec<String>>,
+    /// Whether the relays' addresses are drawn.
+    pub addresses: bool,
 }
 
 /// One of an account's devices (protocol 63).

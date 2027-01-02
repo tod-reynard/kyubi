@@ -83,8 +83,10 @@ fn part(part: Part) -> Value {
         .with(|s| s.inline_subschemas = true)
         .into_generator();
     let settings: Map<String, Value> = Given::of(part)
-        .filter_map(|given| {
-            let meta = given.setting()?;
+        .flat_map(|given| {
+            let Some(meta) = given.setting() else {
+                return Vec::new();
+            };
             let mut schema = (meta.schema)(&mut generator).to_value();
             enum_descriptions(&mut schema);
             if let Some(schema) = schema.as_object_mut() {
@@ -93,7 +95,18 @@ fn part(part: Part) -> Value {
                 schema.insert("description".to_owned(), json!(about));
                 schema.insert("markdownDescription".to_owned(), json!(meta.description));
             }
-            Some((given.name.to_owned(), schema))
+            let former = given.former_names().map(|old| {
+                let mut schema = schema.clone();
+                if let Some(schema) = schema.as_object_mut() {
+                    schema.insert("deprecated".to_owned(), json!(true));
+                    let about = format!("Now called `{}`.", given.name);
+                    schema.insert("description".to_owned(), json!(about));
+                    schema.insert("markdownDescription".to_owned(), json!(about));
+                }
+                (old.to_owned(), schema)
+            });
+            let former: Vec<_> = former.collect();
+            [vec![(given.name.to_owned(), schema)], former].concat()
         })
         .collect();
     json!({

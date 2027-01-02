@@ -572,7 +572,7 @@ impl Reader<'_> {
     /// setting it is.
     fn part(&mut self, node: &Node, part: Part, settings: &mut BTreeMap<&'static str, Value>) {
         for entry in self.table(node, part.name()) {
-            let given = Given::of(part).find(|g| g.name == entry.key);
+            let given = Given::named(part, &entry.key);
             let Some((given, meta)) = given.and_then(|g| Some((g, g.setting()?))) else {
                 self.unknown(entry, part.name());
                 continue;
