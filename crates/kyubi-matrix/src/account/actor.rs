@@ -5385,7 +5385,8 @@ impl Actor {
     /// history that this device joined, if it did. The user waits for it.
     fn joining<T>(&self, room: RoomKey, join: impl Future<Output = T>) -> impl Future<Output = T> {
         let wait = self.waits.begin(WaitsFor::Join, Some(room));
-        let join = history_share::joining(self.sharing.own_joins(), self.keys.room_id(room), join);
+        let (joins, id) = (self.sharing.own_joins(), self.keys.room_id(room));
+        let join = Box::pin(history_share::joining(joins, id, join));
         async move {
             let _wait = wait;
             join.await
