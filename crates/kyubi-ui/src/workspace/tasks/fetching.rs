@@ -354,7 +354,11 @@ impl Workspace {
             task.account == Some(account)
                 && matches!(task.what, What::Fetch(_))
                 && !matches!(task.phase(), Phase::Over(_))
-                && on_list(task.entry(), self.tasks.now)
+                && on_list(
+                    task.entry(self.tasks.limits),
+                    self.tasks.limits,
+                    self.tasks.now,
+                )
         };
         self.tasks.list.iter().find(fetches).map(|task| task.id)
     }
