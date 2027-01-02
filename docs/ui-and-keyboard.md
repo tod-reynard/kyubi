@@ -4663,10 +4663,11 @@ nothing. Where everybody on the list is out already, the button says
 `delete_past` (automation protocol 93).
 
 *Built (2027-01-02, [D1262](architecture.md#decision-records)):* `/kick`
-and `/ban` take `--joined` with a time, such as `/ban --joined 10m -d
-1h`. The question then lists everybody who came into the room in that
-time, and says of how many others the homeserver does not say when they
-came. The account itself and whoever has power in the room are left out.
+and `/ban` take `--joined` with a time, such as
+`/ban --joined 10m -d 1h`. The question then lists everybody who came
+into the room in that time, and says of how many others the homeserver
+does not say when they came. The account itself and whoever has power in
+the room are left out.
 
 #### Manage view
 
