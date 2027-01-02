@@ -589,7 +589,7 @@ impl Simulation {
 
     /// Takes over `graph`, wired as `wiring`. Nodes the map has, or had when
     /// it was last open, keep their places and pins; new ones appear beside
-    /// what they are tied to. The map warms up by how much is new, and not at
+    /// what they are tied to, or spread out where most are new. The map warms up by how much is new, and not at
     /// all if nothing is.
     ///
     /// `whole` is false for the graph shown until every account has told what
@@ -643,7 +643,9 @@ impl Simulation {
         }
 
         let new = fresh.iter().filter(|new| **new).count();
-        if new < nodes.len() {
+        // Beside a few nodes there is no room for many: those stay where a
+        // map starts, or all of them would begin in one pile.
+        if new <= nodes.len() / 2 {
             place_beside(&mut nodes, &fresh, &wiring);
         }
         // Compared with the map as it was left, where there is one: what came
@@ -1194,6 +1196,32 @@ mod tests {
             .map(|link| (link.source, link.target))
             .collect();
         assert_eq!(order, [(2, 1), (3, 0), (4, 0), (4, 1), (2, 0), (3, 1)]);
+    }
+
+    /// The first account's two nodes are on the map when all the others come:
+    /// their first frame is no pile around those two.
+    #[test]
+    fn many_new_nodes_do_not_start_in_one_place() {
+        let mut graph = NetworkGraph {
+            nodes: vec![person(3), room_node(20)],
+            space_edges: Vec::new(),
+            member_edges: vec![joined(3, 20, 1)],
+        };
+        let mut sim = Simulation::default();
+        take(&mut sim, &graph);
+        sim.settle();
+        for room in 21..50 {
+            graph.nodes.push(room_node(room));
+            graph.member_edges.push(joined(3, room, 1));
+        }
+        take(&mut sim, &graph);
+        let new = &sim.nodes[2..];
+        for (at, one) in new.iter().enumerate() {
+            for other in &new[at + 1..] {
+                let distance = (one.x - other.x).hypot(one.y - other.y);
+                assert!(distance > one.radius + other.radius, "{distance}");
+            }
+        }
     }
 
     #[test]

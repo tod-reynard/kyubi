@@ -11776,6 +11776,20 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: this entry's commit.
 - **Model**: Claude Opus 5.6 in a Claude project.
 
+### 2027-01-02, the map's pictures show it before its first step, wrong check
+
+- **Check**: `network_map::pictures` in a cloud container, whose files a
+  person looks at.
+- **Change under test**: the map's looks and outlines after merging
+  master.
+- **What failed**: every picture had all rooms in one pile.
+- **Cause**: the test told GPUI to move less, and the setting, which now
+  reaches GPUI, told it otherwise. So the picture was of the frame
+  before the first step.
+- **Bug**: B1656, which that frame showed.
+- **Follow-up**: the test sets the setting.
+- **Model**: Claude Opus 5.6 in a Claude project.
+
 ### 2027-01-01, "Show in network map" in the menus and the palette, slip
 
 - **Check**: the view tests of `kyubi-ui`, run whole before the landing

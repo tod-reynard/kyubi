@@ -19806,6 +19806,21 @@ found is answered under I or V, which would have come before it.
 - **Fixed by**: this entry's commit. Where the SDK doesn't know that the
   person left, they still count.
 
+### B1656. 2027-01-02, the network map opens as one pile
+
+- **Found by**: looking at a picture of the map's first frame.
+- **Where**: `kyubi_ui::workspace::network_map::sim`
+  (`Simulation::take_graph`), unverified shell.
+- **What goes wrong**: the map first shows the few nodes that are known
+  at once. When all the others came, each began beside what it is tied
+  to, which put every room over the one account until the first steps
+  were computed.
+- **Since**: D1280, which hadn't landed.
+- **Would have caught it first**: a check over random graphs that come
+  in two parts that no two nodes begin in one place.
+- **Regression test**: `many_new_nodes_do_not_start_in_one_place`.
+- **Fixed by**: this entry's commit.
+
 ### B1660. 2027-01-01, a green lock on every device of a person, signed or not
 
 - **Found by**: the owner, in the installed build.

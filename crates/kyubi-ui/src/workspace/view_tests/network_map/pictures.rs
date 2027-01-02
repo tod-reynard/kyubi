@@ -299,7 +299,11 @@ fn the_looks() {
 
 fn draw(file: &str, settings: &str) {
     let config = Config::new(&[]);
-    config.write("settings.jsonc", &format!("{{{settings}}}"));
+    // The map is drawn at rest, which needs the setting: it wins over what
+    // GPUI is told.
+    let still = r#""appearance.accessibility.reduce_motion": "on""#;
+    let comma = if settings.is_empty() { "" } else { ", " };
+    config.write("settings.jsonc", &format!("{{{still}{comma}{settings}}}"));
     let platform = gpui_platform::current_platform(true);
     let platform = crate::platform::with_emoji_faces(platform);
     let mut cx = HeadlessAppContext::with_platform(
@@ -313,7 +317,6 @@ fn draw(file: &str, settings: &str) {
         crate::assets::add_fonts(cx);
         crate::keymap::keep_libraries(cx);
         crate::keymap::bind_preset(cx, kyubi_settings::groups::KeymapPreset::Kyubi);
-        cx.set_reduce_motion(true);
     });
     let window = cx
         .open_window(size(px(1500.), px(1000.)), |window, cx| {
