@@ -114,6 +114,8 @@ pub(super) struct SealedState {
     rooms: Arc<Mutex<HashMap<OwnedRoomId, Told>>>,
     /// The rooms of [`Kept`]: what was once encrypted stays so (ST-3).
     once_on: Arc<Mutex<HashSet<OwnedRoomId>>>,
+    /// Told when a room joins `once_on`.
+    on: watch::Sender<()>,
     /// Whom the user has invited and who still needs the state sent again
     /// (ST-7).
     waiting: Arc<Mutex<Waiting>>,
@@ -184,9 +186,12 @@ impl SealedState {
     }
 
     /// Notes that the state of `room` is encrypted from now on: this account
-    /// has turned it on.
+    /// has turned it on, or the room says so.
     pub(super) fn turned_on(&self, room: &RoomId) {
-        locked(&self.once_on).insert(room.to_owned());
+        let new = locked(&self.once_on).insert(room.to_owned());
+        if new {
+            self.on.send_replace(());
+        }
     }
 
     /// Has `user`, whom the user has invited to `room`, wait for its state.
@@ -230,6 +235,40 @@ impl SealedState {
 
     fn told<T>(&self, room: &RoomId, pick: impl FnOnce(&Told) -> T) -> Option<T> {
         locked(&self.rooms).get(room).map(pick)
+    }
+}
+
+/// For an open timeline, when it becomes known that its room's state is
+/// encrypted: its rows say then what was sent in the clear (D1409).
+pub(super) struct TurnsOn {
+    keys: Keys,
+    on: watch::Receiver<()>,
+    /// Whether the rows say so already. It is so for good (ST-3).
+    known: bool,
+}
+
+impl TurnsOn {
+    /// Follows `room` from now on: before the first item is read, so that
+    /// nothing falls between.
+    pub(super) fn of(keys: &Keys, room: &RoomId) -> Self {
+        let on = keys.sealed_state().on.subscribe();
+        let known = keys.sealed_state().once_on(room);
+        let keys = keys.clone();
+        Self { keys, on, known }
+    }
+
+    /// Waits until `room`, the one it follows, has encrypted state where it
+    /// had none.
+    pub(super) async fn came(&mut self, room: &RoomId) {
+        if self.known {
+            return std::future::pending().await;
+        }
+        while !self.keys.sealed_state().once_on(room) {
+            if self.on.changed().await.is_err() {
+                return std::future::pending().await;
+            }
+        }
+        self.known = true;
     }
 }
 
@@ -390,6 +429,7 @@ impl Reader {
         let kept = read_kept(&parts).await;
         let sealed = parts.keys.sealed_state();
         locked(&sealed.once_on).extend(kept.rooms.keys().cloned());
+        sealed.on.send_replace(());
         locked(&sealed.waiting).clone_from(&kept.waiting);
         let mut reader = Self {
             parts,
@@ -459,7 +499,7 @@ impl Reader {
             tell_sdk(room, content).await;
         }
         if !before {
-            locked(&self.parts.keys.sealed_state().once_on).insert(id.to_owned());
+            self.parts.keys.sealed_state().turned_on(id);
             self.kept.rooms.insert(id.to_owned(), BTreeMap::new());
             self.keep().await;
         }
@@ -787,6 +827,13 @@ struct Answer {
 /// knows anyway (D1092). The plain value is the one that is in force there.
 pub(super) fn is_sealed(kind: &str) -> bool {
     matches!(sending(kind, Some(true), true), Sending::Sealed)
+}
+
+/// Whether a state of type `kind` is encrypted in `room`, as far as the
+/// account knows: whether Kyubi would send it so.
+pub(super) fn sealed_in(keys: &Keys, room: &RoomId, kind: &str) -> bool {
+    let on = keys.sealed_state().once_on(room);
+    matches!(sending(kind, Some(on), true), Sending::Sealed)
 }
 
 /// Whether `event` is encrypted state: of the type of an encrypted message,

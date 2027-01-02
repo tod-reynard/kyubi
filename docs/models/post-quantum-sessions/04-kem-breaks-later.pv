@@ -1,0 +1,12 @@
+(* SPDX-FileCopyrightText: 2027 The Kyubi contributors *)
+(* SPDX-License-Identifier: GPL-3.0-or-later *)
+
+(* curve: equation *)
+(* expect: true true *)
+(* Everything is recorded, and ML-KEM breaks afterwards. *)
+
+query attacker(fromOfferer) phase 1.
+query attacker(fromAnswerer) phase 1.
+
+process
+  Pair(noshared, false) | (phase 1; BreakKem)

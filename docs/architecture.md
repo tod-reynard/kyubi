@@ -15689,6 +15689,22 @@ opened no room and sent nothing. They run beside its commands now
 Reason: an account with many keys could not be used for minutes, and
 nothing said why.
 
+### D1369. Nothing is "not in Tasks yet", and the account tells of some (accepted)
+
+2027-01-02. `Command::pace` is in the code
+(`crates/kyubi-matrix/src/account/pace.rs`). Of the six answers of D1364
+*not yet* is gone, since all that it stood for is listed, and another
+takes its place: the account **tells** of it. That is what may take long
+and runs in a way of its own, which Tasks lists by what the account
+says: an upload (D1365), the setting up of recovery and the use of its
+key (D1366, D1368) and the check of older photos. The other five stand.
+
+A command that holds others, such as those of moderation, says it for
+each of them.
+
+Reason: an answer that means "nobody has done this" would be given to
+new work too.
+
 ### D690. A replied-to message that is not loaded is looked for (accepted as a feature; the choices listed as proposed are proposed)
 
 The owner asked on 2026-12-23 that Kyubi try harder to avoid "A message
@@ -25735,6 +25751,118 @@ list does. Rows had no tooltip before.
 Reason: the owner's request. Often the rest of one message is all that
 somebody wants of a room, and opening it may mark it as read.
 
+### D1406. A change of the room names whom, which room and what it concerns (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2027-01-02 that the lines of changes (D1030) say what
+they are about, such as the space a room was added to, with identity
+colours and with everything they name open to a click. It adds to D1030
+and D1031 and supersedes nothing in them.
+
+- **A line says what the event says.** Which room came into the space
+  and which space the room came into, and whether it was added, removed,
+  recommended, made the main one or put elsewhere in the order; who can
+  join, with the rooms whose members may; which addresses, servers and
+  pinned messages came and went; the new room of an upgrade and the
+  former one; whom a ban list names, and why; whose roles changed, the
+  first two by name. Where the line has no place for all, it counts and
+  the difference has the rest.
+- **Names are this account's.** A room or a space is called what the
+  panel's own account calls it: one it is in, is invited to, or has been
+  put out of, or one whose preview was opened since Kyubi started. Of
+  any other the line says "an unknown room" or "an unknown space", and
+  the tooltip has its ID. No other account of the user is asked, and the
+  line never says that another one knows the room (D46, D134).
+- **Drawing asks no server.** No name, picture or colour is fetched
+  because a line is on the screen: a homeserver would learn what is
+  read. Nor does the pointer fetch anything of a room or a space. On a
+  person or a message it shows what it shows on one that a message
+  names, under the same settings (D706, D714).
+- **It does not claim more than it knows.** Where the homeserver did not
+  send what was there before, a link that stands now is said to be put
+  there, and nothing is said of what it was.
+
+Reason: the owner's request. "Put the room in a space" leaves out the
+one thing the reader wants to know.
+
+### D1407. Names in a change take their colours when the line is at hand (accepted; the choices listed as proposed are proposed)
+
+2027-01-02. The names of people, rooms and spaces in a change are one
+more element with identity colours (D116), and its setting has three
+choices. `appearance.identity_colours.change_names` is `at-hand`, the
+default: while the pointer is on the line or the selection rests on it;
+`always`; or `never`. The words around the names stay muted in any case.
+
+- **Nothing moves** when the colours come or go.
+- **The difference of a change that is open** follows the setting too.
+- **It can be set for a profile**, as for the other elements.
+
+Reason: the owner wants the colours and does not want changes to draw
+the eye away from messages. The keys' selection counts as the pointer
+does (D200).
+
+### D1408. What a change names opens its own view, and a room elsewhere can be joined from there (accepted; the choices listed as proposed are proposed)
+
+2027-01-02. The people, messages, rooms and spaces that a change names
+are links of its row, and every way that a message's link has works on
+them: a click, `o` for the first, `g k` for the card that lists them,
+the hints, and the row's menu. What is opened depends on what is named
+and on how the account stands to it:
+
+- **A person** opens the view of them that a sender's name opens (D440,
+  D714).
+- **A pinned message** is gone to, as a link to a message is.
+- **A room or a space the account is in** opens its information beside
+  the panel, and there stands a button to go to it.
+- **One it is invited to or asks to join** opens its own page, where the
+  invitation is answered or the request taken back.
+- **Any other** opens its preview (D730): what the homeserver says of
+  it, whether anyone can read it, and the button that the room allows,
+  to join or to ask to join. Only this press asks a server about the
+  room, and only that button joins it. The preview opens only for who is
+  still where they pressed: whoever wrote, or went on to another
+  message, before the homeserver answered keeps their place (D730).
+
+A server, an address, a pattern and a room on a ban list are named and
+open nothing (**proposed**): a ban list names rooms to keep away from
+them. A press anywhere else on the line opens its difference, as before.
+
+Which of them is opened is the core's to say (`kyubi_core::event_lines`,
+[verification.md §236](verification.md#236-what-a-change-names)).
+
+Reason: the owner's request. Nobody should have to copy an ID to see
+which space a room was put into.
+
+### D1409. In a room with encrypted state, a change that is or should be encrypted has its shield (accepted; the choices listed as proposed are proposed)
+
+2027-01-02. It supersedes one sentence of D1098, "A line draws no
+shield; the source panel does", and nothing else of that record. The
+owner asked whether the icons of encryption make sense on the lines of
+changes in such a room (D1090). They do: what a message's shield warns
+of can be true of a change as well, and until now only its source said
+so.
+
+- **It is the shield a message has**, by the same rules and the same
+  setting, in the same place at the right, and with the same words in
+  its tooltip and in the row's notes.
+- **A change sent in the clear has the red one** where the room's state
+  is encrypted and its kind should have been (D1091, D1092): the
+  homeserver can read it. That is judged by how the room stands now, so
+  changes from before its state was encrypted have it too
+  (**proposed**): they are just as readable.
+- **Everything else has none**: every change in a room whose state is
+  not encrypted, and the kinds that always stay readable, such as
+  members, roles and a space's rooms. A mark that nobody can act on says
+  nothing.
+- **Open timelines follow.** Once the account learns that the room's
+  state is encrypted, the lines that are there already get their
+  shields.
+- **A folded line has the worst of its changes' shields**
+  (**proposed**): the red one if any has it. Opened, each line has its
+  own.
+
+Reason: the owner's request, and one rule for all that a room's keys
+protect.
+
 ### D1414. Kyubi keeps its own record of the account's master key and judges trust a second time (accepted)
 
 Proposed on 2027-01-02, after the owner asked how far Kyubi's encryption
@@ -25792,6 +25920,37 @@ Proposed and accepted on 2027-01-02 with D1414.
 Reason: a wrong refusal of the own identity stops every encrypted
 message under the default `send_to`, so there has to be a way on that
 doesn't need a new version of Kyubi.
+
+### D1420. Kyubi builds post-quantum sessions between its own devices, in steps, before Matrix has them (accepted; the choices listed as proposed are proposed)
+
+Messages between people rest on Curve25519, and Matrix has neither a
+specification nor a date for anything else. The owner chose on
+2027-01-02 to build the
+[plan](plans/post-quantum-sessions.md#steps-each-with-a-place-to-stop)
+in steps, any of which can be the last, over fixing the key backup alone
+and over waiting.
+
+- **What it is:** an ML-KEM secret that two devices exchange inside
+  their Olm session and mix with it for a new one. It never replaces
+  what is there, publishes nothing, and is off by default as
+  `labs.post_quantum` (D651).
+- **The order:** the formal model and the specification of the core's
+  rules; the key backup; the account's own devices; then a look at what
+  Matrix has before anybody else is involved. If there is a draft MSC
+  with test vectors before the third, that is built instead.
+- **The exchange** is
+  [version 1](plans/post-quantum-sessions-protocol.md), and a change to
+  it is tried in the [model](models/post-quantum-sessions/README.md)
+  first.
+- **Proposed:** ML-KEM-1024 from aws-lc-rs (D720 has it in the build);
+  that own devices mix in a secret derived from their self-signing key's
+  seed and insist on it; that starting over after lost state asks; that
+  rooms with the switch on are left out of the key backup.
+- **On by default** is another decision, and needs a review from outside
+  (Q1611).
+
+Until a room meets what the core will call protected, D720's rule
+stands: nothing suggests that messages have post-quantum protection.
 
 ### D1432. An old message without a key is not tried, and the log says once how many there are (accepted; the choices listed as proposed are proposed)
 

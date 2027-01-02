@@ -94476,6 +94476,142 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `svg::sheet` module), by tests alone.
 - **Notes**: none.
 
+### 2027-01-02, What a change names, not verified
+
+- **Component and properties**:
+  [236. What a change names](verification.md#236-what-a-change-names), a
+  new component, EL-1 to EL-10, in a new module,
+  `kyubi-core::event_lines` (`coloured`, `link_deed`, `opens`), for
+  [D1406 to D1408](architecture.md#decision-records). The frozen
+  specification, with stub bodies; not proved.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that builds D1406 to D1408
+  (Claude Code harness, cloud container), at a reasoning-effort setting
+  of 8.
+- **Size**: `event_lines.rs`, 349 lines with comments: 3 specification
+  functions, 5 lemmas with empty bodies and 3 exec functions, all stubs.
+- **Effort**: one session. Two runs of Verus on the module
+  (`cargo verus focus`), the second after formatting, each: 11 verified
+  and 3 errors, which are the three stubs, as expected. No lemma needs a
+  hint. The whole crate was not run.
+- **Exec bugs a failed proof exposed**: none. No body is written.
+- **Second statements**: EL-1 the last three clauses of `coloured` and
+  `lemma_el1_keys_count_as_the_pointer`; EL-2 to EL-5 the clauses of
+  `link_deed` after the first, `lemma_el4_back_again` and
+  `lemma_el4_in_values`; EL-6 to EL-9 the clauses of `opens` after the
+  first, `lemma_el7_a_space_opens_as_a_room` and `lemma_el8_in_values`;
+  EL-10 none, as the section says.
+- **Mutants**: planned for the independent pass (D84). The specifier ran
+  each in a scratch copy of the module with plain bodies, which verify
+  there, so the contracts can be met; Verus rejected all 21, each by the
+  clauses of its function and most by a lemma too. Misreadings, applied
+  to the specification function and the body together: EL-1, `always`
+  only at hand; the selection does not count; both must be on the line.
+  EL-3, a link that is sent again with another `suggested` or `order` is
+  added (the bug that led to this); an unknown one before has the link
+  changed. EL-2 and EL-5, an unknown one before counts as none, so a
+  removal says "still none"; removed where it is known that none was.
+  EL-4, the main one before recommended; the place before recommended;
+  recommended the wrong way round; the main one the wrong way round; the
+  order is not looked at. EL-7 and EL-8, an invited account gets the
+  preview; one that asks to join gets it; a space is never previewed.
+  EL-9, a room outside shows its information. EL-6, a message in a room
+  that the account is not in opens the preview. Slips, the body alone:
+  the pointer is not looked at; `StillNone` and `Removed` change places;
+  `Moved` in the place of `NotMain`; the page for a room that the
+  account is in.
+- **Second check**: none yet. The row "What a change names" of
+  *Property tests in the shell* describes it.
+- **Human help**: none. The agent that ordered the specification gave
+  the signatures and the intended rules.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: the specifier held it against D1406 to D1408, D1030,
+  D1031, D730, D740, D200 and D1230, against the Matrix specification's
+  schemas of `m.space.child`, `m.space.parent` and `prev_content`
+  (v1.19), and against `account/changes.rs` of `kyubi-matrix` and
+  `change_words.rs` of `kyubi-ui` as they are before the change. An
+  answer that is always the same one fails each contract. Not audited:
+  the verus-auditor's audit (D89) is due before the proof. EL-8 is on
+  the high-stakes list; the owner has not read its clause.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: the three bodies, and what section 236 lists
+  under "Not proved".
+- **Notes**: none.
+
+### 2027-01-02, What a change names, verified
+
+- **Component and properties**:
+  [236. What a change names](verification.md#236-what-a-change-names),
+  `kyubi-core::event_lines`: the bodies of the spec in the entry before
+  this one. Proved: EL-1 to EL-10. Not proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, as the entry before this one
+  says. The bodies, `claude-opus-5-6`, at a reasoning-effort setting of
+  8, as the verus-prover, a subagent (Claude Code harness, in a cloud
+  container). No escalation to the specifier and no switch of model.
+
+- **Size**: 38 lines added to `event_lines.rs` and 3 removed
+  (`git diff --stat`), all in the three bodies: 38 exec lines, 0 proof
+  lines, ratio 0. No lemma, hint or specification function was added.
+
+- **Effort**: one session, on the cloud machine. The bodies went through
+  on the first run, and no run failed. The module alone
+  (`cargo verus focus`, 3 min 41 s of wall clock with the build of the
+  crate): 14 verified, 0 errors. The gate, `just verus kyubi-core` with
+  `--no-cheating`: 15,066 verified, 0 errors, in 12 min 46 s. The API
+  scan passed.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as in the entry before this one.
+
+- **Mutants**: planned, not run by the prover (D84). The plan of the
+  entry before this one stands.
+
+- **Second check**: none yet. The row "What a change names" of
+  *Property tests in the shell* describes it.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the verus-auditor, 2027-01-02 (D89), before the
+  proof: no wrong clause, two weak points and three doubts. The answers:
+  1. `coloured` has no input for the switches that each element has for
+     its identity colours. The shell asks them as for every other name,
+     and D1407 now says so.
+  2. The number for `order` is equal exactly for equal texts; the
+     comment said less, and was corrected.
+  3. A link that is not there, with nothing known of before, is told as
+     removed. Kept, since it is rare; reading 4 of the section stays
+     proposed.
+  4. That a link which is sent again is never told as added holds only
+     where the homeserver sent what was before. The comment was
+     corrected, and with this entry the section's EL-3.
+  5. Servers, addresses, patterns and rooms on a ban list open nothing,
+     and D1408 now says so.
+
+  No clause of the spec frozen in `8d27d9224` changed, and the prover
+  changed no specification function, `requires` or `ensures`. EL-8 is on
+  the high-stakes list; the owner has not read its clause.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what section 236 lists under "Not proved".
+
+- **Notes**: none.
+
 ### 2026-12-23, Recently run commands, the mutation pass (D84), not verified
 
 - **Component and properties**:
@@ -95505,3 +95641,141 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `Clock::heard`, the last picture that waits, and `silent` only until
   sound comes or the file jumps; and that the process gives sound half a
   second ahead.
+
+### 2027-01-02, Post-quantum sessions, not verified
+
+- **Component and properties**: 240, `kyubi-core::pq_session`, PQ-1 to
+  PQ-9, and 241, `kyubi-core::pq_claim`, PQ-10 to PQ-13
+  ([verification.md §240](verification.md#240-the-post-quantum-upgrade-of-a-session)).
+
+- **Kind**: specification with stub bodies, frozen before any proof
+  (D71). The four bodies fail their contracts on purpose.
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-opus-5-6` (Claude Code harness, cloud
+  container), which also wrote D1420, the exchange and its formal model.
+
+- **Size**: 1,181 lines with comments, none of them proved exec code.
+
+- **Effort**: one session, written twice and repaired once more. Each
+  version was tried on a scratch copy of both modules with trial bodies,
+  by the `verus` binary in 3 to 10 s a run. The first came to 28
+  verified, 0 errors, and was audited (below). The second came to 41
+  verified, 0 errors. The trial bodies are not in the repository. What
+  failed on the way: clauses of PQ-6 and PQ-7 for pairs that no run of
+  `step` makes, so they now speak of sound or pinned pairs; and the
+  contract of `step` together with its body, which went over the default
+  `rlimit`. With the body in a private function that ensures only
+  `spec_step`, called by `step`, both pass under it.
+
+- **Exec bugs a failed proof exposed**: none, there is no code yet.
+  Specifying and auditing showed three flaws of the exchange as first
+  written. A request to start over named nothing, so a homeserver could
+  have held one back and used it later. An answerer gave its session up
+  after a while or for an older offer that came late, and then the other
+  device sent in a session that nobody could read. And an offer could be
+  answered with two keys.
+
+- **Second statements**: for every property, named in sections 240 and
+  241.
+
+- **Mutants**: 31 on the scratch copy of the last version, all refused.
+  Misreadings, in the body and the specification together: a loss unpins
+  (PQ-1); the tag is ignored, and any number matches (PQ-2); an older
+  offer is answered, a repeated one anew, and the numbers are forgotten
+  when the user goes on without (PQ-3); both offers are answered, and
+  the larger key wins (PQ-4); the answerer uses its session at once, and
+  a new try drops it (PQ-5); offers go to anybody (PQ-6); another
+  session counts while pinned, the setting is ignored, one damaged
+  message is a loss, a wrong session goes unanswered, an answer from
+  outside outlives the question, and the user's word does not last
+  (PQ-7); the waiver is ignored, and the shared secret is recorded
+  wrongly (PQ-8); a lost session sends the old way, and an old permit
+  still serves (PQ-9); an unknown backup counts as none, a received
+  message is protected, and the own backup is named first (PQ-10,
+  PQ-11). Slips, in the body alone: tries are not counted, an offer
+  waits on after a loss, a read keeps the count, the permit serves any
+  device, offers go out while the exchange is off, a room's requirement
+  is ignored, and the last device is missed. The independent pass is
+  owed (D84).
+
+- **Second check**: planned as a property test, see
+  *Property tests in the shell*. Not written. The model of two devices
+  (`docs/models/post-quantum-sessions/two_devices.py`), by the author of
+  the specification, has the same rules in Python and checks that the
+  two agree in the end.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: audited twice by `claude-opus-5-6` as the
+  verus-auditor (D89), which did not write it. The first audit, of the
+  first version, had ten findings. The ones that mattered: the answerer
+  could drop the session of its answer while the offerer used it; a
+  received message could be called protected; a key that was in another
+  device's backup became protected once that device turned its backup
+  off; and an offer could get two keys. The specification was written
+  again. The second audit called the ten settled, two of them but for a
+  rest, and had five more: an answer made through a classical session
+  while the two start over outlived the message that ended the question;
+  a permit could be spent after the pair had changed; a device without
+  Kyubi could get "can't read" every hour; the user's word to go on
+  without did not last; and numbers that fall end the exchange in
+  silence. The first four are repaired, the last is reading 11. That
+  repair was not audited again. On the high-stakes list; the owner has
+  not read its top-level statements.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: every body, and what the two sections list under
+  *Not proved*.
+
+### 2027-01-02, Post-quantum sessions, verified
+
+- **Component and properties**: 240, `kyubi-core::pq_session`, PQ-1 to
+  PQ-9, and 241, `kyubi-core::pq_claim`, PQ-10 to PQ-13
+  ([verification.md §240](verification.md#240-the-post-quantum-upgrade-of-a-session)).
+
+- **Kind**: proof of the frozen specification. No clause changed.
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-opus-5-6`, the one that wrote the
+  specification, and not a verus-prover of its own as D71 has it: the
+  bodies with which the specification was tried passed as they were.
+
+- **Size**: 1,540 lines in the two modules, comments included. The proof
+  of the bodies is the loop invariant of `claim` and one `assert`.
+
+- **Effort**: none beyond the entry above. Runs of the `verus` binary on
+  a copy of both modules, about 4 s each: one syntax error, since `via`
+  is a word of Verus and can't name a result, then 42 verified, 0
+  errors. `just verus kyubi-core` (`--no-cheating`), about 20 min with
+  the build: 15,545 verified, 0 errors. After it clippy asked for doc
+  comments on fields and for two conditions to be joined in `decide`;
+  the two modules verified again on the copy, and CI runs the whole
+  crate before it lands.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements, mutants, second check, spec review**: as in the
+  entry above. The last repair of the specification has not been
+  audited, and the property test is not written.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what the two sections list under *Not proved*.
+
+- **Notes**: nothing in the app calls these functions.

@@ -4499,6 +4499,15 @@ What M6 built is under Done. What is left of the rules in
       it (ledger entry "The rooms a space lists, verified"). Left: the
       mutation pass (D84). Done when no mutant is left unexplained.
 
+- [ ] Post-quantum sessions, components 240 and 241 (PQ-1 to PQ-13;
+      [verification.md §240](docs/verification.md#240-the-post-quantum-upgrade-of-a-session),
+      [D1420](docs/architecture.md#decision-records)). Specified and
+      proved on 2027-01-02 (ledger entry "Post-quantum sessions,
+      verified"). Left: an audit of the last repair of the
+      specification, before the shell of step 2 of the plan calls it;
+      the property test of *Property tests in the shell*; the mutation
+      pass (D84). Done when all three are.
+
 - [ ] Person block, component 218 (PB-1 to PB-6;
       [verification.md §218](docs/verification.md#218-person-block),
       [D1301](docs/architecture.md#decision-records)). Specified on
@@ -4523,6 +4532,21 @@ What M6 built is under Done. What is left of the rules in
       [D1300](docs/architecture.md#decision-records)). Specified,
       audited, proved and given its exhaustive test on 2027-01-01. Done
       when no mutant is left unexplained.
+
+- [ ] The second looks at what a change names, component 236 (EL-1 to
+      EL-10;
+      [verification.md §236](docs/verification.md#236-what-a-change-names),
+      [D1406 to D1408](docs/architecture.md#decision-records)),
+      specified, audited and proved on 2027-01-02: the property test
+      that the row of that name in
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)
+      describes, by neither Verus role and by somebody who has not read
+      the specification functions of `kyubi-core::event_lines`
+      ([D77](docs/architecture.md#decision-records)), and the mutants
+      planned in its ledger entry
+      ([D84](docs/architecture.md#decision-records)). Done when the test
+      fails on the frozen spec's stub bodies and passes on the proved
+      ones, and every mutant is rejected or explained.
 
 - [ ] The tests of the limits of received media (component 197, BL-1 to
       BL-7, and with it PI-11, RF-18, TF-22, AM-12, DS-1 and DS-3;
@@ -6256,19 +6280,34 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       and Olm's part
       [matrix-spec#2492](https://github.com/matrix-org/matrix-spec/issues/2492)
       (both opened 2026-12-04; upstream wait `matrix-post-quantum`).
-      Kyubi follows matrix-sdk there, unless the owner accepts the
-      [plan](docs/plans/post-quantum-sessions.md) for sessions between
-      Kyubi devices (Q1610). (b) `tor/` keeps rustls 0.23.46: it prefers
-      the hybrid already, but a newer one sends a P-384 share instead of
-      an X25519 one, which changes how the helper looks to relays and to
-      whoever watches the line, so it moves with arti (upstream wait
-      `arti-rustls`). (c) *Proposal:* a third value of
-      `network.connections.key_exchange` that refuses a server without
-      the hybrid. Done when each has its decision, (a) with a matrix-sdk
-      release that has it, (b) with an arti release that takes a newer
-      rustls, and (c) only with a message that says why the server was
-      refused: today a failed handshake looks like a server out of
-      reach.
+      Kyubi follows matrix-sdk there, and builds sessions between its
+      own devices meanwhile (next item). (b) `tor/` keeps rustls
+      0.23.46: it prefers the hybrid already, but a newer one sends a
+      P-384 share instead of an X25519 one, which changes how the helper
+      looks to relays and to whoever watches the line, so it moves with
+      arti (upstream wait `arti-rustls`). (c) *Proposal:* a third value
+      of `network.connections.key_exchange` that refuses a server
+      without the hybrid. Done when each has its decision, (a) with a
+      matrix-sdk release that has it, (b) with an arti release that
+      takes a newer rustls, and (c) only with a message that says why
+      the server was refused: today a failed handshake looks like a
+      server out of reach.
+
+- [ ] Post-quantum sessions between Kyubi devices
+      ([D1420](docs/architecture.md#decision-records),
+      [plan](docs/plans/post-quantum-sessions.md),
+      [protocol](docs/plans/post-quantum-sessions-protocol.md)).
+      *Problem:* room keys reach other devices and the server's backup
+      under Curve25519 alone, so recorded ones open if it breaks.
+      *Intended outcome:* two Kyubi devices mix an ML-KEM secret into
+      their session, the SDK never goes back to another for them, and
+      the interface claims it only where the core allows. Done so far:
+      the formal model, the exact exchange, and the rules of components
+      240 and 241, specified and proved (2027-01-02). *Left, in order:*
+      reading vodozemac's issue 477; rooms left out of the key backup;
+      own devices; a look at Matrix's own; direct chats; rooms. *Done*
+      when the owner stops it at a step or the last one is built. On by
+      default is no part of it.
 
 - [ ] A second check on encryption trust
       ([plan](docs/plans/trust-check.md), D1414 to D1416; Q1605 and
@@ -6422,22 +6461,14 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       thumbnails (later auto-detection phases tracked separately once
       their spikes and candidate decisions close).
 
-- [ ] The background tasks view: what is left
-      ([D680 to D682, D1360 to D1368](docs/architecture.md#decision-records),
-      [ui-and-keyboard.md](docs/ui-and-keyboard.md#tasks); the
-      [plan](docs/plans/tasks-system.md)). *Problem:* some slow work is
-      not in Tasks, so nobody sees how far it is or can stop it.
-      *Intended outcome:* whatever may take long runs through the
-      system. Built: the list, a line for each account with ranks, one
-      way to run a job, the settings of what is listed, and two checks
-      for what goes past it. *Left:*
-
-      - a file that is fetched for a new copy of it, which only its
-        review shows (`copy_instead`);
-      - `Command::pace` (D1364), which is written and lands by itself.
-
-      *Done when:* no command says `Pace::NotYet`, and each kind of work
-      above is listed or has a reason not to be.
+- [ ] A saved file, a room's images and a message to several rooms begin
+      their background tasks by hand
+      ([plan](docs/plans/tasks-system.md), step 5). *Problem:* each says
+      by itself that its task is over, so a way out that forgets it
+      leaves the task on the list for ever. *Intended outcome:* they run
+      through `Workspace::run_job`, whose task ends with its code.
+      *Done when:* `begin_task` is called for work that Tasks only
+      watches or follows, and nowhere else.
 
 - [ ] A save of the layout waits for every account
       (`Workspace::save_layout`,
@@ -7781,6 +7812,17 @@ to a verified rule begins with the verus-specifier.
       neither Verus role. It passes on the proved bodies. The frozen
       stubs and 13 wrong bodies, one after another in a copy of the
       module, each fail it.
+
+- [x] Whatever may take long is in Tasks
+      ([plan](docs/plans/tasks-system.md),
+      [D1360 to D1369](docs/architecture.md#decision-records)), done
+      2027-01-02. Each account has one line with ranks (component 229,
+      verified); `run_job` is the one way to run a job; uploads, what
+      the user waits for, recovery and its keys, removals, Tor and
+      fetched files are listed; what is listed is a setting. Evidence:
+      no command compiles without `Command::pace`,
+      `only_tasks_steers_a_job`, and the view tests `tasks.rs`,
+      `uploads.rs`, `watched.rs` and `forward.rs`.
 
 - [x] The notifications and the inbox agree, and one message is read
       once ([plan](docs/plans/notifications-and-inbox.md), D1240 to

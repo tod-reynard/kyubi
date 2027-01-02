@@ -544,6 +544,7 @@ pub(super) fn change(
                 .iter()
                 .any(|kind| kind.event_type == event_type),
             what,
+            guarded: false,
         },
     ))
 }
@@ -1910,6 +1911,10 @@ mod identity;
 /// Changes of the room in a timeline (`view_tests/changes.rs`, D1030,
 /// D1031).
 mod changes;
+
+/// What those lines name: their colours, and what a press opens
+/// (`view_tests/change_lines.rs`, D1406 to D1408).
+mod change_lines;
 
 /// Somebody's changed identity, said over the composer
 /// (`view_tests/changed_identity.rs`, D870, D871).

@@ -94,7 +94,7 @@ use super::devices::{self, DevicesCommand};
 use super::downloads::{Downloads, FileKey, NotFetched, ReceivedFile};
 use super::drafts::{Answers, DraftCommand, DraftStore, FoundReply, GivenDraft};
 use super::edits::{self, Change, ChangeMessage, RedactRights, RightsWatch};
-use super::encrypted_state;
+use super::encrypted_state::{self, TurnsOn};
 use super::everyone::MentionMarks;
 use super::exposure::{self, ExposureCommand};
 use super::facts::{RoomFactsData, SendType, ServerFactsData};
@@ -8563,6 +8563,7 @@ impl Forward {
         let mut members = Some(MemberChanges::of(&self.sdk_room));
         // And the keys, before any encrypted change is opened.
         let mut new_keys = NewKeys::of(&self.keys);
+        let mut turns_on = TurnsOn::of(&self.keys, &self.room_id);
         // Who types, which the server says anew at each change; the handler
         // goes with the guard when this task ends.
         let (_typing_guard, typing) = self.sdk_room.subscribe_to_typing_notifications();
@@ -8647,6 +8648,11 @@ impl Forward {
                     if self.read_by.relearn(&self.sdk_room, &mirror, &changed).await
                         && !self.send(self.reconvert(&mirror, &mut shown))
                     {
+                        break;
+                    }
+                }
+                () = turns_on.came(&self.room_id) => {
+                    if !self.send(self.reconvert(&mirror, &mut shown)) {
                         break;
                     }
                 }

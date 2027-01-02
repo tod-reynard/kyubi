@@ -41,6 +41,7 @@ use tokio::task::{JoinHandle, JoinSet};
 use tracing::Instrument as _;
 
 use super::actor::{AccountEvent, BusyGuard, PAGE, PageAnswer};
+use super::encrypted_state::TurnsOn;
 use super::everyone::MentionMarks;
 use super::history::Loads;
 use super::rows::{self, Keys, RoomKey, RowKey, TimelineRow};
@@ -430,6 +431,7 @@ impl Forward {
         let mut quotes = Some(self.keys.quotes().changes());
         // And the keys, before any encrypted change is opened.
         let mut new_keys = NewKeys::of(&self.keys);
+        let mut turns_on = TurnsOn::of(&self.keys, &self.room_id);
         let mut mirror = items;
         self.mention_marks
             .learn(&self.sdk_room, mirror.iter())
@@ -483,6 +485,11 @@ impl Forward {
                             continue;
                         }
                     }
+                    if !self.resend(&mirror, &mut shown) {
+                        break;
+                    }
+                }
+                () = turns_on.came(&self.room_id) => {
                     if !self.resend(&mirror, &mut shown) {
                         break;
                     }

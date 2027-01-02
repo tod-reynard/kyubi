@@ -643,12 +643,12 @@ holds the authoritative list of network entries.
 What may take long is a job, and the interface runs a job with
 `Workspace::run_job` (`crates/kyubi-ui/src/workspace/tasks/job.rs`),
 which starts it, lists it in Tasks and ends it with its code
-([D1360 to D1364](../architecture.md#decision-records)). Two checks hold
+([D1360 to D1369](../architecture.md#decision-records)). Two checks hold
 to that:
 
 - a new `Command` of an account does not compile until `Command::pace`
-  says how it waits, and a job there names its `Stop` (D1364; not on
-  master yet);
+  (`crates/kyubi-matrix/src/account/pace.rs`) says how it waits, and a
+  job there names its `Stop`;
 - `only_tasks_steers_a_job` in the inventory test fails when anything
   but `job.rs` calls `stopper()` in shipping code. A place that has to,
   since nobody can pause what it does, is listed there with its reason.

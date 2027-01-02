@@ -13194,6 +13194,24 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the type is named.
 - **Model**: not known for the test.
 
+### 2027-01-02, what a change names, test defects
+
+- **Check**: unit tests of `kyubi-matrix` and `kyubi-ui`, as they were
+  first run.
+- **Change under test**: names in the lines of a room's changes (D1406
+  to D1409).
+- **What failed**: links to a person expected with `%40` and `%3A`,
+  where the link has `@` and `:`; the servers of a link that was taken
+  away, expected from after and not from before; "and 1 other", where
+  the core names the last one; and the flag of encrypted state told in a
+  room's history alone, which a homeserver tells as its state as well.
+- **Cause**: the tests, each written from memory of another component's
+  rule.
+- **Bug**: none.
+- **Follow-up**: the expectations are those of the components that
+  decide.
+- **Model**: Claude Opus 5.6.
+
 ### 2027-01-02, `build (ubuntu-26.04, kyubi)` of `app.yml`, bug
 
 - **Check**: CI job 164903537374 of run 53246564757, the app build of
@@ -13464,6 +13482,20 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: this entry's commit.
 - **Model**: Claude Opus 5.6 in Claude Code.
 
+### 2027-01-02, `the_workspace_holds_under_a_random_walk`, older bug
+
+- **Check**: the random walk of `kyubi-ui`, in a cloud thread's run of
+  all tests.
+- **Change under test**: the names in the lines of a room's changes
+  (D1406 to D1409), joined with the features that waited before it.
+- **What failed**: "ctrl-w leads no window keys", two steps long: a
+  press that opens the quick switcher, then `navigator::FindRoom`.
+- **Cause**: the action left the switcher open and put the keys behind
+  it. The joined features add actions, which give the walk other steps.
+- **Bug**: B1791.
+- **Follow-up**: this entry's commit.
+- **Model**: Claude Opus 5.6.
+
 ### 2027-01-02, `only_tasks_steers_a_job` on a landing of four features, slip
 
 - **Check**: `kyubi-e2e`'s `inventory` test in CI's run on `ci/landing`,
@@ -13525,4 +13557,28 @@ Backfilled on 2026-12-19 (issue 2).
   boundary, and not times at which anything was sent.
 - **Bug**: B1523.
 - **Follow-up**: the test runs by the real clock.
+- **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, `only_what_arrives_counts_from_when_it_is_chosen` on Windows, wrong check
+
+- **Check**: `kyubi-matrix`'s test in `ci-windows.yml` on `master`, run
+  53259059919, job 164933770942.
+- **Change under test**: none that it needs to fail. The run was the
+  first on Windows to get as far as the tests since 4e8d24de4, and the
+  test has had the fault since D893.
+- **What failed**: one page was asked for that was missing before the
+  user chose *only what arrives*.
+- **Cause**: the test took the room to be followed once its first
+  messages were found, and waited 200 ms more for the first sync's gap
+  to be on record. Messages can be found before that. Where the first
+  gap came later still, the test took it for the second sync's, chose
+  *only what arrives*, and the second gap was then noted after the
+  choice, from when it rightly counts. With the first sync told to the
+  index 0.8 s late and the second 0.25 s, the old test fails on Linux
+  with the same page each time.
+- **Bug**: none. What a sync leaves out counts from when it is noted, a
+  fraction of a second after it came.
+- **Follow-up**: the test waits for each of the two gaps by its moment
+  and for no fixed time. It passed with nine pairs of delays up to 2.5
+  s. The repair of 2026-12-27 of this test had left the fixed wait in.
 - **Model**: Claude Opus 5.6 in Claude Code.
