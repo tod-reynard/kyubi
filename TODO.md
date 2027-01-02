@@ -3770,12 +3770,6 @@ What M6 built is under Done. What is left of the rules in
       wheel's. Done when each is built, or decided against with the
       reason here.
 
-- [ ] **Try the wheel on Windows** (D1310, B1190, from 2027-01-01). That
-      a notch goes as far as in a browser, and three quarters of a panel
-      with the system at "one screen at a time", rests on GPUI's source
-      and on view tests that send its events. Done when both were tried
-      on Windows and the measured ways are here.
-
 - [ ] **The property test of smooth scrolling** (GL-1 to GL-10,
       [verification.md §179](docs/verification.md#179-smooth-scrolling)),
       in `kyubi-ui`, by neither Verus role (D77), from D1040 and D1041
@@ -7309,6 +7303,20 @@ to a verified rule begins with the verus-specifier.
   or is noted here as turned down.
 
 ## Done
+
+- [x] **Try the wheel on Windows** (D1310, B1190, from 2027-01-01). That
+      a notch goes as far as in a browser, and three quarters of a panel
+      with the system at "one screen at a time", rested on GPUI's source
+      and on view tests that send its events. Measured on 2027-01-02 on
+      Windows Server 2025 (`on-ci.yml`, run 53219917226), by turning the
+      wheel over the settings with `mouse_event` and comparing
+      screenshots: 100 pixels with the system at three lines, down and
+      up, 33 at one, 167 at five, 125 at three with a zoom of 125 %, and
+      462 of a panel 616 high at one screen. Kyubi heard each change of
+      the system's setting without a restart. `ctrl` and the wheel wrote
+      the zoom to the application's file. A room's list was not among
+      it, since no homeserver runs there; the view tests hold that it
+      goes as far as the settings.
 
 - [x] The shared CI runs stay
       ([D1175](docs/architecture.md#decision-records)), decided
