@@ -105,12 +105,12 @@ fn every_dictionary_has_its_languages_words_and_mends_mistakes() {
     for (tag, right, wrong) in SAMPLES {
         let dictionary = &ALL[tag];
         for word in right {
-            assert!(known(dictionary.hear(word)), "{tag}: {word}");
+            assert!(known(dictionary.hear(word).unwrap()), "{tag}: {word}");
         }
         for (word, meant) in wrong {
-            let heard = dictionary.hear(word);
+            let heard = dictionary.hear(word).unwrap();
             assert!(heard.reads && !heard.knows, "{tag}: {word}");
-            let suggested = dictionary.suggest(word);
+            let suggested = dictionary.suggest(word).unwrap();
             assert!(
                 suggested.iter().any(|s| s == meant),
                 "{tag}: {word}: {suggested:?}"
@@ -129,9 +129,31 @@ fn a_word_in_another_alphabet_is_not_read() {
         ("fr-FR", "γεια"),
         ("sv-SE", "漢字"),
     ] {
-        let heard = ALL[tag].hear(word);
+        let heard = ALL[tag].hear(word).unwrap();
         assert!(!heard.reads && !heard.knows, "{tag}: {word}");
     }
+}
+
+/// A word without an end is not looked up (B1757). At the longest that is,
+/// the languages that join words answer at once; a whole minute is for a busy
+/// machine, and trying every way to divide 350 letters would take days.
+#[test]
+fn a_long_word_is_answered_at_once() {
+    let started = std::time::Instant::now();
+    for (tag, part) in [
+        ("de-DE", "freizeit"),
+        ("de-DE", "einbau"),
+        ("nl-NL", "ski"),
+        ("sv-SE", "fil"),
+    ] {
+        for length in [78, 340] {
+            let mut word: String = part.chars().cycle().take(length).collect();
+            word.push_str("qx");
+            let heard = ALL[tag].hear(&word).unwrap();
+            assert_eq!((heard.reads, heard.knows), (length < 80, false), "{tag}");
+        }
+    }
+    assert!(started.elapsed().as_secs() < 60);
 }
 
 /// D1383: `en` is American English and `de-LI` is Germany's.
@@ -165,13 +187,15 @@ proptest! {
 
     /// Whatever is typed gets an answer, and no panic, from each.
     #[test]
-    fn anything_typed_is_answered(word in "[\\p{L}\\p{M}'’ʼ]{1,40}|[a-zäöüßéñçа-я]{1,24}|\\PC{1,12}") {
+    fn anything_typed_is_answered(word in "[\\p{L}\\p{M}'’ʼ]{1,40}|[a-zäöüßéñçа-я]{1,24}|\\PC{1,12}|(ein|bau|frei|zeit|ski|fil|s){1,120}") {
         // Suggesting for a long word takes a while, so several at a time.
         let all: Vec<&Dictionary> = ALL.values().collect();
         let answered = |some: &[&Dictionary]| {
             some.iter().all(|dictionary| {
-                let heard = dictionary.hear(&word);
-                let suggested = dictionary.suggest(&word);
+                let (Ok(heard), Ok(suggested)) = (dictionary.hear(&word), dictionary.suggest(&word))
+                else {
+                    return false;
+                };
                 (heard.reads || !heard.knows) && suggested.iter().all(|s| !s.is_empty())
             })
         };

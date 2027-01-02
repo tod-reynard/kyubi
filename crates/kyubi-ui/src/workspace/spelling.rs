@@ -20,7 +20,7 @@ use std::ops::Range;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use gpui::{App, AppContext as _, Context, Window};
+use gpui::{App, AppContext as _, Context, FocusHandle, Window};
 use gpui_base::input::TextareaState;
 use kyubi_core::layout::PanelId;
 use kyubi_core::spelling::{Heard, Span, chosen, dictionary, marked, meant, next, offered, words};
@@ -35,6 +35,7 @@ use super::Workspace;
 use super::composer_marks::{Composer, closed_to_words};
 use super::context_menu::actions::{At, Open, Subject};
 use super::session_file::OwnWords;
+use super::session_plan::Saving;
 use crate::features::{SPELLCHECK, SPELLING_LANGUAGES};
 use crate::settings::SettingsGlobal;
 
@@ -96,7 +97,18 @@ struct Wish {
     panel: PanelId,
     /// The draft it is about. Once that has changed it is forgotten.
     text: String,
+    /// Where the keys and the caret were. Somebody who has gone on since
+    /// gets no menu that takes the keys from them.
+    at: Attention,
     tries: u8,
+}
+
+/// Where the keys go in a window, and where the caret stands in a composer.
+#[derive(Clone, PartialEq)]
+struct Attention {
+    panel: PanelId,
+    focus: Option<FocusHandle>,
+    selected: Range<usize>,
 }
 
 /// The state of spell checking in a workspace.
@@ -191,26 +203,33 @@ impl Asked {
             return Answered::default();
         };
         let mut each = Vec::new();
+        let mut suggestions = Vec::new();
         for (at, held, words) in self.each {
-            let ready = held.map_or_else(|| shelf.load(at).map(Arc::new), Ok);
-            let heard = ready.as_ref().map_or_else(
-                |_| Vec::new(),
-                |ready| {
-                    let words = words.into_iter();
-                    words
-                        .map(|word| {
-                            let heard = ready.hear(&word);
-                            (word, heard)
-                        })
-                        .collect()
-                },
-            );
-            each.push((at, ready, heard));
+            let suggest = self.suggest.as_ref();
+            let suggest = suggest.filter(|(_, places)| places.contains(&at));
+            let ask = || {
+                let ready = held.map_or_else(|| shelf.load(at).map(Arc::new), Ok)?;
+                let heard = words.into_iter().map(|word| {
+                    let heard = ready.hear(&word)?;
+                    Ok((word, heard))
+                });
+                let heard = heard.collect::<Result<Vec<_>, _>>()?;
+                let list = suggest.map(|(word, _)| ready.suggest(word)).transpose()?;
+                Ok((ready, heard, list))
+            };
+            each.push(match ask() {
+                Ok((ready, heard, list)) => {
+                    suggestions.extend(list.map(|list| (at, list)));
+                    (at, Ok(ready), heard)
+                }
+                Err(why) => (at, Err(why), Vec::new()),
+            });
         }
         let suggested = self.suggest.map(|(word, places)| {
+            // In the order of the dictionaries set.
             let all = places.iter().filter_map(|place| {
-                let (_, ready, _) = each.iter().find(|(at, ..)| at == place)?;
-                Some(ready.as_ref().ok()?.suggest(&word))
+                let (_, list) = suggestions.iter().find(|(at, _)| at == place)?;
+                Some(list.clone())
             });
             let suggestions = in_turn(all.collect());
             ((word, places), suggestions)
@@ -494,6 +513,14 @@ impl Workspace {
         self.spelling.look_again = true;
     }
 
+    /// Forgets the word of a menu that closed, before the composers are
+    /// coloured. What was chosen in the menu ran before this frame.
+    pub(super) fn forget_closed_spelling_menu(&mut self) {
+        if self.menu.is_none() {
+            self.spelling.menu = None;
+        }
+    }
+
     /// Asks the dictionaries about the words of the open drafts that they
     /// have not answered for, once the last look at them is over; and tries
     /// what waited for that again once nothing is missing.
@@ -503,10 +530,6 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        if self.menu.is_none() {
-            // What was chosen in it ran before this frame.
-            self.spelling.menu = None;
-        }
         if self.spelling.busy {
             return;
         }
@@ -594,10 +617,16 @@ impl Workspace {
         self.own_words_changed("Added to your dictionary", cx);
     }
 
-    /// The user's own words changed: marks the drafts anew and saves them.
+    /// The user's own words changed: marks the drafts anew and saves them,
+    /// and says `said`, or that they are not saved.
     pub(super) fn own_words_changed(&mut self, said: &'static str, cx: &mut Context<'_, Self>) {
         self.spelling.revision += 1;
         self.data_revision += 1;
+        let said = if self.session.saving == Saving::Off {
+            "Kept only until Kyubi closes: the file of your dictionary could not be read"
+        } else {
+            said
+        };
         self.status = Some(said.into());
         self.open_state_changed(cx);
         cx.notify();
@@ -649,6 +678,7 @@ impl Workspace {
         cx: &mut Context<'_, Self>,
     ) {
         self.spelling.wish = None;
+        let attention = self.attention(panel, window, cx);
         let Some(composer) = self.composer_shown(panel) else {
             if let Want::Menu(open) = want {
                 self.show_menu(&open, window, cx);
@@ -682,6 +712,7 @@ impl Workspace {
                 want,
                 panel,
                 text: draft.text,
+                at: attention,
                 tries: tries + 1,
             });
             cx.notify();
@@ -780,8 +811,20 @@ impl Workspace {
         self.refuse(said, cx);
     }
 
-    /// Tries what waited for the dictionaries again, unless the draft
-    /// changed or another menu opened since.
+    /// Where the keys go, and the caret in the composer of `panel`.
+    fn attention(&self, panel: PanelId, window: &Window, cx: &App) -> Attention {
+        let composer = self.composer_shown(panel);
+        Attention {
+            panel: self.layout.focused_panel(),
+            focus: window.focused(cx),
+            selected: composer
+                .map(|composer| composer.field.read(cx).selected_range())
+                .unwrap_or_default(),
+        }
+    }
+
+    /// Tries what waited for the dictionaries again, unless the draft or the
+    /// caret changed, the keys went elsewhere or another menu opened since.
     fn try_wish(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let Some(wish) = self.spelling.wish.take() else {
             return;
@@ -789,7 +832,8 @@ impl Workspace {
         let same = self
             .composer_shown(wish.panel)
             .is_some_and(|composer| *composer.field.read(cx).value() == *wish.text);
-        if same && self.menu.is_none() && self.layout.focused_panel() == wish.panel {
+        let stayed = self.attention(wish.panel, window, cx) == wish.at;
+        if same && stayed && self.menu.is_none() {
             self.want(wish.panel, wish.want, wish.tries, window, cx);
         }
     }

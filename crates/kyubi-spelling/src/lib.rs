@@ -20,7 +20,9 @@
 mod kinds;
 mod shelf;
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use kyubi_core::spelling::Heard;
 
@@ -31,6 +33,12 @@ pub use shelf::{NotLoaded, Shelf, system_language};
 /// time it takes grows with the length, and nobody mistypes a word of this
 /// length in a way that a list of five could mend.
 const LONGEST_SUGGESTED: usize = 32;
+
+/// The longest word, in characters, that is looked up; no dictionary reads
+/// a longer one. In a language that joins words every way to divide a word
+/// is tried, and there are twice as many with each part that it has. German
+/// law's longest words have about 80 letters, a name of a place in Wales 58.
+const LONGEST_HEARD: usize = 80;
 
 /// The characters that are typed for an apostrophe. A dictionary has one of
 /// the first two in its words.
@@ -62,7 +70,8 @@ impl std::fmt::Debug for Dictionary {
 
 impl Dictionary {
     /// Reads a Hunspell dictionary from the text of its two files.
-    fn parse(affixes: &str, words: &str) -> Option<Self> {
+    fn parse(affixes: &str, words: &str) -> Result<Self, NotLoaded> {
+        let affixes = &*understood(affixes);
         let mut stems = 0;
         let mut with_letter: HashMap<char, usize> = HashMap::new();
         let mut with_apostrophe = 0;
@@ -82,8 +91,9 @@ impl Dictionary {
             .filter(|(_, with)| *with > stems / RARE_LETTER)
             .map(|(letter, _)| letter)
             .collect();
-        Some(Self {
-            words: spellbook::Dictionary::new(affixes, words).ok()?,
+        let read = unbroken(|| spellbook::Dictionary::new(affixes, words))?;
+        Ok(Self {
+            words: read.map_err(|_| NotLoaded::Format)?,
             letters,
             apostrophes: with_apostrophe > stems / RARE_APOSTROPHE || affixes.contains(APOSTROPHES),
         })
@@ -92,17 +102,26 @@ impl Dictionary {
     /// What the dictionary says of `word`. It reads one if it has it, and
     /// else if more than half of its letters are in its alphabet: `tiếng`
     /// is a mistake in English, and `привет` is another language.
-    #[must_use]
-    pub fn hear(&self, word: &str) -> Heard {
-        let knows = self.has(word);
+    ///
+    /// # Errors
+    ///
+    /// If the library fails over this dictionary, which is of no use then.
+    pub fn hear(&self, word: &str) -> Result<Heard, NotLoaded> {
+        if word.chars().count() > LONGEST_HEARD {
+            return Ok(Heard {
+                reads: false,
+                knows: false,
+            });
+        }
+        let knows = unbroken(|| self.has(word))?;
         let letters = word.chars().filter(|c| !APOSTROPHES.contains(c));
         let small = letters.flat_map(char::to_lowercase);
         let (own, others): (Vec<char>, Vec<char>) =
             small.partition(|letter| self.letters.contains(letter));
-        Heard {
+        Ok(Heard {
             reads: knows || own.len() > others.len(),
             knows,
-        }
+        })
     }
 
     fn has(&self, word: &str) -> bool {
@@ -119,14 +138,20 @@ impl Dictionary {
 
     /// The words that `word` may have been meant to be, the likeliest first,
     /// with the apostrophe that it was typed with.
-    #[must_use]
-    pub fn suggest(&self, word: &str) -> Vec<String> {
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::hear`].
+    pub fn suggest(&self, word: &str) -> Result<Vec<String>, NotLoaded> {
         if word.chars().count() > LONGEST_SUGGESTED {
-            return Vec::new();
+            return Ok(Vec::new());
         }
-        let mut found = Vec::new();
-        self.words
-            .suggest(&word.replace(APOSTROPHES, "'"), &mut found);
+        let plain = word.replace(APOSTROPHES, "'");
+        let mut found = unbroken(|| {
+            let mut found = Vec::new();
+            self.words.suggest(&plain, &mut found);
+            found
+        })?;
         if let Some(typed) = word.chars().find(|c| APOSTROPHES.contains(c)) {
             let mut as_typed = [0; 4];
             let as_typed = typed.encode_utf8(&mut as_typed);
@@ -134,8 +159,53 @@ impl Dictionary {
                 *suggestion = suggestion.replace(APOSTROPHES, as_typed);
             }
         }
-        found
+        Ok(found)
     }
+}
+
+/// What `ask` gives. Anybody's files may be a dictionary here, and where the
+/// library panics over one, that dictionary fails and not kyubi.
+fn unbroken<T>(ask: impl FnOnce() -> T) -> Result<T, NotLoaded> {
+    // What a panic leaves half done is not used again.
+    catch_unwind(AssertUnwindSafe(ask)).map_err(|_| NotLoaded::Broken)
+}
+
+/// `affixes` without two rules that spellbook 0.4.2 fails over (upstream wait
+/// `spellbook-compounds`). Without them a word joined from too many is right.
+///
+/// - `COMPOUNDWORDMAX` beside `COMPOUNDSYLLABLE`, which only Hungarian has:
+///   it adds a negative number of syllables as a positive one, and panics.
+/// - `SIMPLIFIEDTRIPLE` beside a `COMPOUNDMIN` of 1: it can go on for ever,
+///   until the stack is full, which nothing catches.
+fn understood(affixes: &str) -> Cow<'_, str> {
+    let rule = |line: &str| line.split_whitespace().next().map(str::to_owned);
+    let has = |name: &str| {
+        affixes
+            .lines()
+            .any(|line| rule(line).as_deref() == Some(name))
+    };
+    let short = affixes.lines().any(|line| {
+        let mut parts = line.split_whitespace();
+        parts.next() == Some("COMPOUNDMIN")
+            && parts
+                .next()
+                .and_then(|n| n.parse().ok())
+                .is_none_or(|n: u16| n < 2)
+    });
+    let left_out = [
+        ("COMPOUNDWORDMAX", has("COMPOUNDSYLLABLE")),
+        ("SIMPLIFIEDTRIPLE", short),
+    ];
+    if !left_out.iter().any(|(name, out)| *out && has(name)) {
+        return Cow::Borrowed(affixes);
+    }
+    let stays = |line: &&str| {
+        let rule = rule(line);
+        !left_out
+            .iter()
+            .any(|(name, out)| *out && rule.as_deref() == Some(name))
+    };
+    Cow::Owned(affixes.lines().filter(stays).collect::<Vec<_>>().join("\n"))
 }
 
 /// `word` as it is typed, and with each apostrophe that a dictionary may
@@ -146,4 +216,26 @@ fn spellings(word: &str) -> Vec<String> {
         all.extend(["'", "’"].map(|mark| word.replace(APOSTROPHES, mark)));
     }
     all
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A fault of the library is the dictionary's alone.
+    #[test]
+    fn a_panic_is_an_answer() {
+        assert_eq!(unbroken(|| 1), Ok(1));
+        let failed = unbroken(|| std::panic::resume_unwind(Box::new(())));
+        assert_eq!(failed, Err::<(), _>(NotLoaded::Broken));
+    }
+
+    /// Only what fails is left out: Sweden's list has both rules.
+    #[test]
+    fn a_rule_that_works_stays() {
+        let works = "COMPOUNDMIN 2\nCOMPOUNDWORDMAX 4\nSIMPLIFIEDTRIPLE\n";
+        assert!(matches!(understood(works), Cow::Borrowed(_)));
+        let fails = "COMPOUNDMIN 1\nCOMPOUNDSYLLABLE 6 a\nCOMPOUNDWORDMAX 2\nSIMPLIFIEDTRIPLE";
+        assert_eq!(understood(fails), "COMPOUNDMIN 1\nCOMPOUNDSYLLABLE 6 a");
+    }
 }

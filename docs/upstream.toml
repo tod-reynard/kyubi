@@ -395,6 +395,13 @@ then = "read the stop in the release; if it is the same, set `after` to it"
 report = "not sent"
 check = [{ crate = "matrix-sdk-ui", after = "0.21.0" }]
 
+[spellbook-compounds]
+for = "a spellbook release that adds a compound's negative number of syllables as one, and doesn't go on for ever over SIMPLIFIEDTRIPLE with COMPOUNDMIN 1"
+holds_up = "the two rules are left out of a dictionary that has them, so a word joined from too many parts is right in Hungarian (B1756)"
+then = "take `understood` out of kyubi-spelling if what_the_library_fails_over_is_left_out passes without it"
+report = "not sent"
+check = [{ crate = "spellbook", after = "0.4.2" }]
+
 [syntect-bincode]
 for = "a syntect without bincode 1, which nobody maintains"
 holds_up = "RUSTSEC-2025-0141 is ignored in deny.toml until 2027-06-01"

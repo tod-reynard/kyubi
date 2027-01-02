@@ -392,15 +392,20 @@ impl OwnWords {
         self.0.contains(&word)
     }
 
+    /// What becomes of this list once somebody who was shown `shown` leaves
+    /// `left` of it: what they added is in it, what they took away is not, and
+    /// what was added elsewhere meanwhile stays.
+    pub(crate) fn edited(&self, shown: &Self, left: &Self) -> Self {
+        let here = self.0.iter();
+        let stays = here.filter(|word| !shown.0.contains(*word) || left.0.contains(*word));
+        let added = left.0.iter().filter(|word| !shown.0.contains(*word));
+        Self::of(stays.chain(added).map(String::as_str))
+    }
+
     /// Whether the list has `word` as it is written, with whichever
     /// apostrophe.
     pub(crate) fn has(&self, word: &str) -> bool {
         self.0.contains(&Self::plain(word))
-    }
-
-    /// How many words it has.
-    pub(crate) fn len(&self) -> usize {
-        self.0.len()
     }
 
     /// The words, one a line.

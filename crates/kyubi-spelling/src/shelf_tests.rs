@@ -86,7 +86,7 @@ fn a_file_is_read_in_the_encoding_it_names() {
         fs::write(with_ending(&stem, "aff"), set).unwrap();
         fs::write(with_ending(&stem, "dic"), [b"1\n", word, b"\n"].concat()).unwrap();
         let shelf = Shelf::with(Some(folder.path()), std::iter::empty());
-        let heard = shelf.load(0).unwrap().hear("gr\u{fc}n");
+        let heard = shelf.load(0).unwrap().hear("gr\u{fc}n").unwrap();
         assert!(heard.reads && heard.knows, "{set:?}");
     }
 }
@@ -106,7 +106,7 @@ fn what_is_no_dictionary_says_why() {
     assert_eq!(load().unwrap_err(), NotLoaded::Format);
 
     fs::write(with_ending(&stem, "dic"), "1\nword/S\n").unwrap();
-    assert!(load().unwrap().hear("words").knows);
+    assert!(load().unwrap().hear("words").unwrap().knows);
 
     let shelf = Shelf::with(Some(folder.path()), std::iter::empty());
     fs::remove_file(with_ending(&stem, "dic")).unwrap();
@@ -122,4 +122,66 @@ fn a_folder_in_a_files_place_is_unreadable() {
     fs::create_dir(with_ending(&stem, "dic")).unwrap();
     let shelf = Shelf::with(Some(folder.path()), std::iter::empty());
     assert_eq!(shelf.load(0).unwrap_err(), NotLoaded::Unreadable);
+}
+
+/// Without a `FLAG` line a flag is a byte, in UTF-8 files too, as Hungary's
+/// has them: no two are the same, and none is a space.
+#[test]
+fn a_flag_is_a_byte_where_no_line_says_otherwise() {
+    let folder = Folder::new();
+    let stem = folder.path().join("xx");
+    for set in [
+        &b"SET UTF-8"[..],
+        b"SET ISO8859-1",
+        b"\xef\xbb\xbfSET UTF-8",
+    ] {
+        let affixes = [
+            set,
+            b"\nFORBIDDENWORD \xe8\nSFX \xe9 Y 1\nSFX \xe9 0 s .\nSFX \xe1 Y 1\nSFX \xe1 0 t/\xe9 .\n",
+        ]
+        .concat();
+        fs::write(with_ending(&stem, "aff"), affixes).unwrap();
+        let words =
+            b"4\nlamp/\xe9\nhand/\xe1\nfoot/\xa0\xe9 po:noun\nlamps/\xe8\nhead/\xa0\xc3\xa9\n";
+        fs::write(with_ending(&stem, "dic"), words).unwrap();
+        let dictionary = Shelf::with(Some(folder.path()), std::iter::empty())
+            .load(0)
+            .unwrap();
+        let knows = |word| dictionary.hear(word).unwrap().knows;
+        for (word, known) in [
+            ("lamp", true),
+            ("lamps", false),
+            ("lampt", false),
+            ("handt", true),
+            ("handts", true),
+            ("hands", false),
+            ("foots", true),
+            ("head", true),
+        ] {
+            assert_eq!(knows(word), known, "{word} in {set:?}");
+        }
+    }
+}
+
+/// The two rules that the library fails over (B1756), in files as small as
+/// show it: a word joined from parts that count too many syllables, as in
+/// Hungarian, and the letter that is written twice for three times.
+#[test]
+fn what_the_library_fails_over_is_left_out() {
+    let folder = Folder::new();
+    let stem = folder.path().join("xx");
+    let syllables = "SET UTF-8\nCOMPOUNDMIN 1\nCOMPOUNDFLAG Y\nCOMPOUNDROOT y\n\
+        COMPOUNDWORDMAX 2 y\nCOMPOUNDSYLLABLE 6 aei\nSFX S Y 1\nSFX S 0 el/Y .\n";
+    let triple = "SET UTF-8\nCOMPOUNDMIN 1\nCOMPOUNDFLAG Y\nSIMPLIFIEDTRIPLE\n";
+    for (affixes, words, word) in [
+        (syllables, "2\nhajo/Yy\nuzer/YyS\n", "hajouzerel"),
+        (triple, "2\na/Y\nba/Y\n", "baaqx"),
+    ] {
+        fs::write(with_ending(&stem, "aff"), affixes).unwrap();
+        fs::write(with_ending(&stem, "dic"), words).unwrap();
+        let dictionary = Shelf::with(Some(folder.path()), std::iter::empty())
+            .load(0)
+            .unwrap();
+        assert!(dictionary.hear(word).is_ok(), "{word}");
+    }
 }

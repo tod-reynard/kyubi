@@ -43,8 +43,11 @@ const MAX_LINES: usize = 8;
 /// The open dialogs, by `PanelId`.
 #[derive(Default)]
 pub(super) struct OwnWordsDialogs {
-    fields: HashMap<u64, Entity<TextareaState>>,
+    fields: HashMap<u64, Dialog>,
 }
+
+/// An open dialog: the words it was opened with, and its field.
+type Dialog = (OwnWords, Entity<TextareaState>);
 
 impl OwnWordsDialogs {
     pub(super) fn is_open(&self, panel: u64) -> bool {
@@ -68,7 +71,7 @@ impl OwnWordsDialogs {
     /// The open dialog's field of `panel`.
     #[cfg(test)]
     pub(super) fn field(&self, panel: u64) -> Option<&Entity<TextareaState>> {
-        self.fields.get(&panel)
+        self.fields.get(&panel).map(|(_, field)| field)
     }
 }
 
@@ -82,10 +85,11 @@ impl Workspace {
         cx: &mut Context<'_, Self>,
     ) {
         let raw = panel.raw();
-        let field = self.own_words_dialogs.fields.get(&raw).cloned();
-        let field = field.unwrap_or_else(|| {
-            let words = self.spelling.own.lines();
-            cx.new(|cx| {
+        let dialog = self.own_words_dialogs.fields.get(&raw).cloned();
+        let (shown, field) = dialog.unwrap_or_else(|| {
+            let shown = self.spelling.own.clone();
+            let words = shown.lines();
+            let field = cx.new(|cx| {
                 let mut state = TextareaState::new(window, cx)
                     .auto_grow(3, MAX_LINES)
                     .placeholder("One word a line");
@@ -98,32 +102,35 @@ impl Workspace {
                         )),
                 );
                 state
-            })
+            });
+            (shown, field)
         });
         let handle = field.read(cx).focus_handle(cx);
         window.focus(&handle, cx);
-        self.own_words_dialogs.fields.insert(raw, field);
+        self.own_words_dialogs.fields.insert(raw, (shown, field));
         self.data_revision += 1;
         cx.notify();
     }
 
-    /// `dictionary::Save`.
+    /// `dictionary::Save`. A word that was added elsewhere while the dialog
+    /// was open stays.
     pub(super) fn save_own_words(
         &mut self,
         panel: PanelId,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        let Some(field) = self.own_words_dialogs.fields.get(&panel.raw()) else {
+        let Some((shown, field)) = self.own_words_dialogs.fields.get(&panel.raw()) else {
             return;
         };
         let text = field.read(cx).value();
-        let words = OwnWords::of(text.lines());
-        let said = if words.len() < text.split_whitespace().count() {
-            // Two that are the same, or one too many or too long.
-            "Your dictionary is saved, each word once"
-        } else {
+        let left = OwnWords::of(text.lines());
+        let words = self.spelling.own.edited(shown, &left);
+        let has = |word: &str| left.has(word) && words.has(word);
+        let said = if text.split_whitespace().all(has) {
             "Your dictionary is saved"
+        } else {
+            "Your dictionary is saved without the words that are too long or too many"
         };
         self.spelling.own = words;
         self.own_words_changed(said, cx);
@@ -146,7 +153,7 @@ impl Workspace {
 
     /// The list open above the composer of panel `p`.
     pub(super) fn render_own_words(&self, p: u64, cx: &Context<'_, Self>) -> Option<AnyElement> {
-        let field = self.own_words_dialogs.fields.get(&p)?;
+        let (_, field) = self.own_words_dialogs.fields.get(&p)?;
         let t = &self.tokens;
         let base = format!("kyubi.panel.timeline.{p}.dictionary");
         let places = || vec![field.read(cx).focus_handle(cx)];

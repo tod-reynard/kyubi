@@ -336,6 +336,7 @@ impl Workspace {
     pub(super) fn colour_composers(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let panels = self.layout.panels().into_iter();
         let composers: Vec<Composer> = panels.filter_map(|p| self.composer_shown(p)).collect();
+        self.forget_closed_spelling_menu();
         let mut last = std::mem::take(&mut self.composer_marks.0);
         let mut drafts = Vec::new();
         for composer in composers {

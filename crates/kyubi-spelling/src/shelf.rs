@@ -9,7 +9,7 @@ use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
 use brotli_decompressor::Decompressor;
-use encoding_rs::{Encoding, WINDOWS_1252};
+use encoding_rs::{Encoding, UTF_8, WINDOWS_1252};
 
 use crate::Dictionary;
 
@@ -56,6 +56,9 @@ pub enum NotLoaded {
     /// The files aren't a dictionary, or one of a kind that isn't understood.
     #[error("the dictionary isn't understood")]
     Format,
+    /// The library failed over it.
+    #[error("the dictionary can't be used")]
+    Broken,
 }
 
 impl NotLoaded {
@@ -66,6 +69,7 @@ impl NotLoaded {
             Self::Unreadable => "unreadable",
             Self::Encoding => "encoding",
             Self::Format => "format",
+            Self::Broken => "broken",
         }
     }
 }
@@ -133,7 +137,7 @@ impl Shelf {
             }
             Place::Files(stem) => from_files(stem)?,
         };
-        Dictionary::parse(&affixes, &words).ok_or(NotLoaded::Format)
+        Dictionary::parse(&affixes, &words)
     }
 }
 
@@ -174,12 +178,76 @@ fn unpacked(small: &[u8]) -> Result<String, NotLoaded> {
 }
 
 /// The two files of a dictionary as text, by what its `SET` line says.
+///
+/// Without a `FLAG` line a flag is one byte, whatever the encoding, and
+/// spellbook takes the first byte of the letter that it became. So each such
+/// byte becomes one letter here, and a `FLAG` line says that a flag is that.
 fn from_files(stem: &Path) -> Result<(String, String), NotLoaded> {
     let affixes = whole_file(&with_ending(stem, "aff"))?;
     let words = whole_file(&with_ending(stem, "dic"))?;
     let encoding = encoding_of(&affixes)?;
     let text = |bytes: &[u8]| encoding.decode(bytes).0.into_owned();
-    Ok((text(&affixes), text(&words)))
+    if lines_of(&affixes).any(|line| line.starts_with(b"FLAG")) {
+        return Ok((text(&affixes), text(&words)));
+    }
+    let (affixes, words) = if encoding == UTF_8 {
+        let affixes = lines_of(&affixes).map(affix_line);
+        let words = lines_of(&words).map(|line| with_flags_behind(line, b'/'));
+        (affixes.collect(), words.collect::<Vec<_>>().join("\n"))
+    } else {
+        (vec![text(&affixes)], text(&words))
+    };
+    Ok((format!("FLAG UTF-8\n{}", affixes.join("\n")), words))
+}
+
+/// The lines of a file, without the mark that one in UTF-8 may start with.
+fn lines_of(file: &[u8]) -> impl Iterator<Item = &[u8]> {
+    let file = file.strip_prefix(b"\xef\xbb\xbf").unwrap_or(file);
+    file.split(|byte| *byte == b'\n')
+}
+
+/// A line of an affix file in UTF-8 whose flags are bytes. Those with more
+/// than one flag, or with text beside them, are known by their name.
+fn affix_line(line: &[u8]) -> String {
+    let mut parts: Vec<&[u8]> = line.split(u8::is_ascii_whitespace).collect();
+    parts.retain(|part| !part.is_empty());
+    match parts.as_slice() {
+        [name @ (b"PFX" | b"SFX"), flag, rest @ ..] => {
+            let rest = rest.iter().map(|part| with_flags_behind(part, b'/'));
+            let start = [as_text(name), flags(flag)].into_iter();
+            start.chain(rest).collect::<Vec<_>>().join(" ")
+        }
+        [b"AF", all] => format!("AF {}", flags(all)),
+        [name, flag] if std::str::from_utf8(flag).is_err() => {
+            format!("{} {}", as_text(name), flags(flag))
+        }
+        _ => as_text(line),
+    }
+}
+
+/// `line` with what stands behind `mark`, up to a space, taken for flags.
+fn with_flags_behind(line: &[u8], mark: u8) -> String {
+    let Some(at) = line.iter().position(|byte| *byte == mark) else {
+        return as_text(line);
+    };
+    let (word, behind) = line.split_at(at + 1);
+    let end = behind.iter().position(u8::is_ascii_whitespace);
+    let (all, rest) = behind.split_at(end.unwrap_or(behind.len()));
+    format!("{}{}{}", as_text(word), flags(all), as_text(rest))
+}
+
+fn as_text(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).into_owned()
+}
+
+/// Flags of one byte each as one letter each: those past ASCII as letters for
+/// private use, since some of Latin-1's are spaces.
+fn flags(bytes: &[u8]) -> String {
+    let letter = |byte: &u8| match *byte {
+        plain @ 0..0x80 => char::from(plain),
+        other => char::from_u32(0xe000 + u32::from(other)).unwrap_or(char::REPLACEMENT_CHARACTER),
+    };
+    bytes.iter().map(letter).collect()
 }
 
 fn whole_file(path: &Path) -> Result<Vec<u8>, NotLoaded> {

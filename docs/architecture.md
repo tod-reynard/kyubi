@@ -23000,7 +23000,13 @@ was "configurable, with the private choice as the default".
   MB while it is in use; a word is checked in 1 to 50 µs; suggestions
   take 1 to 250 ms a word, and longer for a word of 30 letters, for
   which none are looked for. Dictionaries are loaded when a composer
-  first needs them.
+  first needs them. A word of more than 80 characters is not looked up
+  and not marked: in a language that joins words the time doubles with
+  each part (B1757).
+- **When the library fails.** `spellbook` reads files of others and can
+  panic over one. That dictionary then counts as one that can't be read,
+  and the menu says so; two rules it is known to fail over are left out
+  before it reads a file (B1756, upstream wait `spellbook-compounds`).
 - **Rejected:** Hunspell or Nuspell in C++ (a native library that reads
   files of others), `zspell` (no suggestions), `symspell` (a list of
   words without grammar, which fails for German or Polish), Harper
@@ -23023,7 +23029,10 @@ handed to a program that Kyubi knows nothing of.
 - **The user's own**: `<config>/dictionaries/<tag>.aff` and `.dic`. One
   there goes before one that ships.
 - **The system's**, on Linux: `/usr/share/hunspell` and
-  `/usr/share/myspell`, after both.
+  `/usr/share/myspell`, after both. Of the 99 dictionaries in
+  LibreOffice's collection 91 can be read (tested 2027-01-02), Hungarian
+  among them. Bengali, Breton, Danish, Mongolian, Nepali, Tamil, Turkish
+  and Uruguay's Spanish cannot, and the menu says so where one is set.
 - **When they are looked for**: once a composer has a word to check, and
   again after a setting changed. A file that was replaced under its old
   name is read at the next start.
@@ -23067,7 +23076,9 @@ A list of somebody's own words has the names of people and places in it.
 
 - It stands in the profile's entry of `session/windows.enc`, sealed
   under the state key (D32) and renamed and deleted with the profile
-  (D243, D244). It is in no settings file, no log and no snapshot.
+  (D243, D244). It is in no settings file, no log and no snapshot. Where
+  that file could not be read and nothing is saved in this run, adding a
+  word says that it is kept only until Kyubi closes.
 - It is the profile's and not the account's or the room's: a word added
   while writing as one account is accepted for another of the same
   profile, which no homeserver can notice. Another profile does not know
@@ -23075,7 +23086,7 @@ A list of somebody's own words has the names of people and places in it.
 - A word that was added in small letters is accepted with a capital at
   its start too; one with a capital is accepted as it is.
 - "Your dictionary" lists the words, one a line, to add and to take
-  away.
+  away. A word added from a draft while the list is open stays.
 - What the dictionaries said of a word is kept in memory for as long as
   a composer holds the word, never on disk.
 
@@ -23099,6 +23110,8 @@ A list of somebody's own words has the names of people and places in it.
 - For a language that is set and has no dictionary, the menu says so.
 - The menu opens once its suggestions are known, so that no entry moves
   under the pointer. They are looked up away from the window's thread.
+  Once the keys, the caret or the draft have moved on meanwhile, it does
+  not open.
 - gpui-base's text fields have a spell checker of their own (release
   1.0.0). It asks its dictionary on the window's thread while it draws,
   decides itself which word is meant, and its action carries the word,

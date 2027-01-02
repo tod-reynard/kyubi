@@ -9,7 +9,7 @@
 
 use std::sync::Arc;
 
-use gpui::{Entity, Focusable as _, TestAppContext, VisualTestContext};
+use gpui::{Context, Entity, Focusable as _, TestAppContext, VisualTestContext, Window};
 use gpui_base::input::TextareaState;
 use kyubi_core::layout::{OpenKind, PanelId};
 use kyubi_matrix::account::actor::AccountEvent;
@@ -27,6 +27,7 @@ use crate::workspace::context_menu::actions::{Open, Subject};
 use crate::workspace::context_menu_tests::{entries, pick, right_click};
 use crate::workspace::drag_tests::{press, rooms, run, status};
 use crate::workspace::preset_tests::workspace_with;
+use crate::workspace::session_plan::Saving;
 
 /// The composer of room 1, with the keys in it, in a window whose system
 /// speaks `language`.
@@ -308,6 +309,105 @@ fn the_users_own_words_are_right_and_kept(cx: &mut TestAppContext) {
     assert!(list(cx).is_none());
     let own = workspace.read_with(cx, |ws, _| ws.spelling.own.lines());
     assert_eq!(own, "wether");
+}
+
+/// A word added from the draft while the list is open outlives the list's
+/// own changes (B1758), and where nothing is saved that is said.
+#[gpui::test]
+fn a_word_added_beside_the_open_list_stays(cx: &mut TestAppContext) {
+    let (workspace, panel, cx) = writing(cx, "en-US");
+    workspace.update(cx, |ws, _| ws.spelling.own = OwnWords::of(["old", "older"]));
+    write(&workspace, panel, "foobarr ", cx);
+    run(cx, composer::OpenDictionary);
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.add_to_dictionary(panel, window, cx);
+    });
+    cx.run_until_parked();
+    press(cx, "ctrl-a");
+    cx.simulate_input("older newer");
+    press(cx, "secondary-enter");
+    let own = workspace.read_with(cx, |ws, _| ws.spelling.own.lines());
+    assert_eq!(own, "foobarr\nnewer\nolder");
+    assert_eq!(
+        status(&workspace, cx).as_deref(),
+        Some("Your dictionary is saved")
+    );
+
+    workspace.update(cx, |ws, _| ws.session.saving = Saving::Off);
+    write(&workspace, panel, "wavess ", cx);
+    run(cx, composer::AddToDictionary);
+    let said = status(&workspace, cx).expect("it is said");
+    assert!(said.starts_with("Kept only until Kyubi closes"), "{said}");
+}
+
+/// A menu that waits for its suggestions takes the keys from nobody: it is
+/// forgotten once they or the caret have gone elsewhere (B1759).
+#[gpui::test]
+fn a_late_menu_takes_no_keys(cx: &mut TestAppContext) {
+    let (workspace, panel, cx) = writing(cx, "en-US");
+    write(&workspace, panel, "The wether is nicce today", cx);
+    caret(&workspace, panel, 6, cx);
+    let ask = |ws: &mut Workspace, window: &mut Window, cx: &mut Context<'_, Workspace>| {
+        ws.suggest_spelling(panel, window, cx);
+        assert!(ws.spelling.wish.is_some(), "it waits");
+    };
+    workspace.update_in(cx, |ws, window, cx| {
+        ask(ws, window, cx);
+        ws.open_palette(window, cx);
+    });
+    cx.run_until_parked();
+    workspace.read_with(cx, |ws, _| {
+        assert!(ws.palette.is_some() && ws.menu.is_none());
+        assert!(ws.spelling.wish.is_none());
+    });
+    press(cx, "escape");
+
+    // The word before it is known by now; this one is not.
+    caret(&workspace, panel, 16, cx);
+    let field = field(&workspace, panel, cx);
+    workspace.update_in(cx, |ws, window, cx| {
+        ask(ws, window, cx);
+        field.update(cx, |state, cx| state.set_selected_range(6..6, cx));
+    });
+    cx.run_until_parked();
+    assert_eq!(entries(&workspace, cx), [""; 0]);
+
+    // Left alone it opens, and the word's background goes with it.
+    let behind = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            let all = field.read(cx).decorations().iter();
+            all.filter(|one| one.style.background_color.is_some())
+                .count()
+        })
+    };
+    press(cx, "secondary-.");
+    assert_eq!(entries(&workspace, cx).first(), Some(&"suggestion"));
+    assert_eq!(behind(cx), 1);
+    press(cx, "escape");
+    assert_eq!(entries(&workspace, cx), [""; 0]);
+    assert_eq!(behind(cx), 0);
+}
+
+/// The menu of a composer that hasn't the keys, as an action names it,
+/// opens too.
+#[gpui::test]
+fn the_menu_of_another_panels_composer_opens(cx: &mut TestAppContext) {
+    let (workspace, panel, cx) = writing(cx, "en-US");
+    write(&workspace, panel, "wether", cx);
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_thread(panel, 0, RoomKey(1), ThreadKey(7), window, cx);
+    });
+    cx.run_until_parked();
+    let focused = cx.update(|_, cx| workspace.read(cx).layout.focused_panel());
+    assert_ne!(focused, panel);
+    run(
+        cx,
+        Open {
+            on: Some(Subject::Composer { panel: panel.raw() }),
+            at: None,
+        },
+    );
+    assert_eq!(entries(&workspace, cx).first(), Some(&"suggestion"));
 }
 
 /// What the settings say in the room: off, several languages at once, and

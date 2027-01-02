@@ -2175,7 +2175,7 @@ pub struct Spellcheck {
     #[setting(identifies = false, keywords = ["spelling", "spellcheck", "typo", "dictionary"])]
     pub enabled: bool,
     /// # Spelling languages
-    /// Languages the composer checks spelling in, as language tags such as
+    /// Languages the composer checks spelling in, as language tags like
     /// `en-GB`. A word is right if one of them has it. Languages set at every
     /// scope are combined; with none, it is your system's language. Kyubi
     /// has `en-US`, `en-GB`, `en-AU`, `en-CA`, `de-DE`, `de-AT`, `de-CH`,
