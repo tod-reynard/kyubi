@@ -11752,3 +11752,15 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: B1510.
 - **Follow-up**: this entry's commit.
 - **Model**: Claude Opus 5.6 in Claude Code.
+
+### 2027-01-02, `readers::the_readers_stand_on_the_last_line`, slip
+
+- **Check**: the new view test, on its first run in a cloud container.
+- **Change under test**: the readers on a message's last line (D1400).
+- **What failed**: "the reactions": nothing was drawn under the name the
+  test looked for.
+- **Cause**: the test took a reaction's accessibility ID for its debug
+  selector, and a reaction had no selector.
+- **Bug**: none in Kyubi.
+- **Follow-up**: this entry's commit gives a reaction one.
+- **Model**: Claude Opus 5.6 in Claude Code.

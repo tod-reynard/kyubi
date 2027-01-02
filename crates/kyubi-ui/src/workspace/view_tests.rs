@@ -2108,8 +2108,8 @@ mod completion;
 /// Custom emoji and stickers (`custom_emoji.rs`, `stickers.rs`).
 mod custom_emoji;
 
-/// The people who have read up to a row, under its time (D185), and those
-/// who type, above the composer (D186) (`view_tests/readers.rs`).
+/// The people who have read up to a row, at its end (D185), and those who
+/// type, above the composer (D186) (`view_tests/readers.rs`).
 mod readers;
 mod require_tor;
 

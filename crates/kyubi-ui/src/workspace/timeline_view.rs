@@ -2266,8 +2266,9 @@ impl Workspace {
                                 if readers.is_none() && sending.is_empty() {
                                     return content.children(below);
                                 }
-                                // D185: under the time, a column as wide on
-                                // every row, whoever stands in it.
+                                // D185: a column as wide on every row,
+                                // whoever stands in it, level with the last
+                                // line of what the message shows (D1400).
                                 content.child(
                                     div()
                                         .flex()
@@ -2289,6 +2290,7 @@ impl Workspace {
                                             (account, room),
                                             readers.as_ref(),
                                             sending,
+                                            line,
                                         )),
                                 )
                             }),
@@ -2354,6 +2356,7 @@ impl Workspace {
         let shown = self.reaction_of(p, reaction);
         div()
             .id(SharedString::from(format!("reaction-{p}-{}-{i}", r.key.0)))
+            .debug_selector(|| format!("row-{p}-{}-reaction-{i}", r.key.0))
             .role(Role::Button)
             .aria_label(who_reacted::label(&shown.name, reaction))
             .tooltip(self.reaction_tip(p, r, i, reaction))
