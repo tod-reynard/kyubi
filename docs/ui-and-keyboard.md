@@ -7145,6 +7145,15 @@ panel and an event panel. What a bot has to send is in
   the file has HTML in it.
 - **The SVG of an image message** has the same place, ground, edge and
   words, and no code to show.
+- **An SVG that was sent as a file**
+  ([D1376](architecture.md#decision-records), built 2027-01-02) keeps
+  its [card](#files-in-messages), and is drawn under it by the same
+  rules. Under the drawing stands "Show text", and under the text "Show
+  drawing"; `g z` does either. One that waits for a click or failed
+  shows its text and offers the drawing. One over the room's limit for
+  an SVG (`messages.media_limits.svg_mb`, 1 MB by default) says "Too
+  large to be drawn". A file is taken for an SVG by the type its event
+  declares or by a name that ends in `.svg`.
 - **As text** a drawing is the word "Drawing": in a notification, the
   navigator, the inbox, a list of pins, a reply's quote and a masked
   message. Copying gives the code.
@@ -7153,7 +7162,9 @@ panel and an event panel. What a bot has to send is in
   it are one with `.code` after that. The snapshot's row says for each
   in `rich.drawings` whether it is `loading`, `shown`, `code`, `held`,
   `failed` or `masked` (automation protocol 84). None holds a word of
-  the file.
+  the file. That of a file has `file` for `<n>`; its row says in
+  `rich.image` how the drawing is, and has a `rich.text` only while its
+  text stands.
 
 ### Custom emoji and stickers
 
@@ -7473,9 +7484,11 @@ and *Show the source* goes to its text and back.
 | `pagedown` / `pageup`, `ctrl-d` / `ctrl-u` | a page / half a page on / back |
 | `g g`, `home` / `shift-g`, `end` | the beginning / the end |
 | `y`, `secondary-shift-c` in the `standard` preset | copy the whole file (`media_viewer::CopyText`) |
-| `m`, `secondary-shift-v` in the `standard` preset | a Markdown file's source or its document (`media_viewer::ToggleSource`) |
+| `m`, `secondary-shift-v` in the `standard` preset | a Markdown file's source or its document, or an SVG file's text or its drawing (`media_viewer::ToggleSource`) |
 
-The other keys are the viewer's, but those of the zoom.
+The other keys are the viewer's, but those of the zoom. An SVG file
+opens as its drawing, with the keys of an image and this one `m`
+([D1376](architecture.md#decision-records)).
 
 - **Selecting.** A drag selects, and `secondary-c` copies the file's own
   characters, without the numbers and the breaks at the window's width.

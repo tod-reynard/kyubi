@@ -45,7 +45,7 @@ pub use bounds::{
 pub use claim::{TextClaim, text_claim};
 // How a declared type is read (TF-3), for `crate::decoding::drawing`, and ASCII
 // capitals as small letters, for `crate::attachment::svg`.
-pub(crate) use claim::{characters, folded, type_places};
+pub(crate) use claim::{characters, folded, small, type_places};
 #[cfg(verus_only)]
 pub(crate) use claim::{
     lemma_a_drawing_is_a_text, lemma_svg_name, lemma_type_parts, spec_before_parameters,

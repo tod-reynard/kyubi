@@ -12,8 +12,12 @@
 
 use kyubi_core::attachment::{MimeKey, Sniffed, Stem};
 
+use crate::svg;
+
 /// The type of `bytes`, from their leading signature. A type without an
-/// entry on the allow-list sniffs as `mime: None`, sent as a `file`.
+/// entry on the allow-list sniffs as `mime: None`, sent as a `file`. An SVG
+/// is a text here: only a file the user sends is read for more
+/// ([`sniff_to_send`]).
 #[must_use]
 pub fn sniff(bytes: &[u8]) -> Sniffed {
     let mime = mime_of(bytes);
@@ -21,6 +25,20 @@ pub fn sniff(bytes: &[u8]) -> Sniffed {
         stem: stem_of(mime),
         mime,
     }
+}
+
+/// [`sniff()`] of a file the user sends, which is parsed to see whether it is an
+/// SVG ([D1375](../../../docs/architecture.md#decision-records)).
+#[must_use]
+pub fn sniff_to_send(bytes: &[u8]) -> Sniffed {
+    let sniffed = sniff(bytes);
+    if matches!(sniffed.mime, None | Some(MimeKey::Text)) && svg::is_svg(bytes) {
+        return Sniffed {
+            stem: Stem::Image,
+            mime: Some(MimeKey::Svg),
+        };
+    }
+    sniffed
 }
 
 /// What an item of a sniffed type is sent as. AT-1 takes the stem and the
@@ -34,7 +52,8 @@ const fn stem_of(mime: Option<MimeKey>) -> Stem {
             | MimeKey::Gif
             | MimeKey::Webp
             | MimeKey::Heic
-            | MimeKey::Avif,
+            | MimeKey::Avif
+            | MimeKey::Svg,
         ) => Stem::Image,
         Some(MimeKey::Mp4 | MimeKey::Webm | MimeKey::QuickTime) => Stem::Video,
         Some(MimeKey::Ogg | MimeKey::Mp3 | MimeKey::M4a | MimeKey::Flac | MimeKey::Wav) => {
@@ -58,6 +77,7 @@ pub const fn mime_type(mime: Option<MimeKey>) -> &'static str {
         Some(MimeKey::Webp) => "image/webp",
         Some(MimeKey::Heic) => "image/heic",
         Some(MimeKey::Avif) => "image/avif",
+        Some(MimeKey::Svg) => "image/svg+xml",
         Some(MimeKey::Mp4) => "video/mp4",
         Some(MimeKey::Webm) => "video/webm",
         Some(MimeKey::QuickTime) => "video/quicktime",

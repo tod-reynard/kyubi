@@ -7193,6 +7193,19 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       of FFmpeg is written but untried. *Done when* a sent video plays
       with its sound in the real app on both.
 
+- [ ] What SVG files leave open
+      ([D1375, D1376](docs/architecture.md#decision-records),
+      2027-01-02). *Problem:* the details of a received message
+      (`media::ShowDetails`, D580) name nothing of an SVG, though it can
+      hold a path or a name; animation is taken out at original quality,
+      since nothing here draws it; a damaged SVG can't be sent at all,
+      and the dialog doesn't say what to do about it; and the cleaning
+      was tried with files laid out as Inkscape, Illustrator and Figma
+      write them, and with 13,687 SVGs from a Linux system, but with no
+      file that one of the three has just saved. *Intended outcome:*
+      each built, or ruled out with a reason. *Done when* each of the
+      four is one or the other.
+
 - [ ] Jumps in a video without an index ([B1682](docs/bug-ledger.md)).
       *Problem:* in an MPEG-TS file FFmpeg searches for a moment and not
       for a picture that stands for itself, so after a jump nothing is
@@ -7418,13 +7431,6 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       already comes for rooms that are not open. Done when a view test
       opens the room from the entry, by mouse and by keys, and the entry
       goes when the card does.
-
-- [ ] **The proof of component 232**
-      ([verification.md §232](docs/verification.md#232-svg-files-the-user-sends)).
-      Problem: the five functions of `kyubi-core::attachment::svg` are
-      stubs and fail their contracts, and nothing calls them. Done when
-      the crate verifies with `--no-cheating`, no clause is changed, and
-      `kyubi-media` cleans an SVG by them.
 
 - [ ] **The mutation pass of component 232**
       ([verification.md §232](docs/verification.md#232-svg-files-the-user-sends),

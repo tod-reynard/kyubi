@@ -24,6 +24,8 @@
 //! usvg tell capitals from small letters.
 use vstd::prelude::*;
 
+use crate::decoding::MOST_LONGER_SIDE;
+use crate::decoding::drawing::declares_drawing;
 #[cfg(verus_only)]
 use crate::decoding::drawing::{
     lemma_drawing_type, lemma_ds7_types_in_values, spec_declares_drawing, spec_svg_at,
@@ -33,6 +35,7 @@ use crate::text_file::{
     TextClaim, lemma_a_drawing_is_a_text, lemma_svg_name, spec_folded, spec_last_dot, spec_small,
     spec_text_claim,
 };
+use crate::text_file::{folded, small};
 
 verus! {
 
@@ -595,8 +598,7 @@ pub fn svg_element_kept(name: &str) -> (kept: bool)
         // SG-1. By the places of the list.
         kept <==> exists|i: int| 0 <= i < 52 && (#[trigger] SVG_ELEMENTS@[i])@ == name@,
 {
-    let _ = name;
-    false
+    is_listed(&SVG_ELEMENTS, name)
 }
 
 /// Decides what becomes of an attribute of a kept element. `element` and `name`
@@ -636,8 +638,33 @@ pub fn svg_attribute(element: &str, name: &str, value: &str, referred: bool) -> 
             &&& holds_picture(value@)
         },
 {
-    let _ = (element, name, value, referred);
-    SvgAttribute::Drop
+    if name == "style" {
+        SvgAttribute::Declarations
+    } else if name == "id" {
+        if referred {
+            SvgAttribute::Keep
+        } else {
+            SvgAttribute::Drop
+        }
+    } else if name == "requiredExtensions" {
+        SvgAttribute::Empty
+    } else if name == "href" {
+        if begins_with_hash(value) {
+            proof {
+                lemma_a_hash_is_no_picture(value@);
+            }
+            SvgAttribute::Keep
+        } else if (element == "image" || element == "feImage") && is_picture(value) {
+            SvgAttribute::Picture
+        } else {
+            SvgAttribute::Drop
+        }
+    } else if (is_listed(&SVG_PRESENTATION, name) || is_listed(&SVG_ATTRIBUTES, name))
+        && stays_inside(value) {
+        SvgAttribute::Keep
+    } else {
+        SvgAttribute::Drop
+    }
 }
 
 /// Decides whether a declaration of a `style` attribute or of a style sheet is
@@ -661,8 +688,7 @@ pub fn svg_property_kept(name: &str, value: &str) -> (kept: bool)
             ||| name@ == "font-kerning"@
         },
 {
-    let _ = (name, value);
-    false
+    (is_listed(&SVG_PRESENTATION, name) || is_listed(&SVG_STYLE_ONLY, name)) && stays_inside(value)
 }
 
 /// Gives the longer side, in pixels, of the picture that is made of an SVG the
@@ -690,8 +716,33 @@ pub fn svg_picture_side(own: u32, most: u32) -> (side: u32)
         side == most || side == 8_192 ==> side <= 512 || side as int <= 2 * own,
         most == 0 ==> side == 1,
 {
-    let _ = (own, most);
-    1
+    // Twice more than this is over every bound, and may be no `u32`.
+    let own = if own > MOST_LONGER_SIDE {
+        MOST_LONGER_SIDE
+    } else {
+        own
+    };
+    let twice = 2 * own;
+    let wanted = if twice < LEAST_SVG_SIDE {
+        LEAST_SVG_SIDE
+    } else {
+        twice
+    };
+    let allowed = if most < MOST_LONGER_SIDE {
+        most
+    } else {
+        MOST_LONGER_SIDE
+    };
+    let side = if wanted < allowed {
+        wanted
+    } else {
+        allowed
+    };
+    if side == 0 {
+        1
+    } else {
+        side
+    }
 }
 
 /// Says whether a file that someone sent as a file (`m.file`) claims to be a
@@ -715,8 +766,276 @@ pub fn claims_drawing(name: &str, declared: &str) -> (claims: bool)
         // SG-7. What the shell relies on when it shows the text instead.
         claims ==> !(spec_text_claim(name@, declared@) is Nothing),
 {
-    let _ = (name, declared);
+    proof {
+        lemma_sg7_a_drawing_is_a_text(name@, declared@);
+    }
+    named_svg(name) || declares_drawing(declared)
+}
+
+/// Whether a list holds a name, just as it is written.
+fn is_listed(list: &[&str], name: &str) -> (listed: bool)
+    ensures
+        listed == spec_listed(list@, name@),
+{
+    let mut at: usize = 0;
+    while at < list.len()
+        invariant
+            at <= list@.len(),
+            forall|i: int| 0 <= i < at ==> (#[trigger] list@[i])@ != name@,
+        decreases list@.len() - at,
+    {
+        if list[at] == name {
+            return true;
+        }
+        at += 1;
+    }
     false
+}
+
+/// Whether an address points into the file, as SG-3 reads one.
+fn begins_with_hash(value: &str) -> (begins: bool)
+    ensures
+        begins == (value@.len() > 0 && value@[0] == '#'),
+{
+    let first = first_characters(value, 1);
+    !first.is_empty() && first[0] == '#'
+}
+
+/// The first characters of a text, `most` of them or all it has.
+fn first_characters(text: &str, most: usize) -> (first: Vec<char>)
+    ensures
+        first@.len() <= most,
+        first@.len() < most ==> first@.len() == text@.len(),
+        first@.len() <= text@.len(),
+        first@ == text@.subrange(0, first@.len() as int),
+{
+    let mut first: Vec<char> = Vec::new();
+    for c in it: text.chars()
+        invariant
+            it.seq() == text@,
+            first@.len() == it.index() <= most,
+            first@ == text@.subrange(0, it.index()),
+    {
+        if first.len() == most {
+            return first;
+        }
+        first.push(c);
+    }
+    first
+}
+
+/// Whether an address holds a picture that is cleaned as a file of its own (SG-3).
+/// It looks at 16 characters, however long the picture is.
+fn is_picture(value: &str) -> (picture: bool)
+    ensures
+        picture == spec_picture(value@),
+        picture == holds_picture(value@),
+{
+    let first = first_characters(value, 16);
+    let first = first.as_slice();
+    let of_three = if first.len() > 14 && (first[14] == ';' || first[14] == ',') {
+        let named = folded(first, 0, 14);
+        let named = named.as_str();
+        named == "data:image/png" || named == "data:image/jpg" || named == "data:image/gif"
+    } else {
+        false
+    };
+    let of_four = if first.len() > 15 && (first[15] == ';' || first[15] == ',') {
+        let named = folded(first, 0, 15);
+        let named = named.as_str();
+        named == "data:image/jpeg" || named == "data:image/webp"
+    } else {
+        false
+    };
+    proof {
+        let value = value@;
+        lemma_picture(value);
+        reveal_strlit("data:image/gif");
+        reveal_strlit("data:image/jpeg");
+        reveal_strlit("data:image/jpg");
+        reveal_strlit("data:image/png");
+        reveal_strlit("data:image/webp");
+        if value.len() > 14 {
+            assert(first@.subrange(0, 14) =~= value.subrange(0, 14));
+        }
+        if value.len() > 15 {
+            assert(first@.subrange(0, 15) =~= value.subrange(0, 15));
+        }
+    }
+    of_three || of_four
+}
+
+/// The letters before the parenthesis of `url(`.
+const URL: [char; 3] = ['u', 'r', 'l'];
+
+/// The letters before the parenthesis of `src(`.
+const SRC: [char; 3] = ['s', 'r', 'c'];
+
+/// The letters before the parenthesis of `image-set(`, and of `image(` the first
+/// five of them.
+const IMAGE_SET: [char; 9] = ['i', 'm', 'a', 'g', 'e', '-', 's', 'e', 't'];
+
+/// The letters of `.svg` at the end of a name.
+const DOT_SVG: [char; 4] = ['.', 's', 'v', 'g'];
+
+/// What a reader of a value waits for (SG-4).
+enum Awaited {
+    /// Nothing: no `url(` is open.
+    Nothing,
+    /// The address of a `url(`: white space, a quote or `#`.
+    Address,
+    /// The `#` behind the quote of one.
+    Hash,
+}
+
+/// Whether a value names nothing outside the file (SG-4). It reads each character
+/// once and keeps none: how much of each word it has just read, whether the last
+/// character was a `/`, and what has to follow a `url(`.
+fn stays_inside(value: &str) -> (inside: bool)
+    ensures
+        inside == spec_inside(value@),
+        inside == names_nothing_outside(value@),
+{
+    let mut slash = false;
+    let mut url: usize = 0;
+    let mut src: usize = 0;
+    let mut image: usize = 0;
+    let mut awaited = Awaited::Nothing;
+    let ghost mut open: int = 0;
+    proof {
+        lemma_sg4_by_places(value@);
+    }
+    for c in it: value.chars()
+        invariant
+            it.seq() == value@,
+            slash == (it.index() > 0 && value@[it.index() - 1] == '/'),
+            so_far(value@, it.index(), URL@, url as int),
+            so_far(value@, it.index(), SRC@, src as int),
+            so_far(value@, it.index(), IMAGE_SET@, image as int),
+            read_to(value@, it.index(), awaited, open),
+            spec_inside(value@) <==> names_nothing_outside(value@),
+    {
+        let ghost at = it.index();
+        proof {
+            lemma_letters(value@);
+            lemma_words();
+            lemma_further(value@, at, URL@, url as int);
+            lemma_further(value@, at, SRC@, src as int);
+            lemma_further(value@, at, IMAGE_SET@, image as int);
+        }
+        match awaited {
+            Awaited::Nothing => {},
+            Awaited::Address => {
+                if c == '#' {
+                    proof {
+                        assert(leads_inside(value@, open, at));
+                    }
+                    awaited = Awaited::Nothing;
+                } else if c == '"' || c == '\'' {
+                    awaited = Awaited::Hash;
+                } else if !white(c) {
+                    proof {
+                        lemma_led(value@, open, at);
+                    }
+                    return false;
+                }
+            },
+            Awaited::Hash => {
+                if c != '#' {
+                    proof {
+                        lemma_led(value@, open, at - 1);
+                    }
+                    return false;
+                }
+                proof {
+                    assert(leads_inside(value@, open, at));
+                }
+                awaited = Awaited::Nothing;
+            },
+        }
+        if c == '\\' || c == '{' || c == '}' || (c == '*' && slash) {
+            return false;
+        }
+        if c == '(' {
+            if src == 3 || image == 5 || image == 9 {
+                return false;
+            }
+            if url == 3 {
+                proof {
+                    open = at;
+                }
+                awaited = Awaited::Address;
+            }
+        }
+        slash = c == '/';
+        let c = small(c);
+        url = further(&URL, url, c);
+        src = further(&SRC, src, c);
+        image = further(&IMAGE_SET, image, c);
+    }
+    proof {
+        let end = value@.len() as int;
+        if awaited is Address {
+            lemma_led(value@, open, end);
+        }
+        if awaited is Hash {
+            lemma_led(value@, open, end - 1);
+        }
+    }
+    matches!(awaited, Awaited::Nothing)
+}
+
+/// White space of XML or CSS (SG-4).
+fn white(c: char) -> (r: bool)
+    ensures
+        r == spec_svg_white(c),
+{
+    matches!(c, ' ' | '\t' | '\n' | '\u{c}' | '\r')
+}
+
+/// How many of a word's letters have been read behind one more character, given in
+/// small letters, where `count` of them were ahead of it.
+#[expect(
+    clippy::bool_to_int_with_if,
+    reason = "vstd has no specification of `usize::from` for a `bool`"
+)]
+fn further(word: &[char], count: usize, c: char) -> (r: usize)
+    requires
+        word@.len() > 0,
+        count <= word@.len(),
+    ensures
+        r as int == spec_further(word@, count as int, c),
+{
+    if count < word.len() && c == word[count] {
+        count + 1
+    } else if c == word[0] {
+        1
+    } else {
+        0
+    }
+}
+
+/// Whether a name ends in `.svg`, in any ASCII case (SG-7). It copies no name.
+fn named_svg(name: &str) -> (named: bool)
+    ensures
+        named == ends_in_svg(name@),
+{
+    let mut count: usize = 0;
+    for c in it: name.chars()
+        invariant
+            it.seq() == name@,
+            so_far(name@, it.index(), DOT_SVG@, count as int),
+    {
+        proof {
+            lemma_further(name@, it.index(), DOT_SVG@, count as int);
+        }
+        count = further(&DOT_SVG, count, small(c));
+    }
+    proof {
+        lemma_words();
+        lemma_ends_in_svg(name@);
+    }
+    count == 4
 }
 
 /// SG-1 in values: each element that is kept, and others that are not: what runs,
@@ -2090,6 +2409,26 @@ proof fn lemma_picture(value: Seq<char>)
     assert(SVG_PICTURES@[4]@ == "data:image/webp"@);
 }
 
+/// What begins with `#` holds no picture (SG-3).
+proof fn lemma_a_hash_is_no_picture(value: Seq<char>)
+    requires
+        value.len() > 0,
+        value[0] == '#',
+    ensures
+        !holds_picture(value),
+{
+    reveal_strlit("data:image/gif");
+    reveal_strlit("data:image/jpeg");
+    reveal_strlit("data:image/jpg");
+    reveal_strlit("data:image/png");
+    reveal_strlit("data:image/webp");
+    reveal_strlit("DATA:IMAGE/GIF");
+    reveal_strlit("DATA:IMAGE/JPEG");
+    reveal_strlit("DATA:IMAGE/JPG");
+    reveal_strlit("DATA:IMAGE/PNG");
+    reveal_strlit("DATA:IMAGE/WEBP");
+}
+
 /// A value begins with a word in any case exactly when each character is the
 /// word's or its capital's.
 proof fn lemma_head(value: Seq<char>, small: Seq<char>, capital: Seq<char>)
@@ -2548,6 +2887,144 @@ proof fn lemma_leads_out(value: Seq<char>, open: int, first: int)
 {
     lemma_led(value, open, first);
     lemma_sg4_by_places(value);
+}
+
+/// How many of a word's letters have been read behind one more character.
+spec fn spec_further(word: Seq<char>, count: int, c: char) -> int {
+    if count < word.len() && c == word[count] {
+        count + 1
+    } else if c == word[0] {
+        1
+    } else {
+        0
+    }
+}
+
+/// Just before a place stand so many of a word's first letters, and no other
+/// number of them does.
+spec fn so_far(value: Seq<char>, place: int, word: Seq<char>, count: int) -> bool {
+    &&& 0 <= count <= word.len()
+    &&& forall|n: int|
+        1 <= n <= word.len() ==> (#[trigger] letters_before(value, place, word.take(n)) <==> n
+            == count)
+}
+
+/// What is known of a value that has been read up to a place, where all that was
+/// met stays inside the file but for the `url(` at `open`, of which what is
+/// awaited is not there yet.
+spec fn read_to(value: Seq<char>, place: int, awaited: Awaited, open: int) -> bool {
+    &&& forall|k: int|
+        0 <= k < place ==> #[trigger] value[k] != '\\' && value[k] != '{' && value[k] != '}'
+    &&& forall|k: int|
+        0 <= k < place && #[trigger] value[k] == '*' ==> !letter_before(value, k, '/', '/')
+    &&& forall|o: int|
+        0 <= o < place && #[trigger] value[o] == '(' ==> {
+            &&& letters_before(value, o, seq!['u', 'r', 'l']) ==> {
+                ||| !(awaited is Nothing) && o == open
+                ||| exists|hash: int| #[trigger] leads_inside(value, o, hash)
+            }
+            &&& !letters_before(value, o, seq!['s', 'r', 'c'])
+            &&& !letters_before(value, o, seq!['i', 'm', 'a', 'g', 'e'])
+            &&& !letters_before(value, o, seq!['i', 'm', 'a', 'g', 'e', '-', 's', 'e', 't'])
+        }
+    &&& match awaited {
+        Awaited::Nothing => true,
+        Awaited::Address => {
+            &&& 0 <= open < place
+            &&& value[open] == '('
+            &&& letters_before(value, open, seq!['u', 'r', 'l'])
+            &&& forall|k: int| open < k < place ==> spec_svg_white(#[trigger] value[k])
+        },
+        Awaited::Hash => {
+            &&& 0 <= open < place - 1
+            &&& value[open] == '('
+            &&& letters_before(value, open, seq!['u', 'r', 'l'])
+            &&& value[place - 1] == '"' || value[place - 1] == '\''
+            &&& forall|k: int| open < k < place - 1 ==> spec_svg_white(#[trigger] value[k])
+        },
+    }
+}
+
+/// The words that are looked for, and their beginnings that are words themselves.
+proof fn lemma_words()
+    ensures
+        URL@.take(3) == seq!['u', 'r', 'l'],
+        SRC@.take(3) == seq!['s', 'r', 'c'],
+        IMAGE_SET@.take(5) == seq!['i', 'm', 'a', 'g', 'e'],
+        IMAGE_SET@.take(9) == seq!['i', 'm', 'a', 'g', 'e', '-', 's', 'e', 't'],
+        DOT_SVG@.take(4) == seq!['.', 's', 'v', 'g'],
+        forall|k: int| 0 < k < 3 ==> #[trigger] URL@[k] != URL@[0],
+        forall|k: int| 0 < k < 3 ==> #[trigger] SRC@[k] != SRC@[0],
+        forall|k: int| 0 < k < 9 ==> #[trigger] IMAGE_SET@[k] != IMAGE_SET@[0],
+        forall|k: int| 0 < k < 4 ==> #[trigger] DOT_SVG@[k] != DOT_SVG@[0],
+{
+}
+
+/// One more character of a value, for a word whose first letter it has once: if
+/// the word breaks off, that character can only begin it anew.
+proof fn lemma_further(value: Seq<char>, place: int, word: Seq<char>, count: int)
+    requires
+        0 <= place < value.len(),
+        word.len() > 0,
+        forall|k: int| 0 < k < word.len() ==> #[trigger] word[k] != word[0],
+        so_far(value, place, word, count),
+    ensures
+        so_far(value, place + 1, word, spec_further(word, count, spec_small(value[place]))),
+{
+    let c = spec_small(value[place]);
+    assert forall|n: int| 1 <= n <= word.len() implies (#[trigger] letters_before(
+        value,
+        place + 1,
+        word.take(n),
+    ) <==> n == spec_further(word, count, c)) by {
+        lemma_one_more_letter(value, place, word, n);
+    }
+}
+
+/// So many letters of a word stand before the next place where the last of them
+/// stands at this one and the others before it.
+proof fn lemma_one_more_letter(value: Seq<char>, place: int, word: Seq<char>, n: int)
+    requires
+        0 <= place < value.len(),
+        1 <= n <= word.len(),
+    ensures
+        letters_before(value, place + 1, word.take(n)) <==> spec_small(value[place]) == word[n - 1]
+            && (n == 1 || letters_before(value, place, word.take(n - 1))),
+{
+    let more = word.take(n);
+    let fewer = word.take(n - 1);
+    if letters_before(value, place + 1, more) {
+        assert(spec_small(value[place + 1 - n + (n - 1)]) == more[n - 1]);
+        assert forall|k: int| 0 <= k < fewer.len() implies spec_small(
+            value[place - fewer.len() + k],
+        ) == #[trigger] fewer[k] by {
+            assert(spec_small(value[place + 1 - n + k]) == more[k]);
+        }
+    }
+    if spec_small(value[place]) == word[n - 1] && (n == 1 || letters_before(value, place, fewer)) {
+        assert forall|k: int| 0 <= k < more.len() implies spec_small(
+            value[place + 1 - more.len() + k],
+        ) == #[trigger] more[k] by {
+            if k < n - 1 {
+                assert(spec_small(value[place - fewer.len() + k]) == fewer[k]);
+            }
+        }
+    }
+}
+
+/// A name ends in `.svg` where its four letters stand before its end.
+proof fn lemma_ends_in_svg(name: Seq<char>)
+    ensures
+        letters_before(name, name.len() as int, seq!['.', 's', 'v', 'g']) <==> ends_in_svg(name),
+{
+    let word = seq!['.', 's', 'v', 'g'];
+    let end = name.len() as int;
+    if letters_before(name, end, word) {
+        assert(spec_small(name[end - 4 + 0]) == word[0]);
+        assert(spec_small(name[end - 4 + 1]) == word[1]);
+        assert(spec_small(name[end - 4 + 2]) == word[2]);
+        assert(spec_small(name[end - 4 + 3]) == word[3]);
+    }
 }
 
 } // verus!

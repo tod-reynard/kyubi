@@ -61193,17 +61193,21 @@ which file that somebody else sent as a file claims to be a drawing
 
 **Status.** Specified with stub bodies on 2027-01-01 by the
 verus-specifier (ledger entry "SVG files the user sends, not verified").
-Audited by the verus-auditor and revised the same night, and again on
-2027-01-02, when a property test built by neither role found that a
-selector of an unclosed style sheet went out in a value: SG-4 refuses
-braces since (ledger entries "SVG files the user sends, not verified"
-and "No brace in a value of an SVG, not verified"). The bodies are still
-stubs; not proved yet. The first change gave
-[component 17](#17-attachment-decisions) a type for an SVG (AT-1, AT-9,
-AT-68), [component 96](#96-what-a-re-encoded-picture-is-written-with)
-one more extension (WR-6) and [component 124](#124-text-files) one more
-declared type (TF-3), and the revision a second argument to
-`image_encoding` (AT-32); those are proved.
+Audited by the verus-auditor and revised the same night, with the bodies
+still stubs. Proved on 2027-01-02 by the verus-prover against the
+revised text, SG-1 to SG-8 with every second statement and no assumption
+(ledger entry "SVG files the user sends, verified"). The property test,
+built the same day by neither role, found that SG-4 let a brace through;
+the specifier refused braces, and the body was proved again (ledger
+entries "No brace in a value of an SVG, not verified" and "No brace in a
+value of an SVG, verified"). The mutation pass (D84) and the owner's
+reading of the top-level statements are open (`TODO.md`). The first
+change gave [component 17](#17-attachment-decisions) a type for an SVG
+(AT-1, AT-9, AT-68),
+[component 96](#96-what-a-re-encoded-picture-is-written-with) one more
+extension (WR-6) and [component 124](#124-text-files) one more declared
+type (TF-3), and the revision a second argument to `image_encoding`
+(AT-32); those are proved.
 
 *Sketch (as frozen; no signature changed since the audit):*
 

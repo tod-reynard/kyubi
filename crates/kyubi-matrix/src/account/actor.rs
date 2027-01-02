@@ -5052,6 +5052,7 @@ fn prepared_logged(answer: Result<&Review, &PrepareError>) {
                 PrepareError::Media(MediaError::NoStep) => "no_step",
                 PrepareError::SettingUnread => "setting_unread",
                 PrepareError::NoPolicy => "no_policy",
+                PrepareError::NotDrawnNow => "not_drawn_now",
                 PrepareError::Stopped => "stopped",
                 PrepareError::Gone => "gone",
                 PrepareError::Altered => "altered",
@@ -7192,15 +7193,18 @@ impl Actor {
         done: oneshot::Sender<PrepareOutcome>,
     ) {
         let resolved = self.room_attachments(room, target).await;
-        let ready = match (resolved, self.gate.policy()) {
-            (Some(resolved), Some(policy)) => Ok((
+        // An SVG is drawn within the room's limits for one (D1202, D1375).
+        let limits = self.downloads.limits(room).await;
+        let ready = match (resolved.zip(limits), self.gate.policy()) {
+            (Some((resolved, limits)), Some(policy)) => Ok((
                 attachments::settings(resolved, original_quality, policy),
                 resolved,
+                limits,
             )),
             (None, _) => Err(PrepareError::SettingUnread),
             (_, None) => Err(PrepareError::NoPolicy),
         };
-        let (settings, resolved) = match ready {
+        let (settings, resolved, limits) = match ready {
             Ok(ready) => ready,
             Err(e) => {
                 prepared_logged(Err(&e));
@@ -7213,9 +7217,10 @@ impl Actor {
         let busy = self.busy.raise();
         tokio::spawn(
             async move {
-                let answer =
-                    attachments::prepare(items, room, attachment, settings, resolved, &pictures)
-                        .await;
+                let answer = attachments::prepare(
+                    items, room, attachment, settings, resolved, &pictures, limits,
+                )
+                .await;
                 prepared_logged(answer.as_ref());
                 drop(busy);
                 let _answered = done.send(answer);
