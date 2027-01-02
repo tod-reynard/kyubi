@@ -68,6 +68,13 @@ impl Workspace {
         Some((held, composer.read(cx).focus_handle(cx).is_focused(window)))
     }
 
+    /// Whether the composer of `typed` still holds what it held, wherever the
+    /// user is.
+    pub(super) fn holds(&self, typed: &TypedIn, window: &Window, cx: &App) -> bool {
+        self.in_composer(typed.at, window, cx)
+            .is_some_and(|(held, _)| held == typed.held)
+    }
+
     /// Whether the user has done nothing since `typed` ran that a question,
     /// or another room, would now break into: the same panel shows the same
     /// room and is focused, its composer holds what it held, the keys go

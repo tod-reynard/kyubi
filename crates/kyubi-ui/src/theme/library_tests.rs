@@ -82,8 +82,9 @@ fn colour(library: &Library, wish: &Wish<'_>, look: Look, token: Token) -> u32 {
 }
 
 /// Every bundled theme is read without a remark, has a name of its own and
-/// whole schemes, both ordinary ones among them, and extends nothing (D885).
-/// Kyubi's sets every value, so that a look is always whole (TV-5).
+/// whole schemes, both ordinary ones among them, and extends nothing (D885),
+/// but for the one that is another theme on each system (D1224). Kyubi's sets
+/// every value, so that a look is always whole (TV-5).
 #[test]
 fn the_bundled_themes_are_whole() {
     let library = bundled();
@@ -92,14 +93,18 @@ fn the_bundled_themes_are_whole() {
         names,
         [
             "Kyubi",
+            "Adwaita",
             "Aizome",
+            "Breeze",
             "Catppuccin",
             "Clear Sight",
             "Dracula",
             "Dusk",
             "Floating Cards",
+            "Fluent",
             "Gruvbox",
             "Iron 98",
+            "macOS",
             "Nord",
             "Rosé Pine",
             "Solarized",
@@ -117,6 +122,11 @@ fn the_bundled_themes_are_whole() {
         assert_eq!(theme.mistakes, [], "{}", theme.id);
         assert_eq!(library.troubles(&theme.id), Vec::<String>::new());
         let read = theme.theme();
+        if theme.id == "system" {
+            assert!(read.extends.is_some() && read.schemes.is_empty());
+            assert!(read.settings.is_empty());
+            continue;
+        }
         assert_eq!(read.extends, None, "{}", theme.id);
         // One theme shows a shape and leaves every colour to Kyubi's own.
         if theme.id == "floating-cards" {
@@ -243,6 +253,39 @@ fn a_theme_has_values_of_its_own_for_a_system() {
         let hover = colour(&library, &one, DARK, Token::Hover);
         assert_eq!(hover == 0x06_0606, desktop == Desktop::Gnome);
         assert_eq!(hover == 0x05_0505, desktop == Desktop::Linux);
+    }
+}
+
+/// The theme "System" is on each desktop the theme of that system, in every
+/// colour (D1224), and any of them can be chosen anywhere. Of what it sets
+/// beside colours `shape_tests` has the same test.
+#[test]
+fn the_system_theme_is_the_desktops_own() {
+    for (desktop, id) in [
+        (Desktop::Windows, "fluent"),
+        (Desktop::MacOs, "macos"),
+        (Desktop::Gnome, "adwaita"),
+        (Desktop::Kde, "breeze"),
+        (Desktop::Linux, "adwaita"),
+    ] {
+        pretend_desktop(desktop);
+        let library = Library::read(&PathBuf::from("no-such-folder"), None);
+        for look in [LIGHT, DARK].into_iter().flat_map(|look| {
+            [false, true].map(|high_contrast| Look {
+                high_contrast,
+                ..look
+            })
+        }) {
+            let [system, own] = ["system", id].map(|id| {
+                let (colours, faults) = library.colours(&Wish::only(id), look);
+                assert_eq!(faults, []);
+                Token::ALL
+                    .iter()
+                    .map(|token| super::rgb_hex(colours.of(*token)))
+                    .collect::<Vec<_>>()
+            });
+            assert_eq!(system, own, "{id}");
+        }
     }
 }
 

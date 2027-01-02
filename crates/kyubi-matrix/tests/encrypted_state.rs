@@ -725,6 +725,11 @@ async fn a_name_is_not_sent_in_the_clear_where_the_flag_is_gone() {
 
 /// Gives the room a new name, as somebody who may.
 async fn rename(account: &Account, name: &str) -> EditAnswer {
+    edit(account, RoomEdit::Name(name.into())).await
+}
+
+/// Changes the room, as somebody who may.
+async fn edit(account: &Account, edit: RoomEdit) -> EditAnswer {
     let own = account.client.user_id().expect("logged in").to_string();
     let levels = json!({ "users": { own: 100 } });
     Mock::given(path_regex(r"/state/m\.room\.power_levels/$"))
@@ -736,7 +741,7 @@ async fn rename(account: &Account, name: &str) -> EditAnswer {
     let (_stopper, stop) = stopper();
     let change = RoomChange {
         room: account.room,
-        edit: RoomEdit::Name(name.into()),
+        edit,
         agreed: None,
     };
     account.command(Command::Moderation(ModerationCommand::Edit {
@@ -781,6 +786,33 @@ async fn a_name_leaves_encrypted_under_the_proposals_own_flag() {
     assert_eq!(
         states_sent(&account).await,
         ["m.room.encrypted/m.room.name:"]
+    );
+    account.stop().await;
+}
+
+/// A room that encrypts its name encrypts where its picture is, too, also as
+/// it is taken away.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_picture_is_changed_encrypted() {
+    let mut session = Session::new();
+    let server = Server::new(
+        first(true),
+        vec![name(&mut session, "$name:hs.test", 10, "Garden")],
+    );
+    let mut account = start("sealed-new-picture", &server, &[&session]).await;
+    account
+        .until(|account| listed(account) == Some("Garden"))
+        .await;
+    can_encrypt(&account).await;
+    let sent = json!({ "event_id": "$sent" });
+    answer_encrypted(&account, ResponseTemplate::new(200).set_body_json(sent)).await;
+    assert_eq!(
+        edit(&account, RoomEdit::Picture(None)).await,
+        EditAnswer::Done
+    );
+    assert_eq!(
+        states_sent(&account).await,
+        ["m.room.encrypted/m.room.avatar:"]
     );
     account.stop().await;
 }

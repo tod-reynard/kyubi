@@ -690,8 +690,9 @@ fn a_lost_passphrase_puts_the_accounts_aside() {
     let made = installation();
     made.lock().expect("moved");
     std::fs::create_dir(made.data().join("tor")).expect("another folder");
+    std::fs::write(made.data().join(EXITS_FILE), b"sealed").expect("written");
     let folder = put_aside(made.data()).expect("put aside");
-    for name in ["accounts", "accounts.enc", KEYS_FILE] {
+    for name in ["accounts", "accounts.enc", EXITS_FILE, KEYS_FILE] {
         assert!(!made.data().join(name).exists(), "{name}");
         assert!(made.data().join(&folder).join(name).exists(), "{name}");
     }

@@ -32,14 +32,15 @@ use kyubi_automation_proto::{
     ChatAskSnapshot, CircuitSnapshot, CommandSnapshot, CommonRoomSnapshot, CompletionSnapshot,
     ConfirmSnapshot, ConnectionSnapshot, CreateJoinSnapshot, DISCOVERY_DIR, DeedSnapshot,
     DeletedSnapshot, DeletingSnapshot, DeletionSnapshot, DeviceSnapshot, DevicesSnapshot,
-    Discovery, EmojiPickerSnapshot, EmojiSnapshot, EntrySnapshot, ErrorCode, FailedInviteSnapshot,
-    FeatureRowSnapshot, FieldOutline, FlowSnapshot, FoundSnapshot, HintSnapshot, IdentitySnapshot,
-    InCommonSnapshot, InboxRowSnapshot, InvitationSnapshot, InviteDialogSnapshot, KnockSnapshot,
-    LONGEST_STALL_MS, LackingKeysSnapshot, LeavingSnapshot, LinkAskSnapshot, LinkBrowserSnapshot,
-    LinkQuestionSnapshot, LogOutline, LogRowSnapshot, LongMessageSnapshot, ManageLineSnapshot,
-    MemberSnapshot, MetadataSnapshot, NewTabEntrySnapshot, NodeSnapshot, NotificationsSnapshot,
-    OfferedHistorySnapshot, PROTOCOL_VERSION, PanelModel, PanelSnapshot, PersonDeviceSnapshot,
-    PersonRoomSnapshot, PinnedEntrySnapshot, PinnedSnapshot, PollDraftSnapshot, PoolRowSnapshot,
+    Discovery, EmojiPickerSnapshot, EmojiSnapshot, EntrySnapshot, ErrorCode, ExitListSnapshot,
+    ExitsSnapshot, FailedInviteSnapshot, FeatureRowSnapshot, FieldOutline, FlowSnapshot,
+    FoundSnapshot, HintSnapshot, IdentitySnapshot, InCommonSnapshot, InboxRowSnapshot,
+    InvitationSnapshot, InviteDialogSnapshot, KnockSnapshot, LONGEST_STALL_MS, LackingKeysSnapshot,
+    LeavingSnapshot, LinkAskSnapshot, LinkBrowserSnapshot, LinkQuestionSnapshot, LogOutline,
+    LogRowSnapshot, LongMessageSnapshot, ManageLineSnapshot, MemberSnapshot, MetadataSnapshot,
+    NewTabEntrySnapshot, NodeSnapshot, NotificationsSnapshot, OfferedHistorySnapshot,
+    PROTOCOL_VERSION, PanelModel, PanelSnapshot, PersonDeviceSnapshot, PersonRoomSnapshot,
+    PinnedEntrySnapshot, PinnedSnapshot, PollDraftSnapshot, PoolRowSnapshot,
     PrivacyAccountSnapshot, PrivacyFindingSnapshot, ProfileSnapshot, PutOutSnapshot,
     QuietDialogSnapshot, RailSnapshot, RegionSnapshot, RemovalSnapshot, RenameSnapshot, Reply,
     ReportSnapshot, Request, RequestsSnapshot, ResetSnapshot, Response, RichSnapshot,
@@ -2611,6 +2612,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 connections: a.connections.iter().map(|c| (*c).to_owned()).collect(),
                 endpoint_chars: a.endpoint_chars,
                 warnings: a.warnings.iter().map(|w| (*w).to_owned()).collect(),
+                exit: a.exit,
                 signed_in: a.signed_in.map(str::to_owned),
                 sending: a.sending,
                 stopping: a.stopping,
@@ -2626,6 +2628,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 connections: c.connections.iter().map(|c| (*c).to_owned()).collect(),
                 endpoint_chars: c.endpoint_chars,
                 warnings: c.warnings.iter().map(|w| (*w).to_owned()).collect(),
+                exit: c.exit,
                 problem: c.problem,
             }),
             devices: manager.devices.as_ref().map(|d| DevicesSnapshot {
@@ -2655,6 +2658,23 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 warnings: d.warnings.iter().map(|w| (*w).to_owned()).collect(),
                 page: d.page.map(str::to_owned),
             }),
+            exits: manager.exits.as_ref().map(|e| ExitsSnapshot {
+                lists: e.lists.as_ref().map(|lists| {
+                    lists
+                        .iter()
+                        .map(|list| ExitListSnapshot {
+                            list: list.list.to_owned(),
+                            exits: list.exits,
+                            up: list.up,
+                            countries: list.countries,
+                        })
+                        .collect()
+                }),
+                busy: e.busy.map(str::to_owned),
+                problem: e.problem.map(str::to_owned),
+                may_fetch: e.may_fetch,
+            }),
+            exit: manager.exit,
             reconnecting: manager.reconnecting,
             left_stopped: manager.left_stopped,
             circuit: manager.circuit.as_ref().map(|c| CircuitSnapshot {

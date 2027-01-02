@@ -14,8 +14,10 @@ use kyubi_core::layout::{
     Axis, Layout, NodeId, NodeView, Region, SidebarAnswer, SidebarEdit, Visibility,
 };
 use kyubi_core::replied::ReplyBell;
+use kyubi_core::vpn_exits::FetchLists;
 use kyubi_matrix::account::actor::Tab;
 use kyubi_matrix::account::rows::RowThread;
+use kyubi_matrix::storage::exits::ExitSource;
 use kyubi_settings::Setting as _;
 use kyubi_settings::edit::EditOp;
 use kyubi_settings::groups::AppearanceFrom;
@@ -136,6 +138,7 @@ impl Workspace {
                 .filter(|i| self.uses_tor(*i))
                 .map(|i| i + 1)
                 .collect(),
+            with_exit: self.accounts_with_exits(cx),
             pausable: (0..self.accounts.len())
                 .filter(|i| self.can_pause(*i))
                 .map(|i| i + 1)
@@ -440,6 +443,17 @@ impl Workspace {
             (0..self.accounts.len()).any(|i| self.reroutes.left_stopped(i)),
             &["account::ConnectAsBefore"],
         );
+        for (source, forget) in [
+            (ExitSource::Mullvad, "vpn_exits::ForgetMullvad"),
+            (ExitSource::Ivpn, "vpn_exits::ForgetIvpn"),
+            (ExitSource::Own, "vpn_exits::ForgetOwn"),
+        ] {
+            needs(self.exits.facts(source).is_some(), &[forget]);
+        }
+        needs(
+            self.may_fetch_exits(cx) == FetchLists::WhenAsked,
+            &["vpn_exits::FetchMullvad", "vpn_exits::FetchIvpn"],
+        );
         needs(
             self.relays_on_page(panel.raw(), cx).is_some(),
             &["account::ToggleCircuitAddresses"],
@@ -543,6 +557,7 @@ impl Workspace {
         needs(manage.save, &["manage::Save", "manage::Discard"]);
         needs(manage.revert, &["manage::Revert"]);
         needs(manage.take_off, &["manage::TakeOff"]);
+        needs(manage.picture, &["manage::SetPicture"]);
         needs(manage.resend, &["manage::ResendState"]);
         needs(
             self.room_in_focus().is_some(),

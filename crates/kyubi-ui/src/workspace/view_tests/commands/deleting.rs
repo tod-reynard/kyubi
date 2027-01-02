@@ -70,7 +70,7 @@ fn found() -> Outcome {
 }
 
 impl Window<'_> {
-    fn delete(&mut self, line: &str) {
+    pub(super) fn delete(&mut self, line: &str) {
         self.write();
         self.typed(line);
         self.keys("enter");
