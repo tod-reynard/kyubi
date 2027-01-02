@@ -14600,3 +14600,13 @@ impl fmt::Debug for crate::task_line::Line {
             .finish_non_exhaustive()
     }
 }
+
+impl fmt::Debug for crate::room_upgrade::UpgradePermit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("UpgradePermit")
+            .field("room", &self.room())
+            .field("version", &self.version())
+            .field("creators", &self.creators())
+            .finish()
+    }
+}

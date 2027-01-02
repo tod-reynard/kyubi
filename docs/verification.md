@@ -219,6 +219,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [236. What a change names](#236-what-a-change-names)
   - [240. The post-quantum upgrade of a session](#240-the-post-quantum-upgrade-of-a-session)
   - [241. What is said of post-quantum protection](#241-what-is-said-of-post-quantum-protection)
+  - [244. Upgrading a room](#244-upgrading-a-room)
   - [248. The rooms a space lists](#248-the-rooms-a-space-lists)
 - [Order of work](#order-of-work)
   - [168. The playing process](#168-the-playing-process)
@@ -429,6 +430,7 @@ attempt, successful or not, is recorded in
 | 236 | What a change names | `kyubi-core::event_lines` | EL-1 to EL-10 | The names in a change of the room have their colours always, never, or while the pointer or the selection is on the line; a link between a space and a room is told as added only where none is known to have stood, so one that is sent again with another `suggested` or `order` is told as recommended or moved; a server is asked about a room that is named exactly where the account is neither in it nor invited nor asking to join, and its information opens exactly where it is in it ([D1406 to D1408](architecture.md#decision-records)); specified, audited and proved 2027-01-02 |
 | 240 | The post-quantum upgrade of a session | `kyubi-core::pq_session` | PQ-1 to PQ-9 | Once two devices use an upgraded session, no message and no order of messages sends a key through another, only the user can allow it, and a key needs a permit that names the session and is checked again when it is used; a session is installed only for an answer with a right tag to the offer that waits; no offer gets two keys; the one that answered keeps the session until it is used or a newer one replaces it; of two offers at once one counts; starting over after a lost session asks first; a device with the secret of own devices insists on it ([D1420](architecture.md#decision-records)); verified 2027-01-02 |
 | 241 | What is said of post-quantum protection | `kyubi-core::pq_claim` | PQ-10 to PQ-13 | A message is called protected exactly where this device sent it, every device that got its key got it through an upgraded session, none is dehydrated, and no backup that Kyubi knows or has to expect holds it; else the first reason is named ([D1420](architecture.md#decision-records)); verified 2027-01-02 |
+| 244 | Upgrading a room | `kyubi-core::room_upgrade` | UP-1 to UP-12 | A room is never upgraded without the user's yes to a question that says what it means in this room as it is now, and a yes to another question is none; offered is only a version that is known and newer than the room's, finished numbers first and from the newest down, and never chosen by itself is an unfinished one; only the creators of a room, or where its version has none with unlimited power the others who may upgrade it, can be made creators of the new one; the others are to be invited exactly where they can't all get in by themselves; and the new room is in a space before the old one is taken out, so that at no point neither is ([D1266](architecture.md#decision-records)); specified 2027-01-02, not proved yet |
 | 248 | The rooms a space lists | `kyubi-core::space_list` | CH-1 to CH-7 | The browser of a space lists, each once, the rooms that a page of the homeserver's answer listed, those the space names and the account is in, and until the answer is whole those that were kept of the last one and that the space still names; a room the account is in is drawn from its own store, and another from the newest answer there is; the rooms stand in the space's order, and no page moves a row that is there; what the space names and nothing is known of is counted until the answer is whole; and what is kept is what the pages listed and, until then, what was kept before ([D1440](architecture.md#decision-records)); specified, audited and proved 2027-01-02 |
 
 Components 8 to 39 are decisions that
@@ -812,6 +814,7 @@ existing one:
 | Whether the account's own name or picture in one room is written, as what, and which fields of its member event go along | [182. The account's own name and picture in one room](#182-the-accounts-own-name-and-picture-in-one-room) | [D469](architecture.md#decision-records) |
 | Which servers a link to a room or a message names, whether the user is asked first, and whether the member list is read for it | [221. Which servers a link names](#221-which-servers-a-link-names) | [D1320](architecture.md#decision-records) |
 | Which requests change a room's addresses, in which order, and whether the user is asked first; what an address is to be that they add | [210. Changing a room's addresses](#210-changing-a-rooms-addresses) | [D1265](architecture.md#decision-records) |
+| To which versions a room can be upgraded and which is chosen at first, who can be a creator of the new one, what the user is asked before it and when again, whether the others are to be invited, how the new room takes the old one's place in a space, and what "Manage room" offers beside the version | [244. Upgrading a room](#244-upgrading-a-room) | [D1266](architecture.md#decision-records) |
 | Which nodes, directed canonical/listed space edges, dual scores, people caps, canonical hulls, keyboard steps and multi-account room-open decisions the active profile's network map shows | [183. The profile network map](#183-the-profile-network-map) | [D1070](architecture.md#decision-records), [plans/network-map.md](plans/network-map.md) |
 | What a typed number, a press of − or + and a place on a slider make of a number in the map's controls | [215. The numbers of the map's controls](#215-the-numbers-of-the-maps-controls) | [D1293](architecture.md#decision-records) |
 | Which nodes a narrowed network map shows, which direct chats are lines, and which chat a person opens | [216. What of the network map is shown](#216-what-of-the-network-map-is-shown) | [D1290, D1291](architecture.md#decision-records) |
@@ -62280,6 +62283,223 @@ pub fn claim(recipients: &[Recipient], own_backup: bool, complete: bool) -> (say
 also lie about its backup, its user can export its keys, and it can give
 a key to another device in a way this one never hears of.
 
+### 244. Upgrading a room
+
+**Purpose.** A room gets a newer version by a new room that the
+homeserver makes, and the old one is marked as replaced. Neither can be
+taken back. To which version, with whom as creators, whether the user is
+asked and what, and what follows after are choices over plain data
+([D1266](architecture.md#decision-records)), so under D15 the core makes
+them: `kyubi-core::room_upgrade`.
+
+**Status.** Specified on 2027-01-02 by the verus-specifier (ledger entry
+"Upgrading a room, not verified"). The six bodies are stubs, so nothing
+is proved of them yet; every lemma on the specification is. Not audited
+yet ([D89](architecture.md#decision-records)). It decides when a request
+goes out that cannot be undone, and who gets power that nobody can take
+away, so it is on the
+[high-stakes list](implementation/verus.md#specifications-that-catch-a-wrong-rule)
+with UP-1, UP-4 to UP-8 and UP-10.
+
+*Sketch (as frozen):*
+
+```rust
+pub struct Version { pub text: Vec<u8>, pub stable: bool, pub known: bool, pub creators: bool }
+pub struct Offers { pub places: Vec<usize>, pub chosen: Option<usize> }
+pub struct Other { pub user: u64, pub joined: bool, pub power: Power }
+pub struct CreatorsOffer { pub people: Vec<u64>, pub on: bool }
+pub struct Facts<'a> {
+    pub me: u64, pub own: Own, pub needed: i64, pub replaced: bool, pub version: &'a [u8],
+    pub unlimited: bool, pub available: &'a [Version], pub people: &'a [Other], pub others: u64,
+    pub join: JoinRule, pub encrypted: bool,
+}
+pub struct Wish { pub version: Vec<u8>, pub creators: Vec<u64> }
+pub struct Question {
+    pub room: u64, pub account: u64, pub version: Vec<u8>, pub unstable: bool, pub others: u64,
+    pub shut: bool, pub encrypted: bool, pub unlimited: bool, pub creators: Vec<u64>,
+}
+pub enum Refusal { NotInRoom, Replaced, Level(i64), Version, Creator(u64) }
+pub struct UpgradePermit { /* private: room, version, creators */ }
+pub enum UpgradeStep { Refuse(Refusal), Ask(Question), Do(UpgradePermit) }
+pub enum PlaceStep { Put, TakeOut, Done, Refuse }
+pub enum Line { Upgrade, BringAlong, Nothing(Why) }
+pub enum Why { NotInRoom, NotInNewRoom, Level(i64), NotRead, Newest }
+
+pub fn offers(now: &[u8], default: &[u8], available: &[Version]) -> Offers;
+pub fn creators_offer(facts: &Facts<'_>, unlimited: bool) -> CreatorsOffer;
+pub fn upgrade_step(room: u64, facts: &Facts<'_>, wish: &Wish, agreed: Option<&Question>) -> UpgradeStep;
+pub fn invite_at_first(join: JoinRule, others: u64) -> bool;
+pub fn place_step(old_listed: bool, new_listed: bool, may: bool) -> PlaceStep;
+pub fn line(own: Own, needed: i64, replaced: bool, in_new_room: bool, newer: Option<bool>) -> Line;
+```
+
+**What the shell supplies** (planned: the account's actor in
+`kyubi-matrix` for the facts and the requests, and the page of D1266 in
+"Manage room" for the rest):
+
+- `available` is `m.room_versions` of the homeserver's `/capabilities`,
+  and `default` its default. In ruma-client-api 0.26.0 (the locked
+  version) `available` is a `BTreeMap` by the version's name, so no
+  version comes twice, and "10" comes before "9"; the core relies on
+  neither. `stable` is the homeserver's word alone. `known` and
+  `creators` are ruma's: whether it has rules for the version, and
+  whether these give creators unlimited power
+  (`explicitly_privilege_room_creators`). A homeserver that says nothing
+  of its versions is taken by ruma for one that has version 1 alone.
+- As long as `/capabilities` was not read, `line` gets `None`, and
+  `upgrade_step` is not asked.
+- `own`, `power` and `needed` are as for [moderation](#115-moderation):
+  `Power::Creator` only in a room whose version gives creators unlimited
+  power. `needed` is the level for the state event `m.room.tombstone`.
+- `replaced` is that the room's state has an `m.room.tombstone`, also
+  where it names no room that can be found.
+- `people` has an entry for each creator of the room, whether they are
+  in it or not, and for each other member who has the level; more of
+  them do no harm. `others` counts those who have joined the room,
+  without the account.
+- `encrypted` is true also where it is not known.
+- After `Ask` the shell shows the question, and hands the same one in
+  when the user says yes, with the same wish and with the facts as they
+  are then. The permit is taken by value by the one call that sends
+  `POST /rooms/{roomId}/upgrade`, which checks that it is for its room.
+- The invitations that follow are [moderation](#115-moderation)'s, one
+  by one. `place_step` is asked for one space at a time, before each
+  request, with what the space's list has then: an entry counts if it
+  names a server to join by, since one without is how a room is taken
+  out.
+
+**Properties**, for any arguments:
+
+- UP-1. Offered is a version that is known and newer than the room's,
+  each once. A name of one to 18 decimal digits that does not begin with
+  0 is a number. Of two numbers only the greater is newer, finished or
+  not. Where the room's version or the other is no number, every other
+  version counts as newer that is finished. The room's own version never
+  is. Second statements: `lemma_up1_what_is_offered`, by what each fact
+  rules out and by what is enough; `lemma_up1_newer_by_the_digits`, by
+  length and the first digit that differs; the values of
+  `lemma_up1_numbers_in_values`, `lemma_up3_a_numbered_room_in_values`
+  and `lemma_up3_a_named_room_in_values`.
+- UP-2. Shown are the finished numbers first, from the greatest down,
+  then the other finished versions and then the unfinished ones, both as
+  the homeserver gave them. One list alone is right
+  (`lemma_up2_one_list`). Second statements:
+  `lemma_up2_what_comes_first`, a literal clause of `offers`, and both
+  lemmas in values.
+- UP-3. Chosen at first is the homeserver's default, if it is offered
+  and finished; else the greatest finished number that is offered; else
+  none. Second statements: `lemma_up3_the_chosen_one`, which knows no
+  list, and both lemmas in values.
+- UP-4. Nobody can be made a creator beside the account where the new
+  version gives creators no unlimited power. Where both versions do, it
+  is exactly the room's other creators, and they are to be it at first.
+  Where only the new one does, it is exactly the others who are in the
+  room and reach the level, and they are not to be it at first. Each
+  once, as they were given, and never the account. Second statements:
+  `lemma_up4_who_can_be_a_creator`, `lemma_up4_in_values`, the literal
+  clauses of `creators_offer`.
+- UP-5. A wish is refused where the account is not in the room; the room
+  is replaced; the level is not reached, which is named; the version is
+  not offered; or somebody is to be a creator who can't be, of whom the
+  first is named. The first of these that holds is the reason. Second
+  statements: the literal clauses of `upgrade_step`,
+  `lemma_up5_why_it_is_refused`.
+- UP-6. Nothing is done without a question, whatever the wish. The
+  question names the room, the account and the version, and says:
+  whether the version is unfinished; how many others are in the room;
+  whether there are any and the rule to join does not let just anybody
+  in, so that they need an invitation; whether what was written is
+  encrypted; whether the account gets unlimited power; and who else gets
+  it, each once. Second statements: the literal clauses of
+  `upgrade_step`, `lemma_up6_what_is_asked`, `lemma_up6_in_values`.
+- UP-7. A yes counts exactly if it was given to what would be asked now,
+  sentence by sentence. Only the number of the others may differ, if
+  there were some and are some. To any other yes the answer is the
+  question as it is now. Second statements: the literal clauses of
+  `upgrade_step`, `lemma_up7_which_yes_counts`, `lemma_up6_in_values`.
+- UP-8. A permit names the room, the version and the creators that the
+  user agreed to, comes from `upgrade_step` alone, and cannot be copied.
+  Second statement: `lemma_up8_what_a_permit_stands_for`.
+- UP-9. The others are to be invited at first exactly where there are
+  any and the rule to join is not that anybody can. Second statement:
+  the literal clauses of `invite_at_first`, one for each rule.
+- UP-10. In a space whose list does not have the old room nothing is
+  done. Where it does and the account may change the list, the new room
+  is put in, and the old one is taken out only when the new one is
+  there. Second statements, relational:
+  `lemma_up10_never_takes_both_out`, for any space and whatever others
+  do between two requests, and `lemma_up10_the_way_of_a_room`, from the
+  old room alone to the new one alone in two requests; and the literal
+  clauses of `place_step`.
+- UP-11. In a room that is not replaced there is "Upgrade" exactly where
+  some wish would not be refused. In a replaced one there is "Bring the
+  others along" exactly where the account is in both rooms, whatever its
+  level. Otherwise there is nothing, and the reason. Second statements:
+  `lemma_up11_the_line_keeps_its_word`, relational with `upgrade_step`,
+  `lemma_up11_in_values`, and the literal clauses of `line`.
+- UP-12. Totality and one answer. No precondition, no panic, and each
+  contract allows one answer.
+
+*Determinacy.* An `upgrade_step` that always refuses fails where a
+version is offered to somebody who may, and one that always asks fails
+on a yes to the same question. Offers of nothing fail where anything is
+offered, and a `place_step` that is always done where the old room is
+listed.
+
+**Readings chosen**, where D1266 is silent:
+
+- **Where nothing says which of two versions is older**, a finished one
+  is offered. So a room whose version is a name can get the version 1,
+  if the homeserver has it: the order puts the newest first, and that is
+  chosen. With the locked ruma, whose known versions are the numbers 1
+  to 12, that is the only case in which a name matters.
+- **An unfinished number that is greater is offered**, and an unfinished
+  name never is, since nothing says that it is newer.
+- **The homeserver's default is chosen also where a newer finished one
+  is there.** If the room has the default already, or a newer one, the
+  newest is.
+- **What is said first of a version counts**, if it should come twice.
+- **Other creators stay creators also if they left the room.** Their
+  power there never ended. Of those with a level only who is in the room
+  "may upgrade it".
+- **In an old room whose creators have unlimited power nobody else is
+  offered**, also if their level is enough for the upgrade.
+- **A replaced room is refused before the level is looked at**: a
+  homeserver raises levels in a room it replaced, and the level would be
+  the wrong reason.
+- **A change of the number alone asks nothing again.** D1266 has "if
+  anything of it has changed, it asks again". In a large room people
+  come and go by the minute, and a question that is stale before it is
+  read would never be answered. Nobody and somebody are different
+  sentences, so that change asks again, in both directions.
+- **The question names the account.** A yes given for one account is
+  none for another that is in the same room.
+- **"This account gets unlimited power" is said of every version that
+  gives it**, also where it has it in the old room.
+- **The creators of a wish are compared in their order**, without
+  repetitions. The same people in another order ask again, which the
+  shell avoids by handing in the same wish.
+- **Invitations and spaces are no part of the wish.** What they do is
+  judged request by request and can be taken back.
+- **Only the rule "anybody can join" lets people in by themselves.**
+  Where members of certain rooms can, some of the others may not be in
+  those, and where people can ask to join, they have to be let in.
+- **A space that has both rooms loses the old one**, whoever put the new
+  one in.
+- **Nothing is told of a version that was not read**: "no newer version"
+  is said only of a homeserver that was asked.
+
+**Not proved.** That the shell's facts are true, that the page shows
+every sentence of the question, and that nothing changed between the
+look and the request. That the homeserver does what it is asked for:
+what it copies is its choice. An old room whose creators have unlimited
+power loses that in a new version without it, and no sentence of the
+question says so. It can't happen yet: of the versions 1 to 12, which
+are all that the locked ruma-common 0.21.0 has rules for, only 12 has it
+(read 2027-01-02).
+
+**Cost.** At most the square of the number of versions, and of people.
+
 ### 248. The rooms a space lists
 
 **Purpose.** "Browse space" used to show nothing until the homeserver
@@ -62766,6 +62986,7 @@ island lands.
 | VPN exits | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of VPN exits"), by neither Verus role and by somebody who has not read `vpn_exits`' specification functions ([D77](architecture.md#decision-records)), from D1390, D1391 and the prose of VX-1 to VX-10: both ends of every range and the addresses beside them, with the ports 0, 1079, 1080 and 1081, for each list; random lists of up to eight entries over few endpoints, some twice, and few countries, one of them unknown, with up to six exits of other accounts and every kind of rule, against a model that takes entries away step by step, each asked for as many seeds as it has entries, and accounts that draw one after the other until nothing is left; `changes_itself` and `fetch_route` for every input, with every permit that `egress::route` gives, each list built through a `match` with no wildcard; `take_list` at both limits, one below and one above, with no usable entry and with one |
 | Cleaning up after a wave of spam (CU-1 to CU-13) | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of cleaning up after a wave of spam"), by neither Verus role and by somebody who has not read `cleanup`'s specification functions ([D77](architecture.md#decision-records)), from D1261, D1262 and the prose of section 209: random batches over a few rooms and people, with every reason of `moderation::Refusal`, pairs listed twice and every act, with and without the choice, against a plain filter; random histories of one room made by a small model of it, in which people come, are invited, change their names, leave, are banned and come back while it knows who is in, with times dated back and forth, told by homeservers of three kinds (one that promises `replaces_state`, one that gives it without a promise, one that never does) which hide `prev_content` at random, with moderators, creators, the account itself and people whom the command does not name among them, against what the model knows: nobody is taken who was there before, and who came in is taken or unclear; `offers_to_delete` over every act, both values of its flag and every list of up to four rooms, the acts through a `match` with no wildcard; runs of 199, 200 and 201 older events, broken by one in the span, over pages of every size; and beside the callers, that each `Answer` of a batch is handed over as what it was, and what an event's `unsigned`, the room's power levels and `/versions` are handed over as |
 | Changing a room's addresses (AD-1 to AD-11) | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of a room's addresses"), by neither Verus role and by somebody who has not read `addresses`'s specification functions ([D77](architecture.md#decision-records)), from D1265 and the prose of section 210: random rooms and wishes over at most five addresses, with entries that repeat and wishes that contradict each other, against a reference that keeps for each address one state and turns the whole into an event; the plan carried out on a small model of a homeserver that refuses an event for a new address that leads nowhere, stopped at every place and gone on with, ends where the whole plan ends; and nothing that the model frees was not agreed to |
+| Upgrading a room (UP-1 to UP-12) | `kyubi-matrix` | Not built: an open item of [TODO.md](../TODO.md) ("The property test of upgrading a room"), by neither Verus role and by somebody who has not read `room_upgrade`'s specification functions ([D77](architecture.md#decision-records)), from D1266 and the prose of section 244: random lists of versions, numbers, names, nearly numbers, repeated, unknown and unfinished ones among them, against a reference that sorts with the standard library, with its parser for the numbers; random rooms of up to five people, for who can be a creator; for the question a table of every sentence of it against the fact that makes it true, every single change of a fact between the question and the yes, and no request without a question shown before; the join rules and the eight cases of a space through a `match` with no wildcard; a space on a small model of a homeserver, stopped after every request and gone on with, which has one of the two rooms at every point; and "Upgrade" beside the version exactly where some wish is not refused |
 | What a paste puts in | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property tests of pasted and copied formatting"), by neither Verus role ([D77](architecture.md#decision-records)), from D1331 and the prose of section 223 and not from the specification functions. Exhaustive: all 32 places with every outcome of the clipboard, each list built through a `match` with no wildcard; `line_gaps` with zero to three line ends and `usize::MAX` on each side, text or none, against a reference that puts the strings together and looks for an empty line |
 | The shape of a formatted copy | `kyubi-ui` | Not built: an open item of [TODO.md](../TODO.md) ("The property tests of pasted and copied formatting"), by neither Verus role ([D77](architecture.md#decision-records)), from D1330 and the prose of section 224 and not from the specification functions. Random trees of containers with parts at their leaves, and any stretch of the parts: the steps written as HTML and parsed again give the tree back. Random paths over few numbers, some twice in a path, against a stack. `copy_shape` over every list of up to three parts, plain and not. `link_shown` against a reference that paints each character of a short text, for every link and up to three masks, empty and reversed ones too |
 | What the picture of a Tor circuit says | `kyubi-ui` | Built 2027-01-01 in `tests/core/tor_circuit.rs` by the verus-prover, who had read the specification functions, so not yet the independent check of [D77](architecture.md#decision-records): that it be written or gone through by neither Verus role and by somebody who has not read them is an open item of [TODO.md](../TODO.md) ("The property test of the picture of a Tor circuit"). From D1350, D1351 and the prose of section 227: `stops` over every list of up to nine hops (29,524), built through a `match` with no wildcard, against a reader that takes the list apart from its two ends; `said` over every policy, every state, `unsettled`, and no answer or one about the same, an earlier and a later run with 0, 1 and the largest number of circuits, of age 0, 10,000, 10,001 and the largest, and `asks_now` over everything `said` can say, `watched`, `out`, and no question or one 0, 2,999, 3,000, 9,999, 10,000 and the largest number of milliseconds ago, against a table of D1350's sentences. Passes on the proved bodies; all three tests fail on the frozen stubs |
